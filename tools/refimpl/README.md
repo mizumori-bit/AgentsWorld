@@ -1,0 +1,61 @@
+# Muse World Phase 0 — reference implementation (Python)
+
+An independent implementation of `docs/design/phase0-profile-v1.md`, written from the
+profile text alone. It exists so that its digests can be compared with the production
+implementation: agreement means the profile is unambiguous and both sides follow it.
+
+Requires Python 3.10 or newer, standard library only. Run everything from the repository root.
+
+| File | Purpose |
+|---|---|
+| `mwref.py` | C1 canonical JSON, strict parser, `H`, R1 draws, G1 genesis, tables and hash tree, accept, tick, delta and commit records |
+| `run_scenario.py` | Runs one scenario file and prints or writes the golden document |
+| `make_scenarios.py` | Writes the scenario inputs `fixtures/scenarios/*.json` |
+| `make_golden.py` | Runs every scenario and writes `fixtures/golden/*.json` (`--check` only compares) |
+| `selfcheck.py` | Known vector, parser and canon checks, hand-derived expectations for every scenario |
+
+## Running
+
+```
+python tools/refimpl/selfcheck.py
+python tools/refimpl/run_scenario.py fixtures/scenarios/s2-baseline.json
+python tools/refimpl/run_scenario.py fixtures/scenarios/s2-baseline.json --out fixtures/golden/s2-baseline.json
+```
+
+`selfcheck.py` exits 0 and prints `selfcheck: all N checks passed` on success.
+
+## Regenerating golden files
+
+```
+python tools/refimpl/make_scenarios.py     # only if a scenario input changed
+python tools/refimpl/make_golden.py
+python tools/refimpl/selfcheck.py
+python tools/refimpl/make_golden.py --check
+```
+
+Golden files are 2-space-indented JSON with LF line endings and a final newline.
+Compare them with another implementation's output as parsed JSON, not byte for byte.
+
+## Rules
+
+- Files under `fixtures/golden/` are produced **only** by this reference implementation.
+  Never edit them by hand and never overwrite them with another implementation's output.
+  If the two implementations disagree, settle the question in the profile first, then
+  change the code that is wrong.
+- The expectations in `selfcheck.py` are reasoned from the profile. Do not update them by
+  pasting this implementation's output; a failing expectation means the code or the
+  reasoning has to be re-examined.
+- This code must stay independent: it does not import, read or copy anything from
+  `packages/`, `apps/` or `tests/`.
+
+## Scenarios
+
+`s1-genesis` … `s8-idempotency` are the eight baseline scenarios of profile §10.
+`x1-admission` is an extra scenario covering `BUSY` and the structural limits.
+Parameter variants (everything else is fixture G1):
+
+| Scenario | Variant |
+|---|---|
+| `s5-budget` | `limits.tickBudget` = `"12"`, `balances.B` = `"10"` |
+| `s7-move` | seed `00…02` (cell `1,1` impassable), `lifespanEnd` = `"5"`, principal `pG` → `["G"]` |
+| `x1-admission` | principal `pG` → `["G"]`, `maxLiveOrdersWorld` = `"3"`, `maxLiveOrdersPerPrincipal` = `"2"`, `maxAdmissionsPerTick` = `"4"` |

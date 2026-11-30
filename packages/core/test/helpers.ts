@@ -1,0 +1,235 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { expect } from 'vitest';
+import { accept, genesis, makeEnv, tick } from '../src/index.ts';
+import type {
+  AcceptResult,
+  CommitBundle,
+  Env,
+  G1Params,
+  JobRow,
+  OrderRow,
+  Receipt,
+  StateDump,
+  WorldState,
+} from '../src/index.ts';
+
+// ---------------------------------------------------------------------------
+// The G1 fixture (the only fixture files this package's tests read besides
+// fixtures/scenarios and fixtures/golden in scenarios.test.ts)
+// ---------------------------------------------------------------------------
+export const G1_PARAMS = JSON.parse(
+  readFileSync(new URL('../../../fixtures/g1/params.json', import.meta.url), 'utf8'),
+) as G1Params;
+export const G1_SEED = readFileSync(new URL('../../../fixtures/g1/seed.txt', import.meta.url), 'utf8').trim();
+
+type ParamsPatch = {
+  width?: string;
+  height?: string;
+  resource?: string;
+  lifespanEnd?: string;
+  balances?: Partial<G1Params['balances']>;
+  principals?: { [p: string]: string[] };
+  limits?: Partial<G1Params['limits']>;
+};
+
+/** A derived test world: G1 params with some fields replaced (profile §4.1). */
+export function paramsWith(patch: ParamsPatch): G1Params {
+  return {
+    ...G1_PARAMS,
+    ...(patch.width === undefined ? {} : { width: patch.width }),
+    ...(patch.height === undefined ? {} : { height: patch.height }),
+    ...(patch.resource === undefined ? {} : { resource: patch.resource }),
+    ...(patch.lifespanEnd === undefined ? {} : { lifespanEnd: patch.lifespanEnd }),
+    balances: { ...G1_PARAMS.balances, ...patch.balances },
+    principals: patch.principals ?? G1_PARAMS.principals,
+    limits: { ...G1_PARAMS.limits, ...patch.limits },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Payload builders
+// ---------------------------------------------------------------------------
+export type OpJson =
+  | { kind: 'TRANSFER'; to: string; resource: string; qty: string }
+  | { kind: 'MOVE'; toX: string; toY: string };
+export type StageJson = { after: string; ops: OpJson[] };
+export type CommandJson = { schema: 'command-v1'; key: string; actor: string; expiresTick: string; plan: StageJson[] };
+export type CancelJson = { schema: 'cancel-v1'; key: string; orderId: string };
+
+export const transfer = (to: string, qty: string | number, resource = 'grain'): OpJson => ({
+  kind: 'TRANSFER',
+  to,
+  resource,
+  qty: String(qty),
+});
+export const move = (x: string | number, y: string | number): OpJson => ({ kind: 'MOVE', toX: String(x), toY: String(y) });
+export const stage = (after: string | number, ...ops: OpJson[]): StageJson => ({ after: String(after), ops });
+export const command = (key: string, actor: string, expiresTick: string | number, ...plan: StageJson[]): CommandJson => ({
+  schema: 'command-v1',
+  key,
+  actor,
+  expiresTick: String(expiresTick),
+  plan,
+});
+export const cancel = (key: string, orderId: string): CancelJson => ({ schema: 'cancel-v1', key, orderId });
+
+/** The spec §7 commands. */
+export const K1_TEXT =
+  '{"schema":"command-v1","key":"k1","actor":"A","expiresTick":"9","plan":[{"after":"0","ops":[{"kind":"TRANSFER","to":"B","resource":"grain","qty":"3"}]},{"after":"4","ops":[{"kind":"TRANSFER","to":"G","resource":"grain","qty":"2"}]}]}';
+export const K1 = command('k1', 'A', 9, stage(0, transfer('B', 3)), stage(4, transfer('G', 2)));
+export const K2 = command('k2', 'A', 9, stage(0, transfer('B', 8)));
+
+// ---------------------------------------------------------------------------
+// Independent C1 / H / hash tree, sharing no code with src/
+// ---------------------------------------------------------------------------
+export function indepC1(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(indepC1).join(',')}]`;
+  if (typeof v === 'object' && v !== null) {
+    const o = v as Record<string, unknown>;
+    return `{${Object.keys(o)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${indepC1(o[k])}`)
+      .join(',')}}`;
+  }
+  if (typeof v !== 'string' && typeof v !== 'boolean' && v !== null) throw new Error(`not a C1 value: ${typeof v}`);
+  return JSON.stringify(v);
+}
+
+export function indepH(domain: string, ...items: unknown[]): string {
+  return createHash('sha256')
+    .update(Buffer.from(indepC1([domain, ...items]), 'utf8'))
+    .digest('hex');
+}
+
+const HEX256 = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'));
+
+function indepRoot(domain: 'state' | 'control', tables: { readonly [t: string]: readonly (readonly [unknown, unknown])[] }): string {
+  const tableHashes = Object.keys(tables)
+    .sort()
+    .map((table) => {
+      const buckets = new Map<string, { key: unknown; c1: Buffer; rowHash: string }[]>();
+      for (const [key, row] of tables[table]!) {
+        const b = indepH('bucket', table, key).slice(0, 2);
+        const list = buckets.get(b) ?? [];
+        list.push({ key, c1: Buffer.from(indepC1(key), 'utf8'), rowHash: indepH('row', table, key, row) });
+        buckets.set(b, list);
+      }
+      const bucketHashes = HEX256.map((b) => {
+        const list = (buckets.get(b) ?? []).sort((x, y) => Buffer.compare(x.c1, y.c1));
+        return indepH(
+          'bucket-v1',
+          table,
+          b,
+          list.map((e) => [e.key, e.rowHash]),
+        );
+      });
+      return [table, indepH('table-v1', table, bucketHashes)];
+    });
+  return indepH('root-v1', domain, tableHashes);
+}
+
+/** Both roots recomputed from a dump by the independent implementation above. */
+export function indepRoots(dump: StateDump): { stateRoot: string; controlRoot: string } {
+  return { stateRoot: indepRoot('state', dump.state), controlRoot: indepRoot('control', dump.control) };
+}
+
+/** Structural snapshot of everything observable in a state. */
+export function snapshotOf(state: WorldState): string {
+  return indepC1({ dump: state.dump(), head: state.head() });
+}
+
+/** Assert that the incremental hash tree equals both from-scratch recomputations. */
+export function expectRootsConsistent(state: WorldState): void {
+  const incremental = { stateRoot: state.stateRoot, controlRoot: state.controlRoot };
+  expect(state.recomputeRoots()).toEqual(incremental);
+  expect(indepRoots(state.dump())).toEqual(incremental);
+}
+
+// ---------------------------------------------------------------------------
+// A small driver that keeps the live state and the recorded history
+// ---------------------------------------------------------------------------
+export class World {
+  readonly env: Env;
+  readonly genesisState: WorldState;
+  state: WorldState;
+  readonly commits: CommitBundle[] = [];
+
+  constructor(params: G1Params = G1_PARAMS, seed: string = G1_SEED) {
+    this.env = makeEnv(seed, params);
+    const g = genesis(this.env);
+    this.genesisState = g.state;
+    this.state = g.state;
+    this.commits.push(g.commit);
+  }
+
+  /** Submit a payload object (serialized with JSON.stringify) or raw text/bytes. */
+  accept(as: string, payload: object | string | Uint8Array): AcceptResult {
+    const body = typeof payload === 'string' || payload instanceof Uint8Array ? payload : JSON.stringify(payload);
+    const before = this.state;
+    const snapshot = snapshotOf(before);
+    const result = accept(before, this.env, as, body);
+    expect(snapshotOf(before)).toBe(snapshot); // purity
+    if (result.code === 'ACCEPTED') {
+      this.state = result.state;
+      this.commits.push(result.commit);
+    }
+    return result;
+  }
+
+  /** Submit and require ACCEPTED; returns the receipt. */
+  mustAccept(as: string, payload: object | string): Receipt {
+    const result = this.accept(as, payload);
+    if (result.code !== 'ACCEPTED') throw new Error(`expected ACCEPTED, got ${JSON.stringify(result)}`);
+    return result.receipt;
+  }
+
+  /** Advance n ticks; returns the commit bundles of those ticks. */
+  tick(n = 1): CommitBundle[] {
+    const out: CommitBundle[] = [];
+    for (let i = 0; i < n; i++) {
+      const before = this.state;
+      const snapshot = snapshotOf(before);
+      const result = tick(before, this.env);
+      expect(snapshotOf(before)).toBe(snapshot); // purity
+      this.state = result.state;
+      this.commits.push(result.commit);
+      out.push(result.commit);
+    }
+    return out;
+  }
+
+  /** "A/B/G" balances of the world resource. */
+  abg(): string {
+    const q = (a: string): string => this.state.get('balance', [a, this.env.params.resource])?.qty ?? '-';
+    return `${q('A')}/${q('B')}/${q('G')}`;
+  }
+
+  order(orderId: string): OrderRow {
+    const row = this.state.get('order', orderId);
+    if (row === undefined) throw new Error(`no order ${orderId}`);
+    return row;
+  }
+
+  job(jobId: string): JobRow {
+    const row = this.state.get('job', jobId);
+    if (row === undefined) throw new Error(`no job ${jobId}`);
+    return row;
+  }
+
+  pendingJobs(): string[] {
+    return this.state
+      .rows('job')
+      .filter((j) => j.status === 'pending')
+      .map((j) => j.jobId);
+  }
+
+  position(actorId: string): string {
+    const b = this.state.get('body', actorId);
+    return b === undefined ? 'none' : `${b.x},${b.y}`;
+  }
+
+  get tickNo(): string {
+    return this.state.head().tick;
+  }
+}

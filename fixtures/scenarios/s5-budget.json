@@ -1,0 +1,373 @@
+{
+  "name": "s5-budget",
+  "seed": "0000000000000000000000000000000000000000000000000000000000000000",
+  "params": {
+    "schema": "g1-params-v1",
+    "width": "3",
+    "height": "2",
+    "resource": "grain",
+    "balances": {
+      "A": "10",
+      "B": "10",
+      "G": "0"
+    },
+    "lifespanEnd": "1000",
+    "principals": {
+      "pA": [
+        "A"
+      ],
+      "pB": [
+        "B"
+      ]
+    },
+    "limits": {
+      "maxStages": "8",
+      "maxOpsPerStage": "8",
+      "maxSpanTicks": "64",
+      "maxCommandBytes": "8192",
+      "rootBudget": "128",
+      "tickBudget": "12",
+      "maxLiveOrdersWorld": "256",
+      "maxLiveOrdersPerPrincipal": "16",
+      "maxAdmissionsPerTick": "16"
+    }
+  },
+  "steps": [
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "a1",
+        "actor": "A",
+        "expiresTick": "9",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "B",
+                "resource": "grain",
+                "qty": "1"
+              }
+            ]
+          },
+          {
+            "after": "1",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "G",
+                "resource": "grain",
+                "qty": "1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "command-v1",
+        "key": "b1",
+        "actor": "B",
+        "expiresTick": "9",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "A",
+                "resource": "grain",
+                "qty": "1"
+              }
+            ]
+          },
+          {
+            "after": "1",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "G",
+                "resource": "grain",
+                "qty": "1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "a2",
+        "actor": "A",
+        "expiresTick": "2",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "G",
+                "resource": "grain",
+                "qty": "1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "big",
+        "actor": "A",
+        "expiresTick": "9",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "B",
+                "resource": "grain",
+                "qty": "1"
+              },
+              {
+                "kind": "TRANSFER",
+                "to": "B",
+                "resource": "grain",
+                "qty": "1"
+              },
+              {
+                "kind": "TRANSFER",
+                "to": "B",
+                "resource": "grain",
+                "qty": "1"
+              },
+              {
+                "kind": "TRANSFER",
+                "to": "B",
+                "resource": "grain",
+                "qty": "1"
+              },
+              {
+                "kind": "TRANSFER",
+                "to": "B",
+                "resource": "grain",
+                "qty": "1"
+              },
+              {
+                "kind": "TRANSFER",
+                "to": "B",
+                "resource": "grain",
+                "qty": "1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "1"
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "command-v1",
+        "key": "b2",
+        "actor": "B",
+        "expiresTick": "9",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "G",
+                "resource": "grain",
+                "qty": "1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "2"
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "a3",
+        "actor": "A",
+        "expiresTick": "9",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "B",
+                "resource": "grain",
+                "qty": "1"
+              },
+              {
+                "kind": "TRANSFER",
+                "to": "B",
+                "resource": "grain",
+                "qty": "1"
+              },
+              {
+                "kind": "TRANSFER",
+                "to": "B",
+                "resource": "grain",
+                "qty": "1"
+              },
+              {
+                "kind": "TRANSFER",
+                "to": "B",
+                "resource": "grain",
+                "qty": "1"
+              },
+              {
+                "kind": "TRANSFER",
+                "to": "B",
+                "resource": "grain",
+                "qty": "1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "command-v1",
+        "key": "b3",
+        "actor": "B",
+        "expiresTick": "6",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "A",
+                "resource": "grain",
+                "qty": "1"
+              }
+            ]
+          },
+          {
+            "after": "1",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "A",
+                "resource": "grain",
+                "qty": "1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "4"
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "a4",
+        "actor": "A",
+        "expiresTick": "20",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "G",
+                "resource": "grain",
+                "qty": "1"
+              }
+            ]
+          },
+          {
+            "after": "1",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "G",
+                "resource": "grain",
+                "qty": "1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "command-v1",
+        "key": "b4",
+        "actor": "B",
+        "expiresTick": "20",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "G",
+                "resource": "grain",
+                "qty": "1"
+              },
+              {
+                "kind": "TRANSFER",
+                "to": "G",
+                "resource": "grain",
+                "qty": "1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "cancel-v1",
+        "key": "ca4",
+        "orderId": "o/7"
+      }
+    },
+    {
+      "op": "tick",
+      "count": "3"
+    }
+  ]
+}

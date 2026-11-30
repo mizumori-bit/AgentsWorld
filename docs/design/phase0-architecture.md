@@ -1,0 +1,200 @@
+---
+artifact: phase0_architecture
+status: 設計担当による実装方針（実装仕様 v0.1.1 の PROPOSED を具体化）
+date: 2026-11-30
+language: ja
+---
+
+# Phase 0 アーキテクチャと採用判断
+
+正本：`muse_world_design_checkpoint_v0.2.2.md`（概念設計）／`muse_world_implementation_spec_phase0_v0.1.1.md`（実装仕様、以下「仕様」）。
+バイト列・ハッシュ・状態遷移の規範は `docs/design/phase0-profile-v1.md`（以下「プロファイル」）。本書は構成・ポート・物理形式・作業分担を定める。
+
+## 1. 採用判断（2026-11-30 の調査に基づく）
+
+| 論点 | 決定 | 理由／選び直す条件 |
+|---|---|---|
+| Node | `engines: >=22.12`。配備目標は 24.x（24.15.0 以降）。開発機は現状 22.14.0 | 22.14 でも下記ドライバなら全要件を満たす。24.15+ では `node:sqlite` が RC、型ストリップが安定。Node 更新はユーザー判断 |
+| SQLite ドライバ | **better-sqlite3 13.x を第一実装**、`SqlDriver` アダプター越しに使用。`node:sqlite` は同じアダプターの第二実装として後で比較（AC-17） | 開発機の Node 22.14 同梱 SQLite は 3.47.2 で WAL-reset 修正（3.51.3）前、かつ `backup()` がない。better-sqlite3 13.2.0 は SQLite 3.54.1 同梱・プリビルド同梱と報告。起動時に `sqlite_version() >= 3.51.3` を検査し、満たさなければ起動拒否 |
+| 正規 JSON・厳格パーサ | 自作（`@mw/canon`）。`canonicalize` は開発時の差分オラクルに限る | 既存ライブラリは数値・`toJSON`・等値の重複キーを通す。領域を文字列／配列／オブジェクト／null／真偽に限定した自作が最も安全 |
+| 乱数 | 仕様 R1（SHA-256 による局所 draw）。逐次 PRNG は置かない | 地域追加が既存 draw を変えない（AC-01） |
+| パッケージ管理・実行 | npm workspaces、`tsx` で直接実行、各パッケージは `./src/index.ts` を export（ビルド工程なし） | 既存 MuseDungeon の慣行に合わせる。`erasableSyntaxOnly` を有効にし、将来 Node の型ストリップへ移行可能にする |
+| 言語設定 | TypeScript 6.0.x、`strict`・`noUncheckedIndexedAccess`・`verbatimModuleSyntax`・`erasableSyntaxOnly` | typescript-eslint が TS 7 未対応との報告のため 6.0 系 |
+| 試験 | vitest + fast-check（+ `@fast-check/vitest` は任意） | MuseDungeon と同じ。性質試験と最小反例の保存（AC-15） |
+| 決定論の柵 | ESLint flat config で `@mw/canon`・`@mw/core`・`@mw/verify`・`@mw/decision` の `src` から `Date`・`Math.random`・`performance`・タイマー・`node:fs`／`node:net`／`node:http`／`node:child_process`・浮動小数演算関数・`parseFloat`・JSON 数値化を禁止 | MuseDungeon の `eslint.config.js` の方式を踏襲（MIT、同一所有者）。peer 依存が合わなければ ESLint 9 に固定してよい |
+| 状態の持ち方 | 正本は「正規行ストア」（表・キー・行を C1 文字列で保存）。WDE は起動時に全行をメモリへ読み、純粋関数の遷移結果を 1 トランザクションで書く | ハッシュ対象と保存物を一致させ、Replay/Verify を単純にする。検索用の型付き表は将来の派生投影として追加（破棄・再構築可） |
+| 既存資産 | コードの直接移植はしない。IronRogic 系の「スキーマ＝データ＋厳格検証」、MuseDungeon の「純粋 decide・wake 三段階・rev」、MuseScenarist の「list/ack＋呼出側カーソル」は Phase 1/2/5 の設計に再利用 | IronRogic・MuseScenarist はライセンス未設定。浮動小数物理と手番 feed は固定 tick と相容れない |
+
+## 2. リポジトリ構成と依存方向
+
+```
+docs/design/            設計文書（本書・プロファイル）
+fixtures/g1/            G1 の seed・params
+fixtures/scenarios/     相互照合シナリオ入力
+fixtures/golden/        独立参照実装が出力した期待値（実装の出力で上書きしない）
+tools/refimpl/          Python の独立参照実装（golden の生成元。TS 実装を読まずに書く）
+packages/canon/         @mw/canon     厳格パース、C1、H、整数文字列、R1
+packages/core/          @mw/core      型、生成器 g1、規則 r1、ハッシュ木、純粋な状態遷移、記録
+packages/verify/        @mw/verify    Replay と Verify（HistorySource 越し。SQLite を知らない）
+packages/decision/      @mw/decision  DecisionRouter、ProviderDescriptor、試験用スタブ
+packages/store-sqlite/  @mw/store-sqlite  SqlDriver アダプター、物理スキーマ、writer ロック、Snapshot/Archive 入出力
+packages/engine/        @mw/engine    WDE サービス：受理・tick・時計・要求口・投影
+apps/mw/                mw CLI
+tests/acceptance/       AC-xx の通し試験（CLI 経由を含む）
+```
+
+依存は一方向：`canon ← core ← {verify, decision} ← engine ← apps/mw`、`core ← store-sqlite ← engine`。
+`canon`・`core`・`verify`・`decision` は純粋（I/O・壁時計・SQLite・ネットワークを参照しない）。保存ポートは `core`/`engine` 側で定義し `store-sqlite` が実装する。
+
+## 3. 核のインターフェース（`@mw/core`）
+
+状態遷移はすべて純粋関数。入力の `WorldState` を破壊せず、次状態と commit を返す。
+
+```ts
+type Env = { seed: string; params: G1Params; registry: RuleRegistry };
+
+genesis(env): { state: WorldState; commit: CommitBundle }
+accept(state, env, principalId: string, rawBody: Uint8Array | string): AcceptResult
+  // AcceptResult = { code: 'ACCEPTED'; state; commit; receipt }
+  //              | { code: 'DUPLICATE'; receipt }
+  //              | { code: 'INVALID_DECLARATION' | 'NOT_AVAILABLE' | 'KEY_REUSED' | 'BUSY'; ... }
+tick(state, env): { state: WorldState; commit: CommitBundle }
+switchRules(state, env, newRulesDigest): Result
+adoptDecision(state, env, adoption): Result
+
+type CommitBundle = { record: CommitRecord; hash: string; prevHash: string;
+                      deltas: DeltaRecord[]; stateChanges: RowChange[]; controlChanges: RowChange[] };
+applyCommit(state, bundle): WorldState   // Replay 用：before を照合して after を適用。規則を評価しない
+```
+
+`WorldState` は表ごとの行集合と、ハッシュ木の増分更新に必要なバケットを保持する。行の取得・走査は `WorldState` のメソッド経由に限り、
+将来「必要な行だけ読む StateView」に差し替えられる形にする。`RuleRegistry` は `rulesDigest → 規則実装` の対応で、未登録の digest は `UNSUPPORTED_VERSION`。
+
+## 4. 永続化（`@mw/store-sqlite`）
+
+### 4.1 物理スキーマ
+
+```sql
+meta(k TEXT PRIMARY KEY, v TEXT NOT NULL)                       -- world manifest(JSON)、schema 版
+head(id INTEGER PRIMARY KEY CHECK(id = 1), commit_no, tick, last_accept, last_delta, enqueue_seq,
+     rules, state_root, control_root, log_head)                -- 世界につき 1 行
+row(domain TEXT, tbl TEXT, k TEXT, v TEXT NOT NULL, PRIMARY KEY(domain, tbl, k)) WITHOUT ROWID
+                                                               -- k = C1(key)、v = C1(row)
+commit_log(commit_no INTEGER PRIMARY KEY, kind TEXT, tick_before, tick_after,
+           hash TEXT NOT NULL UNIQUE, prev_hash TEXT NOT NULL, record TEXT NOT NULL)
+delta(delta_seq INTEGER PRIMARY KEY, commit_no INTEGER NOT NULL REFERENCES commit_log(commit_no),
+      tick, digest TEXT NOT NULL, record TEXT NOT NULL)
+ops_tick(tick INTEGER PRIMARY KEY, wall_ms, duration_us, executed, deferred, queue_len)  -- 計測用。ハッシュ領域外
+```
+
+接続設定：`journal_mode=WAL`、`synchronous=FULL`（明示）、`foreign_keys=ON`、整数は BigInt で読む。
+1 commit = 1 トランザクション（`BEGIN IMMEDIATE` → 行の upsert/delete → delta → commit_log → head → `COMMIT`）。
+呼出元へ成功を返すのは `COMMIT` 成功後。失敗時はメモリ状態を差し替えない。
+AC-09 用に、各段階の直後でプロセスを強制終了できる障害注入点（環境変数または注入コールバック）を用意する。
+
+起動時：`sqlite_version()` 検査 → 全行を読み両 root を再計算 → head と不一致なら `CORRUPT_HISTORY` で停止（自動補正しない）。
+
+### 4.2 writer の唯一性と要求口
+
+- 書込プロセス（`run`、単発の `submit`/`step`/`init`）は、世界ディレクトリ内の副 DB `writer.lock` に `BEGIN EXCLUSIVE` を取りプロセス生存中保持する。
+  OS のファイルロックなのでプロセス異常終了で自動解放され、残骸ロックが生じない。取得失敗は 2 台目として起動拒否。
+- `run` はローカル要求口（Windows：名前付きパイプ、その他：世界ディレクトリ内の Unix ソケット。改行区切り JSON）を開く。
+  `run` 稼働中の `submit` はロック取得失敗を検知して要求口へ転送する。`step` は `run` 稼働中は `UNAVAILABLE`（終了値 3）。
+- 読取系（`observe`/`receipt`/`inspect`/`replay`/`verify`/`metrics`/`snapshot`/`archive`）は読取専用接続で 1 つの読取トランザクションから読む。
+- 別ホストへの移管・旧 writer の隔離手順（仕様 §10、AC-12 の一部）は運用手順であり Phase 0 のコードでは扱わない。
+
+### 4.3 World Manifest
+
+`meta` とアーカイブに保存。ハッシュ領域外。
+
+```json
+{"schema":"world-manifest-v1","worldId":"<UUID>","lineageId":"<UUID>","generation":"1",
+ "kind":"development","parent":null,
+ "season":{"basis":"utc","startsAt":null,"endsAt":null},
+ "seed":"…","params":{…},"gen":"<genDigest>","rules":"<rulesDigest>","canon":"c1","rng":"r1",
+ "engineAbi":"1","archiveFormat":"arch-v1.1","genesisHash":"<commit 0 の hash>"}
+```
+
+エンジンの全 API は要求に `worldId` を伴い、不一致は `NOT_AVAILABLE`。CLI は `--dir` の manifest から補い、`--world` 指定時は照合する。
+`season.endsAt` が設定され現在時刻がそれ以降なら、新規受理と tick を `WORLD_CLOSED` で拒否する（封印手続は後続 Phase）。壁時計だけが進んでも tick は増えない。
+
+### 4.4 Snapshot と Archive（arch-v1.1、ディレクトリ形式）
+
+```
+<C>/manifest.json                 最後に公開（仮名で完成 → 検算 → rename）
+<C>/rules/bundle.json             gen・rules・canon・rng の記述子と digest、エンジン版、package-lock のコピー
+<C>/history/commits.jsonl         1 行 1 commit：{"hash","prevHash","record","deltas":[deltaRecord…]}（C1、LF 終端、欠番なし）
+<C>/snapshots/<commitNo>.json     {"commitNo","head":{…},"state":{表:[[key,row]…]},"control":{表:[[key,row]…]}}
+```
+
+`manifest.json`：形式版、world manifest、Genesis hash、開始／終端 commitNo、tick、lastDelta、両 root、logHead、各ファイルのバイト長と SHA-256、規則依存リスト。
+既存の完成物への上書きは拒否。`restore` は空ディレクトリにのみ行い、ファイル名・長さ・digest・commit 連続性・world 帰属を検査してから DB を構築する。
+`snapshot` は単体の復元点ファイル、`archive` は Genesis からの全履歴＋末尾 Snapshot。可逆圧縮と増分世代は Phase 6。
+
+## 5. Replay と Verify（`@mw/verify`）
+
+`HistorySource`（manifest、commit 列、任意の Snapshot を返す読取インターフェース）を SQLite と Archive の双方が実装する。
+
+| 操作 | 手順 | 規則評価 |
+|---|---|---|
+| Replay | Genesis を再生成、または検査済み Snapshot を読み、commit を順に `applyCommit`。before 照合・両 root・commit 鎖を確認 | しない |
+| Verify | Genesis を manifest の seed/params/規則版から再生成し commit 0 と比較。以降、`accept` は記録された `input` から `core.accept` を再実行、`tick` は `core.tick` を再実行し、生成された commit の hash・Δ・control 差分を記録と比較 | する（独立再評価） |
+
+Verify は「整合した偽の after と hash」を、再実行結果との不一致として検出する（AC-10②）。最初の不一致 commit と局所キー（表・キー）を報告する。
+Replay・Verify とも DecisionProvider を呼ばない（採用値は `decision` commit から読む）。未登録の規則 digest は `UNSUPPORTED_VERSION` と対象版を返す。
+`atTick(T)` は T を初めて確定した tick commit の末尾、`atCommit(k)` は厳密な地点。
+
+## 6. Decision Router（`@mw/decision`）と採用記録
+
+Phase 0 で固定するのは依存の向きと WDE の独立性。モデル SDK・HTTP は入れない。
+
+- 型：`DecisionRequest`（schemaVersion、worldId、requestId、use、role、subject、observedTick、input、inputDigest、allowedResultType、deadlineTick）、
+  `ProviderDescriptor`（providerId、version、digest、uses、languages、resultTypes、roles、available、priority）、
+  `DecisionResult`（worldId、requestId、inputDigest、providerId、providerVersion、policyVersion、status、value、evidenceRefs）。
+  `inputDigest = H("decision-input-v1", input)`。status は `resolved / abstained / needs_revision / unsupported / unavailable`。
+- `route(request, registry, policy)`：use・role・結果型・稼働可否を満たす登録先を版付き優先順で**ただ一つ**選ぶ純粋関数。該当なしは `unsupported`。一斉送信はしない。
+- スタブ 3 種：規則スタブ（決定表）、交換スタブ（別 providerId で同じ契約）、不通スタブ（常に `unavailable`）。
+- 採用封筒 `decision-adoption-v1`：`{"schema","key","request","result"}`。WDE の専用ポート `adoptDecision` だけが受け取る（Muse 向け `submit` からは到達不可）。
+  採用前検査：world・requestId・inputDigest の相関、`inputDigest` の再計算、結果型、`status == "resolved"`、`tick + 1 ≤ deadlineTick`、同じ requestId の未採用。
+  不合格（別世界・期限後・重複・型不一致）は記録せず拒否。合格なら `decision` 表（主キー requestId）に
+  `{"requestId","use","role","inputDigest","providerId","providerVersion","policyVersion","value","evidenceRefs","adoptedAtTick"}` を追加し `kind:"decision"` の commit を確定。
+- 採用は世界の作用を成立させない。作用は別途 `command-v1` として受理され、現状態で再検証される（「渡してよい」と判断されても残高不足なら拒否、Δ 0）。
+
+## 7. CLI（`apps/mw`）
+
+仕様 §7 の表のとおり。各コマンドは UTF-8 JSON を 1 件出力し、終了値は 0／2／3／4。失敗時も `code` と `retryable` を返す。
+`init --fixture G1 --dir D [--world-id U --lineage-id L --params FILE --seed HEX]`、`step`、`submit`、`receipt`、`observe`、`inspect`（開発者専用）、
+`snapshot`、`archive`、`restore`、`replay`、`verify`、`metrics`、`run`。引数解析は `node:util.parseArgs`。
+
+`observe --as p`：自分が操作権限を持つ actor の位置・残高、自分の命令の receipt、現 tick だけを返す。権限外・対象不在は同形の `NOT_AVAILABLE`。
+他者の残高・内部 ID・規則 digest・局所ハッシュ・件数差を返さない（AC-14）。
+
+## 8. 受入条件の割当と作業分担
+
+| 波 | 担当 | 範囲 | 受入条件 |
+|---|---|---|---|
+| 1 | 実装 A | リポジトリ足場、`@mw/canon`、`@mw/core`、シナリオ実行器 | AC-01/02/04/06/07/11/13/15（純粋層）、§7 基準履歴 |
+| 1 | 参照 B | `tools/refimpl`（Python、プロファイルのみから実装）、`fixtures/scenarios`、`fixtures/golden` | 仕様 §8 実装順 (1)「別実装でも照合」 |
+| 2 | 実装 C | `@mw/store-sqlite`、`@mw/engine`（受理・tick・時計・ロック・要求口・障害注入） | AC-03/05/09、AC-04 の並行読者 |
+| 2 | 実装 D | `@mw/verify`、`@mw/decision`、`core` の `switchRules`/`adoptDecision` | AC-10/11（規則版）/18/19 |
+| 3 | 実装 E | `apps/mw`、Snapshot/Archive/Restore、投影、通し試験、計測スクリプト | AC-08/12/14/20/21、§7 を CLI で通す |
+| 4 | 査読 F | 全試験の再実行、AC 対応表の照合、欠陥探索 | 全 AC の判定記録 |
+
+**Phase 0 では実測しない／範囲外とするもの（判定は「未実施」と記録する）：**
+
+- AC-16 の 24 時間稼働・AC-12 の別媒体／別ホスト演習・RPO/RTO：計測スクリプトと短時間試験までを用意する。
+- AC-17 の ARM64 実機照合・`node:sqlite` との比較：アダプター境界までを用意する。
+- AC-21 の旧 `arch-v1` 読取：v0.1.0 は未実装で旧形式の保存物が存在しないため、互換リーダーは作らない。world 差替え検出・同一世界の複数保存世代の再取込は実施する。
+- AC-22〜28：該当 Phase で実施。
+
+## 9. 後続 Phase への調査メモ
+
+| Phase | 採用方針 | 根拠 |
+|---|---|---|
+| 1 | NPC の選択は自作の小さな Utility スコアラ。決定表は自作の版付き表から始め、ZEN Engine は ARM64 での再現性確認後に評価 | JS/TS に成熟した Utility AI ライブラリなし。zen は Rust ネイティブで `evaluate()` が非同期のため同期 tick と相性確認が必要 |
+| 1〜2 | 空間は rot-js の FOV・A* のみ包んで使う（地形生成は使わない）。地形は simplex-noise に R1 由来の PRNG を注入 | rot-js の RNG はモジュール単一インスタンスで呼出毎の注入不可。FOV・A* は RNG 非依存 |
+| 2 | MCP は SDK v2（`@modelcontextprotocol/server`、仕様 2026-07-28）。セッションレスで「サーバー発行ハンドルを通常の引数で渡す」方式＝主体別の不透明カーソル。認証は Bearer。人間が発行する登録コード＋接続別レート制限 | 2026-07 仕様でセッション・再開ストリームが廃止され、ポーリング＋カーソルが標準形。SpaceMolt の登録コード方式が安価な多重登録対策 |
+| 2 | 参加 Muse 向け Agent Skill `muse-world-participant`（`SKILL.md`＋`references/orders.md`＋世界用記憶テンプレート）を配布物に含める | SpaceMolt の skill.md 構成を参考に、仕様準拠の frontmatter で作る。世界用 Memory.md の分離・啓示の扱いを手順として渡せる |
+| 2 | orders スキーマは「データとしてのスキーマ＋厳格検証＋LLM 向け schema_view」。wake は notify / wake / escalate の三段階と重複抑止キー | IronRogic の orders.py、MuseDungeon の pilot の設計再利用 |
+| 3 | 意味判断器（ja-nli-v1、Laya 系、jev）はすべて ML 推論。エンジンの確定経路に入れず、§6 のポート越しの任意候補として MWDB で評価 | いずれも公開を確認。Gemini Decisions API は有償ホストのため初期無効のまま |
+| 5 | 語り側は MuseScenarist の `list_events`/`ack_events`（呼出側がカーソル保持）を読取アダプターの型として再利用 | 固定 tick 世界で語り手が非同期に追随する形に合う |

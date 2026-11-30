@@ -1,0 +1,14 @@
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.vitest/
+.eslintcache
+*.log
+# world data directories created by local runs
+/worlds/
+/tmp/
+# Python (tools/refimpl)
+__pycache__/
+*.pyc
+.venv/

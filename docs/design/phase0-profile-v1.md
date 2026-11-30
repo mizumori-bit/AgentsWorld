@@ -1,0 +1,345 @@
+---
+artifact: phase0_profile_v1
+status: NORMATIVE (実装プロファイル v1 / 概念設計上は PROPOSED)
+source: muse_world_implementation_spec_phase0_v0.1.1.md §3〜§7
+language: ja
+---
+
+# Phase 0 実装プロファイル v1 — 規範定義
+
+実装仕様 v0.1.1 が「PROPOSED の実装プロファイル v1」として残した型・行・順序・ハッシュ対象を、
+**二つの独立実装が同じバイト列・同じダイジェストに到達できる粒度**で確定する。
+本書と実装仕様が食い違う場合は実装仕様が優先し、本書を直す。本書と実装コードが食い違う場合は本書が優先する。
+
+検証済みの基準値：§6 の `payloadDigest(k1) = 5d251be1ff2c11f2c2865d2a230fb10334f82f6e6e48275cd108dc3187f496a9`
+（`H("request-v1", command)` の読み方で再現確認済み）。
+
+## 1. 値と正規化 C1
+
+### 1.1 値の領域
+
+C1 値は `null | true | false | 文字列 | 配列 | オブジェクト` のみ。**JSON 数値は領域外**で、ハッシュ対象・永続化対象の論理レコードに現れない。
+数量・tick・seq・座標・カウンタはすべて十進整数文字列で表す。
+
+| 型 | 規則 |
+|---|---|
+| `IntString` | `^(0|[1-9][0-9]*)$`、値域 0 〜 2^63−1 |
+| `SignedIntString` | `^(0|-?[1-9][0-9]*)$`、値域 −2^63 〜 2^63−1（`-0` は不正） |
+| `Id` | `^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$`（大文字小文字を区別する ASCII） |
+| `Hex64` | `^[0-9a-f]{64}$` |
+| 文字列一般 | 整形式 Unicode（孤立サロゲートなし）かつ NFC |
+| オブジェクトのキー | 印字可能 ASCII（0x20〜0x7E）、1 文字以上、オブジェクト内で一意 |
+
+内部演算は任意精度整数で行い、格納前に値域を確認する。
+
+### 1.2 外部入力の厳格パース
+
+外部から受け取るバイト列（コマンド本文、Parameters、アーカイブ内 JSON）は次をすべて満たさなければ拒否する。
+
+- BOM なしの妥当な UTF-8
+- RFC 8259 の JSON テキストで、**数値トークンを含まない**
+- 重複キーなし（同一オブジェクト内でエスケープ解除後に同じキーが二度現れたら拒否）
+- 全文字列・全キーが §1.1 を満たす（`\uD800` 等のエスケープで作った孤立サロゲート、非 NFC を拒否）
+- 入れ子の深さ 16 以下
+
+受け入れ側は入力を「直して」受理しない。正規化するのはハッシュ計算のための直列化だけである。
+
+### 1.3 正規バイト列
+
+`C1(v)` は RFC 8785 (JCS) を §1.1 の領域に限定したもの：
+
+- 空白なし。オブジェクトのキーはコード単位の昇順（キーは ASCII なのでバイト昇順と同じ）。配列は与えられた順。
+- 文字列は ECMAScript `JSON.stringify` と同じ直列化：`"` と `\` をエスケープ、U+0008/0009/000A/000C/000D は `\b \t \n \f \r`、
+  その他の U+0000〜U+001F は `\u00xx`（16 進小文字）、それ以外はそのままの UTF-8。U+007F、U+2028、U+2029 はエスケープしない。
+- 結果を UTF-8 でバイト列にする。
+
+`H(domain, item1, …, itemN) = lowercase_hex(SHA-256(C1([domain, item1, …, itemN])))`。
+
+集合・行集合の整列は、各要素の主キー `k` について `C1(k)` のバイト列の辞書順（符号なしバイト比較）。重複キーは不正。
+
+## 2. 局所乱数 R1
+
+```
+drawHex(seedHex, ruleDigest, stream, entity, tick, drawIndex)
+  = H("draw-v1", seedHex, ruleDigest, stream, entity, tick, drawIndex)
+draw64 = drawHex の先頭 16 hex 文字を符号なし big-endian 64 bit 整数として読む
+bit    = draw64 の最下位ビット
+```
+
+`tick` と `drawIndex` は `IntString`。順序依存のグローバル PRNG は置かない。
+
+## 3. 規則束とダイジェスト
+
+| 名前 | 定義 |
+|---|---|
+| `genDigest` | `H("gen-v1", {"id":"g1","version":"1"})` |
+| `rulesDigest` | `H("rules-v1", {"id":"r1","version":"1"})` |
+| `paramsDigest` | `H("params-v1", params)` |
+| `payloadDigest` | `H("request-v1", payload)` |
+| `rowHash` | `H("row", table, key, row)` |
+| `deltaDigest` | `H("delta-v1", deltaRecord)` |
+| `commitHash` | `H("commit-v1", prevHash, commitRecord)`、Genesis の `prevHash` は `"0"`×64 |
+
+`canon` 版は `"c1"`、`rng` 版は `"r1"`。
+
+## 4. Parameters と Genesis（生成器 g1）
+
+### 4.1 Parameters `g1-params-v1`
+
+既定値の暗黙展開はしない。全フィールド必須。基準 fixture **G1** は次の値と `seed = "0"×64`。
+
+```json
+{"schema":"g1-params-v1","width":"3","height":"2","resource":"grain",
+ "balances":{"A":"10","B":"0","G":"0"},
+ "lifespanEnd":"1000",
+ "principals":{"pA":["A"],"pB":["B"]},
+ "limits":{"maxStages":"8","maxOpsPerStage":"8","maxSpanTicks":"64","maxCommandBytes":"8192",
+           "rootBudget":"128","tickBudget":"128",
+           "maxLiveOrdersWorld":"256","maxLiveOrdersPerPrincipal":"16","maxAdmissionsPerTick":"16"}}
+```
+
+制約：`width ≥ 2`、`height ≥ 1`、`balances` のキーはちょうど `A`,`B`,`G`、`principals` の値は `A`,`B`,`G` の部分集合（空でない配列、重複なし）。
+試験用の派生世界は Parameters を変えて作る（例：`tickBudget` を 12 に、`pG` を追加）。G1 自体は回帰 fixture として不変。
+
+### 4.2 Genesis の行
+
+**state 領域**
+
+| 表 | 主キー | 行 |
+|---|---|---|
+| `cell` | `"x,y"`（例 `"2,1"`） | `{"x","y","passable":bool}`。`y=0` の行はすべて通行可。`y≥1` は `bit(seed, genDigest, "terrain", "x,y", "0", "0") == 0` なら通行可 |
+| `actor` | `actorId` | `{"actorId","kind","status":"active","capabilities":[…]}`。A・B は `kind:"person"`, `capabilities:["move","transfer"]`。G は `kind:"org"`, `capabilities:["transfer"]`。capabilities は文字列のバイト昇順 |
+| `body` | `actorId` | A：`{"actorId":"A","x":"0","y":"0","born":"0","end":lifespanEnd}`、B：`x="1",y="0"`。G は行なし |
+| `balance` | `[actorId, resource]` | `{"actorId","resource","qty"}`。A・B・G の 3 行（ゼロ残高行も保持） |
+
+**control 領域**
+
+| 表 | 主キー | 行 |
+|---|---|---|
+| `authority` | `[principalId, actorId]` | `{"principalId","actorId","ops":["cancel","command"],"fromTick":"0","untilTick":null,"revision":"0"}`。`principals` の各組に 1 行 |
+| `clock` | `"clock"` | `{"id":"clock","tick":"0"}` |
+| `counters` | `"counters"` | `{"id":"counters","acceptSeq":"0","enqueueSeq":"0","deltaSeq":"0"}` |
+| `decision` | — | Genesis では空（Phase 0 後段で使用） |
+| `inbox` | `[principalId, key]` | Genesis では空 |
+| `job` | `jobId` | Genesis では空 |
+| `order` | `orderId` | Genesis では空 |
+| `rules` | `"rules"` | `{"id":"rules","gen":genDigest,"rules":rulesDigest,"params":paramsDigest,"canon":"c1","rng":"r1","effectiveTick":"0"}` |
+
+領域ごとの表集合は固定（state：`actor, balance, body, cell`／control：`authority, clock, counters, decision, inbox, job, order, rules`）。空の表もハッシュ木に含める。
+`worldId`・`lineageId`・`generation`・壁時計・DB 物理情報・commit 自身の digest は**どちらの領域にも含めない**。
+
+### 4.3 Genesis commit
+
+`commitNo "0"` の commitRecord（§8）は `kind:"genesis"`、`tickBefore`=`tickAfter`=`"0"`、`cutoff:"0"`、
+`input:{"seed":seed,"params":params,"gen":genDigest,"rules":rulesDigest}`、`executed:[]`、`deltas:[]`、`control:[]`。
+Genesis の行は生成規則から再現するため `control` 差分に列挙しない。
+
+## 5. ハッシュ木
+
+```
+rowHash(table,key,row)   = H("row", table, key, row)
+bucketIndex(table,key)   = H("bucket", table, key) の先頭 1 byte（hex 2 文字 "00"〜"ff"）
+bucketHash(table,b)      = H("bucket-v1", table, b, [[key,rowHash] …])   // C1(key) バイト順、空なら []
+tableHash(table)         = H("table-v1", table, [bucketHash("00") … bucketHash("ff")])
+root(domain)             = H("root-v1", domain, [[tableName, tableHash] …]) // tableName のバイト昇順
+```
+
+`domain` は `"state"` または `"control"`。`stateRoot = root("state")`、`controlRoot = root("control")`。
+
+## 6. 入力封筒
+
+principal は信頼済みの入口が付与する。本文からは受け取らない。
+
+### 6.1 `command-v1`
+
+```
+{"schema":"command-v1","key":Id,"actor":Id,"expiresTick":IntString,
+ "plan":[{"after":IntString,"ops":[Op,…]}, …]}
+Op = {"kind":"MOVE","toX":SignedIntString,"toY":SignedIntString}
+   | {"kind":"TRANSFER","to":Id,"resource":Id,"qty":IntString}
+```
+
+SCHEDULE は「次の stage が存在すること」で表す暗黙作用。未知フィールド・未知 `kind`・未知 `schema` は拒否。
+
+### 6.2 `cancel-v1`
+
+`{"schema":"cancel-v1","key":Id,"orderId":Id}`
+
+### 6.3 費用
+
+stage `i`（0 始まり、全 `n` stage）の費用：
+
+```
+cost(i) = 1 + |ops_i| + (i < n-1 ? 1 : 0) + (i == 0 ? Σ|ops_j| + n : 0)
+rootCost = Σ cost(i)
+cancel の費用 = 1
+```
+
+例：§7 の k1 は `cost(0)=7`、`cost(1)=2`、`rootCost=9`。
+
+### 6.4 受理手続（この順で判定。先に該当した結果を返す）
+
+現在の確定 tick を `t`、`E = t + 1` とする。
+
+1. **構造検査** → `INVALID_DECLARATION`：厳格パース、スキーマ完全一致、`C1(payload)` のバイト長 ≤ `maxCommandBytes`。
+   command の場合：`1 ≤ n ≤ maxStages`、各 `1 ≤ |ops| ≤ maxOpsPerStage`、`plan[0].after == "0"`、`i ≥ 1` で `after ≥ 1`、
+   `Σafter ≤ maxSpanTicks`、`qty ≥ 1`、`rootCost ≤ rootBudget`、`cost(0) ≤ tickBudget`。
+2. **冪等照会**：`inbox[[principal,key]]` が存在し `payloadDigest` が同じ → `DUPLICATE`（現在の receipt を返す、状態変更なし）。
+   存在して異なる → `KEY_REUSED`。
+3. **機械権限** → `NOT_AVAILABLE`：command は `authority[[principal, actor]]` が存在し、`ops` に `"command"` を含み、
+   `fromTick ≤ E` かつ（`untilTick` が null または `E < untilTick`）。
+   cancel は `order[orderId]` が存在し、その `actorId` に対して同条件で `"cancel"` を持つこと。対象不在・越権は区別せず同じ結果。
+4. **入場上限** → `BUSY`（`retryAfterTick = E`）：status が `pending`/`waiting` の order が世界で `maxLiveOrdersWorld` 以上（command のみ）、
+   同 principal で `maxLiveOrdersPerPrincipal` 以上（command のみ）、`eligibleTick == E` の inbox 行が `maxAdmissionsPerTick` 以上。
+5. **到達可能性**（command のみ）→ `INVALID_DECLARATION`：`E + Σafter < expiresTick` でなければ拒否。
+6. **受理** → `ACCEPTED`：`acceptSeq = ++counters.acceptSeq`、`enqueueSeq = ++counters.enqueueSeq`。以下を作り、`kind:"accept"` の commit を 1 件確定する（tick は進まない）。
+
+1〜5 で拒否した入力は seq を発行せず、いかなる行も変えず、commit も作らない。
+
+受理で作る行：
+
+| 表 | 行 |
+|---|---|
+| `inbox` | `{"principalId","key","kind":"command"|"cancel","payloadDigest","acceptSeq","eligibleTick":E,"body":payload}`（以後不変） |
+| `order`（command のみ） | キー `"o/"+acceptSeq`。`{"orderId","issuer":[principalId,key],"actorId","pc":"0","stageCount":n,"status":"pending","reason":null,"expiresTick","budgetUsed":"0","resultTick":null,"deltaSeqs":[]}` |
+| `job` | command：キー `"j/"+acceptSeq+"/0"`、`{"jobId","kind":"stage","orderId","stage":"0","issuer":[principalId,key],"dueTick":E,"enqueueSeq","status":"pending","outcome":null}`。cancel：キー `"c/"+acceptSeq`、`kind:"cancel"`、`orderId` は対象、`stage:null`、他は同形 |
+
+## 7. tick 手続
+
+`T = clock.tick + 1`、`cutoff = counters.acceptSeq`、`remaining = tickBudget`。
+`status == "pending"` かつ `dueTick ≤ T` の job を `(dueTick, enqueueSeq)` の昇順（整数比較）に並べ、先頭から処理する。
+
+各 job `J`（費用 `c`）：
+
+0. `remaining < c` なら**ここで打ち切る**。`J` と以降の job は一切変更しない（延期）。そうでなければ `remaining -= c`。
+
+**stage job**（対象 order を `O`、stage 番号 `s = O.pc`）：`O.budgetUsed += c` の上で次を順に判定する。
+
+1. `T ≥ O.expiresTick` → 結果 `expired`、理由 `EXPIRED`。
+2. `authority[[issuer.principalId, O.actorId]]` が `"command"` を持ち `fromTick ≤ T` かつ（`untilTick` null または `T < untilTick`）でなければ → `failed` / `NOT_AVAILABLE`。
+3. actor が存在し `status == "active"`。`kind == "person"` なら body が存在し `T < body.end`。満たさなければ → `failed` / `NOT_AVAILABLE`。
+4. `s == 0` のとき：現状態の作業コピー上で**全 stage の全 op を宣言順に仮実行**する。最初に失敗した op の理由で → `failed`（Δ なし）。
+5. 現状態の作業コピー上で stage `s` の op を宣言順に実行する。失敗した op の理由で → `failed`。
+6. 全成功 → 結果 `ok`。`deltaSeq = ++counters.deltaSeq` の Δ を 1 件作り、作業コピーを確定候補へ反映。`O.pc += 1`、`O.deltaSeqs` に追記。
+   次 stage があれば job `"j/"+acceptSeq+"/"+O.pc` を `dueTick = T + after`、`enqueueSeq = ++counters.enqueueSeq`、`status:"pending"` で作り `O.status = "waiting"`。
+   なければ `O.status = "completed"`、`O.resultTick = T`。
+
+`ok` 以外では state 行・`deltaSeq` を変えない。`O.status` を `failed`/`expired`、`O.reason` を理由、`O.resultTick = T` とする。
+いずれの結果でも `J.status = "done"`、`J.outcome` = 結果。
+
+**op の成立条件**（作業コピー上で判定）
+
+| op | 失敗理由 |
+|---|---|
+| `MOVE` | actor が `"move"` を持たない／body がない／目的地が現在位置からマンハッタン距離 1 でない／`cell["x,y"]` が存在しない／通行不可 → すべて `NOT_AVAILABLE`。成立時は body の `x`,`y` を更新（同一マスの共在可） |
+| `TRANSFER` | actor が `"transfer"` を持たない／`to` が actor 表にない／`to == actor` → `NOT_AVAILABLE`。`balance[[actor,resource]]` がない、または `qty` 未満 → `INSUFFICIENT`。受取側の加算が値域超過 → `NOT_AVAILABLE`。成立時は送付元 −qty、受取側 +qty（受取側の行がなければ作る） |
+
+**cancel job**（対象 order を `O`）：
+
+1. `authority[[issuer.principalId, O.actorId]]` が `"cancel"` を持ち T で有効でなければ → 結果 `not_available`。
+2. `O.status` が `pending`/`waiting` → `O.status = "cancelled"`、`O.reason = "CANCELLED"`、`O.resultTick = T`。
+   `O` の `pending` の stage job を `status:"cancelled"`（`outcome` は null のまま）にする。結果 `cancelled`。
+3. それ以外 → 結果 `already_terminal`。
+
+いずれも `J.status = "done"`、`J.outcome` = 結果。
+
+全 job の処理（または打切り）後、`clock.tick = T` とし、`kind:"tick"` の commit を 1 件確定する。処理対象が 0 件でも commit は作る（Δ は作らない）。
+
+## 8. 記録
+
+### 8.1 deltaRecord
+
+```
+{"deltaSeq","tick","execIndex","class":"V",
+ "cause":{"jobId","orderId","stage"},
+ "rules":rulesDigest,
+ "ops":[stage の op …],
+ "changes":[{"table","key","before":row|null,"after":row|null} …],
+ "rng":[]}
+```
+
+`execIndex` はその tick の `executed` 配列内の位置（`IntString`）。`changes` は state 領域のみ、`(table のバイト昇順, C1(key) のバイト順)` で整列、
+同じ行は 1 要素（最初の before と最終 after）、before と after が等しい行は載せない。`class` は ΔS/ΔV/ΔR を `"S"|"V"|"R"` で表す（Phase 0 は常に `"V"`）。
+
+### 8.2 commitRecord
+
+```
+{"commitNo","kind":"genesis"|"accept"|"tick"|"rules"|"decision",
+ "tickBefore","tickAfter","cutoff",
+ "input": null | object,
+ "executed":[{"jobId","outcome","reason":null|string,"deltaSeq":null|IntString} …],
+ "deltas":[deltaDigest …],
+ "control":[{"table","key","before":row|null,"after":row|null} …],
+ "stateRoot","controlRoot","rules":rulesDigest}
+```
+
+- `accept`：`input = {"principalId","payload"}`、`tickBefore` = `tickAfter` = 現 tick、`cutoff` = 受理後の `acceptSeq`、`executed:[]`、`deltas:[]`。
+- `tick`：`input = null`、`cutoff` = tick 開始時の `acceptSeq`。`executed` は処理した job の順。延期した job は載せない。
+  `executed` の各要素は、`ok` なら `reason:null` と `deltaSeq`、`failed` なら理由コードと `deltaSeq:null`、`expired` なら `reason:"EXPIRED"`、
+  cancel job（`cancelled`/`already_terminal`/`not_available`）は `reason:null`・`deltaSeq:null`。
+- `rules`：規則束の切替。`input = {"rules":新rulesDigest}`。status が `pending`/`waiting` の order が 0 件の静止点でのみ成立し、
+  `rules` 行の `rules` を新値、`effectiveTick` を `tick+1` にする。tick は進まない。
+- `decision`：採用した外部判断の記録。`input = {"principalId":"sys/router","payload":採用封筒}`。`decision` 表に 1 行追加するだけで、state 行・Δ・tick・`acceptSeq` を変えない（詳細は phase0-architecture.md §6）。
+- `control` は control 領域の変更行。整列・重複の規則は `changes` と同じ。
+- `stateRoot`／`controlRoot` は commit 適用後の値。`rules` は適用時点の `rulesDigest`。
+- `commitNo` は 0 から 1 ずつ増える。受理だけでも進む。
+
+Head（ハッシュ領域外）：`worldId, commitNo, tick, lastAccept, lastDelta, enqueueSeq, rules, stateRoot, controlRoot, logHead`。`logHead` は最新の `commitHash`。
+
+### 8.3 receipt（投影）
+
+`inbox` 行と `order`（cancel は `job`）行から導出する。公開する状態コード：
+`accepted(pending) / waiting / completed / failed / expired / cancelled / deferred`。
+`deferred` は「`pending` の job が `dueTick ≤ 現tick` で残っている」ことの導出表示であり、行には保存しない。
+
+## 9. 公開コード
+
+| コード | 意味 | CLI 終了値 |
+|---|---|---|
+| `INVALID_DECLARATION` | 受理前の構造・上限違反 | 2 |
+| `NOT_AVAILABLE` | 越権・対象不在・非公開前提の不成立（区別しない） | 2 |
+| `KEY_REUSED` | 同じキーで異なる本文 | 2 |
+| `BUSY` | 受理前の一時的容量不足（`retryAfterTick` 付き） | 3 |
+| `UNAVAILABLE` | I/O・ロック等で確定を確認できない | 3 |
+| `CORRUPT_HISTORY` / `UNSUPPORTED_VERSION` | 履歴・規則・互換性の検証失敗 | 4 |
+| `INSUFFICIENT` / `EXPIRED` / `CANCELLED` | 受理後の終端理由（receipt の中身。照会自体は終了値 0） | 0 |
+
+## 10. 相互照合シナリオ
+
+二つの独立実装が同じ入力から同じ出力を得ることを確認するための形式。
+
+**入力** `fixtures/scenarios/<name>.json`：
+
+```json
+{"name":"s2-baseline","seed":"00…00","params":{…},
+ "steps":[{"op":"accept","as":"pA","payload":{…}}, {"op":"tick","count":"1"}, …]}
+```
+
+**出力** `fixtures/golden/<name>.json`：
+
+```json
+{"name":"s2-baseline",
+ "genesis":{"genDigest","rulesDigest","paramsDigest","stateRoot","controlRoot","logHead"},
+ "steps":[{"code","commitNo","tick","stateRoot","controlRoot","logHead"} …],
+ "final":{"balances":{"A":"…","B":"…","G":"…"},
+          "bodies":{"A":["x","y"],"B":["x","y"]},
+          "orders":{"o/1":{"status","pc","reason"}}}}
+```
+
+`steps` は入力の step と 1 対 1（`tick` の `count:"N"` は N 要素に展開）。`code` は `ACCEPTED / DUPLICATE / KEY_REUSED / BUSY / INVALID_DECLARATION / NOT_AVAILABLE / TICKED`。
+各要素の `commitNo` 以降は、その step 処理後の Head の値（拒否・重複では直前と同じ値）。
+
+基準シナリオ：
+
+| 名前 | 内容 | 期待（実装仕様の該当箇所） |
+|---|---|---|
+| `s1-genesis` | G1 を生成するだけ | §3、AC-01 |
+| `s2-baseline` | §7 の k1・k2 を受理し 6 tick | tick1 後 7/3/0、tick5 後 5/3/2、k2 は `INSUFFICIENT` |
+| `s3-reversed` | k2・k1 の順に受理し 6 tick | AC-04：8 が移り、続く 3 は不足 |
+| `s4-overdraw` | 同一 stage に A→B 6・A→G 6／2 stage に分けた版 | AC-06：初回の移転前に全体拒否、Δ 0 |
+| `s5-budget` | `tickBudget:"12"`、B にも原資、pA・pB が各 2 stage 命令 | AC-07：先頭 7 が成立、次の 7 は延期、翌 tick に先行再開 |
+| `s6-cancel` | 実行前取消／実行後取消／取消の再送／`dueTick == expiresTick` に相当する期限切れ | AC-13 |
+| `s7-move` | 隣接移動、2 マス移動、境界外、通行不可、`T == body.end` | AC-02 |
+| `s8-idempotency` | 同一本文の再送、同一キー別本文、数値トークン・重複キー・非 NFC の本文 | AC-05、AC-11 |
+
+本文が JSON として不正な入力を扱う step は `{"op":"acceptRaw","as":"pA","utf8":"…"}`（生テキスト）で表す。
