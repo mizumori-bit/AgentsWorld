@@ -308,7 +308,7 @@ cancel は job が `pending` の間 `accepted`（または `deferred`）、処�
 | `INVALID_DECLARATION` | 受理前の構造・上限違反 | 2 |
 | `NOT_AVAILABLE` | 越権・対象不在・非公開前提の不成立（区別しない） | 2 |
 | `KEY_REUSED` | 同じキーで異なる本文 | 2 |
-| `BUSY` | 受理前の一時的容量不足（`retryAfterTick` 付き） | 3 |
+| `BUSY` | 受理前の一時的容量不足（`retryAfterTick` 付き）。writer ロックの競合、稼働中の世界の受付キュー満杯もこのコード（`retryAfterTick` なし） | 3 |
 | `UNAVAILABLE` | I/O・ロック等で確定を確認できない | 3 |
 | `CORRUPT_HISTORY` / `UNSUPPORTED_VERSION` | 履歴・規則・互換性の検証失敗 | 4 |
 | `INSUFFICIENT` / `EXPIRED` / `CANCELLED` | 受理後の終端理由（receipt の中身。照会自体は終了値 0） | 0 |
@@ -406,6 +406,8 @@ Status     = "resolved" | "abstained" | "needs_revision" | "unsupported" | "unav
 
 `value` の型は `result.resultType` に対して判定する：`boolean` は true/false、`choice` は `Id`、`score` は `IntString`、`nli` は `"entailment"|"neutral"|"contradiction"`。
 `status == "resolved"` で null、または `status != "resolved"` で null 以外は `INVALID_DECLARATION`。`evidenceRefs` は空でもよく、重複も許す。
+**プロファイル v1 では、採用封筒に含まれる全文字列（`request.input` の中の文字列とキーを含む）を印字可能 ASCII（0x20〜0x7E）に限る。** 違反は `INVALID_DECLARATION`。
+NFC の判定は実行系の Unicode 版に依存するため、非 ASCII 文字列を確定史に入れると、別の版の実行系で同じ履歴が不正と判定され得る。日本語文を判断入力に使う後続 Phase で Unicode 版を固定してから緩める。
 引数 `worldId` は、この世界の World Manifest の `worldId`（入口が付与する。本文からは受け取らない）。
 
 現 tick を `t` として、この順で判定する。
