@@ -96,8 +96,8 @@ describe('AC-09: the writer process is killed inside a commit', () => {
         // --- and re-sending everything once more changes nothing
         const engine = WorldEngine.open(dir, { fault: null });
         onCleanup(() => engine.close());
-        expect(engine.accept(req('pA', K1_TEXT))).toMatchObject({ code: 'DUPLICATE', receipt: { acceptSeq: '1', deltaSeqs: ['1', '2'] } });
-        expect(engine.accept(req('pA', K2_TEXT))).toMatchObject({ code: 'DUPLICATE', receipt: { acceptSeq: '2', deltaSeqs: [] } });
+        expect(engine.accept(req('pA', K1_TEXT))).toMatchObject({ code: 'DUPLICATE', receipt: { acceptSeq: '1', deltaCount: '2' } });
+        expect(engine.accept(req('pA', K2_TEXT))).toMatchObject({ code: 'DUPLICATE', receipt: { acceptSeq: '2', deltaCount: '0' } });
         expect(engine.head()).toEqual(control.heads[8]);
       });
     }
@@ -158,7 +158,7 @@ describe('writer exclusivity and the request port across processes', () => {
     expect(rival.stderr()).toContain('WRITER_LOCKED');
 
     // `step` while running
-    expect(await stepWorld(dir, 1, { fault: null })).toEqual({ ...UNAVAILABLE, ticks: '0' });
+    expect(await stepWorld(dir, 1, { fault: null })).toMatchObject({ ...UNAVAILABLE, ticks: '0' });
 
     // `submit` while running: the lock is taken, so the command goes through the port — two callers at once, same key
     const [a, b] = await Promise.all([
@@ -178,10 +178,10 @@ describe('writer exclusivity and the request port across processes', () => {
       if (r.code !== 'OK' || r.receipt.status !== 'completed') throw new Error(`not yet: ${JSON.stringify(r)}`);
       return r.receipt;
     }, 20_000);
-    expect(done).toMatchObject({ pc: '2', deltaSeqs: ['1', '2'] });
+    expect(done).toMatchObject({ pc: '2', deltaCount: '2' });
     expect(Number(done.resultTick)).toBe(acceptedAtTick + 5);
     expect(view.receipt({ worldId: WORLD, principalId: 'pA', key: 'k2' })).toMatchObject({
-      receipt: { status: 'failed', reason: 'INSUFFICIENT', deltaSeqs: [] },
+      receipt: { status: 'failed', reason: 'INSUFFICIENT', deltaCount: '0' },
     });
     expect(view.observe({ worldId: WORLD, principalId: 'pA' })).toMatchObject({ actors: [{ balances: [{ qty: '5' }] }] });
 
@@ -202,7 +202,7 @@ describe('writer exclusivity and the request port across processes', () => {
     expect(await statusViaPort(dir, WORLD, { timeoutMs: 2000 })).toEqual(UNAVAILABLE);
     expect(await submitToWorld(dir, req('pA', utf8(K1_LONG)), { fault: null })).toMatchObject({
       code: 'DUPLICATE',
-      receipt: { acceptSeq: '1', status: 'completed', deltaSeqs: ['1', '2'] },
+      receipt: { acceptSeq: '1', status: 'completed', deltaCount: '2' },
     });
     const reader = openReader(dir);
     onCleanup(() => reader.close());

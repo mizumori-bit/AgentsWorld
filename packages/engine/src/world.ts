@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { GEN_G1_DIGEST, RULES_R1_DIGEST, CANON_VERSION, RNG_VERSION, defaultRegistry, genesis, makeEnv } from '@mw/core';
 import type { Head, RuleRegistry } from '@mw/core';
-import { ARCHIVE_FORMAT, ENGINE_ABI, MANIFEST_SCHEMA, createWorld } from '@mw/store-sqlite';
+import { ARCHIVE_FORMAT, ENGINE_ABI, MANIFEST_SCHEMA, createWorld, openReader } from '@mw/store-sqlite';
 import type { FaultHook, SqlDriver, WorldManifest, WorldSeason } from '@mw/store-sqlite';
 import { WorldEngine } from './engine.ts';
 import type { EngineOptions } from './engine.ts';
@@ -108,7 +108,11 @@ export function submitToWorld(
   });
 }
 
-/** One-shot step (CLI `step`): only as the writer. UNAVAILABLE while another process runs the world. */
+/**
+ * One-shot step (CLI `step`): only as the writer. UNAVAILABLE while another
+ * process runs the world; the answer then reports the tick as last read, so
+ * the caller can see where the world stands instead of retrying blindly.
+ */
 export function stepWorld(
   dir: string,
   count: number | bigint,
@@ -116,6 +120,19 @@ export function stepWorld(
 ): Promise<StepResponse> {
   return withWriterOrPort<StepResponse>(dir, options, {
     writer: (engine) => engine.step(count, options.worldId === undefined ? {} : { worldId: options.worldId }),
-    port: () => ({ ...UNAVAILABLE, ticks: '0' }),
+    port: (d) => {
+      let tick = '0';
+      try {
+        const reader = openReader(d, options.driver === undefined ? {} : { driver: options.driver });
+        try {
+          tick = reader.readHead().tick;
+        } finally {
+          reader.close();
+        }
+      } catch {
+        // the tick could not be read either; the code already says UNAVAILABLE
+      }
+      return { ...UNAVAILABLE, ticks: '0', tickBefore: tick, tickAfter: tick };
+    },
   });
 }

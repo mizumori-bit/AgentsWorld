@@ -6,5 +6,10 @@
   "exports": {
     ".": "./src/index.ts"
   },
-  "dependencies": { "@mw/canon": "*", "@mw/core": "*", "better-sqlite3": "^13.2.0" }
+  "dependencies": {
+    "@mw/canon": "*",
+    "@mw/core": "*",
+    "@mw/verify": "*",
+    "better-sqlite3": "^13.2.0"
+  }
 }

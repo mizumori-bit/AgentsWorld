@@ -5,11 +5,11 @@
 // world into memory (except `inspect`, the developer dump).
 import { isId } from '@mw/canon';
 import { receiptOf } from '@mw/core';
-import type { AuthorityRow, Head, Key, Receipt, Row } from '@mw/core';
+import type { AuthorityRow, Head, Key, Row } from '@mw/core';
 import { META_UNICODE, openReader } from '@mw/store-sqlite';
 import type { ReadView, SqlDriver, WorldManifest, WorldReader } from '@mw/store-sqlite';
-import { NOT_AVAILABLE } from './types.ts';
-import type { NotAvailable } from './types.ts';
+import { NOT_AVAILABLE, publicReceipt } from './types.ts';
+import type { NotAvailable, PublicReceipt } from './types.ts';
 
 export type ObservedActor = {
   readonly actorId: string;
@@ -26,12 +26,12 @@ export type ObserveResponse =
       /** Actors the principal currently has machine authority over, by actorId. */
       readonly actors: readonly ObservedActor[];
       /** Receipts of the principal's own commands and cancels, in acceptance order. */
-      readonly receipts: readonly Receipt[];
+      readonly receipts: readonly PublicReceipt[];
     }
   | NotAvailable;
 
 export type ReceiptResponse =
-  | { readonly code: 'OK'; readonly retryable: false; readonly receipt: Receipt }
+  | { readonly code: 'OK'; readonly retryable: false; readonly receipt: PublicReceipt }
   | NotAvailable;
 
 export type InspectResponse =
@@ -81,11 +81,11 @@ function observeIn(view: ReadView, worldId: string, principalId: string, actorId
         .map((e) => ({ resource: e.row.resource, qty: e.row.qty })),
     });
   }
-  const receipts: Receipt[] = [];
+  const receipts: PublicReceipt[] = [];
   for (const entry of view.rowsWithKeyPrefix('inbox', principalId)) {
     if (entry.row.principalId !== principalId) continue;
     const receipt = receiptOf(view, principalId, entry.row.key);
-    if (receipt !== undefined) receipts.push(receipt);
+    if (receipt !== undefined) receipts.push(publicReceipt(receipt));
   }
   receipts.sort((a, b) => (BigInt(a.acceptSeq) < BigInt(b.acceptSeq) ? -1 : BigInt(a.acceptSeq) > BigInt(b.acceptSeq) ? 1 : 0));
   return { code: 'OK', retryable: false, tick: clock.tick, actors, receipts };
@@ -137,7 +137,7 @@ export class WorldView {
       if (view.readManifest().worldId !== request.worldId) return NOT_AVAILABLE;
       if (!isId(request.principalId) || !isId(request.key)) return NOT_AVAILABLE;
       const receipt = receiptOf(view, request.principalId, request.key);
-      return receipt === undefined ? NOT_AVAILABLE : { code: 'OK', retryable: false, receipt };
+      return receipt === undefined ? NOT_AVAILABLE : { code: 'OK', retryable: false, receipt: publicReceipt(receipt) };
     });
   }
 

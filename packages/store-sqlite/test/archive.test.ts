@@ -1,0 +1,562 @@
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { H, canonicalize } from '@mw/canon';
+import { RULES_R1V2_DIGEST, RULES_R1_DIGEST, accept, defaultRegistry, genesis, makeEnv, switchRules, testRegistry, tick } from '@mw/core';
+import type { CommitBundle, WorldState } from '@mw/core';
+import { replay, verify } from '@mw/verify';
+import {
+  ArchiveError,
+  DB_FILE,
+  SqliteHistory,
+  bindSnapshot,
+  createWorld,
+  openArchive,
+  openReader,
+  openWriter,
+  readSnapshotFile,
+  restoreArchive,
+  writeArchive,
+  writeSnapshot,
+} from '../src/index.ts';
+import { archiveFiles, copyArchive, flipByte, readCommitLines, readManifestJson, reseal, writeCommitLines, writeManifestJson } from './archive-tools.ts';
+import { BASELINE_STEPS, G1_PARAMS, G1_SEED, K1_TEXT, controlRun, manifestFor, onCleanup, tempDir } from './helpers.ts';
+import type { Control } from './helpers.ts';
+
+const control = controlRun(BASELINE_STEPS);
+const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
+
+/** A world directory holding the baseline history up to commit `to`. */
+function worldAt(to: number, c: Control = control, patch: Parameters<typeof manifestFor>[2] = {}): string {
+  const dir = tempDir();
+  createWorld(dir, manifestFor(c.commits[0]!, c.env, patch), c.commits[0]!, c.states[0]!, { fault: null });
+  const w = openWriter(dir, { fault: null });
+  for (let n = 1; n <= to; n++) w.commit(c.commits[n]!);
+  w.close();
+  return dir;
+}
+
+function archiveError(fn: () => unknown): ArchiveError {
+  try {
+    fn();
+  } catch (e) {
+    if (e instanceof ArchiveError) return e;
+    throw e;
+  }
+  throw new Error('expected an ArchiveError');
+}
+
+describe('HistorySource over a world database', () => {
+  it('replay and verify read the database through it', () => {
+    const dir = worldAt(8);
+    const reader = openReader(dir);
+    onCleanup(() => reader.close());
+    reader.withReadSnapshot((view) => {
+      const history = new SqliteHistory(view);
+      expect(history.manifest()).toEqual({ worldId: 'w-test', seed: G1_SEED, params: G1_PARAMS });
+      expect(history.lastCommitNo()).toBe(8n);
+      expect(history.commit(9n)).toBeUndefined();
+      expect(history.commit(3n)?.hash).toBe(control.commits[3]!.hash);
+      expect(history.commit(0n)?.record.kind).toBe('genesis'); // going back after reading forward
+      for (let n = 0; n <= 8; n++) expect(replay(history, { atCommit: BigInt(n) }).head).toEqual(control.heads[n]);
+      // atTick(T): the end of the tick commit that established T; later accepts are not included
+      expect(replay(history, { atTick: 0n }).commitNo).toBe('0');
+      expect(replay(history, { atTick: 4n }).head).toEqual(control.heads[6]);
+      expect(replay(history, { resume: true }).head).toEqual(control.heads[8]);
+      const verified = verify(history, defaultRegistry());
+      expect(verified).toMatchObject({ ok: true, code: 'VERIFIED', basis: 'genesis', throughCommit: '8', verifiedCommits: '9', head: control.heads[8] });
+    });
+  });
+});
+
+describe('snapshot file', () => {
+  it('is a restore point at the current head, bound to its world, and never overwrites', () => {
+    const dir = worldAt(6);
+    const out = join(tempDir(), 'tick4.snapshot.json');
+    const result = writeSnapshot(dir, out);
+    const bytes = readFileSync(out);
+    expect(result).toEqual({ path: out, worldId: 'w-test', commitNo: '6', head: control.heads[6], bytes: String(bytes.length), sha256: sha256(bytes) });
+    const text = bytes.toString('utf8');
+    expect(text.endsWith('\n')).toBe(true);
+    const file = readSnapshotFile(out);
+    expect(canonicalize(file)).toBe(text.slice(0, -1)); // canonical C1, no numbers
+    expect(Object.keys(file).sort()).toEqual(['commitNo', 'control', 'genesisHash', 'head', 'lineageId', 'schema', 'state', 'worldId']);
+    expect(file).toMatchObject({ schema: 'mw-snapshot-v1', worldId: 'w-test', lineageId: 'l-test', genesisHash: control.commits[0]!.hash, commitNo: '6' });
+    expect(canonicalize({ state: file.state, control: file.control })).toBe(canonicalize(control.states[6]!.dump()));
+    expect(readdirSync(dirname(out))).toEqual(['tick4.snapshot.json']); // no temporary file left
+
+    expect(archiveError(() => writeSnapshot(dir, out))).toMatchObject({ code: 'INVALID_DECLARATION', check: 'target' });
+    expect(readFileSync(out).equals(bytes)).toBe(true);
+
+    // replay and verify can start from it
+    const reader = openReader(worldAt(8));
+    onCleanup(() => reader.close());
+    reader.withReadSnapshot((view) => {
+      const world = view.readManifest();
+      const history = new SqliteHistory(view, [bindSnapshot(file, world)]);
+      expect(replay(history, { fromSnapshot: 6n, atTick: 6n })).toMatchObject({ basis: 'snapshot', startCommitNo: '6', appliedCommits: '2', head: control.heads[8] });
+      expect(verify(history, defaultRegistry(), { fromSnapshot: 6n })).toMatchObject({ ok: true, basis: 'trusted-boundary', trustedBoundary: '6' });
+    });
+  });
+
+  it('a snapshot of another world is refused even when every row and hash is identical', () => {
+    const mine = worldAt(6);
+    const theirs = worldAt(6, control, { worldId: 'w-other' });
+    const out = join(tempDir(), 's.json');
+    writeSnapshot(theirs, out);
+    const file = readSnapshotFile(out);
+    expect(file.head).toEqual(control.heads[6]); // same roots, same log head: world identity is outside the hash domain
+    const reader = openReader(mine);
+    onCleanup(() => reader.close());
+    const world = reader.readManifest();
+    expect(archiveError(() => bindSnapshot(file, world))).toMatchObject({ code: 'NOT_AVAILABLE', check: 'world' });
+    expect(archiveError(() => bindSnapshot({ ...file, worldId: 'w-test', lineageId: 'l-other' }, world))).toMatchObject({ code: 'NOT_AVAILABLE' });
+    expect(archiveError(() => bindSnapshot({ ...file, worldId: 'w-test', genesisHash: '0'.repeat(64) }, world))).toMatchObject({ code: 'NOT_AVAILABLE' });
+  });
+
+  it('a damaged snapshot file is refused', () => {
+    const out = join(tempDir(), 's.json');
+    writeSnapshot(worldAt(6), out);
+    const good = readFileSync(out, 'utf8');
+    const cases: [string, string][] = [
+      ['a changed balance', good.replace('"qty":"7"', '"qty":"8"')],
+      ['a changed root', good.replace(control.heads[6]!.stateRoot, 'f'.repeat(64))],
+      ['a JSON number', good.replace('"commitNo":"6"', '"commitNo":6')],
+      ['a missing field', good.replace('"lineageId":"l-test",', '')],
+      ['truncated', good.slice(0, good.length / 2)],
+    ];
+    for (const [name, text] of cases) {
+      writeFileSync(out, text);
+      expect(archiveError(() => readSnapshotFile(out)), name).toMatchObject({ code: 'CORRUPT_HISTORY', check: 'snapshot' });
+    }
+    writeFileSync(out, good.replace('mw-snapshot-v1', 'mw-snapshot-v9'));
+    expect(archiveError(() => readSnapshotFile(out))).toMatchObject({ code: 'UNSUPPORTED_VERSION' });
+    expect(archiveError(() => readSnapshotFile(join(tempDir(), 'missing.json')))).toMatchObject({ code: 'INVALID_DECLARATION' });
+  });
+});
+
+describe('archive (arch-v1.1)', () => {
+  it('writes the documented layout, publishes the manifest last, and leaves the source untouched', () => {
+    const dir = worldAt(6);
+    const before = readFileSync(join(dir, DB_FILE));
+    const out = join(tempDir(), 'gen-1');
+    const result = writeArchive(dir, out);
+
+    expect(archiveFiles(out)).toEqual([
+      'history/commits.jsonl',
+      'manifest.json',
+      'manifest.sha256',
+      'rules/bundle.json',
+      'rules/package-lock.json',
+      'snapshots/6.json',
+    ]);
+    const manifestBytes = readFileSync(join(out, 'manifest.json'));
+    expect(result.manifestDigest).toBe(sha256(manifestBytes));
+    expect(readFileSync(join(out, 'manifest.sha256'), 'utf8')).toBe(`${result.manifestDigest}  manifest.json\n`);
+    const manifest = readManifestJson(out);
+    expect(canonicalize(manifest)).toBe(manifestBytes.toString('utf8').trimEnd());
+    expect(manifest).toEqual(result.manifest);
+    const h = control.heads[6]!;
+    expect(manifest).toMatchObject({
+      schema: 'arch-v1.1',
+      world: manifestFor(control.commits[0]!, control.env),
+      genesisHash: control.commits[0]!.hash,
+      firstCommitNo: '0',
+      lastCommitNo: '6',
+      tick: '4',
+      lastDelta: '1',
+      stateRoot: h.stateRoot,
+      controlRoot: h.controlRoot,
+      logHead: h.logHead,
+      rulesDependencies: [RULES_R1_DIGEST],
+    });
+    for (const f of manifest['files'] as { path: string; bytes: string; sha256: string }[]) {
+      const bytes = readFileSync(join(out, f.path));
+      expect([f.path, f.bytes, f.sha256]).toEqual([f.path, String(bytes.length), sha256(bytes)]);
+    }
+    expect((manifest['files'] as { path: string }[]).map((f) => f.path)).toEqual([
+      'history/commits.jsonl',
+      'rules/bundle.json',
+      'rules/package-lock.json',
+      'snapshots/6.json',
+    ]);
+
+    // one C1 line per commit, LF-terminated, no gaps, exactly the hashed material
+    const text = readFileSync(join(out, 'history/commits.jsonl'), 'utf8');
+    expect(text.endsWith('\n')).toBe(true);
+    expect(text.includes('\r')).toBe(false);
+    const lines = text.slice(0, -1).split('\n');
+    expect(lines).toEqual(
+      control.commits.slice(0, 7).map((c) => canonicalize({ hash: c.hash, prevHash: c.prevHash, record: c.record, deltas: c.deltas })),
+    );
+
+    const bundle = JSON.parse(readFileSync(join(out, 'rules/bundle.json'), 'utf8'));
+    expect(bundle).toMatchObject({
+      schema: 'rules-bundle-v1',
+      gen: { id: 'g1', version: '1', digest: manifest['world'].gen },
+      rules: [{ id: 'r1', version: '1', digest: RULES_R1_DIGEST }],
+      canon: 'c1',
+      rng: 'r1',
+      engine: { abi: '1', storeSchema: 'mw-store-v1', archiveFormat: 'arch-v1.1', node: process.version, driver: 'better-sqlite3' },
+      packageLock: { path: 'rules/package-lock.json' },
+    });
+    expect(readFileSync(join(out, 'rules/package-lock.json')).equals(readFileSync(new URL('../../../package-lock.json', import.meta.url)))).toBe(true);
+    expect(readSnapshotFile(join(out, 'snapshots/6.json'))).toMatchObject({ worldId: 'w-test', commitNo: '6', head: h });
+
+    // the source world was only read
+    expect(readFileSync(join(dir, DB_FILE)).equals(before)).toBe(true);
+    const reader = openReader(dir);
+    onCleanup(() => reader.close());
+    expect(reader.loadState().head()).toEqual(h);
+  });
+
+  it('never overwrites: a completed archive, or any non-empty directory, is refused as a target', () => {
+    const dir = worldAt(6);
+    const out = join(tempDir(), 'gen');
+    const first = writeArchive(dir, out);
+    expect(archiveError(() => writeArchive(dir, out))).toMatchObject({ code: 'INVALID_DECLARATION', check: 'target' });
+    expect(sha256(readFileSync(join(out, 'manifest.json')))).toBe(first.manifestDigest);
+    const busy = tempDir();
+    writeFileSync(join(busy, 'note.txt'), 'x');
+    expect(archiveError(() => writeArchive(dir, busy))).toMatchObject({ code: 'INVALID_DECLARATION', check: 'target' });
+    expect(readdirSync(busy)).toEqual(['note.txt']);
+    // an existing empty directory is fine
+    expect(writeArchive(dir, tempDir()).manifest.lastCommitNo).toBe('6');
+  });
+
+  it('an archive of a broken world is not published', () => {
+    const dir = worldAt(6);
+    const w = openWriter(dir, { fault: null });
+    w.withReadSnapshot((v) => v.stmt('UPDATE "row" SET v = ? WHERE tbl = ? AND k = ?').run('{"actorId":"A","qty":"99","resource":"grain"}', 'balance', '["A","grain"]'));
+    w.close();
+    const out = join(tempDir(), 'gen');
+    expect(archiveError(() => writeArchive(dir, out))).toMatchObject({ code: 'CORRUPT_HISTORY', check: 'source' });
+    expect(existsSync(out)).toBe(false);
+  });
+
+  it('replay and verify read an archive through its HistorySource', () => {
+    const out = join(tempDir(), 'gen');
+    writeArchive(worldAt(8), out);
+    const archive = openArchive(out);
+    expect(archive.history.lastCommitNo()).toBe(8n);
+    expect(archive.history.snapshotCommitNos()).toEqual([8n]);
+    expect(replay(archive.history, { atTick: 4n }).head).toEqual(control.heads[6]);
+    expect(replay(archive.history, { fromSnapshot: 8n, resume: true })).toMatchObject({ appliedCommits: '0', head: control.heads[8] });
+    expect(verify(archive.history, defaultRegistry())).toMatchObject({ ok: true, verifiedCommits: '9', head: control.heads[8] });
+  });
+});
+
+describe('restore', () => {
+  it('rebuilds the same world (same ids, same head, same rows) and the history continues identically', () => {
+    const source = worldAt(6);
+    const archiveDir = join(tempDir(), 'gen');
+    const archived = writeArchive(source, archiveDir);
+    const into = join(tempDir(), 'restored');
+    const result = restoreArchive(archiveDir, into);
+    expect(result).toEqual({
+      path: into,
+      worldId: 'w-test',
+      lineageId: 'l-test',
+      manifestDigest: archived.manifestDigest,
+      commits: '7',
+      head: control.heads[6],
+    });
+    expect(readdirSync(dirname(into))).toEqual(['restored']); // no staging directory left
+    const a = openReader(source);
+    const b = openReader(into);
+    onCleanup(() => a.close());
+    onCleanup(() => b.close());
+    expect(b.readManifest()).toEqual(a.readManifest());
+    expect(canonicalize(b.dump())).toBe(canonicalize(a.dump()));
+    expect(b.readCommits(0n, 99n).map((c) => canonicalize([c.hash, c.prevHash, c.record, c.deltas]))).toEqual(
+      a.readCommits(0n, 99n).map((c) => canonicalize([c.hash, c.prevHash, c.record, c.deltas])),
+    );
+    expect(b.integrity()).toMatchObject({ sqlite: 'ok', commitCount: 7n, deltaCount: 1n, orphanDeltas: 0n, foreignKeyViolations: 0n });
+    // the next stage (tick 5 moves 2 grain to G) succeeds exactly once on the restored world
+    const w = openWriter(into, { fault: null });
+    onCleanup(() => w.close());
+    w.commit(control.commits[7]!);
+    w.commit(control.commits[8]!);
+    expect(w.loadState().head()).toEqual(control.heads[8]);
+    expect(() => w.commit(control.commits[7]!)).toThrow(expect.objectContaining({ code: 'STALE_HEAD' }));
+    // an existing empty directory is an acceptable target; a second generation restores to the same world
+    const again = restoreArchive(archiveDir, tempDir());
+    expect(again.worldId).toBe('w-test');
+  });
+
+  it('refuses a target that is not empty, and leaves it alone', () => {
+    const archiveDir = join(tempDir(), 'gen');
+    writeArchive(worldAt(6), archiveDir);
+    const busy = tempDir();
+    writeFileSync(join(busy, 'keep.txt'), 'mine');
+    expect(archiveError(() => restoreArchive(archiveDir, busy))).toMatchObject({ code: 'INVALID_DECLARATION', check: 'target' });
+    expect(readdirSync(busy)).toEqual(['keep.txt']);
+    const existing = worldAt(2);
+    expect(archiveError(() => restoreArchive(archiveDir, existing))).toMatchObject({ code: 'INVALID_DECLARATION', check: 'target' });
+    const r = openReader(existing);
+    onCleanup(() => r.close());
+    expect(r.readHead()).toEqual(control.heads[2]);
+  });
+
+  describe('a damaged or foreign archive is refused, naming the check, and no world appears', () => {
+    // two sound archives shared by the cases below (each case damages its own copy)
+    const shared = mkdtempSync(join(tmpdir(), 'mw-archive-'));
+    const good = join(shared, 'good');
+    const otherWorld = join(shared, 'other');
+    beforeAll(() => {
+      writeArchive(worldAt(6), good);
+      writeArchive(worldAt(6, control, { worldId: 'w-twin', lineageId: 'l-twin' }), otherWorld); // ids of the same length: only content differs
+    });
+    afterAll(() => {
+      rmSync(shared, { recursive: true, force: true });
+    });
+
+    type Case = { name: string; check: string; code?: string; damage: (dir: string) => void };
+    const cases: Case[] = [
+      { name: 'manifest.json missing (unpublished archive)', check: 'published', damage: (d) => rmSync(join(d, 'manifest.json')) },
+      { name: 'manifest.sha256 missing', check: 'manifest-digest', damage: (d) => rmSync(join(d, 'manifest.sha256')) },
+      { name: 'one byte of manifest.json changed', check: 'manifest-digest', damage: (d) => flipByte(join(d, 'manifest.json'), 40) },
+      { name: 'one byte of manifest.sha256 changed', check: 'manifest-digest', damage: (d) => flipByte(join(d, 'manifest.sha256'), 3) },
+      {
+        name: 'only the world manifest swapped (worldId), check value recomputed',
+        check: 'world',
+        damage: (d) => {
+          const m = readManifestJson(d);
+          m['world'].worldId = 'w-other';
+          writeManifestJson(d, m);
+        },
+      },
+      {
+        name: 'the whole world manifest of another world, check value recomputed',
+        check: 'world',
+        damage: (d) => {
+          const m = readManifestJson(d);
+          m['world'] = readManifestJson(otherWorld)['world'];
+          writeManifestJson(d, m);
+        },
+      },
+      { name: 'the snapshot of another world put in place (same rows, same hashes)', check: 'digest', damage: (d) => writeFileSync(join(d, 'snapshots/6.json'), readFileSync(join(otherWorld, 'snapshots/6.json'))) },
+      {
+        name: 'the snapshot of another world, file digests recomputed',
+        check: 'world',
+        damage: (d) => {
+          writeFileSync(join(d, 'snapshots/6.json'), readFileSync(join(otherWorld, 'snapshots/6.json')));
+          reseal(d);
+        },
+      },
+      { name: 'commits.jsonl truncated', check: 'length', damage: (d) => writeFileSync(join(d, 'history/commits.jsonl'), readFileSync(join(d, 'history/commits.jsonl')).subarray(0, 900)) },
+      { name: 'one byte of commits.jsonl changed', check: 'digest', damage: (d) => flipByte(join(d, 'history/commits.jsonl'), 700) },
+      { name: 'one byte of the snapshot changed', check: 'digest', damage: (d) => flipByte(join(d, 'snapshots/6.json'), 300) },
+      { name: 'one byte of rules/bundle.json changed', check: 'digest', damage: (d) => flipByte(join(d, 'rules/bundle.json'), 30) },
+      { name: 'one byte of the lockfile copy changed', check: 'digest', damage: (d) => flipByte(join(d, 'rules/package-lock.json'), 100) },
+      {
+        name: 'a wrong length in the manifest',
+        check: 'length',
+        damage: (d) => reseal(d, (m) => {
+          m['files'][0].bytes = String(Number(m['files'][0].bytes) + 1);
+        }),
+      },
+      {
+        name: 'a wrong digest in the manifest',
+        check: 'digest',
+        damage: (d) => reseal(d, (m) => {
+          m['files'][0].sha256 = 'a'.repeat(64);
+        }),
+      },
+      { name: 'an unlisted extra file', check: 'files', damage: (d) => writeFileSync(join(d, 'history/extra.jsonl'), '') },
+      { name: 'a listed file missing', check: 'files', damage: (d) => rmSync(join(d, 'rules/package-lock.json')) },
+      {
+        name: 'a file listed under an unexpected name',
+        check: 'manifest',
+        damage: (d) => reseal(d, (m) => {
+          m['files'][0].path = '../outside.jsonl';
+        }),
+      },
+      {
+        name: 'the last commit dropped (tail missing), digests recomputed',
+        check: 'continuity',
+        damage: (d) => {
+          writeCommitLines(d, readCommitLines(d).slice(0, -1));
+          reseal(d);
+        },
+      },
+      {
+        name: 'a commit missing in the middle, digests recomputed',
+        check: 'continuity',
+        damage: (d) => {
+          const c = readCommitLines(d);
+          writeCommitLines(d, [...c.slice(0, 3), ...c.slice(4)]);
+          reseal(d);
+        },
+      },
+      {
+        name: 'a broken hash chain (prevHash), digests recomputed',
+        check: 'chain',
+        damage: (d) => {
+          const c = readCommitLines(d);
+          c[4]!['prevHash'] = 'b'.repeat(64);
+          writeCommitLines(d, c);
+          reseal(d);
+        },
+      },
+      {
+        name: 'a record changed without its hash, digests recomputed',
+        check: 'chain',
+        damage: (d) => {
+          const c = readCommitLines(d);
+          c[3]!['record'].deltas = [];
+          writeCommitLines(d, c);
+          reseal(d);
+        },
+      },
+      {
+        name: 'a delta changed without its digest, digests recomputed',
+        check: 'chain',
+        damage: (d) => {
+          const c = readCommitLines(d);
+          c[3]!['deltas'][0].changes[0].after.qty = '9';
+          writeCommitLines(d, c);
+          reseal(d);
+        },
+      },
+      {
+        name: 'commit lines not in canonical form, digests recomputed',
+        check: 'commits',
+        damage: (d) => {
+          writeFileSync(join(d, 'history/commits.jsonl'), readFileSync(join(d, 'history/commits.jsonl'), 'utf8').replace('{"deltas":', '{ "deltas":'));
+          reseal(d);
+        },
+      },
+      {
+        name: 'a manifest head that is not the last commit',
+        check: 'bounds',
+        damage: (d) => reseal(d, (m) => {
+          m['logHead'] = 'c'.repeat(64);
+        }),
+      },
+      {
+        name: 'a seed that does not regenerate the recorded genesis',
+        check: 'genesis',
+        damage: (d) => reseal(d, (m) => {
+          m['world'].seed = '1'.repeat(64);
+        }),
+      },
+      {
+        name: 'a rule dependency list that hides a bundle',
+        check: 'rules',
+        damage: (d) => reseal(d, (m) => {
+          m['rulesDependencies'] = [];
+        }),
+      },
+      {
+        name: 'an unknown archive format',
+        check: 'manifest',
+        code: 'UNSUPPORTED_VERSION',
+        damage: (d) => reseal(d, (m) => {
+          m['schema'] = 'arch-v9';
+        }),
+      },
+    ];
+    for (const c of cases) {
+      it(c.name, () => {
+        const damaged = copyArchive(good, join(tempDir(), 'gen'));
+        c.damage(damaged);
+        const parent = tempDir();
+        const into = join(parent, 'restored');
+        const e = archiveError(() => restoreArchive(damaged, into));
+        expect({ code: e.code, check: e.check }, e.message).toEqual({ code: c.code ?? 'CORRUPT_HISTORY', check: c.check });
+        expect(readdirSync(parent)).toEqual([]); // neither a world nor a staging directory
+        expect(archiveError(() => openArchive(damaged))).toMatchObject({ check: c.check });
+      });
+    }
+
+    it('the undamaged copy restores (the cases above fail because of the damage, not the copying)', () => {
+      const copy = copyArchive(good, join(tempDir(), 'gen'));
+      expect(restoreArchive(copy, join(tempDir(), 'restored')).head).toEqual(control.heads[6]);
+      reseal(copy); // the test tool itself keeps a sound archive sound
+      expect(restoreArchive(copy, join(tempDir(), 'restored')).head).toEqual(control.heads[6]);
+    });
+  });
+
+  it('a forged history that is consistent file by file and hash by hash is caught while rebuilding', () => {
+    // Tick 1 re-recorded so that A ends with 6 instead of 7: the delta digest, the commit hash and the whole
+    // chain after it are recomputed, the snapshot and the manifest are pointed at the new log head, and every
+    // file digest is recomputed. Only applying the history to real rows can show that it does not add up.
+    const archiveDir = join(tempDir(), 'gen');
+    writeArchive(worldAt(6), archiveDir);
+    const commits = readCommitLines(archiveDir);
+    const delta = commits[3]!['deltas'][0];
+    const change = delta.changes.find((c: { key: string[] }) => c.key[0] === 'A');
+    expect(change.after.qty).toBe('7');
+    change.after.qty = '6';
+    commits[3]!['record'].deltas = [H('delta-v1', delta)];
+    for (let n = 3; n < commits.length; n++) {
+      commits[n]!['prevHash'] = commits[n - 1]!['hash'];
+      commits[n]!['hash'] = H('commit-v1', commits[n]!['prevHash'], commits[n]!['record']);
+    }
+    const logHead = commits.at(-1)!['hash'] as string;
+    writeCommitLines(archiveDir, commits);
+    const snapshotPath = join(archiveDir, 'snapshots/6.json');
+    const snapshot = JSON.parse(readFileSync(snapshotPath, 'utf8'));
+    snapshot.head.logHead = logHead;
+    writeFileSync(snapshotPath, `${canonicalize(snapshot)}\n`);
+    reseal(archiveDir, (m) => {
+      m['logHead'] = logHead;
+    });
+
+    expect(openArchive(archiveDir).manifest.logHead).toBe(logHead); // every check short of rebuilding passes
+    const parent = tempDir();
+    const e = archiveError(() => restoreArchive(archiveDir, join(parent, 'restored')));
+    expect({ code: e.code, check: e.check }, e.message).toEqual({ code: 'CORRUPT_HISTORY', check: 'rebuild' });
+    expect(readdirSync(parent)).toEqual([]);
+    // replay over the same archive finds it too, at the forged commit
+    expect(() => replay(openArchive(archiveDir).history, { resume: true })).toThrow(expect.objectContaining({ code: 'CORRUPT_HISTORY', commitNo: '3' }));
+  });
+
+  it('needs every rule bundle the history used (UNSUPPORTED_VERSION names it)', () => {
+    // history: tick, switch to r1 v2, accept, tick
+    const env = makeEnv(G1_SEED, G1_PARAMS, testRegistry());
+    const g = genesis(env);
+    const commits: CommitBundle[] = [g.commit];
+    let state: WorldState = g.state;
+    const push = (r: { state: WorldState; commit: CommitBundle }): void => {
+      state = r.state;
+      commits.push(r.commit);
+    };
+    push(tick(state, env));
+    const switched = switchRules(state, env, RULES_R1V2_DIGEST);
+    if (switched.code !== 'RULES_SWITCHED') throw new Error(switched.code);
+    push(switched);
+    const accepted = accept(state, env, 'pA', K1_TEXT);
+    if (accepted.code !== 'ACCEPTED') throw new Error(accepted.code);
+    push(accepted);
+    push(tick(state, env));
+    const dir = tempDir();
+    createWorld(dir, manifestFor(g.commit, env), g.commit, g.state, { fault: null });
+    const w = openWriter(dir, { fault: null });
+    for (const c of commits.slice(1)) w.commit(c);
+    w.close();
+
+    const archiveDir = join(tempDir(), 'gen');
+    const archived = writeArchive(dir, archiveDir, { registry: testRegistry() });
+    expect(archived.manifest.rulesDependencies).toEqual([RULES_R1_DIGEST, RULES_R1V2_DIGEST].sort());
+    expect(JSON.parse(readFileSync(join(archiveDir, 'rules/bundle.json'), 'utf8')).rules).toEqual(
+      [RULES_R1_DIGEST, RULES_R1V2_DIGEST].sort().map((digest) => ({ id: 'r1', version: digest === RULES_R1_DIGEST ? '1' : '2', digest })),
+    );
+    const parent = tempDir();
+    const e = archiveError(() => restoreArchive(archiveDir, join(parent, 'restored'))); // default registry: r1 v1 only
+    expect(e).toMatchObject({ code: 'UNSUPPORTED_VERSION', check: 'rules' });
+    expect(e.message).toContain(RULES_R1V2_DIGEST);
+    expect(readdirSync(parent)).toEqual([]);
+    const restored = restoreArchive(archiveDir, join(parent, 'restored'), { registry: testRegistry() });
+    expect(restored.head).toEqual(state.head());
+    expect(verify(openArchive(archiveDir, { registry: testRegistry() }).history, testRegistry())).toMatchObject({ ok: true });
+    expect(verify(openArchive(archiveDir, { registry: testRegistry() }).history, defaultRegistry())).toMatchObject({
+      ok: false,
+      code: 'UNSUPPORTED_VERSION',
+      digest: RULES_R1V2_DIGEST,
+    });
+  });
+});

@@ -37,6 +37,26 @@ export class StoreError extends Error {
   }
 }
 
+/**
+ * A snapshot or archive that cannot be used, or a target that cannot be written.
+ * `code` is the public code to report (profile §9): CORRUPT_HISTORY for a
+ * failed integrity check, UNSUPPORTED_VERSION for an unknown format or rule
+ * bundle, INVALID_DECLARATION for a bad request (e.g. a non-empty target),
+ * NOT_AVAILABLE for material that belongs to another world.
+ * `check` names the check that failed.
+ */
+export class ArchiveError extends Error {
+  readonly code: 'CORRUPT_HISTORY' | 'UNSUPPORTED_VERSION' | 'INVALID_DECLARATION' | 'NOT_AVAILABLE';
+  readonly check: string;
+
+  constructor(code: ArchiveError['code'], check: string, message: string, cause?: unknown) {
+    super(`${check}: ${message}`, cause === undefined ? undefined : { cause });
+    this.name = 'ArchiveError';
+    this.code = code;
+    this.check = check;
+  }
+}
+
 export function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }

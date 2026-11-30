@@ -10,11 +10,16 @@
     "packages/*",
     "apps/*"
   ],
+  "bin": {
+    "mw": "apps/mw/bin/mw.mjs"
+  },
   "scripts": {
     "test": "vitest run",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "scenario": "tsx packages/core/cli/run-scenario.ts"
+    "scenario": "tsx packages/core/cli/run-scenario.ts",
+    "mw": "node apps/mw/bin/mw.mjs",
+    "soak": "tsx apps/mw/bench/soak.ts"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

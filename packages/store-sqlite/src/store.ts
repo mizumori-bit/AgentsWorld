@@ -102,6 +102,9 @@ export type OpsTick = {
   readonly lagMs: bigint | null;
 };
 
+/** Result of a WAL checkpoint. `busy` means a reader or writer kept it from completing. */
+export type WalCheckpoint = { readonly busy: boolean; readonly walFrames: string; readonly checkpointedFrames: string };
+
 export type StoreIntegrity = {
   /** Result of PRAGMA integrity_check ("ok" when sound). */
   readonly sqlite: string;
@@ -168,7 +171,7 @@ function asRowValue(value: CValue, table: TableName, key: Key): Row {
 }
 
 /** Net effect of a commit's deltas on the state domain: first before, final after, no-ops dropped, in record order. */
-function netStateChanges(deltas: readonly DeltaRecord[]): RowChange[] {
+export function netStateChanges(deltas: readonly DeltaRecord[]): RowChange[] {
   const first = new Map<string, { table: TableName; keyC1: string; key: Key; before: Row | null; after: Row | null }>();
   for (const delta of deltas) {
     for (const change of delta.changes) {
@@ -277,6 +280,76 @@ export class ReadView implements RowReader {
       const key = asKey(parseStored(colText(r, 'k'), 'key', { table }), table);
       return { key, row: asRowValue(parseStored(colText(r, 'v'), 'row', { table, key }), table, key) as TableRows[T] };
     });
+  }
+
+  /** Every row of one table, in C1(key) byte order. */
+  rows<T extends TableName>(table: T): KeyedRow<T>[] {
+    const domain = domainOf(table);
+    return this.stmt('SELECT k, v FROM "row" WHERE domain = ? AND tbl = ? ORDER BY k')
+      .all(domain, table)
+      .map((r) => {
+        const key = asKey(parseStored(colText(r, 'k'), 'key', { table }), table);
+        return { key, row: asRowValue(parseStored(colText(r, 'v'), 'row', { table, key }), table, key) as TableRows[T] };
+      });
+  }
+
+  /** Number of the last commit in the log, or null for an empty log. */
+  lastCommitNo(): bigint | null {
+    const row = this.stmt('SELECT max(commit_no) AS m FROM commit_log').get();
+    return row === undefined ? null : colIntOrNull(row, 'm');
+  }
+
+  /** Row counts of the physical tables (cheap; no integrity check). */
+  counts(): { readonly rows: bigint; readonly commits: bigint; readonly deltas: bigint; readonly opsTicks: bigint } {
+    const n = (sql: string): bigint => {
+      const row = this.stmt(sql).get();
+      return row === undefined ? 0n : colInt(row, 'n');
+    };
+    return {
+      rows: n('SELECT count(*) AS n FROM "row"'),
+      commits: n('SELECT count(*) AS n FROM commit_log'),
+      deltas: n('SELECT count(*) AS n FROM delta'),
+      opsTicks: n('SELECT count(*) AS n FROM ops_tick'),
+    };
+  }
+
+  /**
+   * UTF-8 bytes of the stored canonical text: keys + rows per logical table,
+   * commit records and delta records. This is the payload the hash domain and
+   * the history are made of, without page overhead.
+   */
+  logicalBytes(): { readonly tables: { [table: string]: bigint }; readonly commitLog: bigint; readonly delta: bigint } {
+    const tables: { [table: string]: bigint } = {};
+    for (const r of this.stmt(
+      'SELECT tbl, sum(length(CAST(k AS BLOB)) + length(CAST(v AS BLOB))) AS bytes FROM "row" GROUP BY tbl ORDER BY tbl',
+    ).all()) {
+      tables[colText(r, 'tbl')] = colIntOrNull(r, 'bytes') ?? 0n;
+    }
+    const one = (sql: string): bigint => {
+      const row = this.stmt(sql).get();
+      return row === undefined ? 0n : (colIntOrNull(row, 'bytes') ?? 0n);
+    };
+    return {
+      tables,
+      commitLog: one('SELECT sum(length(CAST(record AS BLOB))) AS bytes FROM commit_log'),
+      delta: one('SELECT sum(length(CAST(record AS BLOB))) AS bytes FROM delta'),
+    };
+  }
+
+  /**
+   * Bytes of database pages per table and index (SQLite `dbstat`), or null when
+   * the library was built without it. Operational figure; includes free space inside pages.
+   */
+  storageBytes(): { [name: string]: bigint } | null {
+    try {
+      const out: { [name: string]: bigint } = {};
+      for (const r of this.stmt('SELECT name, sum(pgsize) AS bytes FROM dbstat GROUP BY name ORDER BY name').all()) {
+        out[colText(r, 'name')] = colInt(r, 'bytes');
+      }
+      return out;
+    } catch {
+      return null;
+    }
   }
 
   /** Every stored row as canonical text, ordered by (domain, table, C1(key) bytes). */
@@ -813,6 +886,20 @@ export class WorldWriter extends WorldReader {
     this.assertOpen();
     if (this.conn.inTransaction) this.conn.rollback();
     return this.readHead();
+  }
+
+  /**
+   * Move committed WAL frames into the database file. PASSIVE never waits for
+   * readers; it checkpoints what it can and says whether something was in the way.
+   */
+  checkpoint(): WalCheckpoint {
+    this.assertOpen();
+    const row = this.conn.prepare('PRAGMA wal_checkpoint(PASSIVE)').get();
+    const n = (name: string): bigint => {
+      const v = row?.[name];
+      return typeof v === 'bigint' ? v : -1n;
+    };
+    return { busy: n('busy') !== 0n, walFrames: n('log').toString(), checkpointedFrames: n('checkpointed').toString() };
   }
 
   get lockHeld(): boolean {

@@ -5,6 +5,8 @@
     "packages/*/test/**/*.ts",
     "packages/*/cli/**/*.ts",
     "apps/*/src/**/*.ts",
+    "apps/*/bench/**/*.ts",
+    "apps/*/test/**/*.ts",
     "tests/**/*.ts",
     "vitest.config.ts"
   ]

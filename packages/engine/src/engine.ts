@@ -8,27 +8,32 @@ import {
   GEN_G1_DIGEST,
   UnsupportedVersionError,
   accept as coreAccept,
+  adoptDecision as coreAdoptDecision,
   defaultRegistry,
   makeEnv,
   paramsDigestOf,
+  switchRules as coreSwitchRules,
   tick as coreTick,
 } from '@mw/core';
 import type { CommitBundle, Env, Head, RuleRegistry, WorldState } from '@mw/core';
 import { ENGINE_ABI, META_UNICODE, openWriter, parseInstant, runtimeUnicodeVersion } from '@mw/store-sqlite';
-import type { FaultHook, SqlDriver, WorldManifest, WorldWriter } from '@mw/store-sqlite';
+import type { FaultHook, SqlDriver, WalCheckpoint, WorldManifest, WorldWriter } from '@mw/store-sqlite';
 import { systemClock } from './clock.ts';
 import type { Clock } from './clock.ts';
 import { PortServer } from './port.ts';
 import type { PortRequest } from './port.ts';
 import { DEFAULT_INTERVAL_MS, Runner } from './runner.ts';
-import { EngineError, NOT_AVAILABLE, UNAVAILABLE, WORLD_CLOSED, toEngineError } from './types.ts';
+import { EngineError, NOT_AVAILABLE, UNAVAILABLE, WORLD_CLOSED, publicReceipt, toEngineError } from './types.ts';
 import type {
   AcceptRequest,
   AcceptResponse,
+  AdoptResponse,
   Fatal,
   NotAvailable,
   StatusResponse,
+  StepProgress,
   StepResponse,
+  SwitchRulesResponse,
   TickResponse,
   Unavailable,
   WorldClosed,
@@ -227,12 +232,18 @@ export class WorldEngine {
     return this.#fatal ?? UNAVAILABLE;
   }
 
-  #gate(worldId: string | undefined): Gate {
+  /**
+   * Checks that precede every transition, in order: world attribution, a fatal
+   * condition, resynchronisation after a failed commit, the season gate.
+   * `season: false` leaves the season to the caller (accept answers re-sends
+   * of accepted keys even when the world is closed).
+   */
+  #gate(worldId: string | undefined, season = true): Gate {
     if (this.#closed) return UNAVAILABLE;
     if (worldId !== undefined && worldId !== this.manifest.worldId) return NOT_AVAILABLE;
     if (this.#fatal !== null) return this.#fatal;
     if (this.#needsResync && !this.#resync()) return this.#failure();
-    if (this.#seasonClosed()) return WORLD_CLOSED;
+    if (season && this.#seasonClosed()) return WORLD_CLOSED;
     return null;
   }
 
@@ -274,10 +285,14 @@ export class WorldEngine {
 
   #acceptNow(request: AcceptRequest): AcceptResponse {
     if (typeof request !== 'object' || typeof request.worldId !== 'string') return NOT_AVAILABLE;
-    const gate = this.#gate(request.worldId);
+    const gate = this.#gate(request.worldId, false);
     if (gate !== null) return gate;
-    if (typeof request.principalId !== 'string') return NOT_AVAILABLE;
-    if (typeof request.rawBody !== 'string' && !(request.rawBody instanceof Uint8Array)) {
+    const closed = this.#seasonClosed();
+    const principalOk = typeof request.principalId === 'string';
+    const bodyOk = typeof request.rawBody === 'string' || request.rawBody instanceof Uint8Array;
+    if (!principalOk || !bodyOk) {
+      if (closed) return WORLD_CLOSED;
+      if (!principalOk) return NOT_AVAILABLE;
       return { code: 'INVALID_DECLARATION', retryable: false, detail: 'body must be bytes or text' };
     }
     let result: ReturnType<typeof coreAccept>;
@@ -286,15 +301,22 @@ export class WorldEngine {
     } catch (e) {
       return this.#coreFailure(e);
     }
+    if (closed) {
+      // A closed world takes no new input (spec §13.4), but an already accepted (principal, key, body)
+      // still gets its receipt. Everything else (new keys, changed bodies, malformed input) is WORLD_CLOSED.
+      return result.code === 'DUPLICATE'
+        ? { code: 'DUPLICATE', retryable: false, receipt: publicReceipt(result.receipt) }
+        : WORLD_CLOSED;
+    }
     switch (result.code) {
       case 'ACCEPTED': {
         const failure = this.#commit(result.commit, result.state);
         if (failure !== null) return failure;
         this.#accepts += 1;
-        return { code: 'ACCEPTED', retryable: false, receipt: result.receipt };
+        return { code: 'ACCEPTED', retryable: false, receipt: publicReceipt(result.receipt) };
       }
       case 'DUPLICATE':
-        return { code: 'DUPLICATE', retryable: false, receipt: result.receipt };
+        return { code: 'DUPLICATE', retryable: false, receipt: publicReceipt(result.receipt) };
       case 'INVALID_DECLARATION':
         return { code: 'INVALID_DECLARATION', retryable: false, detail: result.detail };
       case 'KEY_REUSED':
@@ -370,16 +392,76 @@ export class WorldEngine {
     return this.#tickNow(request.worldId, null);
   }
 
-  /** Test mode: the same tick path `n` times, without the wall clock deciding anything. Stops at the first failure. */
+  /**
+   * Test mode: the same tick path `n` times, without the wall clock deciding anything.
+   * Stops at the first failure. The answer always carries the tick before and
+   * after the call: a caller that loses it re-reads the head instead of retrying.
+   */
   step(n: number | bigint, request: { readonly worldId?: string } = {}): StepResponse {
     const count = BigInt(n);
+    const tickBefore = this.#state.head().tick;
+    const progress = (done: bigint): StepProgress => ({ ticks: done.toString(), tickBefore, tickAfter: this.#state.head().tick });
+    if (this.running) return { ...UNAVAILABLE, ...progress(0n) };
     let done = 0n;
-    if (this.running) return { ...UNAVAILABLE, ticks: '0' };
     for (; done < count; done += 1n) {
       const r = this.#tickNow(request.worldId, null);
-      if (r.code !== 'TICKED') return { ...r, ticks: done.toString() };
+      if (r.code !== 'TICKED') return { ...r, ...progress(done) };
     }
-    return { code: 'TICKED', retryable: false, ticks: done.toString(), head: this.#state.head() };
+    return { code: 'TICKED', retryable: false, ...progress(done), head: this.#state.head() };
+  }
+
+  // -------------------------------------------------------------------------
+  // admin transitions (profile §11): not reachable through accept/submit or the request port
+  // -------------------------------------------------------------------------
+
+  /**
+   * Switch the active rule bundle at a quiescent point (profile §11.1).
+   * Goes through the same durable commit path as every other transition.
+   */
+  switchRules(digest: string): SwitchRulesResponse {
+    this.#runner?.tickIfDue();
+    const gate = this.#gate(undefined);
+    if (gate !== null) return gate;
+    let result: ReturnType<typeof coreSwitchRules>;
+    try {
+      result = coreSwitchRules(this.#state, this.#env, digest);
+    } catch (e) {
+      return this.#coreFailure(e);
+    }
+    if (result.code !== 'RULES_SWITCHED') return { code: result.code, retryable: false, detail: result.detail };
+    const failure = this.#commit(result.commit, result.state);
+    if (failure !== null) return failure;
+    return { code: 'RULES_SWITCHED', retryable: false, head: this.#state.head() };
+  }
+
+  /**
+   * Record an adopted external decision (profile §11.2). The world the
+   * envelope must belong to is this engine's own manifest, never something the
+   * caller says. Adoption never causes a world effect, and no provider is
+   * called here or anywhere on the tick path.
+   */
+  adoptDecision(rawBody: Uint8Array | string): AdoptResponse {
+    this.#runner?.tickIfDue();
+    const gate = this.#gate(undefined);
+    if (gate !== null) return gate;
+    if (typeof rawBody !== 'string' && !(rawBody instanceof Uint8Array)) {
+      return { code: 'INVALID_DECLARATION', retryable: false, detail: 'body must be bytes or text' };
+    }
+    let result: ReturnType<typeof coreAdoptDecision>;
+    try {
+      result = coreAdoptDecision(this.#state, this.#env, this.manifest.worldId, rawBody);
+    } catch (e) {
+      return this.#coreFailure(e);
+    }
+    if (result.code !== 'ADOPTED') return { code: result.code, retryable: false, detail: result.detail };
+    const failure = this.#commit(result.commit, result.state);
+    if (failure !== null) return failure;
+    return { code: 'ADOPTED', retryable: false, head: this.#state.head() };
+  }
+
+  /** Checkpoint the WAL into the database file (operational; no effect on history). */
+  checkpoint(): WalCheckpoint {
+    return this.#store.checkpoint();
   }
 
   // -------------------------------------------------------------------------

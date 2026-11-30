@@ -1,7 +1,7 @@
 export type { SqlConnection, SqlDriver, SqlOpenOptions, SqlRow, SqlStatement, SqlValue, TxMode } from './driver.ts';
 export { isBusy, isConstraint } from './driver.ts';
 export { betterSqlite3Driver } from './better-sqlite3-driver.ts';
-export { StoreError } from './errors.ts';
+export { ArchiveError, StoreError } from './errors.ts';
 export type { StoreErrorCode } from './errors.ts';
 export { FAULT_POINTS, faultHookFromEnv, hardKill, parseFaultSpec } from './fault.ts';
 export type { FaultHook, FaultPoint } from './fault.ts';
@@ -28,4 +28,31 @@ export {
   compareVersions,
 } from './schema.ts';
 export { ReadView, WorldReader, WorldWriter, createWorld, openReader, openWriter, runtimeUnicodeVersion } from './store.ts';
-export type { OpsTick, StoreIntegrity, StoreOptions, StoredRow, WorldDump } from './store.ts';
+export { SqliteHistory } from './history.ts';
+export {
+  ARCHIVE_BUNDLE,
+  ARCHIVE_COMMITS,
+  ARCHIVE_LOCKFILE,
+  ARCHIVE_MANIFEST,
+  ARCHIVE_MANIFEST_DIGEST,
+  ArchiveHistory,
+  RULES_BUNDLE_SCHEMA,
+  SNAPSHOT_SCHEMA,
+  bindSnapshot,
+  openArchive,
+  readSnapshotFile,
+  restoreArchive,
+  writeArchive,
+  writeSnapshot,
+} from './archive.ts';
+export type {
+  ArchiveFileEntry,
+  ArchiveManifest,
+  ArchiveOptions,
+  ArchiveResult,
+  OpenedArchive,
+  RestoreResult,
+  SnapshotFile,
+  SnapshotResult,
+} from './archive.ts';
+export type { OpsTick, StoreIntegrity, StoreOptions, StoredRow, WalCheckpoint, WorldDump } from './store.ts';

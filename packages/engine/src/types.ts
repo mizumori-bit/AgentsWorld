@@ -6,7 +6,7 @@ import {
   UnsupportedVersionError,
 } from '@mw/core';
 import type { Head, Receipt } from '@mw/core';
-import { StoreError } from '@mw/store-sqlite';
+import { ArchiveError, StoreError } from '@mw/store-sqlite';
 
 export type AcceptRequest = {
   readonly worldId: string;
@@ -21,8 +21,36 @@ export type NotAvailable = { readonly code: 'NOT_AVAILABLE'; readonly retryable:
 export type WorldClosed = { readonly code: 'WORLD_CLOSED'; readonly retryable: false };
 export type Fatal = { readonly code: 'CORRUPT_HISTORY' | 'UNSUPPORTED_VERSION'; readonly retryable: false };
 
+/**
+ * The receipt shape handed to principals (architecture §7, ruling on public
+ * receipts): profile §8.3 without `deltaSeqs` (world-wide delta sequence
+ * numbers would let a principal watch everybody else's activity) and with the
+ * count `deltaCount` instead (null for a cancel, like `deltaSeqs` was).
+ * `acceptSeq` and `orderId` stay in Phase 0. `inspect` shows the full rows.
+ */
+export type PublicReceipt = Omit<Receipt, 'deltaSeqs'> & { readonly deltaCount: string | null };
+
+export function publicReceipt(receipt: Receipt): PublicReceipt {
+  return {
+    principalId: receipt.principalId,
+    key: receipt.key,
+    kind: receipt.kind,
+    payloadDigest: receipt.payloadDigest,
+    acceptSeq: receipt.acceptSeq,
+    eligibleTick: receipt.eligibleTick,
+    status: receipt.status,
+    reason: receipt.reason,
+    resultTick: receipt.resultTick,
+    orderId: receipt.orderId,
+    pc: receipt.pc,
+    stageCount: receipt.stageCount,
+    deltaCount: receipt.deltaSeqs === null ? null : String(receipt.deltaSeqs.length),
+    outcome: receipt.outcome,
+  };
+}
+
 export type AcceptResponse =
-  | { readonly code: 'ACCEPTED' | 'DUPLICATE'; readonly retryable: false; readonly receipt: Receipt }
+  | { readonly code: 'ACCEPTED' | 'DUPLICATE'; readonly retryable: false; readonly receipt: PublicReceipt }
   | { readonly code: 'INVALID_DECLARATION'; readonly retryable: false; readonly detail: string }
   | { readonly code: 'KEY_REUSED'; readonly retryable: false }
   | { readonly code: 'BUSY'; readonly retryable: true; readonly retryAfterTick: string }
@@ -38,10 +66,36 @@ export type TickResponse =
   | WorldClosed
   | Fatal;
 
-/** `ticks` is the number of ticks that were committed by this call, also when it stopped early. */
+/**
+ * Ticks have no idempotency key (architecture §7): a caller that loses this
+ * answer must re-read the head, never retry. Every answer therefore says where
+ * the world stood before and after the call. `ticks` is the number of ticks
+ * committed by this call, also when it stopped early.
+ */
+export type StepProgress = { readonly ticks: string; readonly tickBefore: string; readonly tickAfter: string };
+
 export type StepResponse =
-  | { readonly code: 'TICKED'; readonly retryable: false; readonly ticks: string; readonly head: Head }
-  | ((NotAvailable | Unavailable | WorldClosed | Fatal) & { readonly ticks: string });
+  | ({ readonly code: 'TICKED'; readonly retryable: false; readonly head: Head } & StepProgress)
+  | ((NotAvailable | Unavailable | WorldClosed | Fatal) & StepProgress);
+
+/** Rejections of the admin transitions of profile §11 (nothing is recorded). */
+export type AdminRejection<C extends string> = { readonly code: C; readonly retryable: false; readonly detail: string };
+
+export type SwitchRulesResponse =
+  | { readonly code: 'RULES_SWITCHED'; readonly retryable: false; readonly head: Head }
+  | AdminRejection<'INVALID_DECLARATION' | 'UNSUPPORTED_VERSION' | 'NO_CHANGE' | 'NOT_QUIESCENT'>
+  | NotAvailable
+  | Unavailable
+  | WorldClosed
+  | Fatal;
+
+export type AdoptResponse =
+  | { readonly code: 'ADOPTED'; readonly retryable: false; readonly head: Head }
+  | AdminRejection<'INVALID_DECLARATION' | 'NOT_AVAILABLE' | 'DECISION_MISMATCH' | 'DUPLICATE' | 'NOT_ADOPTABLE' | 'EXPIRED'>
+  | NotAvailable
+  | Unavailable
+  | WorldClosed
+  | Fatal;
 
 export type RunnerMetrics = {
   /** Pulses that produced a committed tick. */
@@ -117,6 +171,7 @@ export function toEngineError(error: unknown): EngineError {
     return new EngineError('UNSUPPORTED_VERSION', 'UNSUPPORTED_RULES', message, error);
   }
   if (error instanceof InvalidParamsError) return new EngineError('INVALID_DECLARATION', 'INVALID_PARAMS', message, error);
+  if (error instanceof ArchiveError) return new EngineError(error.code, `ARCHIVE_${error.check.toUpperCase().replaceAll('-', '_')}`, message, error);
   if (error instanceof StoreError) {
     switch (error.code) {
       case 'NO_WORLD':

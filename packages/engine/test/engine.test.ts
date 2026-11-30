@@ -64,7 +64,7 @@ describe('spec §7 baseline through the engine and SQLite, with a stop and reope
     // re-sends after the restart: the original receipt, and KEY_REUSED for a different body
     expect(engine.accept(req('pA', K1_TEXT))).toMatchObject({
       code: 'DUPLICATE',
-      receipt: { acceptSeq: '1', status: 'waiting', pc: '1', deltaSeqs: ['1'] },
+      receipt: { acceptSeq: '1', status: 'waiting', pc: '1', deltaCount: '1' },
     });
     expect(engine.accept(req('pA', K1_TEXT.replace('"qty":"3"', '"qty":"4"')))).toEqual({ code: 'KEY_REUSED', retryable: false });
     expect(engine.head()).toEqual(heads[6]);
@@ -125,7 +125,7 @@ describe('world attribution and request validation', () => {
     const before = engine.head();
     expect(engine.accept(req('pA', K1_TEXT, 'w-other'))).toEqual(NOT_AVAILABLE);
     expect(engine.tick({ worldId: 'w-other' })).toEqual(NOT_AVAILABLE);
-    expect(engine.step(3, { worldId: 'w-other' })).toEqual({ ...NOT_AVAILABLE, ticks: '0' });
+    expect(engine.step(3, { worldId: 'w-other' })).toEqual({ ...NOT_AVAILABLE, ticks: '0', tickBefore: '0', tickAfter: '0' });
     expect(engine.status({ worldId: 'w-other' })).toEqual(NOT_AVAILABLE);
     expect(engine.accept({ principalId: 'pA', rawBody: K1_TEXT } as never)).toEqual(NOT_AVAILABLE);
     expect(engine.head()).toEqual(before);
@@ -196,7 +196,7 @@ describe('AC-05: lost responses and re-sends', () => {
     // the accept commit succeeds, the response is dropped; the client sends the same bytes again
     void engine.accept(req('pA', K1_TEXT));
     const again = engine.accept(req('pA', K1_TEXT));
-    expect(again).toMatchObject({ code: 'DUPLICATE', receipt: { acceptSeq: '1', status: 'accepted', deltaSeqs: [] } });
+    expect(again).toMatchObject({ code: 'DUPLICATE', receipt: { acceptSeq: '1', status: 'accepted', deltaCount: '0' } });
     void engine.accept(req('pA', K2_TEXT));
     expect(engine.accept(req('pA', K2_TEXT))).toMatchObject({ code: 'DUPLICATE', receipt: { acceptSeq: '2' } });
     expect(engine.head()).toMatchObject({ commitNo: '2', lastAccept: '2', enqueueSeq: '2', lastDelta: '0' });
@@ -217,10 +217,10 @@ describe('AC-05: lost responses and re-sends', () => {
     void engine.tick();
     const k1 = engine.accept(req('pA', K1_TEXT));
     const k2 = engine.accept(req('pA', K2_TEXT));
-    expect(k1).toMatchObject({ code: 'DUPLICATE', receipt: { acceptSeq: '1', status: 'waiting', pc: '1', deltaSeqs: ['1'] } });
+    expect(k1).toMatchObject({ code: 'DUPLICATE', receipt: { acceptSeq: '1', status: 'waiting', pc: '1', deltaCount: '1' } });
     expect(k2).toMatchObject({
       code: 'DUPLICATE',
-      receipt: { acceptSeq: '2', status: 'failed', reason: 'INSUFFICIENT', resultTick: '1', deltaSeqs: [] },
+      receipt: { acceptSeq: '2', status: 'failed', reason: 'INSUFFICIENT', resultTick: '1', deltaCount: '0' },
     });
     expect(engine.head()).toMatchObject({ commitNo: '4', tick: '1', lastAccept: '3', lastDelta: '1' });
     expect(deltas()).toBe(1n);
@@ -235,7 +235,7 @@ describe('AC-05: lost responses and re-sends', () => {
     reopen();
     expect(engine.accept(req('pA', K1_TEXT))).toMatchObject({
       code: 'DUPLICATE',
-      receipt: { acceptSeq: '1', status: 'completed', pc: '2', deltaSeqs: ['1', '2'], resultTick: '5' },
+      receipt: { acceptSeq: '1', status: 'completed', pc: '2', deltaCount: '2', resultTick: '5' },
     });
     expect(engine.accept(req('pA', K2_TEXT))).toEqual(k2);
     expect(engine.head()).toMatchObject({ commitNo: '9', tick: '6', lastAccept: '3', lastDelta: '2' });
@@ -279,9 +279,20 @@ describe('season gate and the wall clock', () => {
     clock.advanceWall(1); // exactly endsAt: closed (the bound is inclusive on the closed side)
     expect(engine.status()).toMatchObject({ code: 'OK', closed: true });
     expect(engine.accept(req('pA', K2_TEXT))).toEqual(WORLD_CLOSED);
-    expect(engine.accept(req('pA', K1_TEXT))).toEqual(WORLD_CLOSED); // even a re-send: receipts stay readable through the read side
+    // a re-send of an already accepted (principal, key, body) still gets its receipt (spec §13.4) ...
+    expect(engine.accept(req('pA', K1_TEXT))).toMatchObject({
+      code: 'DUPLICATE',
+      receipt: { key: 'k1', acceptSeq: '1', status: 'waiting', pc: '1', deltaCount: '1' },
+    });
+    // ... but nothing new gets in: a changed body, a malformed body, another principal's first use of the key
+    expect(engine.accept(req('pA', K1_TEXT.replace('"qty":"3"', '"qty":"4"')))).toEqual(WORLD_CLOSED);
+    expect(engine.accept(req('pA', '{not json'))).toEqual(WORLD_CLOSED);
+    expect(engine.accept(req('pB', K1_TEXT))).toEqual(WORLD_CLOSED);
+    expect(engine.accept({ worldId: WORLD, principalId: 7, rawBody: K1_TEXT } as never)).toEqual(WORLD_CLOSED);
+    expect(engine.switchRules('0'.repeat(64))).toEqual(WORLD_CLOSED);
+    expect(engine.adoptDecision('{}')).toEqual(WORLD_CLOSED);
     expect(engine.tick()).toEqual(WORLD_CLOSED);
-    expect(engine.step(5)).toEqual({ ...WORLD_CLOSED, ticks: '0' });
+    expect(engine.step(5)).toEqual({ ...WORLD_CLOSED, ticks: '0', tickBefore: '2', tickAfter: '2' });
     expect(engine.accept(req('pA', K2_TEXT, 'w-other'))).toEqual(NOT_AVAILABLE); // world attribution is checked first
     clock.advanceWall(86_400_000);
     expect(engine.tick()).toEqual(WORLD_CLOSED);
@@ -290,6 +301,8 @@ describe('season gate and the wall clock', () => {
     // closed after a restart too (the gate is in the manifest, not in process memory)
     const reopened = openEngine(dir, { clock });
     expect(reopened.tick()).toEqual(WORLD_CLOSED);
+    expect(reopened.accept(req('pA', K1_TEXT))).toMatchObject({ code: 'DUPLICATE', receipt: { acceptSeq: '1' } });
+    expect(reopened.accept(req('pA', K2_TEXT))).toEqual(WORLD_CLOSED);
     expect(reopened.head()).toEqual(before);
     // ... and it is the wall clock that decides, not the monotonic one
     const early = new FakeClock({ now: 9e12, wall: END_MS - 1 });
@@ -343,7 +356,7 @@ describe('AC-09: a commit that fails or cannot be confirmed', () => {
     for (const f of ['ioerr', 'busy', 'full'] as const) {
       fail = f;
       expect(engine.tick()).toEqual(UNAVAILABLE);
-      expect(engine.step(3)).toEqual({ ...UNAVAILABLE, ticks: '0' });
+      expect(engine.step(3)).toEqual({ ...UNAVAILABLE, ticks: '0', tickBefore: '0', tickAfter: '0' });
       consistent(2); // no half-applied balances, no orphan delta, tick still 0
     }
     expect(engine.status()).toMatchObject({ code: 'OK', commitFailures: 8 });
@@ -455,8 +468,8 @@ describe('opening and creating worlds', () => {
     const dir = initG1();
     expect(await submitToWorld(dir, req('pA', K1_TEXT), { fault: null })).toMatchObject({ code: 'ACCEPTED' });
     expect(await submitToWorld(dir, req('pA', K1_TEXT), { fault: null })).toMatchObject({ code: 'DUPLICATE' });
-    expect(await stepWorld(dir, 2, { fault: null })).toMatchObject({ code: 'TICKED', ticks: '2', head: { tick: '2' } });
-    expect(await stepWorld(dir, 1, { fault: null, worldId: 'w-other' })).toEqual({ ...NOT_AVAILABLE, ticks: '0' });
+    expect(await stepWorld(dir, 2, { fault: null })).toMatchObject({ code: 'TICKED', ticks: '2', tickBefore: '0', tickAfter: '2', head: { tick: '2' } });
+    expect(await stepWorld(dir, 1, { fault: null, worldId: 'w-other' })).toEqual({ ...NOT_AVAILABLE, ticks: '0', tickBefore: '2', tickAfter: '2' });
     await expect(submitToWorld(tempDir(), req('pA', K1_TEXT), { fault: null })).rejects.toMatchObject({ code: 'NOT_AVAILABLE' });
     openEngine(dir); // the helpers released the lock
   });

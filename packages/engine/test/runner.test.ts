@@ -89,7 +89,7 @@ describe('AC-03: the clock alone drives the world', () => {
     // ... and is judged against the state of tick 13 (A holds 2), not the state its sender saw.
     expect(view.receipt({ worldId: WORLD, principalId: 'pA', key: 'late' })).toMatchObject({
       code: 'OK',
-      receipt: { status: 'failed', reason: 'INSUFFICIENT', resultTick: '13', deltaSeqs: [] },
+      receipt: { status: 'failed', reason: 'INSUFFICIENT', resultTick: '13', deltaCount: '0' },
     });
     expect(view.observe({ worldId: WORLD, principalId: 'pA' })).toMatchObject({
       tick: '13',
@@ -105,7 +105,7 @@ describe('AC-03: the clock alone drives the world', () => {
     const clock = new FakeClock();
     const engine = openEngine(initG1(), { clock });
     await engine.run({ intervalMs: 1000, port: false });
-    expect(engine.step(3)).toEqual({ ...UNAVAILABLE, ticks: '0' });
+    expect(engine.step(3)).toEqual({ ...UNAVAILABLE, ticks: '0', tickBefore: '0', tickAfter: '0' });
     expect(engine.tick()).toEqual(UNAVAILABLE);
     await expect(engine.run({ port: false })).rejects.toMatchObject({ code: 'UNAVAILABLE', reason: 'ALREADY_RUNNING' });
     clock.advance(2000);

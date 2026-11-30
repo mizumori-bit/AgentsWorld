@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { canonicalize } from '@mw/canon';
 import { receiptOf } from '@mw/core';
-import { WorldView, failureOf } from '../src/index.ts';
+import { WorldView, failureOf, publicReceipt } from '../src/index.ts';
 import { BASELINE_STEPS, G1_PARAMS, K1_TEXT, K2_TEXT, WORLD, controlRun, initG1, openEngine, openView, req, tempDir, transferCommand } from './helpers.ts';
 
 const control = controlRun(BASELINE_STEPS);
@@ -31,11 +31,16 @@ describe('observe (architecture §7)', () => {
       retryable: false,
       tick: '6',
       actors: [{ actorId: 'A', position: { x: '0', y: '0' }, balances: [{ resource: 'grain', qty: '5' }] }],
-      receipts: [receiptOf(final, 'pA', 'k1'), receiptOf(final, 'pA', 'k2')],
+      receipts: [publicReceipt(receiptOf(final, 'pA', 'k1')!), publicReceipt(receiptOf(final, 'pA', 'k2')!)],
     });
     expect(seen.code === 'OK' && seen.receipts.map((r) => [r.key, r.status, r.reason])).toEqual([
       ['k1', 'completed', null],
       ['k2', 'failed', 'INSUFFICIENT'],
+    ]);
+    // public receipts carry a delta count, never the world-wide delta sequence numbers
+    expect(seen.code === 'OK' && seen.receipts.map((r) => [r.deltaCount, 'deltaSeqs' in r])).toEqual([
+      ['2', false],
+      ['0', false],
     ]);
     // only the documented fields: no hashes, no rule digests, no roots, nobody else's rows
     expect(Object.keys(seen).sort()).toEqual(['actors', 'code', 'receipts', 'retryable', 'tick']);

@@ -43,7 +43,8 @@ apps/mw/                mw CLI
 tests/acceptance/       AC-xx の通し試験（CLI 経由を含む）
 ```
 
-依存は一方向：`canon ← core ← {verify, decision} ← engine ← apps/mw`、`core ← store-sqlite ← engine`。
+依存は一方向：`canon ← core ← {verify, decision}`、`{core, verify} ← store-sqlite`、`{core, decision, store-sqlite} ← engine ← apps/mw`。
+`store-sqlite` は `HistorySource` の実装（DB・アーカイブ）を提供するため `verify` に依存する。`canon`・`core`・`verify` は `decision` を import できない（lint で強制）。
 `canon`・`core`・`verify`・`decision` は純粋（I/O・壁時計・SQLite・ネットワークを参照しない）。保存ポートは `core`/`engine` 側で定義し `store-sqlite` が実装する。
 
 ## 3. 核のインターフェース（`@mw/core`）
@@ -129,8 +130,15 @@ AC-09 用に、各段階の直後でプロセスを強制終了できる障害�
 <C>/manifest.json                 最後に公開（仮名で完成 → 検算 → rename）
 <C>/rules/bundle.json             gen・rules・canon・rng の記述子と digest、エンジン版、package-lock のコピー
 <C>/history/commits.jsonl         1 行 1 commit：{"hash","prevHash","record","deltas":[deltaRecord…]}（C1、LF 終端、欠番なし）
-<C>/snapshots/<commitNo>.json     {"commitNo","head":{…},"state":{表:[[key,row]…]},"control":{表:[[key,row]…]}}
+<C>/snapshots/<commitNo>.json     {"schema":"mw-snapshot-v1","worldId","lineageId","genesisHash","commitNo","head":{…},
+                                   "state":{表:[[key,row]…]},"control":{表:[[key,row]…]}}
+<C>/manifest.sha256               manifest.json の SHA-256（独立した照合値。別の場所にも控える）
 ```
+
+Snapshot に world 帰属を持たせるのは、同じ入力から作った二つの世界は行・root・commit hash が完全に一致し、帰属情報なしでは他世界の Snapshot を拒否できないため。
+`commits.jsonl` の各行は world を含まない（履歴が同一バイトの間は取り違えても検出不能かつ無害）。帰属は manifest と Snapshot で結ぶ。
+`rules/package-lock.json` は別ファイルとして置き、`bundle.json` から長さと digest で参照する（JSON 数値を含むため C1 文書に入れられない）。
+アーカイブ manifest は作成時刻を持たない（エンジン版以外は決定的）。RPO 計測に必要な時刻は運用メタデータとして別に記録する。
 
 `manifest.json`：形式版、world manifest、Genesis hash、開始／終端 commitNo、tick、lastDelta、両 root、logHead、各ファイルのバイト長と SHA-256、規則依存リスト。
 既存の完成物への上書きは拒否。`restore` は空ディレクトリにのみ行い、ファイル名・長さ・digest・commit 連続性・world 帰属を検査してから DB を構築する。
@@ -212,3 +220,15 @@ Phase 0 で固定するのは依存の向きと WDE の独立性。モデル SDK
 | 2 | orders スキーマは「データとしてのスキーマ＋厳格検証＋LLM 向け schema_view」。wake は notify / wake / escalate の三段階と重複抑止キー | IronRogic の orders.py、MuseDungeon の pilot の設計再利用 |
 | 3 | 意味判断器（ja-nli-v1、Laya 系、jev）はすべて ML 推論。エンジンの確定経路に入れず、§6 のポート越しの任意候補として MWDB で評価 | いずれも公開を確認。Gemini Decisions API は有償ホストのため初期無効のまま |
 | 5 | 語り側は MuseScenarist の `list_events`/`ack_events`（呼出側がカーソル保持）を読取アダプターの型として再利用 | 固定 tick 世界で語り手が非同期に追随する形に合う |
+
+## 10. 第 3 波の計測で判明した設計課題（OPEN）
+
+短時間のハーネス実行（Windows 11 x64、i5-12400F、Node 22.14.0、200 ms 周期・30 秒・読取 5 並行。AC-16 の判定には使わない）から。
+
+| 観測 | 意味 | 扱い |
+|---|---|---|
+| 約 10 Δ/tick で Δ 本体は平均約 620 byte（仕様の仮定 500 byte に近い）。一方 commit 記録は約 25.5 KB/tick、control 行は約 7 KB/tick、DB ファイルは約 48 KB/tick 増える | 仕様 §10 の容量試算は Δ 本体だけを数えており、プロファイル v1 の記録形式では**約 10 倍**になる（1 tick/秒で約 4 GB/日）。主因は commit 記録が control 差分の before・after 全行と受理本文を重複して持つこと | 容量計画はこの実測値で引き直す。記録形式の軽量化（before の省略、本文の重複排除、再計算可能な control 差分の圧縮）はプロファイル v2 の課題。Replay が規則評価なしで動く性質との兼ね合いで決める |
+| 全行読取が 3 ms → 約 73 ms（p50）へ増加 | 終端した inbox／order／job 行を刈り込まず、読取側が全状態をメモリへ読むため | Phase 0 の規模では許容。必要な行だけ読む StateView と終端行の Warm/Cold 移送を後続で設計 |
+| 稼働プロセス内でアーカイブを取ると tick ループを約 0.8 秒塞いだ（1 回の超過、3 パルス欠落。ランナーは 1 tick だけ実行して再設定） | 仕様どおりの挙動だが、アーカイブは別プロセス（`mw archive`）で取るべき | 運用手順に明記 |
+| `BUSY` は世界全体の入場数に依存する | 他者の負荷を推測できる（AC-14 の対象外の経路） | 仕様 §4 の入場上限の帰結。主体別の枠だけで足りるかを Phase 2 で再検討 |
+

@@ -79,13 +79,13 @@ describe('request port of a running world (architecture §4.2)', () => {
     // the CLI path: this process cannot become the writer, so the request goes to the port
     expect(await submitToWorld(dir, req('pA', utf8(K2_TEXT)), { fault: null })).toMatchObject({ code: 'ACCEPTED', receipt: { acceptSeq: '2' } });
     // step is never forwarded: UNAVAILABLE while the world runs
-    expect(await stepWorld(dir, 1, { fault: null })).toEqual({ ...UNAVAILABLE, ticks: '0' });
+    expect(await stepWorld(dir, 1, { fault: null })).toEqual({ ...UNAVAILABLE, ticks: '0', tickBefore: '0', tickAfter: '0' });
     expect(engine.head()).toMatchObject({ tick: '0', lastAccept: '2' });
 
     // the submitted commands execute on the next pulse
     clock.advance(1000);
     const view = openView(dir);
-    expect(view.receipt({ worldId: WORLD, principalId: 'pA', key: 'k1' })).toMatchObject({ receipt: { status: 'waiting', pc: '1', deltaSeqs: ['1'] } });
+    expect(view.receipt({ worldId: WORLD, principalId: 'pA', key: 'k1' })).toMatchObject({ receipt: { status: 'waiting', pc: '1', deltaCount: '1' } });
     expect(view.receipt({ worldId: WORLD, principalId: 'pA', key: 'k2' })).toMatchObject({ receipt: { status: 'failed', reason: 'INSUFFICIENT' } });
 
     const status = await statusViaPort(dir, WORLD);
