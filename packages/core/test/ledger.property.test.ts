@@ -152,6 +152,24 @@ function checkStep(step: Step, env: Env, ledger: Ledger): void {
       expect(step.after.stateRoot).toBe(step.before.stateRoot);
       expect(commit.record.cutoff).toBe(String(ledger.acceptSeq));
     }
+  } else if (step.kind === 'rules' || step.kind === 'decision') {
+    // switchRules / adoptDecision: no tick, no state row, no delta, no acceptSeq — and nothing at all on rejection
+    if (step.commit === null) {
+      expect(step.after).toBe(step.before);
+    } else {
+      const commit = step.commit;
+      expect(commit.record.kind).toBe(step.kind);
+      expect(commit.deltas).toEqual([]);
+      expect(commit.stateChanges).toEqual([]);
+      expect(commit.record.executed).toEqual([]);
+      expect(step.after.stateRoot).toBe(step.before.stateRoot);
+      expect(commit.record.tickAfter).toBe(commit.record.tickBefore);
+      expect(commit.record.cutoff).toBe(String(ledger.acceptSeq));
+      expect(commit.record.control.map((ch) => ch.table)).toEqual([step.kind === 'rules' ? 'rules' : 'decision']);
+      const { commitNo: _n, controlRoot: _c, logHead: _l, rules: _r, ...restBefore } = step.before.head();
+      const { commitNo: _n2, controlRoot: _c2, logHead: _l2, rules: _r2, ...restAfter } = step.after.head();
+      expect(restAfter).toEqual(restBefore);
+    }
   } else {
     const commit: CommitBundle = step.commit;
     const T = commit.record.tickAfter;
@@ -281,7 +299,7 @@ describe('AC-15: world rows equal an independent integer ledger at every commit'
     fc.assert(
       fc.property(scenarioArb, (scenario) => {
         drive(scenario, (step) => {
-          if (step.kind === 'accept') seen.add(`accept:${step.code}`);
+          if (step.kind !== 'tick') seen.add(`${step.kind}:${step.code}`);
           else {
             if (step.commit.record.executed.length === 0) seen.add('tick:empty');
             for (const e of step.commit.record.executed) seen.add(`exec:${e.outcome}:${e.reason ?? '-'}`);
@@ -307,6 +325,18 @@ describe('AC-15: world rows equal an independent integer ledger at every commit'
       'exec:expired:EXPIRED',
       'exec:cancelled:-',
       'exec:already_terminal:-',
+      'rules:RULES_SWITCHED',
+      'rules:NO_CHANGE',
+      'rules:NOT_QUIESCENT',
+      'rules:UNSUPPORTED_VERSION',
+      'rules:INVALID_DECLARATION',
+      'decision:ADOPTED',
+      'decision:INVALID_DECLARATION',
+      'decision:NOT_AVAILABLE',
+      'decision:DECISION_MISMATCH',
+      'decision:DUPLICATE',
+      'decision:NOT_ADOPTABLE',
+      'decision:EXPIRED',
     ]) {
       expect(seen, `generator never produced ${outcome}`).toContain(outcome);
     }

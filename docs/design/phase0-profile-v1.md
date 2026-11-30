@@ -40,7 +40,7 @@ C1 値は `null | true | false | 文字列 | 配列 | オブジェクト` のみ
 - RFC 8259 の JSON テキストで、**数値トークンを含まない**
 - 重複キーなし（同一オブジェクト内でエスケープ解除後に同じキーが二度現れたら拒否）
 - 全文字列・全キーが §1.1 を満たす（`\uD800` 等のエスケープで作った孤立サロゲート、非 NFC を拒否）
-- 入れ子の深さ 16 以下
+- 入れ子の深さ 16 以下。深さは配列・オブジェクトの入れ子数で数え、最上位のコンテナを 1、スカラーは 0 とする（16 重は可、17 重は拒否）
 
 受け入れ側は入力を「直して」受理しない。正規化するのはハッシュ計算のための直列化だけである。
 
@@ -98,7 +98,9 @@ bit    = draw64 の最下位ビット
            "maxLiveOrdersWorld":"256","maxLiveOrdersPerPrincipal":"16","maxAdmissionsPerTick":"16"}}
 ```
 
-制約：`width ≥ 2`、`height ≥ 1`、`balances` のキーはちょうど `A`,`B`,`G`、`principals` の値は `A`,`B`,`G` の部分集合（空でない配列、重複なし）。
+制約：全階層でフィールド集合は完全一致（未知・欠落は拒否）。`seed` は `Hex64`。`width ≥ 2`、`height ≥ 1`、`width × height ≤ 65536`。`resource` は `Id`。
+`balances` のキーはちょうど `A`,`B`,`G` で合計は 2^63−1 以下。`lifespanEnd ≥ 1`。`principals` のキーは `Id`、値は `A`,`B`,`G` の部分集合（空でない配列、重複なし）で、`principals` 自体は空でもよい。
+`limits` の各値は 1 以上。違反は世界を生成せず拒否する。
 試験用の派生世界は Parameters を変えて作る（例：`tickBudget` を 12 に、`pG` を追加）。G1 自体は回帰 fixture として不変。
 
 ### 4.2 Genesis の行
@@ -181,7 +183,7 @@ cancel の費用 = 1
 
 現在の確定 tick を `t`、`E = t + 1` とする。
 
-1. **構造検査** → `INVALID_DECLARATION`：厳格パース、スキーマ完全一致、`C1(payload)` のバイト長 ≤ `maxCommandBytes`。
+1. **構造検査** → `INVALID_DECLARATION`：生入力のバイト長 ≤ `maxCommandBytes`（パース前に判定）、厳格パース、スキーマ完全一致、`C1(payload)` のバイト長 ≤ `maxCommandBytes`。
    command の場合：`1 ≤ n ≤ maxStages`、各 `1 ≤ |ops| ≤ maxOpsPerStage`、`plan[0].after == "0"`、`i ≥ 1` で `after ≥ 1`、
    `Σafter ≤ maxSpanTicks`、`qty ≥ 1`、`rootCost ≤ rootBudget`、`cost(0) ≤ tickBudget`。
 2. **冪等照会**：`inbox[[principal,key]]` が存在し `payloadDigest` が同じ → `DUPLICATE`（現在の receipt を返す、状態変更なし）。
@@ -208,6 +210,9 @@ cancel の費用 = 1
 
 `T = clock.tick + 1`、`cutoff = counters.acceptSeq`、`remaining = tickBudget`。
 `status == "pending"` かつ `dueTick ≤ T` の job を `(dueTick, enqueueSeq)` の昇順（整数比較）に並べ、先頭から処理する。
+
+並びは tick 開始時に確定する。ただし各 job に到達した時点で `status` を読み直し、同じ tick 内の先行 cancel job によって既に `pending` でなくなった job は
+**飛ばす**（費用を消費せず、`executed` にも載せない）。
 
 各 job `J`（費用 `c`）：
 
@@ -292,6 +297,10 @@ Head（ハッシュ領域外）：`worldId, commitNo, tick, lastAccept, lastDelt
 `accepted(pending) / waiting / completed / failed / expired / cancelled / deferred`。
 `deferred` は「`pending` の job が `dueTick ≤ 現tick` で残っている」ことの導出表示であり、行には保存しない。
 
+形：`{principalId, key, kind, payloadDigest, acceptSeq, eligibleTick, status, reason, resultTick, orderId, pc, stageCount, deltaSeqs, outcome}`。
+command は order 行から `status`（`pending` は `"accepted"` と表示）・`reason`・`resultTick`・`pc`・`stageCount`・`deltaSeqs` を取り `outcome` は null。
+cancel は job が `pending` の間 `accepted`（または `deferred`）、処理後は `status:"completed"` と `outcome`（`cancelled`/`already_terminal`/`not_available`）。
+
 ## 9. 公開コード
 
 | コード | 意味 | CLI 終了値 |
@@ -303,6 +312,12 @@ Head（ハッシュ領域外）：`worldId, commitNo, tick, lastAccept, lastDelt
 | `UNAVAILABLE` | I/O・ロック等で確定を確認できない | 3 |
 | `CORRUPT_HISTORY` / `UNSUPPORTED_VERSION` | 履歴・規則・互換性の検証失敗 | 4 |
 | `INSUFFICIENT` / `EXPIRED` / `CANCELLED` | 受理後の終端理由（receipt の中身。照会自体は終了値 0） | 0 |
+| `WORLD_CLOSED` | シーズンの実時間境界を過ぎた世界への受理・tick 要求 | 2 |
+
+成功コード（終了値 0）：`ACCEPTED` / `DUPLICATE` / `TICKED` / `RULES_SWITCHED` / `ADOPTED`。
+§11 の管理操作の拒否コード（終了値 2、記録なし）：`NO_CHANGE` / `NOT_QUIESCENT` / `DECISION_MISMATCH` / `NOT_ADOPTABLE`、
+および `switchRules` の `UNSUPPORTED_VERSION`（未登録 digest の指定）と `adoptDecision` の `EXPIRED`（期限後の応答）。
+後者二つは同じ名前でも、履歴検証の失敗（終了値 4）や order の終端理由とは別の文脈である。
 
 ## 10. 相互照合シナリオ
 
@@ -338,8 +353,98 @@ Head（ハッシュ領域外）：`worldId, commitNo, tick, lastAccept, lastDelt
 | `s3-reversed` | k2・k1 の順に受理し 6 tick | AC-04：8 が移り、続く 3 は不足 |
 | `s4-overdraw` | 同一 stage に A→B 6・A→G 6／2 stage に分けた版 | AC-06：初回の移転前に全体拒否、Δ 0 |
 | `s5-budget` | `tickBudget:"12"`、B にも原資、pA・pB が各 2 stage 命令 | AC-07：先頭 7 が成立、次の 7 は延期、翌 tick に先行再開 |
-| `s6-cancel` | 実行前取消／実行後取消／取消の再送／`dueTick == expiresTick` に相当する期限切れ | AC-13 |
+| `s6-cancel` | 後続 stage の実行前取消／完了後取消／取消の再送／他者の命令の取消 | AC-13（期限切れは延期が必要なため `s5-budget` に置く） |
 | `s7-move` | 隣接移動、2 マス移動、境界外、通行不可、`T == body.end` | AC-02 |
 | `s8-idempotency` | 同一本文の再送、同一キー別本文、数値トークン・重複キー・非 NFC の本文 | AC-05、AC-11 |
 
-本文が JSON として不正な入力を扱う step は `{"op":"acceptRaw","as":"pA","utf8":"…"}`（生テキスト）で表す。
+本文が JSON として不正な入力を扱う step は `{"op":"acceptRaw","as":"pA","utf8":"…"}`（生テキスト）または `{"op":"acceptRaw","as":"pA","hex":"…"}`（生バイト列の小文字 hex。不正 UTF-8・非 NFC の生バイトを表せる）で表す。
+`accept` step は `C1(payload)` のバイト列を受け取ったものとして扱う。シナリオ・golden ファイル自体は ASCII のみ・数値なし・重複キーなしで書き、比較はパース後の値で行う。
+`final.balances` は `params.resource` について、`final.bodies` は body 行を持つ全 actor、`final.orders` は全 order を載せる。
+
+追加 step（§11）：`{"op":"switchRules","rules":"<digest>"}`（成功コード `RULES_SWITCHED`）、`{"op":"adopt","payload":{…}}`（成功コード `ADOPTED`）。
+シナリオ最上位の任意フィールド `"worldId"`（既定 `"w-test"`）を `adopt` の world 照合に使う。world 識別はハッシュ領域外なので、他の出力には影響しない。
+
+追加シナリオ：`x1-admission`（BUSY と判定順）、`x2-intake`（生入力の上限、不正 UTF-8、末尾改行付き Id）、`x3-rules-decision`（§11）。
+
+## 11. 規則束の切替と判断の採用
+
+どちらも tick を進めず、state 行・Δ・`acceptSeq` を変えない。拒否時は何も記録しない。
+
+### 11.1 `switchRules(state, env, newRulesDigest)`
+
+この順で判定する。
+
+1. `newRulesDigest` が `Hex64` でない → `INVALID_DECLARATION`。
+2. registry に未登録 → `UNSUPPORTED_VERSION`。
+3. 現在の `rules` 行の `rules` と同じ → `NO_CHANGE`。
+4. status が `pending`/`waiting` の order が 1 件以上 → `NOT_QUIESCENT`。
+5. 成立 → `RULES_SWITCHED`。`rules` 行の `rules` を新値、`effectiveTick` を `tick+1` にし、`kind:"rules"` の commit を確定する。
+   `input = {"rules":newRulesDigest}`、`tickBefore = tickAfter = tick`、`cutoff = counters.acceptSeq`、`executed:[]`、`deltas:[]`、`control` は `rules` 行の差分、`record.rules` は新値。
+
+切替は**直ちに**効く：`rules` commit より後の commit は、同じ tick 内の受理・採用を含めすべて新しい digest に対応する規則実装で評価し、
+`record.rules` と Δ の `rules` も新値になる。`effectiveTick` はその規則束の下で実行され得る最初の tick を示すだけである。
+以前に使った digest へ戻す切替も許す。静止点の判定は order だけを数える（`pending` の cancel job は切替を妨げない）。
+registry は `env` が保持し、既定は r1 version 1 のみ。
+試験用の別版として `H("rules-v1", {"id":"r1","version":"2"})` を定義する。意味は r1 version 1 と同一で、試験と参照実装でのみ登録する。
+
+### 11.2 `adoptDecision(state, env, worldId, rawBody)`
+
+採用封筒（厳格パース、フィールド集合は完全一致）：
+
+```
+{"schema":"decision-adoption-v1",
+ "request":{"schemaVersion":"1","worldId":Id,"requestId":Id,"use":Use,"role":Id,"subject":Id,
+            "observedTick":IntString,"input":C1値,"inputDigest":Hex64,
+            "allowedResultType":ResultType,"deadlineTick":IntString},
+ "result":{"worldId":Id,"requestId":Id,"inputDigest":Hex64,
+           "providerId":Id,"providerVersion":Id,"policyVersion":Id,
+           "status":Status,"resultType":ResultType,"value":C1値|null,"evidenceRefs":[Id…]}}
+Use        = "exec-condition" | "npc-choice" | "precedent" | "nli" | "classification"
+ResultType = "boolean" | "choice" | "score" | "nli"
+Status     = "resolved" | "abstained" | "needs_revision" | "unsupported" | "unavailable"
+```
+
+`value` の型は `result.resultType` に対して判定する：`boolean` は true/false、`choice` は `Id`、`score` は `IntString`、`nli` は `"entailment"|"neutral"|"contradiction"`。
+`status == "resolved"` で null、または `status != "resolved"` で null 以外は `INVALID_DECLARATION`。`evidenceRefs` は空でもよく、重複も許す。
+引数 `worldId` は、この世界の World Manifest の `worldId`（入口が付与する。本文からは受け取らない）。
+
+現 tick を `t` として、この順で判定する。
+
+1. 生入力のバイト長 ≤ `maxCommandBytes`、厳格パース、スキーマ、`value` の型 → 違反は `INVALID_DECLARATION`。
+2. `request.worldId == result.worldId == worldId` でなければ → `NOT_AVAILABLE`。
+3. `result.requestId == request.requestId`、`result.inputDigest == request.inputDigest == H("decision-input-v1", request.input)`、
+   `result.resultType == request.allowedResultType`、`observedTick ≤ t` のいずれかを満たさない → `DECISION_MISMATCH`。
+4. `decision[requestId]` が既に存在 → `DUPLICATE`（内容にかかわらず再適用しない）。
+5. `status != "resolved"` → `NOT_ADOPTABLE`。
+6. `t + 1 > deadlineTick` → `EXPIRED`。
+7. 成立 → `ADOPTED`。`decision` 表（主キー `requestId`）に
+   `{"requestId","use","role","subject","inputDigest","resultType","providerId","providerVersion","policyVersion","value","evidenceRefs","observedTick","deadlineTick","adoptedAtTick":t}` を追加し、
+   `kind:"decision"` の commit を確定する。`input = {"principalId":"sys/router","payload":採用封筒}`、`tickBefore = tickAfter = t`、`cutoff = counters.acceptSeq`、`control` は `decision` 行の差分。
+
+採用は作用を成立させない。作用は別途 `command-v1` として受理され、現状態で検証される。
+
+## 12. 裁定記録（第 1 波の相互照合より）
+
+二つの独立実装（TypeScript／Python）が 9 シナリオと G1 Genesis の全ダイジェストで一致した。両者が挙げた指摘への裁定：
+
+| 論点 | 裁定 |
+|---|---|
+| ハッシュ項目中の `key` | C1 値そのもの（文字列、または複合キーの配列）を渡す。事前に文字列化しない |
+| 取消は対象の stage 0 より先に走れない | 仕様の順序規則（`(dueTick, enqueueSeq)`、先頭延期）の帰結として**意図どおり**。Phase 0 の「実行前取消」は後続 stage の停止を指し、単一 stage 命令の取消は常に `already_terminal`。初回実行を将来 tick に置く命令は後続 Phase で扱う |
+| 正味の変化がない成功 stage | Δ を 1 件作り `deltaSeq` を消費する（`changes:[]`）。「空 Δ を作らない」は無変異の tick についての規則 |
+| 受理前の拒否 | 記録を残さない。再送は再評価される。仕様の「成功・拒否の双方を記録」は受理後の結果を指す |
+| キー空間 | command と cancel は principal ごとに一つのキー空間を共有する |
+| 取消の権限 | actor への `cancel` 権限を持つ principal なら発行者でなくても取消できる。tick 時は取消 job 自身の issuer で再検査する |
+| `cost(0) ≤ tickBudget` のみ検査 | `cost(0) ≥ cost(i)` が常に成り立つので十分 |
+| `budgetUsed` | 失敗・期限切れの試行でも増える。cancel job は加算しない。`rootBudget` との照合は受理時のみ |
+| 先頭延期 | 厳密。後続のより安い job を先に走らせない。期限判定は予算を得た job にだけ行う |
+| 寿命終端 | `T ≥ body.end` では person の全 op が `NOT_AVAILABLE`。受取側の生死は検査しない。stage 0 の仮実行は将来 tick の条件（期限・権限・寿命）を見ない |
+| 失敗理由の優先 | 表の記載順。自己宛 TRANSFER は残高不足でも `NOT_AVAILABLE`。距離 0 の MOVE は `NOT_AVAILABLE` |
+| `BUSY` の `retryAfterTick` | 常に `E`。その tick での成功を保証しない |
+| principal の型 | `Id`。不正な principal は権限照会で `NOT_AVAILABLE` |
+| NFC の Unicode 版 | 実行系の表に依存する。Phase 0 の入力面は全文字列が `Id`・整数・列挙で ASCII に限られるため実害なし。world manifest に実行系の Unicode 版を記録し、後続 Phase で文字列を受け入れる際に固定する |
+
+**仕様 §3〜§5 からの意図的な簡略化**（同値または導出可能）：
+order 行に `plan`・`rootBudget` を持たず `inbox.body` と受理時検査で代替／Δ に局所 hash・前提参照を持たず before・after 行と `cause` から導出／
+受理時に job 化するため「期日の来た job」と「受理済み inbox」の二本立てにしない（単一 writer では同値）／同時予約枠は「order ごとに pending の stage job は高々 1 件」で実現し、解放の記帳を持たない。
+

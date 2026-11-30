@@ -1,10 +1,12 @@
-import { isIntString } from '@mw/canon';
+import { CanonError, canonicalize, isIntString } from '@mw/canon';
+import { adoptDecision } from './decision.ts';
 import { InvalidParamsError } from './errors.ts';
 import { genesis } from './genesis.ts';
 import { GEN_G1_DIGEST, RULES_R1_DIGEST, paramsDigestOf } from './params.ts';
 import type { RuleRegistry } from './registry.ts';
+import { switchRules } from './rules-switch.ts';
 import type { WorldState } from './state.ts';
-import { accept, makeEnv, tick } from './transitions.ts';
+import { accept, makeEnv, testRegistry, tick } from './transitions.ts';
 
 export type ScenarioStepOutput = {
   code: string;
@@ -34,6 +36,9 @@ export type ScenarioOutput = {
   };
 };
 
+/** World id used for `adopt` steps when the scenario does not name one (profile §10). */
+export const SCENARIO_DEFAULT_WORLD_ID = 'w-test';
+
 function bad(msg: string): never {
   throw new InvalidParamsError(`scenario: ${msg}`);
 }
@@ -54,24 +59,64 @@ function stepOutput(code: string, state: WorldState): ScenarioStepOutput {
   };
 }
 
+const HEX_DIGITS = '0123456789abcdef';
+const HEX_VALUE: ReadonlyMap<string, number> = (() => {
+  const map = new Map<string, number>();
+  for (let i = 0; i < HEX_DIGITS.length; i++) map.set(HEX_DIGITS.charAt(i), i);
+  return map;
+})();
+
+/** Decode lowercase hex into bytes; null when the text is not lowercase hex of even length. */
+function hexToBytes(hex: string): Uint8Array | null {
+  if (hex.length % 2 !== 0) return null;
+  const out: number[] = [];
+  for (let i = 0; i < hex.length; i += 2) {
+    const hi = HEX_VALUE.get(hex.charAt(i));
+    const lo = HEX_VALUE.get(hex.charAt(i + 1));
+    if (hi === undefined || lo === undefined) return null;
+    out.push(hi * 16 + lo);
+  }
+  return Uint8Array.from(out);
+}
+
+/**
+ * The bytes a `payload` step stands for: C1(payload) (profile §10). A payload
+ * that is not a C1 value (scenario files never contain one) is passed on as
+ * plain JSON text so that the strict acceptance path rejects it.
+ */
+function payloadText(payload: unknown, where: string): string {
+  if (payload === undefined) return bad(`${where}.payload is missing`);
+  try {
+    return canonicalize(payload);
+  } catch (e) {
+    if (!(e instanceof CanonError)) throw e;
+    const text: unknown = JSON.stringify(payload);
+    return typeof text === 'string' ? text : bad(`${where}.payload cannot be serialized`);
+  }
+}
+
 /**
  * Run a cross-check scenario (profile §10) in memory and return the golden-format output.
  *
- * `scenario` is the already decoded scenario document. It is deliberately NOT
- * required to be strictly parsed: an `accept` payload may hold anything the
- * scenario author wrote (it is re-serialized with JSON.stringify and then goes
- * through the strict acceptance path), and `acceptRaw.utf8` is passed as text.
+ * `scenario` is the already decoded scenario document. Step kinds: `accept`
+ * (payload), `acceptRaw` (`utf8` text or `hex` bytes), `tick` (count),
+ * `switchRules` (rules digest) and `adopt` (payload; checked against the
+ * scenario's `worldId`, default "w-test"). Unless a registry is passed, the
+ * runner uses `testRegistry()` (r1 version 1 and the test alias version 2),
+ * like the reference tooling.
  */
 export function runScenario(scenario: unknown, registry?: RuleRegistry): ScenarioOutput {
   if (!isRecord(scenario)) return bad('document must be an object');
   const name = scenario['name'];
   const seed = scenario['seed'];
   const steps = scenario['steps'];
+  const worldId = scenario['worldId'] ?? SCENARIO_DEFAULT_WORLD_ID;
   if (typeof name !== 'string') return bad('name must be a string');
   if (typeof seed !== 'string') return bad('seed must be a string');
+  if (typeof worldId !== 'string') return bad('worldId must be a string');
   if (!Array.isArray(steps)) return bad('steps must be an array');
 
-  const env = registry === undefined ? makeEnv(seed, scenario['params']) : makeEnv(seed, scenario['params'], registry);
+  const env = makeEnv(seed, scenario['params'], registry ?? testRegistry());
   const g = genesis(env);
   let state = g.state;
   const out: ScenarioStepOutput[] = [];
@@ -92,18 +137,34 @@ export function runScenario(scenario: unknown, registry?: RuleRegistry): Scenari
     if (op === 'accept' || op === 'acceptRaw') {
       const as = step['as'];
       if (typeof as !== 'string') return bad(`${where}.as must be a string`);
-      let body: string;
-      if (op === 'acceptRaw') {
-        const utf8 = step['utf8'];
-        if (typeof utf8 !== 'string') return bad(`${where}.utf8 must be a string`);
-        body = utf8;
+      let body: string | Uint8Array;
+      if (op === 'accept') {
+        body = payloadText(step['payload'], where);
+      } else if (typeof step['utf8'] === 'string' && step['hex'] === undefined) {
+        body = step['utf8'];
+      } else if (typeof step['hex'] === 'string' && step['utf8'] === undefined) {
+        const bytes = hexToBytes(step['hex']);
+        if (bytes === null) return bad(`${where}.hex must be lowercase hex of even length`);
+        body = bytes;
       } else {
-        const text: unknown = JSON.stringify(step['payload']);
-        if (typeof text !== 'string') return bad(`${where}.payload is missing`);
-        body = text;
+        return bad(`${where} needs exactly one of utf8 (string) or hex (string)`);
       }
       const result = accept(state, env, as, body);
       if (result.code === 'ACCEPTED') state = result.state;
+      out.push(stepOutput(result.code, state));
+      return;
+    }
+    if (op === 'switchRules') {
+      const rules = step['rules'];
+      if (typeof rules !== 'string') return bad(`${where}.rules must be a string`);
+      const result = switchRules(state, env, rules);
+      if (result.code === 'RULES_SWITCHED') state = result.state;
+      out.push(stepOutput(result.code, state));
+      return;
+    }
+    if (op === 'adopt') {
+      const result = adoptDecision(state, env, worldId, payloadText(step['payload'], where));
+      if (result.code === 'ADOPTED') state = result.state;
       out.push(stepOutput(result.code, state));
       return;
     }

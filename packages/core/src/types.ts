@@ -304,3 +304,87 @@ export type AcceptResult =
 export type TickResult = { readonly state: WorldState; readonly commit: CommitBundle };
 
 export type AcceptCode = AcceptResult['code'];
+
+// ---------------------------------------------------------------------------
+// Rule switching and decision adoption (profile §11)
+// ---------------------------------------------------------------------------
+
+export type SwitchRulesRejectCode = 'INVALID_DECLARATION' | 'UNSUPPORTED_VERSION' | 'NO_CHANGE' | 'NOT_QUIESCENT';
+
+export type SwitchRulesResult =
+  | { readonly code: 'RULES_SWITCHED'; readonly state: WorldState; readonly commit: CommitBundle }
+  | { readonly code: SwitchRulesRejectCode; readonly detail: string };
+
+export const DECISION_USES = ['exec-condition', 'npc-choice', 'precedent', 'nli', 'classification'] as const;
+export const DECISION_RESULT_TYPES = ['boolean', 'choice', 'score', 'nli'] as const;
+export const DECISION_STATUSES = ['resolved', 'abstained', 'needs_revision', 'unsupported', 'unavailable'] as const;
+export const NLI_VALUES = ['entailment', 'neutral', 'contradiction'] as const;
+
+export type DecisionUse = (typeof DECISION_USES)[number];
+export type DecisionResultType = (typeof DECISION_RESULT_TYPES)[number];
+export type DecisionStatus = (typeof DECISION_STATUSES)[number];
+
+/** `request` part of a `decision-adoption-v1` envelope. */
+export type DecisionRequestV1 = {
+  readonly schemaVersion: '1';
+  readonly worldId: string;
+  readonly requestId: string;
+  readonly use: DecisionUse;
+  readonly role: string;
+  readonly subject: string;
+  readonly observedTick: string;
+  readonly input: CValue;
+  readonly inputDigest: string;
+  readonly allowedResultType: DecisionResultType;
+  readonly deadlineTick: string;
+};
+
+/** `result` part of a `decision-adoption-v1` envelope. */
+export type DecisionResultV1 = {
+  readonly worldId: string;
+  readonly requestId: string;
+  readonly inputDigest: string;
+  readonly providerId: string;
+  readonly providerVersion: string;
+  readonly policyVersion: string;
+  readonly status: DecisionStatus;
+  readonly resultType: DecisionResultType;
+  readonly value: CValue;
+  readonly evidenceRefs: readonly string[];
+};
+
+export type DecisionAdoptionV1 = {
+  readonly schema: 'decision-adoption-v1';
+  readonly request: DecisionRequestV1;
+  readonly result: DecisionResultV1;
+};
+
+/** Row of the `decision` table (primary key `requestId`). */
+export type DecisionRow = {
+  readonly requestId: string;
+  readonly use: DecisionUse;
+  readonly role: string;
+  readonly subject: string;
+  readonly inputDigest: string;
+  readonly resultType: DecisionResultType;
+  readonly providerId: string;
+  readonly providerVersion: string;
+  readonly policyVersion: string;
+  readonly value: CValue;
+  readonly evidenceRefs: readonly string[];
+  readonly observedTick: string;
+  readonly deadlineTick: string;
+  readonly adoptedAtTick: string;
+};
+
+export type AdoptRejectCode =
+  | 'INVALID_DECLARATION'
+  | 'NOT_AVAILABLE'
+  | 'DECISION_MISMATCH'
+  | 'DUPLICATE'
+  | 'NOT_ADOPTABLE'
+  | 'EXPIRED';
+
+export type AdoptResult =
+  | { readonly code: 'ADOPTED'; readonly state: WorldState; readonly commit: CommitBundle }
+  | { readonly code: AdoptRejectCode; readonly detail: string };

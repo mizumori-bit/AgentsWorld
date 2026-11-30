@@ -137,14 +137,26 @@ describe('acceptance step 1: structure → INVALID_DECLARATION', () => {
     expectRejected(slowTick, 'pA', K1, 'INVALID_DECLARATION');
   });
 
-  it('maxCommandBytes applies to the canonical bytes, not to the raw text', () => {
+  it('maxCommandBytes caps the raw input (before parsing) as well as the canonical bytes', () => {
     const exact = Buffer.byteLength(
       '{"actor":"A","expiresTick":"9","key":"k1","plan":[{"after":"0","ops":[{"kind":"TRANSFER","qty":"3","resource":"grain","to":"B"}]},{"after":"4","ops":[{"kind":"TRANSFER","qty":"2","resource":"grain","to":"G"}]}],"schema":"command-v1"}',
     );
-    const fits = new World(paramsWith({ limits: { maxCommandBytes: String(exact) } }));
-    expect(fits.accept('pA', `  ${K1_TEXT.replaceAll(',', ' ,\n ')}  `).code).toBe('ACCEPTED'); // raw text is longer
-    const tooSmall = new World(paramsWith({ limits: { maxCommandBytes: String(exact - 1) } }));
-    expectRejected(tooSmall, 'pA', K1_TEXT, 'INVALID_DECLARATION');
+    expect(Buffer.byteLength(K1_TEXT)).toBe(exact); // k1 has no insignificant whitespace
+    const limit = (n: number): World => new World(paramsWith({ limits: { maxCommandBytes: String(n) } }));
+    expect(limit(exact).accept('pA', K1_TEXT).code).toBe('ACCEPTED');
+    expect(limit(exact).accept('pA', new TextEncoder().encode(K1_TEXT)).code).toBe('ACCEPTED');
+    expectRejected(limit(exact - 1), 'pA', K1_TEXT, 'INVALID_DECLARATION');
+    // the same command with insignificant whitespace is longer on the wire: rejected although C1(payload) fits
+    expectRejected(limit(exact), 'pA', `${K1_TEXT} `, 'INVALID_DECLARATION');
+    expectRejected(limit(exact), 'pA', new TextEncoder().encode(`\n${K1_TEXT}`), 'INVALID_DECLARATION');
+    expect(limit(exact + 1).accept('pA', `${K1_TEXT} `).code).toBe('ACCEPTED');
+    // the cap is on bytes, not characters: a 2-byte character in a string value counts twice
+    const withNote = (note: string): string => K1_TEXT.replace('"key":"k1"', `"key":"${note}"`);
+    expect(limit(exact + 1).accept('pA', withNote('k12')).code).toBe('ACCEPTED');
+    expectRejected(limit(exact + 1), 'pA', withNote(`k${String.fromCharCode(0xe9)}`), 'INVALID_DECLARATION'); // too long, checked before the Id rule
+    // oversized garbage is rejected by size alone, never parsed
+    expectRejected(limit(exact), 'pA', '['.repeat(exact + 1), 'INVALID_DECLARATION');
+    expectRejected(limit(exact), 'pA', new Uint8Array(exact + 1).fill(0xff), 'INVALID_DECLARATION');
   });
 });
 

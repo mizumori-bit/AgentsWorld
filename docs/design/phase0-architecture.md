@@ -60,7 +60,7 @@ accept(state, env, principalId: string, rawBody: Uint8Array | string): AcceptRes
   //              | { code: 'INVALID_DECLARATION' | 'NOT_AVAILABLE' | 'KEY_REUSED' | 'BUSY'; ... }
 tick(state, env): { state: WorldState; commit: CommitBundle }
 switchRules(state, env, newRulesDigest): Result
-adoptDecision(state, env, adoption): Result
+adoptDecision(state, env, worldId, rawBody): Result   // 判定順と形はプロファイル §11
 
 type CommitBundle = { record: CommitRecord; hash: string; prevHash: string;
                       deltas: DeltaRecord[]; stateChanges: RowChange[]; controlChanges: RowChange[] };
@@ -102,6 +102,11 @@ AC-09 用に、各段階の直後でプロセスを強制終了できる障害�
   `run` 稼働中の `submit` はロック取得失敗を検知して要求口へ転送する。`step` は `run` 稼働中は `UNAVAILABLE`（終了値 3）。
 - 読取系（`observe`/`receipt`/`inspect`/`replay`/`verify`/`metrics`/`snapshot`/`archive`）は読取専用接続で 1 つの読取トランザクションから読む。
 - 別ホストへの移管・旧 writer の隔離手順（仕様 §10、AC-12 の一部）は運用手順であり Phase 0 のコードでは扱わない。
+- **要求口は開発用で認証を持たない。** パイプ／ソケットを開ける者が principal を選べる。Windows の名前付きパイプの ACL と遠隔クライアント拒否は未検証、Unix ソケット経路は未実行。
+  複数利用者が触れる環境に置く前に、Phase 2 の認証付き MCP 入口へ置き換える（それまで `run` は単一利用者の開発機に限る）。
+- writer ロックの SQLite ハンドルは、参照が切れると解放されてロックが黙って外れる。保持中のロックはモジュール内の登録簿で固定する（第 2 波で発見・対処済み）。
+- 物理スキーマの追加（ハッシュ領域外）：`delta.commit_no` の外部キーは `DEFERRABLE INITIALLY DEFERRED`（Δ を commit_log より先に書くため）、`ops_tick.lag_ms`、索引 `delta_commit`。
+- 確認できているのはプロセス強制終了に対する耐久性まで。電源断・OS クラッシュは未試験（`synchronous=FULL` の設定と読戻しのみ）。
 
 ### 4.3 World Manifest
 
@@ -150,14 +155,15 @@ Phase 0 で固定するのは依存の向きと WDE の独立性。モデル SDK
 
 - 型：`DecisionRequest`（schemaVersion、worldId、requestId、use、role、subject、observedTick、input、inputDigest、allowedResultType、deadlineTick）、
   `ProviderDescriptor`（providerId、version、digest、uses、languages、resultTypes、roles、available、priority）、
-  `DecisionResult`（worldId、requestId、inputDigest、providerId、providerVersion、policyVersion、status、value、evidenceRefs）。
+  `DecisionResult`（worldId、requestId、inputDigest、providerId、providerVersion、policyVersion、status、resultType、value、evidenceRefs）。
   `inputDigest = H("decision-input-v1", input)`。status は `resolved / abstained / needs_revision / unsupported / unavailable`。
-- `route(request, registry, policy)`：use・role・結果型・稼働可否を満たす登録先を版付き優先順で**ただ一つ**選ぶ純粋関数。該当なしは `unsupported`。一斉送信はしない。
+- `route(request, registry, policy)`：use・role・結果型・稼働可否を満たす登録先を版付き優先順で**ただ一つ**選ぶ純粋関数。該当なしは `unsupported`（provider `sys/router`）。一斉送信はしない。
+  policy は `policyVersion` と、use ごとの任意の許可順リストを持つ。リストがなければ `priority` 昇順、次に providerId 順。
+  例外を投げた・契約を破った provider の結果は `unavailable` とし、別の provider へ自動で回さない。相関フィールドはルーターが付与する。
 - スタブ 3 種：規則スタブ（決定表）、交換スタブ（別 providerId で同じ契約）、不通スタブ（常に `unavailable`）。
-- 採用封筒 `decision-adoption-v1`：`{"schema","key","request","result"}`。WDE の専用ポート `adoptDecision` だけが受け取る（Muse 向け `submit` からは到達不可）。
+- 採用封筒 `decision-adoption-v1`：`{"schema","request","result"}`（厳密な形と判定順はプロファイル §11.2）。WDE の専用ポート `adoptDecision` だけが受け取る（Muse 向け `submit` からは到達不可）。
   採用前検査：world・requestId・inputDigest の相関、`inputDigest` の再計算、結果型、`status == "resolved"`、`tick + 1 ≤ deadlineTick`、同じ requestId の未採用。
-  不合格（別世界・期限後・重複・型不一致）は記録せず拒否。合格なら `decision` 表（主キー requestId）に
-  `{"requestId","use","role","inputDigest","providerId","providerVersion","policyVersion","value","evidenceRefs","adoptedAtTick"}` を追加し `kind:"decision"` の commit を確定。
+  不合格（別世界・期限後・重複・型不一致）は記録せず拒否。合格なら `decision` 表（主キー requestId）に 1 行追加し `kind:"decision"` の commit を確定（行の形はプロファイル §11.2）。
 - 採用は世界の作用を成立させない。作用は別途 `command-v1` として受理され、現状態で再検証される（「渡してよい」と判断されても残高不足なら拒否、Δ 0）。
 
 ## 7. CLI（`apps/mw`）
@@ -168,6 +174,14 @@ Phase 0 で固定するのは依存の向きと WDE の独立性。モデル SDK
 
 `observe --as p`：自分が操作権限を持つ actor の位置・残高、自分の命令の receipt、現 tick だけを返す。権限外・対象不在は同形の `NOT_AVAILABLE`。
 他者の残高・内部 ID・規則 digest・局所ハッシュ・件数差を返さない（AC-14）。
+
+**公開 receipt の形（裁定）。** `receipt`／`observe` が返す receipt は、プロファイル §8.3 の形から `deltaSeqs`（世界共通の Δ 連番）を除き、件数 `deltaCount` に置き換える。
+`acceptSeq` と `orderId` は仕様 §7（`submit` は accepted と seq を返す）と取消の指定に必要なため Phase 0 では残す。これらは世界共通の連番であり、
+他者の活動量を推測できる。仕様 §9 の「世界共通 seq を公開カーソルにしない」に従い、Phase 2 の MCP 入口では主体別の不透明ハンドルへ置き換える。`inspect` は開発者専用で全項目を返す。
+
+**閉じた世界への再送（裁定）。** `season.endsAt` 以降でも、既に受理済みの `(principal, key)` を同じ本文で再送した場合は `DUPLICATE` と receipt を返す（仕様 §13.4）。新規入力と tick は `WORLD_CLOSED`。
+
+**tick の冪等性。** `tick`／`step` には冪等キーがない。COMMIT 後に応答が失われた場合、呼出側は再試行せず head を読み直す。CLI の `step` は要求前後の tick を結果に含める。
 
 ## 8. 受入条件の割当と作業分担
 

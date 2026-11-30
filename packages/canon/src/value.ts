@@ -66,6 +66,29 @@ export function isValidKey(k: string): boolean {
 }
 
 /**
+ * Byte length of external input as it arrives on the wire: the length of a
+ * byte array, or the UTF-8 length of a string (a lone surrogate counts as the
+ * 3 bytes of U+FFFD; such input is rejected by the strict parser anyway).
+ */
+export function rawByteLength(input: Uint8Array | string): bigint {
+  if (typeof input !== 'string') return BigInt(input.length);
+  let n = 0n;
+  for (let i = 0; i < input.length; i++) {
+    const c = input.charCodeAt(i);
+    if (c < 0x80) n += 1n;
+    else if (c < 0x800) n += 2n;
+    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < input.length) {
+      const d = input.charCodeAt(i + 1);
+      if (d >= 0xdc00 && d <= 0xdfff) {
+        n += 4n;
+        i++;
+      } else n += 3n;
+    } else n += 3n;
+  }
+  return n;
+}
+
+/**
  * Compare two strings by the unsigned byte order of their UTF-8 encodings.
  * (Equivalent to code point order; differs from UTF-16 code unit order only
  * where surrogates meet U+E000..U+FFFF.)

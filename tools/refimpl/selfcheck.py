@@ -18,7 +18,7 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 
 import mwref as m                                   # noqa: E402
-from run_scenario import load_scenario, run_scenario, dump_golden  # noqa: E402
+from run_scenario import load_scenario, run_scenario, dump_golden, raw_bytes  # noqa: E402
 
 CHECKS = 0
 FAILURES = []
@@ -164,6 +164,25 @@ def unit_checks():
                   ("a" * 65, False), (".a", False), ("", False), ("a b", False),
                   ("a\n", False), ("k-dup", True), ("\xe9", False)):
         eq(m.is_id(s), ok, "Id %r" % s)
+    # the patterns are compiled without anchors: every use must be a full match
+    # (Python's "$" and re.match would let a trailing newline through)
+    eq(m.is_id("k1\n"), False, "Id with a trailing newline")
+    eq(m.is_id("k" * 65), False, "65-character Id")
+    eq(m.is_id("k" * 64), True, "64-character Id")
+    eq(m.is_int_string("10\n"), False, "IntString with a trailing newline")
+    eq(m.is_signed_int_string("-1\n"), False, "SignedIntString with a trailing newline")
+    eq(m.is_hex64("0" * 64 + "\n"), False, "Hex64 with a trailing newline")
+    eq(m.is_hex64("0" * 63 + "A"), False, "Hex64 is lowercase")
+    for pattern in (m.RE_INT, m.RE_SINT, m.RE_ID, m.RE_HEX64):
+        check(not pattern.pattern.startswith("^") and not pattern.pattern.endswith("$"),
+              "pattern relies on fullmatch, not on anchors")
+    with open(os.path.join(HERE, "mwref.py"), "r", encoding="ascii") as f:
+        source = f.read()
+    for name in ("RE_INT", "RE_SINT", "RE_ID", "RE_HEX64"):
+        uses = source.count(name + ".")
+        eq((uses, source.count(name + ".fullmatch(")), (1, 1), name + " is only used with fullmatch")
+    check("re.match(" not in source and "re.search(" not in source and ".match(" not in source,
+          "no other regular-expression matching in mwref.py")
 
     # cost (S6.3)
     plan = k1["plan"]
@@ -270,7 +289,7 @@ def generic_checks(name, scn, golden, world, trace):
     total0 = sum(int(v) for v in scn["params"]["balances"].values())
     for i, (out, tr) in enumerate(zip(golden["steps"], trace)):
         cur = {k: out[k] for k in prev}
-        if out["code"] in (ACC, TICKED):
+        if out["code"] in (ACC, TICKED, "RULES_SWITCHED", "ADOPTED"):
             eq(int(cur["commitNo"]), int(prev["commitNo"]) + 1, "%s[%d] commitNo +1" % (name, i))
             check(cur["logHead"] != prev["logHead"], "%s[%d] logHead advances" % (name, i))
             check(cur["controlRoot"] != prev["controlRoot"], "%s[%d] controlRoot changes" % (name, i))
@@ -286,7 +305,13 @@ def generic_checks(name, scn, golden, world, trace):
         prev = cur
     # commit chain, record shape, independent serialisation
     head = m.ZERO64
+    rules_now = sha(b'["rules-v1",' + RULES_CANON + b']')
+    delta_rules = []
     for no, rec in enumerate(world.commits):
+        if rec["kind"] == "rules":
+            rules_now = rec["input"]["rules"]
+        eq(rec["rules"], rules_now, "%s commit %d carries the rules digest in effect" % (name, no))
+        delta_rules += [rules_now] * len(rec["deltas"])
         eq(rec["commitNo"], str(no), "%s commit %d numbering" % (name, no))
         eq(m.c1(rec), jcs(rec), "%s commit %d: c1 == independent serialiser" % (name, no))
         head = sha(b'["commit-v1","' + head.encode() + b'",' + jcs(rec) + b']')
@@ -302,7 +327,7 @@ def generic_checks(name, scn, golden, world, trace):
        name + " deltaDigests in commit order")
     for n, d in enumerate(world.deltas):
         eq(d["deltaSeq"], str(n + 1), name + " deltaSeq is gapless")
-        eq((d["class"], d["rng"], d["rules"]), ("V", [], m.RULES_DIGEST), name + " delta constants")
+        eq((d["class"], d["rng"], d["rules"]), ("V", [], delta_rules[n]), name + " delta constants")
         for ch in d["changes"]:
             check(ch["table"] in m.STATE_TABLES and ch["before"] != ch["after"],
                   name + " delta change is a real state-row change")
@@ -814,8 +839,11 @@ def adhoc_checks():
     def tr(to, qty, res="grain"):
         return {"kind": "TRANSFER", "to": to, "resource": res, "qty": qty}
 
+    # Receiver overflow cannot be reached from valid Parameters any more (the
+    # balances sum is bounded), so the row is planted directly.
     big = str(m.INT64_MAX)
-    w = world(balances={"A": "10", "B": big, "G": "0"})
+    w = world()
+    w.state.put("balance", ["B", "grain"], {"actorId": "B", "resource": "grain", "qty": big})
     e = one(w, "pA", "A", [tr("B", "1")])
     eq((e["outcome"], e["reason"]), ("failed", NA), "receiver overflow is NOT_AVAILABLE")
     w = world()
@@ -862,25 +890,345 @@ def adhoc_checks():
                        "plan": plan})["code"], INV, "1 + 4 < 5 is false")
     eq(w.accept("pA", {"schema": "command-v1", "key": "r6", "actor": "A", "expiresTick": "6",
                        "plan": plan})["code"], ACC, "1 + 4 < 6")
-    # maxCommandBytes applies to the canonical bytes
-    small = dict(base, limits=dict(lim, maxCommandBytes=str(len(m.c1(m.strict_parse(K1_TEXT))))))
+    # maxCommandBytes applies to the raw bytes (before parsing) and to the canonical bytes
+    eq(len(K1_TEXT), len(m.c1(m.strict_parse(K1_TEXT))), "K1_TEXT is already canonical")
+    small = dict(base, limits=dict(lim, maxCommandBytes=str(len(K1_TEXT))))
     w = m.World("0" * 64, small)
-    eq(w.accept_raw("pA", b"   " + K1_TEXT + b"   ")["code"], ACC, "byte limit: canonical length fits")
+    eq(w.accept_raw("pA", K1_TEXT + b" ")["code"], INV, "byte limit: raw input one byte over")
+    eq(w.accept_raw("pA", K1_TEXT)["code"], ACC, "byte limit: raw input exactly at the cap")
+    eq(w.accept_raw("pA", K1_TEXT + b" ")["code"], INV, "byte limit precedes the idempotency lookup")
     longer = m.strict_parse(K1_TEXT.replace(b'"k1"', b'"k12"'))
-    eq(w.accept("pA", longer)["code"], INV, "byte limit: one byte over")
-    # invalid parameters
-    for label, bad in (("width 1", dict(base, width="1")), ("height 0", dict(base, height="0")),
-                       ("missing balance", dict(base, balances={"A": "1", "B": "1"})),
-                       ("empty principal list", dict(base, principals={"pA": []})),
-                       ("duplicate actor", dict(base, principals={"pA": ["A", "A"]})),
-                       ("foreign actor", dict(base, principals={"pA": ["Z"]})),
-                       ("unknown schema", dict(base, schema="g2-params-v1")),
-                       ("missing field", {k: v for k, v in base.items() if k != "resource"})):
+    eq(w.accept("pA", longer)["code"], INV, "byte limit: canonical form one byte over")
+
+    # Parameters (S4.1): params-level rejections cannot be scenario steps
+    def params_ok(p, seed="0" * 64):
+        try:
+            if not m.is_hex64(seed):
+                raise m.DeclError("seed")
+            m.validate_params(p)
+            return True
+        except (m.DeclError, m.StrictError):
+            return False
+
+    def with_limit(name, value):
+        return dict(base, limits=dict(lim, **{name: value}))
+
+    eq(params_ok(base), True, "G1 params are valid")
+    for label, good in (
+            ("256 x 256 cells", dict(base, width="256", height="256")),
+            ("65536 x 1 cells", dict(base, width="65536", height="1")),
+            ("2 x 1 cells", dict(base, width="2", height="1")),
+            ("balances sum == 2^63-1", dict(base, balances={"A": str(m.INT64_MAX - 1), "B": "1", "G": "0"})),
+            ("lifespanEnd 1", dict(base, lifespanEnd="1")),
+            ("empty principals", dict(base, principals={})),
+            ("principal with several actors", dict(base, principals={"p/x": ["G", "A"]})),
+            ("limit 1", with_limit("tickBudget", "1"))):
+        eq(params_ok(good), True, "params accepted: " + label)
+    for label, bad in (
+            ("width 1", dict(base, width="1")),
+            ("height 0", dict(base, height="0")),
+            ("65537 x 1 cells", dict(base, width="65537", height="1")),
+            ("257 x 256 cells", dict(base, width="257", height="256")),
+            ("width with leading zero", dict(base, width="03")),
+            ("width with trailing newline", dict(base, width="3\n")),
+            ("resource is not an Id", dict(base, resource="gr ain")),
+            ("resource with trailing newline", dict(base, resource="grain\n")),
+            ("missing balance", dict(base, balances={"A": "1", "B": "1"})),
+            ("extra balance", dict(base, balances={"A": "1", "B": "1", "G": "0", "Z": "0"})),
+            ("balances sum == 2^63", dict(base, balances={"A": str(m.INT64_MAX), "B": "1", "G": "0"})),
+            ("balance not an IntString", dict(base, balances={"A": "-1", "B": "1", "G": "0"})),
+            ("lifespanEnd 0", dict(base, lifespanEnd="0")),
+            ("principal key with a space", dict(base, principals={"p A": ["A"]})),
+            ("principal key with trailing newline", dict(base, principals={"pA\n": ["A"]})),
+            ("empty principal list", dict(base, principals={"pA": []})),
+            ("duplicate actor", dict(base, principals={"pA": ["A", "A"]})),
+            ("foreign actor", dict(base, principals={"pA": ["Z"]})),
+            ("principal list is not an array", dict(base, principals={"pA": "A"})),
+            ("unknown schema", dict(base, schema="g2-params-v1")),
+            ("missing field", {k: v for k, v in base.items() if k != "resource"}),
+            ("unknown field", dict(base, note="x")),
+            ("unknown limit", dict(base, limits=dict(lim, extra="1"))),
+            ("missing limit", dict(base, limits={k: v for k, v in lim.items() if k != "rootBudget"})),
+            ("limit 0", with_limit("tickBudget", "0")),
+            ("limit 0 (admissions)", with_limit("maxAdmissionsPerTick", "0")),
+            ("limit not an IntString", with_limit("maxStages", "8.0"))):
+        eq(params_ok(bad), False, "params rejected: " + label)
         try:
             m.World("0" * 64, bad)
-            check(False, "params should be rejected: " + label)
+            check(False, "no world may be created: " + label)
+        except (m.DeclError, m.StrictError):
+            check(True, "no world created: " + label)
+    for label, seed in (("63 characters", "0" * 63), ("65 characters", "0" * 65),
+                        ("uppercase", "0" * 63 + "A"), ("trailing newline", "0" * 64 + "\n")):
+        eq(params_ok(base, seed), False, "seed rejected: " + label)
+        try:
+            m.World(seed, base)
+            check(False, "no world may be created with seed: " + label)
         except m.DeclError:
-            check(True, "params rejected: " + label)
+            check(True, "no world created with seed: " + label)
+
+    # receipt shape (S8.3)
+    w = world()
+    plan2 = [{"after": "0", "ops": [op]}, {"after": "3", "ops": [op]}]
+    w.accept("pA", {"schema": "command-v1", "key": "rc", "actor": "A", "expiresTick": "50",
+                    "plan": plan2})
+    eq(w.receipt("pA", "rc"),
+       {"principalId": "pA", "key": "rc", "kind": "command",
+        "payloadDigest": w.control.get("inbox", ["pA", "rc"])["payloadDigest"],
+        "acceptSeq": "1", "eligibleTick": "1", "status": "accepted", "reason": None,
+        "resultTick": None, "orderId": "o/1", "pc": "0", "stageCount": "2", "deltaSeqs": [],
+        "outcome": None}, "receipt of a pending command")
+    w.tick()
+    eq((w.receipt("pA", "rc")["status"], w.receipt("pA", "rc")["pc"],
+        w.receipt("pA", "rc")["deltaSeqs"]), ("waiting", "1", ["1"]), "receipt of a waiting command")
+    w.accept("pA", {"schema": "cancel-v1", "key": "cc", "orderId": "o/1"})
+    eq((w.receipt("pA", "cc")["status"], w.receipt("pA", "cc")["outcome"],
+        w.receipt("pA", "cc")["kind"], w.receipt("pA", "cc")["orderId"]),
+       ("accepted", None, "cancel", "o/1"), "receipt of a pending cancel")
+    w.tick()
+    eq((w.receipt("pA", "cc")["status"], w.receipt("pA", "cc")["outcome"]),
+       ("completed", "cancelled"), "receipt of a processed cancel")
+    eq((w.receipt("pA", "rc")["status"], w.receipt("pA", "rc")["reason"],
+        w.receipt("pA", "rc")["resultTick"]), ("cancelled", "CANCELLED", "2"),
+       "receipt of a cancelled command")
+    eq(set(w.receipt("pA", "cc")), set(w.receipt("pA", "rc")), "both receipt kinds have one shape")
+    eq(w.receipt("pB", "rc"), None, "receipts are per principal")
+
+    # world identity and registry (S10, S11)
+    w = world()
+    eq(w.head()["worldId"], "w-test", "default worldId")
+    env = {"schema": "decision-adoption-v1",
+           "request": {"schemaVersion": "1", "worldId": "w-test", "requestId": "r1",
+                       "use": "nli", "role": "judge", "subject": "A", "observedTick": "0",
+                       "input": None, "inputDigest": sha(b'["decision-input-v1",null]'),
+                       "allowedResultType": "nli", "deadlineTick": "1"},
+           "result": {"worldId": "w-test", "requestId": "r1",
+                      "inputDigest": sha(b'["decision-input-v1",null]'),
+                      "providerId": "stub", "providerVersion": "1", "policyVersion": "p1",
+                      "status": "resolved", "resultType": "nli", "value": "neutral",
+                      "evidenceRefs": []}}
+
+    def adopt_with(request=None, result=None):
+        e = json.loads(json.dumps(env))
+        e["request"].update(request or {})
+        e["result"].update(result or {})
+        return world().adopt(e)["code"]
+
+    eq(adopt_with(), "ADOPTED", "adoption on the default world")
+    eq(adopt_with(result={"value": "maybe"}), INV, "nli value outside the enumeration")
+    eq(adopt_with(result={"value": None}), INV, "resolved result needs a value")
+    eq(adopt_with(result={"status": "unavailable", "value": "neutral"}), INV,
+       "unresolved result must carry null")
+    eq(adopt_with(result={"status": "unavailable", "value": None}), "NOT_ADOPTABLE", "unavailable")
+    eq(adopt_with(request={"use": "other"}), INV, "unknown use")
+    eq(adopt_with(request={"schemaVersion": "2"}), INV, "unknown schemaVersion")
+    eq(adopt_with(request={"requestId": "r1\n"}, result={"requestId": "r1\n"}), INV,
+       "requestId with a trailing newline")
+    eq(adopt_with(result={"evidenceRefs": ["ok", "not ok"]}), INV, "evidenceRefs must be Ids")
+    eq(adopt_with(result={"requestId": "r2"}), "DECISION_MISMATCH", "requestId differs")
+    eq(adopt_with(request={"observedTick": "1"}), "DECISION_MISMATCH", "observed in the future")
+    eq(adopt_with(request={"deadlineTick": "0"}), "EXPIRED", "deadline boundary: 0 + 1 > 0")
+    eq(adopt_with(request={"allowedResultType": "choice"},
+                  result={"resultType": "choice", "value": "option-a"}), "ADOPTED", "choice value")
+    eq(adopt_with(request={"allowedResultType": "choice"},
+                  result={"resultType": "choice", "value": "not an id"}), INV, "choice must be an Id")
+    eq(adopt_with(request={"allowedResultType": "score"},
+                  result={"resultType": "score", "value": "007"}), INV, "score must be an IntString")
+    tiny = m.World("0" * 64, dict(base, limits=dict(lim, maxCommandBytes=str(len(m.c1(env)) - 1))))
+    eq(tiny.adopt(env)["code"], INV, "adoption envelope over the raw byte cap")
+    exact = m.World("0" * 64, dict(base, limits=dict(lim, maxCommandBytes=str(len(m.c1(env))))))
+    eq(exact.adopt(env)["code"], "ADOPTED", "adoption envelope exactly at the cap")
+    eq(world().adopt_raw(m.c1(env), world_id="w-other")["code"], NA, "router addressed another world")
+    v2 = sha(b'["rules-v1",{"id":"r1","version":"2"}]')
+    eq(m.RULES_V2_DIGEST, v2, "test alias digest (r1 version 2)")
+    eq(m.World("0" * 64, base, registry=(m.RULES_DIGEST,)).switch_rules(v2)["code"],
+       "UNSUPPORTED_VERSION", "the alias is only known where it is registered")
+    eq(world().switch_rules(v2)["code"], "RULES_SWITCHED", "a fresh world is quiescent")
+    eq(world().switch_rules(v2.upper())["code"], INV, "uppercase digest is not Hex64")
+    eq(world().switch_rules(v2 + "\n")["code"], INV, "digest with a trailing newline")
+
+
+def check_x2():
+    name = "x2-intake"
+    scn, golden, world, trace = run(name)
+    generic_checks(name, scn, golden, world, trace)
+    eq(scn["params"]["limits"]["maxCommandBytes"], "300", name + ": maxCommandBytes variant")
+    z = (10, 0, 0)
+    expect_steps(name, trace, [
+        (INV, 0, z, None),                                            # 301 raw bytes
+        (ACC, 0, z, None),                                            # 300 raw bytes -> o/1
+        (INV, 0, z, None),                                            # cap before idempotency
+        (DUP, 0, z, None),
+        (INV, 0, z, None),                                            # canonical form too long
+        (INV, 0, z, None),                                            # lone 0xFF
+        (INV, 0, z, None),                                            # overlong encoding
+        (INV, 0, z, None),                                            # encoded surrogate
+        (INV, 0, z, None),                                            # raw non-NFC
+        (INV, 0, z, None),                                            # BOM
+        (INV, 0, z, None),                                            # empty input
+        (ACC, 0, z, None),                                            # cancel c1 -> c/2
+        (DUP, 0, z, None),
+        (INV, 0, z, None),                                            # key "k2\n"
+        (INV, 0, z, None),                                            # orderId "o/1\n"
+        (INV, 0, z, None),                                            # expiresTick "9\n"
+        (INV, 0, z, None),                                            # qty "1\n"
+        (INV, 0, z, None),                                            # 65-character key
+        (ACC, 0, z, None),                                            # 64-character key -> o/3
+        (INV, 0, z, None),                                            # depth 17
+        (NA, 0, z, None),                                             # principal "pA\n"
+        (TICKED, 1, (6, 4, 0), [ok("j/1/0", 1), cjob("c/2", "cancelled"), ok("j/3/0", 2)]),
+        (TICKED, 2, (6, 4, 0), []),
+    ])
+    expect_orders(name, golden, {"o/1": ("cancelled", "1", "CANCELLED"),
+                                 "o/3": ("completed", "1", None)})
+    eq(golden["steps"][-1]["commitNo"], "5", name + ": three accepts and two ticks")
+    eq(len(world.control.t["inbox"]), 3, name + ": three inbox rows")
+    check(world.control.get("inbox", ["pA", "k" * 64]) is not None, name + ": 64-character key stored")
+    eq(world.control.get("inbox", ["pA", "k1"])["payloadDigest"], K1_DIGEST,
+       name + ": padding does not change the digest")
+    # the inputs are what the comments claim
+    steps = scn["steps"]
+    over, exact = raw_bytes(steps[0]), raw_bytes(steps[1])
+    eq((len(over), len(exact)), (301, 300), name + ": raw sizes")
+    eq((over.rstrip(b" "), exact.rstrip(b" ")), (K1_TEXT, K1_TEXT), name + ": padding is spaces only")
+    eq(m.strict_parse(over), m.strict_parse(K1_TEXT), name + ": the oversize input parses to k1")
+    big = steps[4]["payload"]
+    g1_limits = m.strict_parse(G1_PARAMS_CANON)["limits"]
+    check(len(m.c1(big)) > 300 and m.check_structure(big, g1_limits) == "command",
+          name + ": kbig is well-formed and only too long")
+
+    def cancel_bytes(key):
+        return b'{"schema":"cancel-v1","key":"' + key + b'","orderId":"o/1"}'
+
+    expected_hex = [cancel_bytes(b"c\xff"), cancel_bytes(b"\xc1\xa31"),
+                    cancel_bytes(b"\xed\xa0\x80"), cancel_bytes(b"e\xcc\x81"),
+                    b"\xef\xbb\xbf" + cancel_bytes(b"c1"), b"",
+                    cancel_bytes(b"c1"), cancel_bytes(b"c1")]
+    for i, want in enumerate(expected_hex):
+        step = steps[5 + i]
+        check("hex" in step and "utf8" not in step, name + ": step %d is a hex step" % (5 + i))
+        eq(raw_bytes(step), want, name + ": step %d bytes" % (5 + i))
+        if i < 6:
+            rejects(want, name + ": step %d fails strict parsing" % (5 + i))
+    eq(m.strict_parse(expected_hex[6]), {"schema": "cancel-v1", "key": "c1", "orderId": "o/1"},
+       name + ": the well-formed hex input")
+    eq([steps[13]["payload"]["key"], steps[14]["payload"]["orderId"],
+        steps[15]["payload"]["expiresTick"],
+        steps[16]["payload"]["plan"][0]["ops"][0]["qty"]],
+       ["k2\n", "o/1\n", "9\n", "1\n"], name + ": trailing-newline fields")
+    eq((len(steps[17]["payload"]["key"]), len(steps[18]["payload"]["key"])), (65, 64),
+       name + ": key lengths")
+    eq(steps[19]["utf8"], "[" * 17 + "]" * 17, name + ": 17-deep input")
+    eq(steps[20]["as"], "pA\n", name + ": malformed principal")
+    eq(m.check_structure(steps[20]["payload"], scn["params"]["limits"]), "command",
+       name + ": the malformed principal sends a well-formed command")
+
+
+def check_x3(s1_genesis):
+    name = "x3-rules-decision"
+    scn, golden, world, trace = run(name)
+    generic_checks(name, scn, golden, world, trace)
+    eq(scn["worldId"], "w-x3", name + ": explicit worldId")
+    eq(world.head()["worldId"], "w-x3", name + ": head worldId")
+    eq(golden["genesis"], s1_genesis, name + ": worldId does not influence genesis")
+    v1 = sha(b'["rules-v1",' + RULES_CANON + b']')
+    v2 = sha(b'["rules-v1",{"id":"r1","version":"2"}]')
+    d_in = sha(b'["decision-input-v1",{"actor":"A","qty":"50","question":"may-transfer",'
+               b'"resource":"grain","to":"B"}]')
+    MIS, NOQ, SW, AD = "DECISION_MISMATCH", "NOT_QUIESCENT", "RULES_SWITCHED", "ADOPTED"
+    z = (10, 0, 0)
+    expect_steps(name, trace, [
+        (AD, 0, z, None),                                             # d1
+        (DUP, 0, z, None),
+        (DUP, 0, z, None),                                            # other value, same id
+        (MIS, 0, z, None),                                            # observedTick 5 > 0
+        (NA, 0, z, None),                                             # world w-test
+        (NA, 0, z, None),                                             # result world w-test
+        (MIS, 0, z, None),                                            # digest != H(input)
+        (MIS, 0, z, None),                                            # result digest differs
+        (MIS, 0, z, None),                                            # choice vs boolean
+        ("NOT_ADOPTABLE", 0, z, None),
+        ("NOT_ADOPTABLE", 0, z, None),                                # ... before the deadline test
+        (EXP, 0, z, None),                                            # 0 + 1 > 0
+        (INV, 0, z, None),                                            # "yes" is not a boolean
+        (INV, 0, z, None),                                            # unknown field
+        (ACC, 0, z, None),                                            # big -> o/1
+        (TICKED, 1, z, [failed("j/1/0", INS)]),
+        (INV, 1, z, None),                                            # "zz"
+        ("UNSUPPORTED_VERSION", 1, z, None),
+        ("NO_CHANGE", 1, z, None),
+        (ACC, 1, z, None),                                            # k1 -> o/2
+        (NOQ, 1, z, None),                                            # pending
+        (TICKED, 2, (7, 3, 0), [ok("j/2/0", 1)]),
+        (NOQ, 2, (7, 3, 0), None),                                    # waiting
+        (TICKED, 3, (7, 3, 0), []),
+        (TICKED, 4, (7, 3, 0), []),
+        (TICKED, 5, (7, 3, 0), []),
+        (TICKED, 6, (5, 3, 2), [ok("j/2/1", 2)]),
+        (SW, 6, (5, 3, 2), None),                                     # -> v2
+        ("NO_CHANGE", 6, (5, 3, 2), None),
+        (ACC, 6, (5, 3, 2), None),                                    # k3 -> o/3
+        (TICKED, 7, (4, 4, 2), [ok("j/3/0", 3)]),
+        (AD, 7, (4, 4, 2), None),                                     # d8: 7 + 1 > 8 is false
+        (EXP, 7, (4, 4, 2), None),                                    # d9: 7 + 1 > 7
+        (SW, 7, (4, 4, 2), None),                                     # -> v1
+        (TICKED, 8, (4, 4, 2), []),
+    ])
+    expect_orders(name, golden, {"o/1": ("failed", "0", INS), "o/2": ("completed", "2", None),
+                                 "o/3": ("completed", "1", None)})
+    eq(golden["steps"][-1]["commitNo"], "15", name + ": fifteen commits after genesis")
+    eq([c["kind"] for c in world.commits],
+       ["genesis", "decision", "accept", "tick", "accept", "tick", "tick", "tick", "tick", "tick",
+        "rules", "accept", "tick", "decision", "rules", "tick"], name + ": commit kinds")
+    eq(scn["steps"][17]["rules"], "1" * 64, name + ": unregistered digest")
+    switches = [s["rules"] for s in scn["steps"] if s["op"] == "switchRules"]
+    eq(switches, ["zz", "1" * 64, v1, v2, v2, v2, v2, v1],
+       name + ": digests used by the switch steps")
+    eq(scn["steps"][0]["payload"]["request"]["inputDigest"], d_in, name + ": inputDigest by hand")
+    # decision rows
+    eq(sorted(k for k, _ in world.control.rows("decision")), ["d1", "d8"], name + ": decision rows")
+    eq(world.control.get("decision", "d1"),
+       {"requestId": "d1", "use": "exec-condition", "role": "judge", "subject": "A",
+        "inputDigest": d_in, "resultType": "boolean", "providerId": "stub",
+        "providerVersion": "1", "policyVersion": "p1", "value": True, "evidenceRefs": ["ev/1"],
+        "observedTick": "0", "deadlineTick": "5", "adoptedAtTick": "0"}, name + ": decision d1")
+    d8 = world.control.get("decision", "d8")
+    eq((d8["value"], d8["resultType"], d8["adoptedAtTick"], d8["deadlineTick"]),
+       ("42", "score", "7", "8"), name + ": decision d8")
+    # decision commit
+    c = world.commits[1]
+    eq((c["kind"], c["tickBefore"], c["tickAfter"], c["cutoff"], c["executed"], c["deltas"],
+        c["rules"]), ("decision", "0", "0", "0", [], [], v1), name + ": decision commit fields")
+    eq(c["input"], {"principalId": "sys/router", "payload": scn["steps"][0]["payload"]},
+       name + ": decision commit input")
+    eq([(x["table"], x["key"], x["before"]) for x in c["control"]], [("decision", "d1", None)],
+       name + ": decision commit changes one row")
+    eq(c["stateRoot"], golden["genesis"]["stateRoot"], name + ": adoption leaves state alone")
+    eq(world.commits[2]["cutoff"], "1", name + ": adoption issued no acceptSeq")
+    eq(world.commits[13]["cutoff"], "3", name + ": second decision commit cutoff")
+    eq(trace[15]["deltas"], 0, name + ": the approved command produced no delta")
+    # rules commits
+    r = world.commits[10]
+    eq((r["kind"], r["tickBefore"], r["tickAfter"], r["cutoff"], r["executed"], r["deltas"],
+        r["input"], r["rules"]), ("rules", "6", "6", "2", [], [], {"rules": v2}, v2),
+       name + ": rules commit fields")
+    row0 = {"id": "rules", "gen": golden["genesis"]["genDigest"], "rules": v1,
+            "params": golden["genesis"]["paramsDigest"], "canon": "c1", "rng": "r1",
+            "effectiveTick": "0"}
+    eq(r["control"], [{"table": "rules", "key": "rules", "before": row0,
+                       "after": dict(row0, rules=v2, effectiveTick="7")}],
+       name + ": rules commit changes the rules row only")
+    eq(r["stateRoot"], world.commits[9]["stateRoot"], name + ": switching leaves state alone")
+    eq([world.commits[i]["rules"] for i in (9, 10, 11, 12, 13, 14, 15)],
+       [v1, v2, v2, v2, v2, v1, v1], name + ": rules digest carried by later commits")
+    eq([d["rules"] for d in world.deltas], [v1, v1, v2], name + ": delta 3 carries the new digest")
+    eq(world.commits[14]["control"][0]["after"], dict(row0, rules=v1, effectiveTick="8"),
+       name + ": switching back")
+    eq(world.control.get("rules", "rules"), dict(row0, rules=v1, effectiveTick="8"),
+       name + ": final rules row")
+    eq(world.head()["rules"], v1, name + ": head rules")
+    eq(world.counters(), {"id": "counters", "acceptSeq": "3", "enqueueSeq": "4", "deltaSeq": "3"},
+       name + ": counters")
 
 
 def main():
@@ -894,6 +1242,8 @@ def main():
     check_s7()
     check_s8()
     check_x1()
+    check_x2()
+    check_x3(s2["genesis"])
     adhoc_checks()
     if FAILURES:
         print("selfcheck: %d of %d checks FAILED" % (len(FAILURES), CHECKS))

@@ -6,15 +6,22 @@ Without --out the golden document is printed to stdout.
 """
 import json
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import mwref  # noqa: E402
 
-STEP_KEYS = {"accept": {"op", "as", "payload"},
-             "acceptRaw": {"op", "as", "utf8"},
-             "tick": {"op", "count"}}
+SCENARIO_KEYS = {"name", "seed", "params", "steps"}
+OPTIONAL_SCENARIO_KEYS = {"worldId"}
+# op -> allowed exact field sets
+STEP_KEYS = {"accept": [{"op", "as", "payload"}],
+             "acceptRaw": [{"op", "as", "utf8"}, {"op", "as", "hex"}],
+             "tick": [{"op", "count"}],
+             "switchRules": [{"op", "rules"}],
+             "adopt": [{"op", "payload"}]}
+RE_HEX_BYTES = re.compile(r"([0-9a-f]{2})*")
 
 
 class ScenarioError(ValueError):
@@ -24,25 +31,43 @@ class ScenarioError(ValueError):
 def load_scenario(path):
     with open(path, "rb") as f:
         data = f.read()
+    if any(b > 0x7F for b in data):
+        raise ScenarioError("scenario file must be ASCII only")
     try:
         scn = mwref.strict_parse(data)
     except mwref.StrictError as e:
         raise ScenarioError("scenario file is not strict C1 JSON: %s" % e)
-    if not isinstance(scn, dict) or set(scn) != {"name", "seed", "params", "steps"}:
-        raise ScenarioError("scenario must have exactly name, seed, params, steps")
+    if (not isinstance(scn, dict) or not SCENARIO_KEYS <= set(scn)
+            or not set(scn) <= SCENARIO_KEYS | OPTIONAL_SCENARIO_KEYS):
+        raise ScenarioError("scenario must have name, seed, params, steps (and optionally worldId)")
     if not isinstance(scn["name"], str) or not isinstance(scn["steps"], list):
         raise ScenarioError("scenario name/steps have the wrong type")
+    if "worldId" in scn and not mwref.is_id(scn["worldId"]):
+        raise ScenarioError("scenario worldId must be an Id")
     for step in scn["steps"]:
         if (not isinstance(step, dict) or step.get("op") not in STEP_KEYS
-                or set(step) != STEP_KEYS[step["op"]]):
+                or set(step) not in STEP_KEYS[step["op"]]):
             raise ScenarioError("malformed step: %r" % (step,))
-        if step["op"] == "tick" and not mwref.is_int_string(step["count"]):
+        op = step["op"]
+        if op == "tick" and not mwref.is_int_string(step["count"]):
             raise ScenarioError("tick count must be an IntString")
-        if step["op"] != "tick" and not isinstance(step["as"], str):
+        if op in ("accept", "acceptRaw") and not isinstance(step["as"], str):
             raise ScenarioError("step 'as' must be a string")
-        if step["op"] == "acceptRaw" and not isinstance(step["utf8"], str):
+        if op == "acceptRaw" and "utf8" in step and not isinstance(step["utf8"], str):
             raise ScenarioError("acceptRaw utf8 must be a string")
+        if op == "acceptRaw" and "hex" in step and not (
+                isinstance(step["hex"], str) and RE_HEX_BYTES.fullmatch(step["hex"])):
+            raise ScenarioError("acceptRaw hex must be lowercase hex of whole bytes")
+        if op == "switchRules" and not isinstance(step["rules"], str):
+            raise ScenarioError("switchRules rules must be a string")
     return scn
+
+
+def raw_bytes(step):
+    """The raw input bytes of an acceptRaw step."""
+    if "hex" in step:
+        return bytes.fromhex(step["hex"])
+    return step["utf8"].encode("utf-8")
 
 
 def _head_view(world):
@@ -57,7 +82,8 @@ def run_scenario(scn, observe=None):
     observe(index, step_kind, result, world), if given, is called after every
     expanded step (test hook; does not influence the output).
     """
-    world = mwref.World(scn["seed"], scn["params"])
+    world = mwref.World(scn["seed"], scn["params"],
+                        world_id=scn.get("worldId", mwref.DEFAULT_WORLD_ID))
     g = world.head()
     golden = {
         "name": scn["name"],
@@ -76,20 +102,25 @@ def run_scenario(scn, observe=None):
             observe(len(golden["steps"]) - 1, kind, result, world)
 
     for step in scn["steps"]:
-        if step["op"] == "accept":
-            emit("accept", world.accept(step["as"], step["payload"]))
-        elif step["op"] == "acceptRaw":
-            emit("acceptRaw", world.accept_raw(step["as"], step["utf8"].encode("utf-8")))
+        op = step["op"]
+        if op == "accept":
+            emit(op, world.accept(step["as"], step["payload"]))
+        elif op == "acceptRaw":
+            emit(op, world.accept_raw(step["as"], raw_bytes(step)))
+        elif op == "switchRules":
+            emit(op, world.switch_rules(step["rules"]))
+        elif op == "adopt":
+            emit(op, world.adopt(step["payload"]))
         else:
             for _ in range(int(step["count"])):
-                emit("tick", world.tick())
+                emit(op, world.tick())
     golden["final"] = world.final_view()
     return golden, world
 
 
 def dump_golden(golden):
-    """Serialised golden document: 2-space indent, insertion order, LF, final LF."""
-    return json.dumps(golden, indent=2, ensure_ascii=False) + "\n"
+    """Serialised golden document: ASCII, 2-space indent, insertion order, LF, final LF."""
+    return json.dumps(golden, indent=2, ensure_ascii=True) + "\n"
 
 
 def main(argv):
@@ -113,11 +144,11 @@ def main(argv):
         return 2
     text = dump_golden(golden)
     if out is None:
-        sys.stdout.buffer.write(text.encode("utf-8"))
+        sys.stdout.buffer.write(text.encode("ascii"))
     else:
         os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
         with open(out, "wb") as f:
-            f.write(text.encode("utf-8"))
+            f.write(text.encode("ascii"))
     return 0
 
 

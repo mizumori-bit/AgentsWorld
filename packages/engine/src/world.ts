@@ -1,0 +1,121 @@
+// World creation and the "writer or port" entry used by one-shot CLI commands.
+import { randomUUID } from 'node:crypto';
+import { GEN_G1_DIGEST, RULES_R1_DIGEST, CANON_VERSION, RNG_VERSION, defaultRegistry, genesis, makeEnv } from '@mw/core';
+import type { Head, RuleRegistry } from '@mw/core';
+import { ARCHIVE_FORMAT, ENGINE_ABI, MANIFEST_SCHEMA, createWorld } from '@mw/store-sqlite';
+import type { FaultHook, SqlDriver, WorldManifest, WorldSeason } from '@mw/store-sqlite';
+import { WorldEngine } from './engine.ts';
+import type { EngineOptions } from './engine.ts';
+import { submitViaPort } from './port.ts';
+import type { PortCallOptions } from './port.ts';
+import { EngineError, UNAVAILABLE, toEngineError } from './types.ts';
+import type { AcceptRequest, AcceptResponse, StepResponse } from './types.ts';
+
+export type InitWorldOptions = {
+  readonly seed: string;
+  /** A `g1-params-v1` value (validated; nothing is defaulted). */
+  readonly params: unknown;
+  /** Default: a random UUID. */
+  readonly worldId?: string;
+  /** Default: a random UUID. */
+  readonly lineageId?: string;
+  readonly generation?: string;
+  readonly kind?: string;
+  readonly parent?: WorldManifest['parent'];
+  readonly season?: Partial<Omit<WorldSeason, 'basis'>>;
+  readonly registry?: RuleRegistry;
+  readonly driver?: SqlDriver;
+  readonly fault?: FaultHook | null;
+};
+
+/**
+ * Generate a world with @mw/core and create its database in `dir`.
+ * Refuses a directory that already holds a world.
+ * Throws EngineError (INVALID_DECLARATION for bad params / an existing world, UNAVAILABLE while locked).
+ */
+export function initWorld(dir: string, options: InitWorldOptions): { manifest: WorldManifest; head: Head } {
+  try {
+    const env = makeEnv(options.seed, options.params, options.registry ?? defaultRegistry());
+    const g = genesis(env);
+    const manifest: WorldManifest = {
+      schema: MANIFEST_SCHEMA,
+      worldId: options.worldId ?? randomUUID(),
+      lineageId: options.lineageId ?? randomUUID(),
+      generation: options.generation ?? '1',
+      kind: options.kind ?? 'development',
+      parent: options.parent ?? null,
+      season: { basis: 'utc', startsAt: options.season?.startsAt ?? null, endsAt: options.season?.endsAt ?? null },
+      seed: env.seed,
+      params: env.params,
+      gen: GEN_G1_DIGEST,
+      rules: RULES_R1_DIGEST,
+      canon: CANON_VERSION,
+      rng: RNG_VERSION,
+      engineAbi: ENGINE_ABI,
+      archiveFormat: ARCHIVE_FORMAT,
+      genesisHash: g.commit.hash,
+    };
+    createWorld(dir, manifest, g.commit, g.state, {
+      ...(options.driver === undefined ? {} : { driver: options.driver }),
+      ...(options.fault === undefined ? {} : { fault: options.fault }),
+    });
+    return { manifest, head: g.state.head() };
+  } catch (e) {
+    throw toEngineError(e);
+  }
+}
+
+export type WriterOrPort<T> = {
+  /** This process got the writer lock: use the engine. It is closed when the callback settles. */
+  readonly writer: (engine: WorldEngine) => T | Promise<T>;
+  /** Another process holds the writer lock: talk to its request port. */
+  readonly port: (dir: string) => T | Promise<T>;
+};
+
+/**
+ * Try to become the writer of `dir`; when another process holds the writer
+ * lock, fall back to that process's request port. Any other failure to open
+ * the world is thrown as EngineError.
+ */
+export async function withWriterOrPort<T>(dir: string, options: EngineOptions, use: WriterOrPort<T>): Promise<T> {
+  let engine: WorldEngine;
+  try {
+    engine = WorldEngine.open(dir, options);
+  } catch (e) {
+    if (e instanceof EngineError && e.reason === 'WRITER_LOCKED') return use.port(dir);
+    throw e;
+  }
+  try {
+    return await use.writer(engine);
+  } finally {
+    engine.close();
+  }
+}
+
+/**
+ * One-shot submit (CLI `submit`): through an own writer when the world is not
+ * running, through the request port when it is. UNAVAILABLE when the lock is
+ * held but no port answers (e.g. another one-shot command is in progress).
+ */
+export function submitToWorld(
+  dir: string,
+  request: AcceptRequest,
+  options: EngineOptions & PortCallOptions = {},
+): Promise<AcceptResponse> {
+  return withWriterOrPort<AcceptResponse>(dir, options, {
+    writer: (engine) => engine.accept(request),
+    port: (d) => submitViaPort(d, request, options),
+  });
+}
+
+/** One-shot step (CLI `step`): only as the writer. UNAVAILABLE while another process runs the world. */
+export function stepWorld(
+  dir: string,
+  count: number | bigint,
+  options: EngineOptions & { readonly worldId?: string } = {},
+): Promise<StepResponse> {
+  return withWriterOrPort<StepResponse>(dir, options, {
+    writer: (engine) => engine.step(count, options.worldId === undefined ? {} : { worldId: options.worldId }),
+    port: () => ({ ...UNAVAILABLE, ticks: '0' }),
+  });
+}

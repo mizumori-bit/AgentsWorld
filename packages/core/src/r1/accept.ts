@@ -1,4 +1,4 @@
-import { CanonError, H, isId, parseStrict, toIntString } from '@mw/canon';
+import { CanonError, H, isId, parseStrict, rawByteLength, toIntString } from '@mw/canon';
 import type { CValue } from '@mw/canon';
 import { InvariantError } from '../errors.ts';
 import { limitsOf } from '../params.ts';
@@ -23,7 +23,10 @@ export function acceptR1(
   assertEnvMatches(state, env);
   const limits = limitsOf(env.params);
 
-  // 1. structure
+  // 1. structure — the raw input size is capped before any parsing
+  if (rawByteLength(rawBody) > limits.maxCommandBytes) {
+    return { code: 'INVALID_DECLARATION', detail: 'raw body exceeds maxCommandBytes' };
+  }
   let parsed: CValue;
   try {
     parsed = parseStrict(rawBody);

@@ -1,0 +1,294 @@
+{
+  "name": "x2-intake",
+  "seed": "0000000000000000000000000000000000000000000000000000000000000000",
+  "params": {
+    "schema": "g1-params-v1",
+    "width": "3",
+    "height": "2",
+    "resource": "grain",
+    "balances": {
+      "A": "10",
+      "B": "0",
+      "G": "0"
+    },
+    "lifespanEnd": "1000",
+    "principals": {
+      "pA": [
+        "A"
+      ],
+      "pB": [
+        "B"
+      ]
+    },
+    "limits": {
+      "maxStages": "8",
+      "maxOpsPerStage": "8",
+      "maxSpanTicks": "64",
+      "maxCommandBytes": "300",
+      "rootBudget": "128",
+      "tickBudget": "128",
+      "maxLiveOrdersWorld": "256",
+      "maxLiveOrdersPerPrincipal": "16",
+      "maxAdmissionsPerTick": "16"
+    }
+  },
+  "steps": [
+    {
+      "op": "acceptRaw",
+      "as": "pA",
+      "utf8": "{\"schema\":\"command-v1\",\"key\":\"k1\",\"actor\":\"A\",\"expiresTick\":\"9\",\"plan\":[{\"after\":\"0\",\"ops\":[{\"kind\":\"TRANSFER\",\"to\":\"B\",\"resource\":\"grain\",\"qty\":\"3\"}]},{\"after\":\"4\",\"ops\":[{\"kind\":\"TRANSFER\",\"to\":\"G\",\"resource\":\"grain\",\"qty\":\"2\"}]}]}                                                                    "
+    },
+    {
+      "op": "acceptRaw",
+      "as": "pA",
+      "utf8": "{\"schema\":\"command-v1\",\"key\":\"k1\",\"actor\":\"A\",\"expiresTick\":\"9\",\"plan\":[{\"after\":\"0\",\"ops\":[{\"kind\":\"TRANSFER\",\"to\":\"B\",\"resource\":\"grain\",\"qty\":\"3\"}]},{\"after\":\"4\",\"ops\":[{\"kind\":\"TRANSFER\",\"to\":\"G\",\"resource\":\"grain\",\"qty\":\"2\"}]}]}                                                                   "
+    },
+    {
+      "op": "acceptRaw",
+      "as": "pA",
+      "utf8": "{\"schema\":\"command-v1\",\"key\":\"k1\",\"actor\":\"A\",\"expiresTick\":\"9\",\"plan\":[{\"after\":\"0\",\"ops\":[{\"kind\":\"TRANSFER\",\"to\":\"B\",\"resource\":\"grain\",\"qty\":\"3\"}]},{\"after\":\"4\",\"ops\":[{\"kind\":\"TRANSFER\",\"to\":\"G\",\"resource\":\"grain\",\"qty\":\"2\"}]}]}                                                                    "
+    },
+    {
+      "op": "acceptRaw",
+      "as": "pA",
+      "utf8": "{\"schema\":\"command-v1\",\"key\":\"k1\",\"actor\":\"A\",\"expiresTick\":\"9\",\"plan\":[{\"after\":\"0\",\"ops\":[{\"kind\":\"TRANSFER\",\"to\":\"B\",\"resource\":\"grain\",\"qty\":\"3\"}]},{\"after\":\"4\",\"ops\":[{\"kind\":\"TRANSFER\",\"to\":\"G\",\"resource\":\"grain\",\"qty\":\"2\"}]}]}                                                                   "
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "kbig",
+        "actor": "A",
+        "expiresTick": "9",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "B",
+                "resource": "grain",
+                "qty": "1"
+              },
+              {
+                "kind": "TRANSFER",
+                "to": "B",
+                "resource": "grain",
+                "qty": "1"
+              },
+              {
+                "kind": "TRANSFER",
+                "to": "B",
+                "resource": "grain",
+                "qty": "1"
+              },
+              {
+                "kind": "TRANSFER",
+                "to": "B",
+                "resource": "grain",
+                "qty": "1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "acceptRaw",
+      "as": "pA",
+      "hex": "7b22736368656d61223a2263616e63656c2d7631222c226b6579223a2263ff222c226f726465724964223a226f2f31227d"
+    },
+    {
+      "op": "acceptRaw",
+      "as": "pA",
+      "hex": "7b22736368656d61223a2263616e63656c2d7631222c226b6579223a22c1a331222c226f726465724964223a226f2f31227d"
+    },
+    {
+      "op": "acceptRaw",
+      "as": "pA",
+      "hex": "7b22736368656d61223a2263616e63656c2d7631222c226b6579223a22eda080222c226f726465724964223a226f2f31227d"
+    },
+    {
+      "op": "acceptRaw",
+      "as": "pA",
+      "hex": "7b22736368656d61223a2263616e63656c2d7631222c226b6579223a2265cc81222c226f726465724964223a226f2f31227d"
+    },
+    {
+      "op": "acceptRaw",
+      "as": "pA",
+      "hex": "efbbbf7b22736368656d61223a2263616e63656c2d7631222c226b6579223a226331222c226f726465724964223a226f2f31227d"
+    },
+    {
+      "op": "acceptRaw",
+      "as": "pA",
+      "hex": ""
+    },
+    {
+      "op": "acceptRaw",
+      "as": "pA",
+      "hex": "7b22736368656d61223a2263616e63656c2d7631222c226b6579223a226331222c226f726465724964223a226f2f31227d"
+    },
+    {
+      "op": "acceptRaw",
+      "as": "pA",
+      "hex": "7b22736368656d61223a2263616e63656c2d7631222c226b6579223a226331222c226f726465724964223a226f2f31227d"
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "k2\n",
+        "actor": "A",
+        "expiresTick": "9",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "B",
+                "resource": "grain",
+                "qty": "1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "cancel-v1",
+        "key": "c9",
+        "orderId": "o/1\n"
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "k3",
+        "actor": "A",
+        "expiresTick": "9\n",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "B",
+                "resource": "grain",
+                "qty": "1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "k4",
+        "actor": "A",
+        "expiresTick": "9",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "B",
+                "resource": "grain",
+                "qty": "1\n"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+        "actor": "A",
+        "expiresTick": "9",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "B",
+                "resource": "grain",
+                "qty": "1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+        "actor": "A",
+        "expiresTick": "9",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "B",
+                "resource": "grain",
+                "qty": "1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "acceptRaw",
+      "as": "pA",
+      "utf8": "[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]"
+    },
+    {
+      "op": "accept",
+      "as": "pA\n",
+      "payload": {
+        "schema": "command-v1",
+        "key": "k5",
+        "actor": "A",
+        "expiresTick": "9",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "B",
+                "resource": "grain",
+                "qty": "1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "2"
+    }
+  ]
+}

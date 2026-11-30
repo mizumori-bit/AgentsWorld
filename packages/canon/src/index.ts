@@ -1,5 +1,5 @@
 export type { CValue, CObject, CanonErrorCode } from './value.ts';
-export { CanonError, compareUtf8, isNfc, isValidKey, isWellFormedUnicode } from './value.ts';
+export { CanonError, compareUtf8, isNfc, isValidKey, isWellFormedUnicode, rawByteLength } from './value.ts';
 export { MAX_DEPTH, parseStrict } from './parse.ts';
 export { H, canonicalBytes, canonicalize, quoteString, sha256Hex } from './canonicalize.ts';
 export {

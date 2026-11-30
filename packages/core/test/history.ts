@@ -1,16 +1,17 @@
-// Shared generators and a driver for random histories (AC-15, replay, purity).
+// Shared generators and a driver for random histories (AC-15, replay, verify, purity).
 import fc from 'fast-check';
-import { accept, genesis, makeEnv, tick } from '../src/index.ts';
-import type { AcceptCode, CommitBundle, Env, G1Params, WorldState } from '../src/index.ts';
-import { cancel, command, move, paramsWith, stage, transfer } from './helpers.ts';
-import type { CancelJson, CommandJson, OpJson, StageJson } from './helpers.ts';
+import { RULES_R1V2_DIGEST, RULES_R1_DIGEST, accept, adoptDecision, genesis, makeEnv, switchRules, testRegistry, tick } from '../src/index.ts';
+import type { CommitBundle, DecisionResultType, DecisionStatus, DecisionUse, Env, G1Params, WorldState } from '../src/index.ts';
+import { WORLD_ID, adoption, cancel, command, move, paramsWith, stage, transfer } from './helpers.ts';
+import type { AdoptionJson, CancelJson, CommandJson, OpJson, StageJson } from './helpers.ts';
 
 /**
- * Scripted actions. Two fields are resolved by the driver against the live
+ * Scripted actions. Some fields are resolved by the driver against the live
  * world so that a useful share of the units is actually accepted:
- *  - command.slack: expiresTick = currentTick + 1 + Σafter + slack
+ *  - command.slack: expiresTick = currentTick + 1 + (sum of after) + slack
  *    (slack 1 is the tightest reachable expiry; 0 is unreachable), null keeps body.expiresTick;
- *  - cancel.pick: which existing order to target, and whether to act as its issuer.
+ *  - cancel.pick: which existing order to target, and whether to act as its issuer;
+ *  - adopt: observedTick and deadlineTick are placed relative to the current tick.
  */
 export type Action =
   | { readonly t: 'command'; readonly as: string; readonly body: CommandJson; readonly slack: number | null }
@@ -18,14 +19,26 @@ export type Action =
   | { readonly t: 'raw'; readonly as: string; readonly text: string }
   | { readonly t: 'tick'; readonly n: number }
   /** Re-submit an earlier submission unchanged (idempotent re-send). */
-  | { readonly t: 'resend'; readonly back: number };
+  | { readonly t: 'resend'; readonly back: number }
+  | {
+      readonly t: 'adopt';
+      readonly requestId: string;
+      readonly use: DecisionUse;
+      readonly resultType: DecisionResultType;
+      readonly status: DecisionStatus;
+      /** deadlineTick = currentTick + deadlineSlack (0 is already too late). */
+      readonly deadlineSlack: number;
+      readonly flaw: 'none' | 'world' | 'requestId' | 'digest' | 'type' | 'future' | 'value' | 'shape';
+    }
+  | { readonly t: 'switch'; readonly to: 'v1' | 'v2' | 'unknown' | 'malformed' };
 
 export type Scenario = { readonly seed: string; readonly params: G1Params; readonly actions: readonly Action[] };
 
 /** What was actually handed to `accept`. */
 export type Submission = { readonly as: string; readonly body: CommandJson | CancelJson | string };
 
-const INT64_MAX = '9223372036854775807';
+const INT64_MAX = 9223372036854775807n;
+const BOM = String.fromCharCode(0xfeff);
 
 const principalArb = fc.constantFrom('pA', 'pA', 'pA', 'pA', 'pB', 'pB', 'pB', 'pG', 'pG', 'pX');
 const actorArb = fc.constantFrom('A', 'B', 'G', 'Z');
@@ -33,7 +46,7 @@ const keyArb = fc.integer({ min: 0, max: 19 }).map((n) => `k${String(n)}`);
 
 const qtyArb = fc.oneof(
   { weight: 40, arbitrary: fc.integer({ min: 1, max: 5 }).map(String) },
-  { weight: 2, arbitrary: fc.constantFrom(INT64_MAX, '9223372036854775800', '30', '12') },
+  { weight: 2, arbitrary: fc.constantFrom(INT64_MAX.toString(), '9223372036854775800', '30', '12') },
   { weight: 1, arbitrary: fc.constantFrom('0', '-1', '01', '9223372036854775808') },
 );
 
@@ -123,7 +136,7 @@ const rawArb: fc.Arbitrary<Action> = fc
       '{"schema":"cancel-v1","key":"k0","key":"k0","orderId":"o/1"}',
       '{"schema":"cancel-v1","key":"k0","orderId":"o/1","extra":null}',
       '{"schema":"other-v1"}',
-      '\ufeff{"schema":"cancel-v1","key":"k0","orderId":"o/1"}',
+      `${BOM}{"schema":"cancel-v1","key":"k0","orderId":"o/1"}`,
     ),
   )
   .map(([as, text]) => ({ t: 'raw', as, text }));
@@ -132,25 +145,57 @@ const tickArb: fc.Arbitrary<Action> = fc
   .oneof({ weight: 5, arbitrary: fc.constant(1) }, { weight: 2, arbitrary: fc.constant(2) }, { weight: 1, arbitrary: fc.constant(3) })
   .map((n) => ({ t: 'tick', n }));
 
+const adoptArb: fc.Arbitrary<Action> = fc
+  .record({
+    requestId: fc.integer({ min: 0, max: 7 }).map((n) => `r${String(n)}`),
+    use: fc.constantFrom<DecisionUse>('exec-condition', 'npc-choice', 'precedent', 'nli', 'classification'),
+    resultType: fc.constantFrom<DecisionResultType>('boolean', 'choice', 'score', 'nli'),
+    status: fc.oneof(
+      { weight: 8, arbitrary: fc.constant<DecisionStatus>('resolved') },
+      { weight: 1, arbitrary: fc.constantFrom<DecisionStatus>('abstained', 'needs_revision', 'unsupported', 'unavailable') },
+    ),
+    deadlineSlack: fc.constantFrom(0, 1, 1, 2, 5, 5),
+    flaw: fc.oneof(
+      { weight: 10, arbitrary: fc.constant('none' as const) },
+      { weight: 3, arbitrary: fc.constantFrom('world', 'requestId', 'digest', 'type', 'future', 'value', 'shape') },
+    ),
+  })
+  .map((a) => ({ t: 'adopt', ...a }));
+
+const switchArb: fc.Arbitrary<Action> = fc
+  .oneof(
+    { weight: 5, arbitrary: fc.constantFrom('v1' as const, 'v2' as const, 'v2' as const) },
+    { weight: 1, arbitrary: fc.constantFrom('unknown' as const, 'malformed' as const) },
+  )
+  .map((to) => ({ t: 'switch', to }));
+
 export const actionArb: fc.Arbitrary<Action> = fc.oneof(
   { weight: 12, arbitrary: commandArb },
   { weight: 4, arbitrary: cancelArb },
   { weight: 1, arbitrary: rawArb },
   { weight: 7, arbitrary: tickArb },
   { weight: 2, arbitrary: fc.integer({ min: 0, max: 5 }).map((back): Action => ({ t: 'resend', back })) },
+  { weight: 2, arbitrary: adoptArb },
+  { weight: 2, arbitrary: switchArb },
 );
 
-const balanceArb = fc.oneof(
-  { weight: 10, arbitrary: fc.integer({ min: 0, max: 40 }).map(String) },
-  { weight: 1, arbitrary: fc.constant('0') },
-  { weight: 1, arbitrary: fc.constantFrom(INT64_MAX, '9223372036854775800') },
-);
+/** Three balances whose sum stays within int64 (profile §4.1); sometimes the sum is exactly the maximum. */
+const balancesArb = fc
+  .tuple(
+    fc.integer({ min: 0, max: 40 }),
+    fc.integer({ min: 0, max: 40 }),
+    fc.integer({ min: 0, max: 40 }),
+    fc.oneof({ weight: 12, arbitrary: fc.constant(-1) }, { weight: 1, arbitrary: fc.integer({ min: 0, max: 2 }) }),
+  )
+  .map(([a, b, g, rich]) => {
+    const q = [BigInt(a), BigInt(b), BigInt(g)];
+    if (rich >= 0) q[rich] = INT64_MAX - q.reduce((sum, x, i) => (i === rich ? sum : sum + x), 0n);
+    return { A: q[0]!.toString(), B: q[1]!.toString(), G: q[2]!.toString() };
+  });
 
 export const paramsArb: fc.Arbitrary<G1Params> = fc
   .record({
-    A: balanceArb,
-    B: balanceArb,
-    G: balanceArb,
+    balances: balancesArb,
     tickBudget: fc.constantFrom('7', '12', '12', '12', '20', '20', '128', '128'),
     maxAdmissionsPerTick: fc.constantFrom('3', '16'),
     maxLiveOrdersPerPrincipal: fc.constantFrom('2', '16'),
@@ -160,7 +205,7 @@ export const paramsArb: fc.Arbitrary<G1Params> = fc
   })
   .map((p) =>
     paramsWith({
-      balances: { A: p.A, B: p.B, G: p.G },
+      balances: p.balances,
       lifespanEnd: p.lifespanEnd,
       principals: { pA: ['A'], pB: ['B'], pG: ['G'] },
       ...(p.wide ? { width: '4', height: '3' } : {}),
@@ -198,14 +243,25 @@ export type Step =
   | {
       readonly kind: 'accept';
       readonly submission: Submission;
-      readonly code: AcceptCode;
+      readonly code: string;
       readonly before: WorldState;
       readonly after: WorldState;
       readonly commit: CommitBundle | null;
     }
-  | { readonly kind: 'tick'; readonly before: WorldState; readonly after: WorldState; readonly commit: CommitBundle };
+  | { readonly kind: 'tick'; readonly code: 'TICKED'; readonly before: WorldState; readonly after: WorldState; readonly commit: CommitBundle }
+  /** switchRules or adoptDecision: never touches state rows, the tick or acceptSeq. */
+  | MetaStep<'rules'>
+  | MetaStep<'decision'>;
 
-function resolve(action: Exclude<Action, { t: 'tick' } | { t: 'resend' }>, state: WorldState): Submission {
+type MetaStep<K extends 'rules' | 'decision'> = {
+  readonly kind: K;
+  readonly code: string;
+  readonly before: WorldState;
+  readonly after: WorldState;
+  readonly commit: CommitBundle | null;
+};
+
+function resolve(action: Extract<Action, { t: 'command' | 'cancel' | 'raw' }>, state: WorldState): Submission {
   if (action.t === 'raw') return { as: action.as, body: action.text };
   if (action.t === 'command') {
     if (action.slack === null) return { as: action.as, body: action.body };
@@ -224,12 +280,43 @@ function resolve(action: Exclude<Action, { t: 'tick' } | { t: 'resend' }>, state
   return { as, body: cancel(action.key, orderId) };
 }
 
-/** Drive a scenario through the pure transitions, reporting every step to `onStep`. */
+const VALUES: { readonly [T in DecisionResultType]: string | boolean } = { boolean: true, choice: 'option-a', score: '42', nli: 'neutral' };
+
+/** The envelope (as JSON text) an `adopt` action stands for at the given tick. */
+export function adoptionText(action: Extract<Action, { t: 'adopt' }>, tick: bigint): string {
+  const resolved = action.status === 'resolved';
+  const envelope: AdoptionJson = adoption(
+    action.requestId,
+    {
+      use: action.use,
+      allowedResultType: action.resultType,
+      observedTick: (action.flaw === 'future' ? tick + 1n : tick).toString(),
+      deadlineTick: (tick + BigInt(action.deadlineSlack)).toString(),
+      ...(action.flaw === 'world' ? { worldId: 'w-other' } : {}),
+    },
+    { status: action.status, value: resolved ? VALUES[action.resultType] : null },
+  );
+  if (action.flaw === 'requestId') envelope.result.requestId = `${action.requestId}x`;
+  if (action.flaw === 'digest') envelope.request.input = { changed: 'after-digest' };
+  if (action.flaw === 'type') envelope.result.resultType = action.resultType === 'boolean' ? 'score' : 'boolean';
+  if (action.flaw === 'type' && resolved) envelope.result.value = action.resultType === 'boolean' ? '42' : true;
+  if (action.flaw === 'value' && resolved) envelope.result.value = action.resultType === 'boolean' ? 'yes' : false;
+  if (action.flaw === 'shape') (envelope as unknown as Record<string, unknown>)['extra'] = '1';
+  return JSON.stringify(envelope);
+}
+
+const SWITCH_TARGET = { v1: RULES_R1_DIGEST, v2: RULES_R1V2_DIGEST, unknown: 'e'.repeat(64), malformed: 'not-a-digest' } as const;
+
+/**
+ * Drive a scenario through the pure transitions, reporting every step to
+ * `onStep`. The registry knows r1 v1 and the test alias v2; adoptions are
+ * checked against the world id "w-test".
+ */
 export function drive(
   scenario: Scenario,
   onStep: (step: Step, env: Env) => void = () => undefined,
 ): { env: Env; genesisState: WorldState; genesisCommit: CommitBundle; state: WorldState; commits: CommitBundle[] } {
-  const env = makeEnv(scenario.seed, scenario.params);
+  const env = makeEnv(scenario.seed, scenario.params, testRegistry());
   const g = genesis(env);
   let state = g.state;
   const commits: CommitBundle[] = [g.commit];
@@ -239,8 +326,23 @@ export function drive(
       for (let i = 0; i < action.n; i++) {
         const result = tick(state, env);
         commits.push(result.commit);
-        onStep({ kind: 'tick', before: state, after: result.state, commit: result.commit }, env);
+        onStep({ kind: 'tick', code: 'TICKED', before: state, after: result.state, commit: result.commit }, env);
         state = result.state;
+      }
+      continue;
+    }
+    if (action.t === 'switch' || action.t === 'adopt') {
+      const result =
+        action.t === 'switch'
+          ? switchRules(state, env, SWITCH_TARGET[action.to])
+          : adoptDecision(state, env, WORLD_ID, adoptionText(action, BigInt(state.head().tick)));
+      const kind = action.t === 'switch' ? 'rules' : 'decision';
+      if ('commit' in result) {
+        commits.push(result.commit);
+        onStep({ kind, code: result.code, before: state, after: result.state, commit: result.commit }, env);
+        state = result.state;
+      } else {
+        onStep({ kind, code: result.code, before: state, after: state, commit: null }, env);
       }
       continue;
     }

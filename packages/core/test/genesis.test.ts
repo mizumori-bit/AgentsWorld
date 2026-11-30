@@ -245,7 +245,31 @@ describe('params validation (profile §4.1): every field required, nothing defau
     ['missing limit', (p) => delete p['limits']['tickBudget']],
     ['unknown limit', (p) => (p['limits']['other'] = '1')],
     ['numeric limit', (p) => (p['limits']['tickBudget'] = 128)],
+    ['a limit of zero', (p) => (p['limits']['tickBudget'] = '0')],
+    ['maxCommandBytes of zero', (p) => (p['limits']['maxCommandBytes'] = '0')],
+    ['lifespanEnd of zero', (p) => (p['lifespanEnd'] = '0')],
+    ['more than 65536 cells', (p) => ((p['width'] = '257'), (p['height'] = '256'))],
+    ['a huge grid', (p) => ((p['width'] = '9223372036854775807'), (p['height'] = '9223372036854775807'))],
+    ['balances summing above int64', (p) => ((p['balances']['A'] = '9223372036854775807'), (p['balances']['B'] = '1'))],
+    ['unknown field inside balances', (p) => (p['balances']['a'] = '1')],
   ];
+  it('accepts the boundary values of the §4.1 constraints', () => {
+    const ok: ((p: Record<string, any>) => void)[] = [
+      (p) => ((p['width'] = '256'), (p['height'] = '256')), // exactly 65536 cells
+      (p) => ((p['width'] = '65536'), (p['height'] = '1')),
+      (p) => ((p['balances']['A'] = '9223372036854775806'), (p['balances']['B'] = '1'), (p['balances']['G'] = '0')), // sum = 2^63-1
+      (p) => (p['lifespanEnd'] = '1'),
+      (p) => (p['principals'] = {}),
+      (p) => Object.keys(p['limits']).forEach((k) => (p['limits'][k] = '1')),
+    ];
+    for (const mutate of ok) {
+      const p = clone();
+      mutate(p);
+      expect(validateParams(p)).toBe(p);
+    }
+    const noPrincipals = genesis(makeEnv(G1_SEED, { ...clone(), principals: {} }));
+    expect(noPrincipals.state.size('authority')).toBe(0);
+  });
   it.each(cases)('rejects: %s', (_name, mutate) => {
     const p = clone();
     mutate(p);

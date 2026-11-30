@@ -353,6 +353,11 @@ def draw_bit(seed_hex, rule_digest, stream, entity, tick, draw_index):
 
 GEN_DIGEST = H("gen-v1", {"id": "g1", "version": "1"})
 RULES_DIGEST = H("rules-v1", {"id": "r1", "version": "1"})
+# S11.1 test alias: same semantics as r1 version 1, different digest.
+RULES_V2_DIGEST = H("rules-v1", {"id": "r1", "version": "2"})
+DEFAULT_REGISTRY = (RULES_DIGEST, RULES_V2_DIGEST)
+DEFAULT_WORLD_ID = "w-test"
+ROUTER_PRINCIPAL = "sys/router"
 
 
 def params_digest(params):
@@ -373,6 +378,7 @@ LIMIT_KEYS = {"maxStages", "maxOpsPerStage", "maxSpanTicks", "maxCommandBytes",
               "rootBudget", "tickBudget", "maxLiveOrdersWorld",
               "maxLiveOrdersPerPrincipal", "maxAdmissionsPerTick"}
 ACTORS = ("A", "B", "G")
+MAX_CELLS = 65536
 
 
 def validate_params(p):
@@ -386,6 +392,10 @@ def validate_params(p):
             raise DeclError("params: %s is not an IntString" % f)
     if int(p["width"]) < 2 or int(p["height"]) < 1:
         raise DeclError("params: width >= 2 and height >= 1 required")
+    if int(p["width"]) * int(p["height"]) > MAX_CELLS:
+        raise DeclError("params: width x height exceeds %d" % MAX_CELLS)
+    if int(p["lifespanEnd"]) < 1:
+        raise DeclError("params: lifespanEnd >= 1 required")
     if not is_id(p["resource"]):
         raise DeclError("params: resource is not an Id")
     b = p["balances"]
@@ -394,10 +404,14 @@ def validate_params(p):
     for a in ACTORS:
         if not is_int_string(b[a]):
             raise DeclError("params: balance is not an IntString")
+    if sum(int(b[a]) for a in ACTORS) > INT64_MAX:
+        raise DeclError("params: balances sum exceeds 2^63-1")
     pr = p["principals"]
     if not isinstance(pr, dict):
         raise DeclError("params: principals is not an object")
     for pid, actors in pr.items():
+        if not is_id(pid):
+            raise DeclError("params: principal key is not an Id")
         if not isinstance(actors, list) or len(actors) < 1:
             raise DeclError("params: principal actor list must be a non-empty array")
         if len(set(map(str, actors))) != len(actors):
@@ -411,6 +425,8 @@ def validate_params(p):
     for k in LIMIT_KEYS:
         if not is_int_string(lim[k]):
             raise DeclError("params: limit %s is not an IntString" % k)
+        if int(lim[k]) < 1:
+            raise DeclError("params: limit %s must be >= 1" % k)
 
 
 # --------------------------------------------------------------------------
@@ -581,6 +597,72 @@ def check_structure(payload, limits):
     return "command"
 
 
+USES = ("exec-condition", "npc-choice", "precedent", "nli", "classification")
+RESULT_TYPES = ("boolean", "choice", "score", "nli")
+STATUSES = ("resolved", "abstained", "needs_revision", "unsupported", "unavailable")
+NLI_VALUES = ("entailment", "neutral", "contradiction")
+ADOPTION_KEYS = ("schema", "request", "result")
+REQUEST_KEYS = ("schemaVersion", "worldId", "requestId", "use", "role", "subject",
+                "observedTick", "input", "inputDigest", "allowedResultType", "deadlineTick")
+RESULT_KEYS = ("worldId", "requestId", "inputDigest", "providerId", "providerVersion",
+               "policyVersion", "status", "resultType", "value", "evidenceRefs")
+
+
+def _one_of(value, allowed):
+    return isinstance(value, str) and value in allowed
+
+
+def _value_matches(result_type, value):
+    if result_type == "boolean":
+        return value is True or value is False
+    if result_type == "choice":
+        return is_id(value)
+    if result_type == "score":
+        return is_int_string(value)
+    return _one_of(value, NLI_VALUES)
+
+
+def check_adoption(env):
+    """S11.2 step 1 after strict parsing: schema and the type of value."""
+    _exact(env, ADOPTION_KEYS, "decision-adoption-v1")
+    if env["schema"] != "decision-adoption-v1":
+        raise DeclError("adoption: unknown schema")
+    req, res = env["request"], env["result"]
+    _exact(req, REQUEST_KEYS, "adoption request")
+    _exact(res, RESULT_KEYS, "adoption result")
+    if req["schemaVersion"] != "1":
+        raise DeclError("adoption request: unknown schemaVersion")
+    for f in ("worldId", "requestId", "role", "subject"):
+        if not is_id(req[f]):
+            raise DeclError("adoption request: %s must be an Id" % f)
+    if not _one_of(req["use"], USES):
+        raise DeclError("adoption request: unknown use")
+    for f in ("observedTick", "deadlineTick"):
+        if not is_int_string(req[f]):
+            raise DeclError("adoption request: %s must be an IntString" % f)
+    if not is_hex64(req["inputDigest"]):
+        raise DeclError("adoption request: inputDigest must be Hex64")
+    if not _one_of(req["allowedResultType"], RESULT_TYPES):
+        raise DeclError("adoption request: unknown allowedResultType")
+    for f in ("worldId", "requestId", "providerId", "providerVersion", "policyVersion"):
+        if not is_id(res[f]):
+            raise DeclError("adoption result: %s must be an Id" % f)
+    if not is_hex64(res["inputDigest"]):
+        raise DeclError("adoption result: inputDigest must be Hex64")
+    if not _one_of(res["status"], STATUSES):
+        raise DeclError("adoption result: unknown status")
+    if not _one_of(res["resultType"], RESULT_TYPES):
+        raise DeclError("adoption result: unknown resultType")
+    refs = res["evidenceRefs"]
+    if not isinstance(refs, list) or not all(is_id(r) for r in refs):
+        raise DeclError("adoption result: evidenceRefs must be an array of Id")
+    if res["status"] != "resolved":
+        if res["value"] is not None:
+            raise DeclError("adoption result: value must be null unless resolved")
+    elif not _value_matches(res["resultType"], res["value"]):
+        raise DeclError("adoption result: value does not match resultType")
+
+
 def authority_ok(row, op_name, at_tick):
     """S6.4 step 3 / S7: row exists, has op, fromTick <= at < untilTick."""
     if row is None or op_name not in row["ops"]:
@@ -598,18 +680,24 @@ LIVE = ("pending", "waiting")
 # --------------------------------------------------------------------------
 
 class World:
-    def __init__(self, seed, params, cell_order=None):
+    def __init__(self, seed, params, cell_order=None, world_id=DEFAULT_WORLD_ID,
+                 registry=DEFAULT_REGISTRY):
         """Create the G1-generator world.  cell_order (optional) is only a test
         hook: a permutation of the (x, y) generation order; it must not change
-        any digest."""
+        any digest.  world_id is outside both hash domains; registry is the set
+        of rule-bundle digests this engine can evaluate (S11.1)."""
         if not is_hex64(seed):
             raise DeclError("seed must be 64 lowercase hex characters")
         validate_params(params)
+        if not is_id(world_id):
+            raise DeclError("worldId must be an Id")
+        self.world_id = world_id
+        self.registry = tuple(registry)
         self.seed = seed
         self.params = params
         self.limits = params["limits"]
         self.gen = GEN_DIGEST
-        self.rules = RULES_DIGEST
+        self.rules = RULES_DIGEST  # always equal to the rules row's "rules" field
         self.params_digest = params_digest(params)
         self.state = Tables(STATE_TABLES)
         self.control = Tables(CONTROL_TABLES)
@@ -684,9 +772,10 @@ class World:
         return domain_root("control", self.control)
 
     def head(self):
-        """S8.2 Head (worldId is outside this implementation's scope)."""
+        """S8.2 Head (outside both hash domains)."""
         c = self.counters()
-        return {"commitNo": str(len(self.commits) - 1),
+        return {"worldId": self.world_id,
+                "commitNo": str(len(self.commits) - 1),
                 "tick": str(self.tick_now),
                 "lastAccept": c["acceptSeq"], "lastDelta": c["deltaSeq"],
                 "enqueueSeq": c["enqueueSeq"],
@@ -722,7 +811,9 @@ class World:
     def accept_raw(self, principal, data):
         t = self.tick_now
         E = t + 1
-        # 1. structure
+        # 1. structure (the raw length is checked before parsing)
+        if len(data) > int(self.limits["maxCommandBytes"]):
+            return {"code": "INVALID_DECLARATION", "detail": "raw input exceeds maxCommandBytes"}
         try:
             payload = strict_parse(data)
             kind = check_structure(payload, self.limits)
@@ -730,6 +821,9 @@ class World:
             return {"code": "INVALID_DECLARATION", "detail": str(e)}
         key = payload["key"]
         digest = payload_digest(payload)
+        if not is_id(principal):
+            # a malformed principal owns no inbox row and no authority row
+            return {"code": "NOT_AVAILABLE"}
         # 2. idempotency
         existing = self.control.get("inbox", [principal, key])
         if existing is not None:
@@ -978,14 +1072,17 @@ class World:
         executed.append({"jobId": J["jobId"], "outcome": outcome,
                          "reason": None, "deltaSeq": None})
 
-    # ---- S8.3 receipt (projection; shape is not fixed by the profile) -------
+    # ---- S8.3 receipt (projection) -------------------------------------------
 
     def receipt(self, principal, key):
+        if not is_id(principal) or not is_id(key):
+            return None
         inbox = self.control.get("inbox", [principal, key])
         if inbox is None:
             return None
         now = self.tick_now
-        out = {"key": key, "kind": inbox["kind"], "acceptSeq": inbox["acceptSeq"],
+        out = {"principalId": principal, "key": key, "kind": inbox["kind"],
+               "payloadDigest": inbox["payloadDigest"], "acceptSeq": inbox["acceptSeq"],
                "eligibleTick": inbox["eligibleTick"]}
         if inbox["kind"] == "command":
             order = self.control.get("order", "o/" + inbox["acceptSeq"])
@@ -994,19 +1091,108 @@ class World:
                 if (job["orderId"] == order["orderId"] and job["kind"] == "stage"
                         and job["status"] == "pending" and int(job["dueTick"]) <= now):
                     status = "deferred"
-            out.update({"orderId": order["orderId"], "status": status,
-                        "reason": order["reason"], "pc": order["pc"],
-                        "resultTick": order["resultTick"],
-                        "deltaSeqs": order["deltaSeqs"]})
+            out.update({"status": status, "reason": order["reason"],
+                        "resultTick": order["resultTick"], "orderId": order["orderId"],
+                        "pc": order["pc"], "stageCount": order["stageCount"],
+                        "deltaSeqs": order["deltaSeqs"], "outcome": None})
         else:
             job = self.control.get("job", "c/" + inbox["acceptSeq"])
             if job["status"] == "pending":
                 status = "deferred" if int(job["dueTick"]) <= now else "accepted"
             else:
-                status = job["status"]
-            out.update({"jobId": job["jobId"], "status": status,
-                        "outcome": job["outcome"]})
+                status = "completed"
+            # fields a cancel has no source row for are null (deltaSeqs: empty)
+            out.update({"status": status, "reason": None, "resultTick": None,
+                        "orderId": job["orderId"], "pc": None, "stageCount": None,
+                        "deltaSeqs": [], "outcome": job["outcome"]})
         return out
+
+    # ---- S11.1 switchRules ---------------------------------------------------
+
+    def switch_rules(self, new_digest):
+        if not is_hex64(new_digest):                                      # 1
+            return {"code": "INVALID_DECLARATION"}
+        if new_digest not in self.registry:                               # 2
+            return {"code": "UNSUPPORTED_VERSION"}
+        row = self.control.get("rules", "rules")
+        if new_digest == row["rules"]:                                    # 3
+            return {"code": "NO_CHANGE"}
+        if any(o["status"] in LIVE for _, o in self.control.rows("order")):  # 4
+            return {"code": "NOT_QUIESCENT"}
+        before = self.control.copy()                                      # 5
+        t = self.tick_now
+        self.control.put("rules", "rules",
+                         dict(row, rules=new_digest, effectiveTick=istr(t + 1)))
+        self.rules = new_digest
+        record = {
+            "commitNo": str(len(self.commits)), "kind": "rules",
+            "tickBefore": str(t), "tickAfter": str(t),
+            "cutoff": self.counters()["acceptSeq"],
+            "input": {"rules": new_digest}, "executed": [], "deltas": [],
+            "control": diff_tables(before, self.control),
+            "stateRoot": self.state_root(), "controlRoot": self.control_root(),
+            "rules": self.rules}
+        self._append_commit(record)
+        return {"code": "RULES_SWITCHED"}
+
+    # ---- S11.2 adoptDecision ---------------------------------------------------
+
+    def adopt(self, envelope, world_id=None):
+        """Adopt an already-parsed envelope: identical to receiving C1(envelope)."""
+        try:
+            data = c1(envelope)
+        except StrictError:
+            return {"code": "INVALID_DECLARATION"}
+        return self.adopt_raw(data, world_id)
+
+    def adopt_raw(self, data, world_id=None):
+        """world_id is the world the trusted router addressed (default: this world)."""
+        if world_id is None:
+            world_id = self.world_id
+        t = self.tick_now
+        if len(data) > int(self.limits["maxCommandBytes"]):                # 1
+            return {"code": "INVALID_DECLARATION", "detail": "raw input exceeds maxCommandBytes"}
+        try:
+            env = strict_parse(data)
+            check_adoption(env)
+        except (StrictError, DeclError) as e:
+            return {"code": "INVALID_DECLARATION", "detail": str(e)}
+        req, res = env["request"], env["result"]
+        if not (req["worldId"] == res["worldId"] == world_id):             # 2
+            return {"code": "NOT_AVAILABLE"}
+        if not (res["requestId"] == req["requestId"]                       # 3
+                and res["inputDigest"] == req["inputDigest"]
+                == H("decision-input-v1", req["input"])
+                and res["resultType"] == req["allowedResultType"]
+                and int(req["observedTick"]) <= t):
+            return {"code": "DECISION_MISMATCH"}
+        request_id = req["requestId"]
+        if self.control.get("decision", request_id) is not None:           # 4
+            return {"code": "DUPLICATE"}
+        if res["status"] != "resolved":                                    # 5
+            return {"code": "NOT_ADOPTABLE"}
+        if t + 1 > int(req["deadlineTick"]):                               # 6
+            return {"code": "EXPIRED"}
+        before = self.control.copy()                                       # 7
+        self.control.put("decision", request_id, {
+            "requestId": request_id, "use": req["use"], "role": req["role"],
+            "subject": req["subject"], "inputDigest": req["inputDigest"],
+            "resultType": res["resultType"], "providerId": res["providerId"],
+            "providerVersion": res["providerVersion"],
+            "policyVersion": res["policyVersion"], "value": res["value"],
+            "evidenceRefs": res["evidenceRefs"], "observedTick": req["observedTick"],
+            "deadlineTick": req["deadlineTick"], "adoptedAtTick": istr(t)})
+        record = {
+            "commitNo": str(len(self.commits)), "kind": "decision",
+            "tickBefore": str(t), "tickAfter": str(t),
+            "cutoff": self.counters()["acceptSeq"],
+            "input": {"principalId": ROUTER_PRINCIPAL, "payload": env},
+            "executed": [], "deltas": [],
+            "control": diff_tables(before, self.control),
+            "stateRoot": self.state_root(), "controlRoot": self.control_root(),
+            "rules": self.rules}
+        self._append_commit(record)
+        return {"code": "ADOPTED"}
 
     # ---- S10 projection ------------------------------------------------------
 
@@ -1017,9 +1203,8 @@ class World:
             row = self.state.get("balance", [a, res])
             balances[a] = row["qty"] if row is not None else None
         bodies = {}
-        for a in ("A", "B"):
-            row = self.state.get("body", a)
-            bodies[a] = [row["x"], row["y"]] if row is not None else None
+        for key, row in self.state.rows("body"):
+            bodies[key] = [row["x"], row["y"]]
         orders = {}
         for key, row in sorted(self.control.rows("order"),
                                key=lambda kr: int(kr[0].split("/")[1])):

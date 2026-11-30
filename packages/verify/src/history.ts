@@ -1,0 +1,215 @@
+import { canonicalize, isHex64, isIntString } from '@mw/canon';
+import { CorruptHistoryError, DOMAIN_TABLES, WorldState, cloneC1, isTableName } from '@mw/core';
+import type {
+  CommitBundle,
+  CommitRecord,
+  DeltaRecord,
+  Domain,
+  G1Params,
+  Head,
+  Key,
+  Row,
+  TableName,
+} from '@mw/core';
+
+/** Manifest-level inputs of a world: what Genesis is regenerated from, and whose history this is. */
+export type HistoryManifest = {
+  readonly worldId: string;
+  readonly seed: string;
+  readonly params: G1Params;
+};
+
+/**
+ * One recorded commit as a store or archive holds it (architecture §4.4:
+ * `{"hash","prevHash","record","deltas"}`). A core `CommitBundle` is accepted
+ * as is; its `stateChanges` / `controlChanges` are never read.
+ */
+export type RecordedCommit = {
+  readonly record: CommitRecord;
+  readonly hash: string;
+  readonly prevHash: string;
+  readonly deltas: readonly DeltaRecord[];
+};
+
+type TableDump = { readonly [table: string]: readonly (readonly [Key, Row])[] };
+
+/** A restore point: every row of both domains plus the head, at exactly `commitNo` (architecture §4.4). */
+export type Snapshot = {
+  readonly commitNo: string;
+  readonly head: Head;
+  readonly state: TableDump;
+  readonly control: TableDump;
+};
+
+/**
+ * Read-only view of a recorded history. SQLite stores and archives implement
+ * it; replay and verify know nothing else about storage. All methods are
+ * synchronous and must be free of side effects.
+ */
+export interface HistorySource {
+  manifest(): HistoryManifest;
+  /** Number of the last recorded commit, or null when nothing is recorded. */
+  lastCommitNo(): bigint | null;
+  /** The commit with exactly this number, or undefined when the source does not hold it. */
+  commit(commitNo: bigint): RecordedCommit | undefined;
+  /** Commit numbers at which snapshots exist, ascending. */
+  snapshotCommitNos(): readonly bigint[];
+  /** The snapshot taken at exactly this commit, or undefined. */
+  snapshot(commitNo: bigint): Snapshot | undefined;
+}
+
+/** The requested commit, tick or snapshot lies outside what the source holds. */
+export class HistoryRangeError extends Error {
+  readonly code = 'OUT_OF_RANGE';
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'HistoryRangeError';
+  }
+}
+
+/** Take a snapshot of a state (rows of both domains + head). */
+export function snapshotOf(state: WorldState): Snapshot {
+  const dump = state.dump();
+  return { commitNo: state.commitNo.toString(), head: state.head(), state: dump.state, control: dump.control };
+}
+
+function rowsOf(part: unknown, domain: Domain, commitNo: string): { table: TableName; key: Key; row: Row }[] {
+  if (typeof part !== 'object' || part === null || Array.isArray(part)) {
+    throw new CorruptHistoryError(`snapshot ${commitNo}: ${domain} section is not an object`, { commitNo });
+  }
+  const tables = part as { readonly [t: string]: unknown };
+  const names = Object.keys(tables);
+  const expected = DOMAIN_TABLES[domain];
+  if (names.length !== expected.length || !expected.every((t) => Object.hasOwn(tables, t))) {
+    throw new CorruptHistoryError(`snapshot ${commitNo}: ${domain} section does not hold exactly the ${domain} tables`, { commitNo });
+  }
+  const out: { table: TableName; key: Key; row: Row }[] = [];
+  for (const table of expected) {
+    const list = tables[table];
+    if (!isTableName(table) || !Array.isArray(list)) {
+      throw new CorruptHistoryError(`snapshot ${commitNo}: table ${table} is not a row list`, { commitNo, table });
+    }
+    for (const pair of list as readonly unknown[]) {
+      if (!Array.isArray(pair) || pair.length !== 2) {
+        throw new CorruptHistoryError(`snapshot ${commitNo}: malformed row entry in ${table}`, { commitNo, table });
+      }
+      const [key, row] = pair as [Key, Row];
+      out.push({ table, key, row });
+    }
+  }
+  return out;
+}
+
+/**
+ * Rebuild a state from a snapshot and check that the snapshot is internally
+ * consistent: both roots and every head field must follow from the rows.
+ * Throws CorruptHistoryError otherwise. This checks the snapshot against
+ * itself only; whether it belongs to a given history is checked by the caller.
+ */
+export function restoreSnapshot(snapshot: Snapshot): WorldState {
+  const commitNo = typeof snapshot.commitNo === 'string' ? snapshot.commitNo : '?';
+  const corrupt = (msg: string): never => {
+    throw new CorruptHistoryError(`snapshot ${commitNo}: ${msg}`, { commitNo });
+  };
+  if (!isIntString(snapshot.commitNo)) return corrupt('commitNo is not an IntString');
+  const head: unknown = snapshot.head;
+  if (typeof head !== 'object' || head === null) return corrupt('head is missing');
+  const logHead = (head as { logHead?: unknown }).logHead;
+  if (!isHex64(logHead)) return corrupt('head.logHead is not a Hex64');
+
+  let state: WorldState;
+  try {
+    const rows = [...rowsOf(snapshot.state, 'state', commitNo), ...rowsOf(snapshot.control, 'control', commitNo)];
+    state = WorldState.fromRows(rows, { commitNo: BigInt(snapshot.commitNo), logHead });
+  } catch (e) {
+    if (e instanceof CorruptHistoryError) throw e;
+    return corrupt(`rows cannot be loaded (${e instanceof Error ? e.message : 'unknown error'})`);
+  }
+  const actual = state.head();
+  const recorded = head as { readonly [field: string]: unknown };
+  for (const field of Object.keys(actual) as (keyof Head)[]) {
+    if (recorded[field] !== actual[field]) return corrupt(`head.${field} does not follow from the rows`);
+  }
+  return state;
+}
+
+/** Bring a recorded commit into the shape `applyCommit` takes. */
+export function asBundle(commit: RecordedCommit): CommitBundle {
+  return {
+    record: commit.record,
+    hash: commit.hash,
+    prevHash: commit.prevHash,
+    deltas: commit.deltas,
+    stateChanges: [],
+    controlChanges: [],
+  };
+}
+
+/**
+ * In-memory HistorySource for tests and tooling. Commits and snapshots are
+ * deep-copied on the way in and on every read, the way a real store hands out
+ * data: callers can never alias or freeze what the source holds.
+ */
+export class MemoryHistory implements HistorySource {
+  readonly #manifest: HistoryManifest;
+  readonly #commits = new Map<bigint, RecordedCommit>();
+  readonly #snapshots = new Map<bigint, Snapshot>();
+
+  constructor(manifest: HistoryManifest, commits: Iterable<RecordedCommit> = [], snapshots: Iterable<Snapshot> = []) {
+    this.#manifest = manifest;
+    for (const c of commits) this.put(c);
+    for (const s of snapshots) this.putSnapshot(s);
+  }
+
+  /** Store (or overwrite) a commit under its own `record.commitNo`. */
+  put(commit: RecordedCommit): this {
+    const copy = cloneC1({ hash: commit.hash, prevHash: commit.prevHash, record: commit.record, deltas: commit.deltas });
+    this.#commits.set(BigInt(commit.record.commitNo), copy);
+    return this;
+  }
+
+  /** Remove a commit (to build histories with gaps or truncated tails). */
+  remove(commitNo: bigint): this {
+    this.#commits.delete(commitNo);
+    return this;
+  }
+
+  putSnapshot(snapshot: Snapshot): this {
+    this.#snapshots.set(BigInt(snapshot.commitNo), cloneC1(snapshot));
+    return this;
+  }
+
+  manifest(): HistoryManifest {
+    return this.#manifest;
+  }
+
+  lastCommitNo(): bigint | null {
+    let last: bigint | null = null;
+    for (const n of this.#commits.keys()) if (last === null || n > last) last = n;
+    return last;
+  }
+
+  commit(commitNo: bigint): RecordedCommit | undefined {
+    const stored = this.#commits.get(commitNo);
+    return stored === undefined ? undefined : cloneC1(stored);
+  }
+
+  snapshotCommitNos(): readonly bigint[] {
+    return [...this.#snapshots.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  }
+
+  snapshot(commitNo: bigint): Snapshot | undefined {
+    const stored = this.#snapshots.get(commitNo);
+    return stored === undefined ? undefined : cloneC1(stored);
+  }
+}
+
+/** C1 text of a value, or null when it is not a C1 value (e.g. a tampered record holding a JSON number). */
+export function c1OrNull(v: unknown): string | null {
+  try {
+    return canonicalize(v);
+  } catch {
+    return null;
+  }
+}

@@ -74,9 +74,12 @@ K1_TEXT = ('{"schema":"command-v1","key":"k1","actor":"A","expiresTick":"9","pla
 SCENARIOS = []
 
 
-def scenario(name, steps, seed=None, params=None):
-    SCENARIOS.append({"name": name, "seed": seed or G1_SEED,
-                      "params": params or copy.deepcopy(G1_PARAMS), "steps": steps})
+def scenario(name, steps, seed=None, params=None, world_id=None):
+    scn = {"name": name, "seed": seed or G1_SEED,
+           "params": params or copy.deepcopy(G1_PARAMS), "steps": steps}
+    if world_id is not None:
+        scn["worldId"] = world_id
+    SCENARIOS.append(scn)
 
 
 # ---- s1-genesis: G1 only ---------------------------------------------------
@@ -246,6 +249,121 @@ scenario("x1-admission", [
     acc("pB", cmd("v2", "B", "60", ("0", [TR("A", "1")]))),
     tick(1),
 ], params=X1_PARAMS)
+
+# ---- x2-intake: raw-input cap, invalid UTF-8, ids with a trailing newline -----------
+# Variant: maxCommandBytes is 300 so that the padded inputs stay small.
+X2_PARAMS = variant(limits={"maxCommandBytes": "300"})
+
+
+def rawhex(principal, data):
+    return {"op": "acceptRaw", "as": principal, "hex": bytes(data).hex()}
+
+
+def padded(text, size):
+    assert len(text) <= size
+    return text + " " * (size - len(text))
+
+
+def cancel_bytes(key_bytes):
+    return b'{"schema":"cancel-v1","key":"' + key_bytes + b'","orderId":"o/1"}'
+
+
+ONE_B = ("0", [TR("B", "1")])
+scenario("x2-intake", [
+    raw("pA", padded(K1_TEXT, 301)),                 # one byte over the raw cap
+    raw("pA", padded(K1_TEXT, 300)),                 # exactly at the cap -> o/1
+    raw("pA", padded(K1_TEXT, 301)),                 # the cap precedes the idempotency lookup
+    raw("pA", padded(K1_TEXT, 300)),                 # identical re-send
+    acc("pA", cmd("kbig", "A", "9", ("0", [TR("B", "1")] * 4))),   # canonical form > 300 bytes
+    rawhex("pA", cancel_bytes(b"c\xff")),            # lone 0xFF
+    rawhex("pA", cancel_bytes(b"\xc1\xa31")),        # overlong encoding of "c" (key "c1")
+    rawhex("pA", cancel_bytes(b"\xed\xa0\x80")),     # UTF-8 encoded surrogate U+D800
+    rawhex("pA", cancel_bytes(b"e\xcc\x81")),        # raw non-NFC: e + U+0301
+    rawhex("pA", b"\xef\xbb\xbf" + cancel_bytes(b"c1")),   # byte order mark
+    rawhex("pA", b""),                               # empty input
+    rawhex("pA", cancel_bytes(b"c1")),               # well-formed bytes -> c/2
+    rawhex("pA", cancel_bytes(b"c1")),               # identical re-send
+    acc("pA", cmd("k2\n", "A", "9", ONE_B)),         # Id with a trailing newline
+    acc("pA", cancel("c9", "o/1\n")),
+    acc("pA", cmd("k3", "A", "9\n", ONE_B)),         # IntString with a trailing newline
+    acc("pA", cmd("k4", "A", "9", ("0", [TR("B", "1\n")]))),
+    acc("pA", cmd("k" * 65, "A", "9", ONE_B)),       # 65-character Id
+    acc("pA", cmd("k" * 64, "A", "9", ONE_B)),       # 64-character Id -> o/3
+    raw("pA", "[" * 17 + "]" * 17),                  # nesting depth 17
+    acc("pA\n", cmd("k5", "A", "9", ONE_B)),         # malformed principal
+    tick(2),
+], params=X2_PARAMS)
+
+# ---- x3-rules-decision (profile S11) ----------------------------------------------------
+X3_WORLD = "w-x3"
+D_INPUT = {"question": "may-transfer", "actor": "A", "to": "B", "resource": "grain", "qty": "50"}
+
+
+def envelope(request_id, world=X3_WORLD, result_world=None, observed="0", deadline="5",
+             input_digest=None, result_digest=None, allowed="boolean", result_type="boolean",
+             status="resolved", value=True, extra_result=None):
+    digest = input_digest or mwref.H("decision-input-v1", D_INPUT)
+    result = {"worldId": result_world or world, "requestId": request_id,
+              "inputDigest": result_digest or digest,
+              "providerId": "stub", "providerVersion": "1", "policyVersion": "p1",
+              "status": status, "resultType": result_type, "value": value,
+              "evidenceRefs": ["ev/1"]}
+    if extra_result:
+        result.update(extra_result)
+    return {"schema": "decision-adoption-v1",
+            "request": {"schemaVersion": "1", "worldId": world, "requestId": request_id,
+                        "use": "exec-condition", "role": "judge", "subject": "A",
+                        "observedTick": observed, "input": D_INPUT, "inputDigest": digest,
+                        "allowedResultType": allowed, "deadlineTick": deadline},
+            "result": result}
+
+
+def adopt(payload):
+    return {"op": "adopt", "payload": payload}
+
+
+def switch(digest):
+    return {"op": "switchRules", "rules": digest}
+
+
+V1 = mwref.RULES_DIGEST
+V2 = mwref.RULES_V2_DIGEST
+scenario("x3-rules-decision", [
+    adopt(envelope("d1")),                                        # resolved boolean
+    adopt(envelope("d1")),                                        # same requestId again
+    adopt(envelope("d1", value=False)),                           # ... whatever the content
+    adopt(envelope("d1", observed="5")),                          # mismatch precedes duplicate
+    adopt(envelope("d2", world="w-test")),                        # another world
+    adopt(envelope("d2", result_world="w-test")),                 # result names another world
+    adopt(envelope("d3", input_digest="ab" * 32)),                # digest is not H(input)
+    adopt(envelope("d3", result_digest="ab" * 32)),               # result digest differs
+    adopt(envelope("d4", result_type="choice", value="yes")),     # resultType != allowed
+    adopt(envelope("d5", status="abstained", value=None)),
+    adopt(envelope("d5", status="abstained", value=None, deadline="0")),
+    adopt(envelope("d6", deadline="0")),                          # deadline already passed
+    adopt(envelope("d7", value="yes")),                           # value is not a boolean
+    adopt(envelope("d7", extra_result={"note": "x"})),            # unknown field
+    acc("pA", cmd("big", "A", "9", ("0", [TR("B", "50")]))),      # what d1 "approved" -> o/1
+    tick(1),
+    switch("zz"),                                                 # not Hex64
+    switch("1" * 64),                                             # not registered
+    switch(V1),                                                   # already current
+    acc("pA", K1),                                                # -> o/2
+    switch(V2),                                                   # o/2 is pending
+    tick(1),
+    switch(V2),                                                   # o/2 is waiting
+    tick(4),
+    switch(V2),                                                   # quiescent
+    switch(V2),
+    acc("pA", cmd("k3", "A", "20", ("0", [TR("B", "1")]))),       # -> o/3, runs under v2
+    tick(1),
+    adopt(envelope("d8", observed="7", deadline="8", allowed="score", result_type="score",
+                   value="42")),                                  # t + 1 == deadlineTick
+    adopt(envelope("d9", observed="7", deadline="7", allowed="score", result_type="score",
+                   value="42")),
+    switch(V1),                                                   # back to version 1
+    tick(1),
+], world_id=X3_WORLD)
 
 
 def main():

@@ -1,0 +1,10 @@
+{
+  "name": "@mw/cli",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": { "@mw/canon": "*", "@mw/core": "*", "@mw/engine": "*", "@mw/store-sqlite": "*", "@mw/verify": "*" }
+}

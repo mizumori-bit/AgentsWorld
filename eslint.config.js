@@ -46,6 +46,12 @@ const FENCE_IMPORT_PATTERNS = [
     regex: '^(better-sqlite3|@mw/(store-sqlite|engine))(/.*)?$',
     message: 'Pure packages must not depend on storage or engine packages.',
   },
+  {
+    // canon, core and verify must stay free of decision providers (Replay/Verify never call one);
+    // @mw/decision's own files import each other relatively and are not affected.
+    regex: '^@mw/decision(/.*)?$|(^|/)decision/src(/|$)',
+    message: 'Only the engine may depend on @mw/decision: canon, core and verify must not be able to reach a decision provider.',
+  },
 ];
 
 const FENCE_IMPORT_PATHS = [

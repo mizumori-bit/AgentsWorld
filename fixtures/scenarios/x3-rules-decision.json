@@ -1,0 +1,795 @@
+{
+  "name": "x3-rules-decision",
+  "seed": "0000000000000000000000000000000000000000000000000000000000000000",
+  "params": {
+    "schema": "g1-params-v1",
+    "width": "3",
+    "height": "2",
+    "resource": "grain",
+    "balances": {
+      "A": "10",
+      "B": "0",
+      "G": "0"
+    },
+    "lifespanEnd": "1000",
+    "principals": {
+      "pA": [
+        "A"
+      ],
+      "pB": [
+        "B"
+      ]
+    },
+    "limits": {
+      "maxStages": "8",
+      "maxOpsPerStage": "8",
+      "maxSpanTicks": "64",
+      "maxCommandBytes": "8192",
+      "rootBudget": "128",
+      "tickBudget": "128",
+      "maxLiveOrdersWorld": "256",
+      "maxLiveOrdersPerPrincipal": "16",
+      "maxAdmissionsPerTick": "16"
+    }
+  },
+  "steps": [
+    {
+      "op": "adopt",
+      "payload": {
+        "schema": "decision-adoption-v1",
+        "request": {
+          "schemaVersion": "1",
+          "worldId": "w-x3",
+          "requestId": "d1",
+          "use": "exec-condition",
+          "role": "judge",
+          "subject": "A",
+          "observedTick": "0",
+          "input": {
+            "question": "may-transfer",
+            "actor": "A",
+            "to": "B",
+            "resource": "grain",
+            "qty": "50"
+          },
+          "inputDigest": "1f695ebc546e40ccbae79102779c41cea0d1e1efa295ba3127b3b245229625b6",
+          "allowedResultType": "boolean",
+          "deadlineTick": "5"
+        },
+        "result": {
+          "worldId": "w-x3",
+          "requestId": "d1",
+          "inputDigest": "1f695ebc546e40ccbae79102779c41cea0d1e1efa295ba3127b3b245229625b6",
+          "providerId": "stub",
+          "providerVersion": "1",
+          "policyVersion": "p1",
+          "status": "resolved",
+          "resultType": "boolean",
+          "value": true,
+          "evidenceRefs": [
+            "ev/1"
+          ]
+        }
+      }
+    },
+    {
+      "op": "adopt",
+      "payload": {
+        "schema": "decision-adoption-v1",
+        "request": {
+          "schemaVersion": "1",
+          "worldId": "w-x3",
+          "requestId": "d1",
+          "use": "exec-condition",
+          "role": "judge",
+          "subject": "A",
+          "observedTick": "0",
+          "input": {
+            "question": "may-transfer",
+            "actor": "A",
+            "to": "B",
+            "resource": "grain",
+            "qty": "50"
+          },
+          "inputDigest": "1f695ebc546e40ccbae79102779c41cea0d1e1efa295ba3127b3b245229625b6",
+          "allowedResultType": "boolean",
+          "deadlineTick": "5"
+        },
+        "result": {
+          "worldId": "w-x3",
+          "requestId": "d1",
+          "inputDigest": "1f695ebc546e40ccbae79102779c41cea0d1e1efa295ba3127b3b245229625b6",
+          "providerId": "stub",
+          "providerVersion": "1",
+          "policyVersion": "p1",
+          "status": "resolved",
+          "resultType": "boolean",
+          "value": true,
+          "evidenceRefs": [
+            "ev/1"
+          ]
+        }
+      }
+    },
+    {
+      "op": "adopt",
+      "payload": {
+        "schema": "decision-adoption-v1",
+        "request": {
+          "schemaVersion": "1",
+          "worldId": "w-x3",
+          "requestId": "d1",
+          "use": "exec-condition",
+          "role": "judge",
+          "subject": "A",
+          "observedTick": "0",
+          "input": {
+            "question": "may-transfer",
+            "actor": "A",
+            "to": "B",
+            "resource": "grain",
+            "qty": "50"
+          },
+          "inputDigest": "1f695ebc546e40ccbae79102779c41cea0d1e1efa295ba3127b3b245229625b6",
+          "allowedResultType": "boolean",
+          "deadlineTick": "5"
+        },
+        "result": {
+          "worldId": "w-x3",
+          "requestId": "d1",
+          "inputDigest": "1f695ebc546e40ccbae79102779c41cea0d1e1efa295ba3127b3b245229625b6",
+          "providerId": "stub",
+          "providerVersion": "1",
+          "policyVersion": "p1",
+          "status": "resolved",
+          "resultType": "boolean",
+          "value": false,
+          "evidenceRefs": [
+            "ev/1"
+          ]
+        }
+      }
+    },
+    {
+      "op": "adopt",
+      "payload": {
+        "schema": "decision-adoption-v1",
+        "request": {
+          "schemaVersion": "1",
+          "worldId": "w-x3",
+          "requestId": "d1",
+          "use": "exec-condition",
+          "role": "judge",
+          "subject": "A",
+          "observedTick": "5",
+          "input": {
+            "question": "may-transfer",
+            "actor": "A",
+            "to": "B",
+            "resource": "grain",
+            "qty": "50"
+          },
+          "inputDigest": "1f695ebc546e40ccbae79102779c41cea0d1e1efa295ba3127b3b245229625b6",
+          "allowedResultType": "boolean",
+          "deadlineTick": "5"
+        },
+        "result": {
+          "worldId": "w-x3",
+          "requestId": "d1",
+          "inputDigest": "1f695ebc546e40ccbae79102779c41cea0d1e1efa295ba3127b3b245229625b6",
+          "providerId": "stub",
+          "providerVersion": "1",
+          "policyVersion": "p1",
+          "status": "resolved",
+          "resultType": "boolean",
+          "value": true,
+          "evidenceRefs": [
+            "ev/1"
+          ]
+        }
+      }
+    },
+    {
+      "op": "adopt",
+      "payload": {
+        "schema": "decision-adoption-v1",
+        "request": {
+          "schemaVersion": "1",
+          "worldId": "w-test",
+          "requestId": "d2",
+          "use": "exec-condition",
+          "role": "judge",
+          "subject": "A",
+          "observedTick": "0",
+          "input": {
+            "question": "may-transfer",
+            "actor": "A",
+            "to": "B",
+            "resource": "grain",
+            "qty": "50"
+          },
+          "inputDigest": "1f695ebc546e40ccbae79102779c41cea0d1e1efa295ba3127b3b245229625b6",
+          "allowedResultType": "boolean",
+          "deadlineTick": "5"
+        },
+        "result": {
+          "worldId": "w-test",
+          "requestId": "d2",
+          "inputDigest": "1f695ebc546e40ccbae79102779c41cea0d1e1efa295ba3127b3b245229625b6",
+          "providerId": "stub",
+          "providerVersion": "1",
+          "policyVersion": "p1",
+          "status": "resolved",
+          "resultType": "boolean",
+          "value": true,
+          "evidenceRefs": [
+            "ev/1"
+          ]
+        }
+      }
+    },
+    {
+      "op": "adopt",
+      "payload": {
+        "schema": "decision-adoption-v1",
+        "request": {
+          "schemaVersion": "1",
+          "worldId": "w-x3",
+          "requestId": "d2",
+          "use": "exec-condition",
+          "role": "judge",
+          "subject": "A",
+          "observedTick": "0",
+          "input": {
+            "question": "may-transfer",
+            "actor": "A",
+            "to": "B",
+            "resource": "grain",
+            "qty": "50"
+          },
+          "inputDigest": "1f695ebc546e40ccbae79102779c41cea0d1e1efa295ba3127b3b245229625b6",
+          "allowedResultType": "boolean",
+          "deadlineTick": "5"
+        },
+        "result": {
+          "worldId": "w-test",
+          "requestId": "d2",
+          "inputDigest": "1f695ebc546e40ccbae79102779c41cea0d1e1efa295ba3127b3b245229625b6",
+          "providerId": "stub",
+          "providerVersion": "1",
+          "policyVersion": "p1",
+          "status": "resolved",
+          "resultType": "boolean",
+          "value": true,
+          "evidenceRefs": [
+            "ev/1"
+          ]
+        }
+      }
+    },
+    {
+      "op": "adopt",
+      "payload": {
+        "schema": "decision-adoption-v1",
+        "request": {
+          "schemaVersion": "1",
+          "worldId": "w-x3",
+          "requestId": "d3",
+          "use": "exec-condition",
+          "role": "judge",
+          "subject": "A",
+          "observedTick": "0",
+          "input": {
+            "question": "may-transfer",
+            "actor": "A",
+            "to": "B",
+            "resource": "grain",
+            "qty": "50"
+          },
+          "inputDigest": "abababababababababababababababababababababababababababababababab",
+          "allowedResultType": "boolean",
+          "deadlineTick": "5"
+        },
+        "result": {
+          "worldId": "w-x3",
+          "requestId": "d3",
+          "inputDigest": "abababababababababababababababababababababababababababababababab",
+          "providerId": "stub",
+          "providerVersion": "1",
+          "policyVersion": "p1",
+          "status": "resolved",
+          "resultType": "boolean",
+          "value": true,
+          "evidenceRefs": [
+            "ev/1"
+          ]
+        }
+      }
+    },
+    {
+      "op": "adopt",
+      "payload": {
+        "schema": "decision-adoption-v1",
+        "request": {
+          "schemaVersion": "1",
+          "worldId": "w-x3",
+          "requestId": "d3",
+          "use": "exec-condition",
+          "role": "judge",
+          "subject": "A",
+          "observedTick": "0",
+          "input": {
+            "question": "may-transfer",
+            "actor": "A",
+            "to": "B",
+            "resource": "grain",
+            "qty": "50"
+          },
+          "inputDigest": "1f695ebc546e40ccbae79102779c41cea0d1e1efa295ba3127b3b245229625b6",
+          "allowedResultType": "boolean",
+          "deadlineTick": "5"
+        },
+        "result": {
+          "worldId": "w-x3",
+          "requestId": "d3",
+          "inputDigest": "abababababababababababababababababababababababababababababababab",
+          "providerId": "stub",
+          "providerVersion": "1",
+          "policyVersion": "p1",
+          "status": "resolved",
+          "resultType": "boolean",
+          "value": true,
+          "evidenceRefs": [
+            "ev/1"
+          ]
+        }
+      }
+    },
+    {
+      "op": "adopt",
+      "payload": {
+        "schema": "decision-adoption-v1",
+        "request": {
+          "schemaVersion": "1",
+          "worldId": "w-x3",
+          "requestId": "d4",
+          "use": "exec-condition",
+          "role": "judge",
+          "subject": "A",
+          "observedTick": "0",
+          "input": {
+            "question": "may-transfer",
+            "actor": "A",
+            "to": "B",
+            "resource": "grain",
+            "qty": "50"
+          },
+          "inputDigest": "1f695ebc546e40ccbae79102779c41cea0d1e1efa295ba3127b3b245229625b6",
+          "allowedResultType": "boolean",
+          "deadlineTick": "5"
+        },
+        "result": {
+          "worldId": "w-x3",
+          "requestId": "d4",
+          "inputDigest": "1f695ebc546e40ccbae79102779c41cea0d1e1efa295ba3127b3b245229625b6",
+          "providerId": "stub",
+          "providerVersion": "1",
+          "policyVersion": "p1",
+          "status": "resolved",
+          "resultType": "choice",
+          "value": "yes",
+          "evidenceRefs": [
+            "ev/1"
+          ]
+        }
+      }
+    },
+    {
+      "op": "adopt",
+      "payload": {
+        "schema": "decision-adoption-v1",
+        "request": {
+          "schemaVersion": "1",
+          "worldId": "w-x3",
+          "requestId": "d5",
+          "use": "exec-condition",
+          "role": "judge",
+          "subject": "A",
+          "observedTick": "0",
+          "input": {
+            "question": "may-transfer",
+            "actor": "A",
+            "to": "B",
+            "resource": "grain",
+            "qty": "50"
+          },
+          "inputDigest": "1f695ebc546e40ccbae79102779c41cea0d1e1efa295ba3127b3b245229625b6",
+          "allowedResultType": "boolean",
+          "deadlineTick": "5"
+        },
+        "result": {
+          "worldId": "w-x3",
+          "requestId": "d5",
+          "inputDigest": "1f695ebc546e40ccbae79102779c41cea0d1e1efa295ba3127b3b245229625b6",
+          "providerId": "stub",
+          "providerVersion": "1",
+          "policyVersion": "p1",
+          "status": "abstained",
+          "resultType": "boolean",
+          "value": null,
+          "evidenceRefs": [
+            "ev/1"
+          ]
+        }
+      }
+    },
+    {
+      "op": "adopt",
+      "payload": {
+        "schema": "decision-adoption-v1",
+        "request": {
+          "schemaVersion": "1",
+          "worldId": "w-x3",
+          "requestId": "d5",
+          "use": "exec-condition",
+          "role": "judge",
+          "subject": "A",
+          "observedTick": "0",
+          "input": {
+            "question": "may-transfer",
+            "actor": "A",
+            "to": "B",
+            "resource": "grain",
+            "qty": "50"
+          },
+          "inputDigest": "1f695ebc546e40ccbae79102779c41cea0d1e1efa295ba3127b3b245229625b6",
+          "allowedResultType": "boolean",
+          "deadlineTick": "0"
+        },
+        "result": {
+          "worldId": "w-x3",
+          "requestId": "d5",
+          "inputDigest": "1f695ebc546e40ccbae79102779c41cea0d1e1efa295ba3127b3b245229625b6",
+          "providerId": "stub",
+          "providerVersion": "1",
+          "policyVersion": "p1",
+          "status": "abstained",
+          "resultType": "boolean",
+          "value": null,
+          "evidenceRefs": [
+            "ev/1"
+          ]
+        }
+      }
+    },
+    {
+      "op": "adopt",
+      "payload": {
+        "schema": "decision-adoption-v1",
+        "request": {
+          "schemaVersion": "1",
+          "worldId": "w-x3",
+          "requestId": "d6",
+          "use": "exec-condition",
+          "role": "judge",
+          "subject": "A",
+          "observedTick": "0",
+          "input": {
+            "question": "may-transfer",
+            "actor": "A",
+            "to": "B",
+            "resource": "grain",
+            "qty": "50"
+          },
+          "inputDigest": "1f695ebc546e40ccbae79102779c41cea0d1e1efa295ba3127b3b245229625b6",
+          "allowedResultType": "boolean",
+          "deadlineTick": "0"
+        },
+        "result": {
+          "worldId": "w-x3",
+          "requestId": "d6",
+          "inputDigest": "1f695ebc546e40ccbae79102779c41cea0d1e1efa295ba3127b3b245229625b6",
+          "providerId": "stub",
+          "providerVersion": "1",
+          "policyVersion": "p1",
+          "status": "resolved",
+          "resultType": "boolean",
+          "value": true,
+          "evidenceRefs": [
+            "ev/1"
+          ]
+        }
+      }
+    },
+    {
+      "op": "adopt",
+      "payload": {
+        "schema": "decision-adoption-v1",
+        "request": {
+          "schemaVersion": "1",
+          "worldId": "w-x3",
+          "requestId": "d7",
+          "use": "exec-condition",
+          "role": "judge",
+          "subject": "A",
+          "observedTick": "0",
+          "input": {
+            "question": "may-transfer",
+            "actor": "A",
+            "to": "B",
+            "resource": "grain",
+            "qty": "50"
+          },
+          "inputDigest": "1f695ebc546e40ccbae79102779c41cea0d1e1efa295ba3127b3b245229625b6",
+          "allowedResultType": "boolean",
+          "deadlineTick": "5"
+        },
+        "result": {
+          "worldId": "w-x3",
+          "requestId": "d7",
+          "inputDigest": "1f695ebc546e40ccbae79102779c41cea0d1e1efa295ba3127b3b245229625b6",
+          "providerId": "stub",
+          "providerVersion": "1",
+          "policyVersion": "p1",
+          "status": "resolved",
+          "resultType": "boolean",
+          "value": "yes",
+          "evidenceRefs": [
+            "ev/1"
+          ]
+        }
+      }
+    },
+    {
+      "op": "adopt",
+      "payload": {
+        "schema": "decision-adoption-v1",
+        "request": {
+          "schemaVersion": "1",
+          "worldId": "w-x3",
+          "requestId": "d7",
+          "use": "exec-condition",
+          "role": "judge",
+          "subject": "A",
+          "observedTick": "0",
+          "input": {
+            "question": "may-transfer",
+            "actor": "A",
+            "to": "B",
+            "resource": "grain",
+            "qty": "50"
+          },
+          "inputDigest": "1f695ebc546e40ccbae79102779c41cea0d1e1efa295ba3127b3b245229625b6",
+          "allowedResultType": "boolean",
+          "deadlineTick": "5"
+        },
+        "result": {
+          "worldId": "w-x3",
+          "requestId": "d7",
+          "inputDigest": "1f695ebc546e40ccbae79102779c41cea0d1e1efa295ba3127b3b245229625b6",
+          "providerId": "stub",
+          "providerVersion": "1",
+          "policyVersion": "p1",
+          "status": "resolved",
+          "resultType": "boolean",
+          "value": true,
+          "evidenceRefs": [
+            "ev/1"
+          ],
+          "note": "x"
+        }
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "big",
+        "actor": "A",
+        "expiresTick": "9",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "B",
+                "resource": "grain",
+                "qty": "50"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "1"
+    },
+    {
+      "op": "switchRules",
+      "rules": "zz"
+    },
+    {
+      "op": "switchRules",
+      "rules": "1111111111111111111111111111111111111111111111111111111111111111"
+    },
+    {
+      "op": "switchRules",
+      "rules": "c51d02a0c207d71ac35b5db71e87531d0107b845b45f41dba30c517402e1ce64"
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "k1",
+        "actor": "A",
+        "expiresTick": "9",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "B",
+                "resource": "grain",
+                "qty": "3"
+              }
+            ]
+          },
+          {
+            "after": "4",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "G",
+                "resource": "grain",
+                "qty": "2"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "switchRules",
+      "rules": "aad5fb7c20c94da461c685b240d444230a8e2934d119b35ce31a997eced89602"
+    },
+    {
+      "op": "tick",
+      "count": "1"
+    },
+    {
+      "op": "switchRules",
+      "rules": "aad5fb7c20c94da461c685b240d444230a8e2934d119b35ce31a997eced89602"
+    },
+    {
+      "op": "tick",
+      "count": "4"
+    },
+    {
+      "op": "switchRules",
+      "rules": "aad5fb7c20c94da461c685b240d444230a8e2934d119b35ce31a997eced89602"
+    },
+    {
+      "op": "switchRules",
+      "rules": "aad5fb7c20c94da461c685b240d444230a8e2934d119b35ce31a997eced89602"
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "k3",
+        "actor": "A",
+        "expiresTick": "20",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "B",
+                "resource": "grain",
+                "qty": "1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "1"
+    },
+    {
+      "op": "adopt",
+      "payload": {
+        "schema": "decision-adoption-v1",
+        "request": {
+          "schemaVersion": "1",
+          "worldId": "w-x3",
+          "requestId": "d8",
+          "use": "exec-condition",
+          "role": "judge",
+          "subject": "A",
+          "observedTick": "7",
+          "input": {
+            "question": "may-transfer",
+            "actor": "A",
+            "to": "B",
+            "resource": "grain",
+            "qty": "50"
+          },
+          "inputDigest": "1f695ebc546e40ccbae79102779c41cea0d1e1efa295ba3127b3b245229625b6",
+          "allowedResultType": "score",
+          "deadlineTick": "8"
+        },
+        "result": {
+          "worldId": "w-x3",
+          "requestId": "d8",
+          "inputDigest": "1f695ebc546e40ccbae79102779c41cea0d1e1efa295ba3127b3b245229625b6",
+          "providerId": "stub",
+          "providerVersion": "1",
+          "policyVersion": "p1",
+          "status": "resolved",
+          "resultType": "score",
+          "value": "42",
+          "evidenceRefs": [
+            "ev/1"
+          ]
+        }
+      }
+    },
+    {
+      "op": "adopt",
+      "payload": {
+        "schema": "decision-adoption-v1",
+        "request": {
+          "schemaVersion": "1",
+          "worldId": "w-x3",
+          "requestId": "d9",
+          "use": "exec-condition",
+          "role": "judge",
+          "subject": "A",
+          "observedTick": "7",
+          "input": {
+            "question": "may-transfer",
+            "actor": "A",
+            "to": "B",
+            "resource": "grain",
+            "qty": "50"
+          },
+          "inputDigest": "1f695ebc546e40ccbae79102779c41cea0d1e1efa295ba3127b3b245229625b6",
+          "allowedResultType": "score",
+          "deadlineTick": "7"
+        },
+        "result": {
+          "worldId": "w-x3",
+          "requestId": "d9",
+          "inputDigest": "1f695ebc546e40ccbae79102779c41cea0d1e1efa295ba3127b3b245229625b6",
+          "providerId": "stub",
+          "providerVersion": "1",
+          "policyVersion": "p1",
+          "status": "resolved",
+          "resultType": "score",
+          "value": "42",
+          "evidenceRefs": [
+            "ev/1"
+          ]
+        }
+      }
+    },
+    {
+      "op": "switchRules",
+      "rules": "c51d02a0c207d71ac35b5db71e87531d0107b845b45f41dba30c517402e1ce64"
+    },
+    {
+      "op": "tick",
+      "count": "1"
+    }
+  ],
+  "worldId": "w-x3"
+}

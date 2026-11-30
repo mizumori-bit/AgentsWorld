@@ -51,7 +51,9 @@ Compare them with another implementation's output as parsed JSON, not byte for b
 ## Scenarios
 
 `s1-genesis` … `s8-idempotency` are the eight baseline scenarios of profile §10.
-`x1-admission` is an extra scenario covering `BUSY` and the structural limits.
+The additional scenarios are `x1-admission` (`BUSY`, structural limits, check order),
+`x2-intake` (raw-input cap, invalid UTF-8 via `hex` steps, ids with a trailing newline) and
+`x3-rules-decision` (profile §11: `adopt` and `switchRules` steps).
 Parameter variants (everything else is fixture G1):
 
 | Scenario | Variant |
@@ -59,3 +61,8 @@ Parameter variants (everything else is fixture G1):
 | `s5-budget` | `limits.tickBudget` = `"12"`, `balances.B` = `"10"` |
 | `s7-move` | seed `00…02` (cell `1,1` impassable), `lifespanEnd` = `"5"`, principal `pG` → `["G"]` |
 | `x1-admission` | principal `pG` → `["G"]`, `maxLiveOrdersWorld` = `"3"`, `maxLiveOrdersPerPrincipal` = `"2"`, `maxAdmissionsPerTick` = `"4"` |
+| `x2-intake` | `maxCommandBytes` = `"300"` |
+| `x3-rules-decision` | top-level `worldId` = `"w-x3"` (params are G1) |
+
+The rule-bundle registry of this implementation holds r1 version 1 and the test alias
+r1 version 2 (`H("rules-v1", {"id":"r1","version":"2"})`, identical semantics).

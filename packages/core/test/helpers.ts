@@ -1,16 +1,22 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expect } from 'vitest';
-import { accept, genesis, makeEnv, tick } from '../src/index.ts';
+import { accept, adoptDecision, genesis, makeEnv, switchRules, testRegistry, tick } from '../src/index.ts';
 import type {
   AcceptResult,
+  AdoptResult,
   CommitBundle,
+  DecisionAdoptionV1,
+  DecisionRequestV1,
+  DecisionResultV1,
   Env,
   G1Params,
   JobRow,
   OrderRow,
   Receipt,
+  RuleRegistry,
   StateDump,
+  SwitchRulesResult,
   WorldState,
 } from '../src/index.ts';
 
@@ -79,6 +85,54 @@ export const K1_TEXT =
   '{"schema":"command-v1","key":"k1","actor":"A","expiresTick":"9","plan":[{"after":"0","ops":[{"kind":"TRANSFER","to":"B","resource":"grain","qty":"3"}]},{"after":"4","ops":[{"kind":"TRANSFER","to":"G","resource":"grain","qty":"2"}]}]}';
 export const K1 = command('k1', 'A', 9, stage(0, transfer('B', 3)), stage(4, transfer('G', 2)));
 export const K2 = command('k2', 'A', 9, stage(0, transfer('B', 8)));
+
+// ---------------------------------------------------------------------------
+// decision-adoption-v1 envelopes, built by hand (core does not know @mw/decision)
+// ---------------------------------------------------------------------------
+export const WORLD_ID = 'w-test';
+
+type Writable<T> = { -readonly [K in keyof T]: T[K] };
+export type AdoptionJson = { schema: 'decision-adoption-v1'; request: Writable<DecisionRequestV1>; result: Writable<DecisionResultV1> };
+
+/**
+ * A well-formed, adoptable envelope: a resolved boolean `true` for request `requestId`,
+ * observed at tick 0 with deadline 100. `request` / `result` override single fields.
+ */
+export function adoption(
+  requestId: string,
+  request: Partial<DecisionRequestV1> = {},
+  result: Partial<DecisionResultV1> = {},
+): AdoptionJson {
+  const input = request.input ?? { question: 'may-transfer', actor: 'A', to: 'B', qty: '3' };
+  const req: Writable<DecisionRequestV1> = {
+    schemaVersion: '1',
+    worldId: WORLD_ID,
+    requestId,
+    use: 'exec-condition',
+    role: 'judge',
+    subject: 'A',
+    observedTick: '0',
+    input,
+    inputDigest: indepH('decision-input-v1', input),
+    allowedResultType: 'boolean',
+    deadlineTick: '100',
+    ...request,
+  };
+  const res: Writable<DecisionResultV1> = {
+    worldId: req.worldId,
+    requestId: req.requestId,
+    inputDigest: req.inputDigest,
+    providerId: 'stub/rule',
+    providerVersion: '1',
+    policyVersion: 'p1',
+    status: 'resolved',
+    resultType: req.allowedResultType,
+    value: true,
+    evidenceRefs: [],
+    ...result,
+  };
+  return { schema: 'decision-adoption-v1', request: req, result: res } satisfies DecisionAdoptionV1;
+}
 
 // ---------------------------------------------------------------------------
 // Independent C1 / H / hash tree, sharing no code with src/
@@ -155,8 +209,9 @@ export class World {
   state: WorldState;
   readonly commits: CommitBundle[] = [];
 
-  constructor(params: G1Params = G1_PARAMS, seed: string = G1_SEED) {
-    this.env = makeEnv(seed, params);
+  /** Uses `testRegistry()` (r1 v1 + the test alias v2) unless a registry is given. */
+  constructor(params: G1Params = G1_PARAMS, seed: string = G1_SEED, registry: RuleRegistry = testRegistry()) {
+    this.env = makeEnv(seed, params, registry);
     const g = genesis(this.env);
     this.genesisState = g.state;
     this.state = g.state;
@@ -197,6 +252,33 @@ export class World {
       out.push(result.commit);
     }
     return out;
+  }
+
+  /** switchRules with the purity check; keeps the commit on success. */
+  switchRules(digest: string): SwitchRulesResult {
+    const before = this.state;
+    const snapshot = snapshotOf(before);
+    const result = switchRules(before, this.env, digest);
+    expect(snapshotOf(before)).toBe(snapshot); // purity
+    if (result.code === 'RULES_SWITCHED') {
+      this.state = result.state;
+      this.commits.push(result.commit);
+    }
+    return result;
+  }
+
+  /** adoptDecision with the purity check; keeps the commit on success. */
+  adopt(payload: object | string | Uint8Array, worldId: string = WORLD_ID): AdoptResult {
+    const body = typeof payload === 'string' || payload instanceof Uint8Array ? payload : JSON.stringify(payload);
+    const before = this.state;
+    const snapshot = snapshotOf(before);
+    const result = adoptDecision(before, this.env, worldId, body);
+    expect(snapshotOf(before)).toBe(snapshot); // purity
+    if (result.code === 'ADOPTED') {
+      this.state = result.state;
+      this.commits.push(result.commit);
+    }
+    return result;
   }
 
   /** "A/B/G" balances of the world resource. */

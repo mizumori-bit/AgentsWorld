@@ -6,8 +6,8 @@
 // those two directories; golden files are never produced or updated from here.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { runScenario } from '../src/index.ts';
-import { G1_PARAMS, G1_SEED, K1, K2 } from './helpers.ts';
+import { RULES_R1V2_DIGEST, RULES_R1_DIGEST, defaultRegistry, runScenario } from '../src/index.ts';
+import { G1_PARAMS, G1_SEED, K1, K2, adoption } from './helpers.ts';
 
 const SCENARIOS = new URL('../../../fixtures/scenarios/', import.meta.url);
 const GOLDEN = new URL('../../../fixtures/golden/', import.meta.url);
@@ -128,5 +128,104 @@ describe('scenario runner (profile §10 format)', () => {
     expect(() => runScenario({ name: 'x', seed: G1_SEED, params: G1_PARAMS, steps: [{ op: 'tick', count: 1 }] })).toThrow(/count/);
     expect(() => runScenario({ name: 'x', seed: 'zz', params: G1_PARAMS, steps: [] })).toThrow(/seed/);
     expect(() => runScenario({ name: 'x', seed: G1_SEED, params: { ...G1_PARAMS, width: 3 }, steps: [] })).toThrow(/width/);
+  });
+});
+
+describe('scenario runner: acceptRaw hex, switchRules and adopt steps', () => {
+  const hexOf = (text: string): string => Buffer.from(text, 'utf8').toString('hex');
+  const run = (steps: object[], extra: object = {}): ReturnType<typeof runScenario> =>
+    runScenario(JSON.parse(JSON.stringify({ name: 'x', seed: G1_SEED, params: G1_PARAMS, steps, ...extra })));
+
+  it('acceptRaw.hex carries raw bytes, including invalid UTF-8 and non-NFC bytes', () => {
+    const k1Hex = hexOf(JSON.stringify(K1));
+    const out = run([
+      { op: 'acceptRaw', as: 'pA', hex: k1Hex },
+      { op: 'acceptRaw', as: 'pA', hex: k1Hex }, // DUPLICATE
+      { op: 'acceptRaw', as: 'pA', hex: `${hexOf('{"schema":"cancel-v1","key":"c","orderId":"o/1","x":"')}ff${hexOf('"}')}` }, // invalid UTF-8
+      { op: 'acceptRaw', as: 'pA', hex: `efbbbf${k1Hex}` }, // BOM
+      { op: 'acceptRaw', as: 'pA', hex: `${hexOf('{"schema":"cancel-v1","key":"c","orderId":"o/1","x":"e')}cc81${hexOf('"}')}` }, // e + U+0301: not NFC
+      { op: 'acceptRaw', as: 'pA', hex: '' },
+      { op: 'acceptRaw', as: 'pA', hex: hexOf('{"schema":"cancel-v1","key":"c1","orderId":"o/1"}\n') }, // trailing newline is JSON whitespace
+      { op: 'acceptRaw', as: 'pA', hex: hexOf('{"schema":"cancel-v1","key":"c2\\n","orderId":"o/1"}') }, // newline inside the Id
+    ]);
+    expect(out.steps.map((s) => s.code)).toEqual([
+      'ACCEPTED',
+      'DUPLICATE',
+      'INVALID_DECLARATION',
+      'INVALID_DECLARATION',
+      'INVALID_DECLARATION',
+      'INVALID_DECLARATION',
+      'ACCEPTED',
+      'INVALID_DECLARATION',
+    ]);
+  });
+
+  it('rejects malformed hex and ambiguous acceptRaw steps as scenario errors', () => {
+    expect(() => run([{ op: 'acceptRaw', as: 'pA', hex: 'abc' }])).toThrow(/hex/);
+    expect(() => run([{ op: 'acceptRaw', as: 'pA', hex: 'ZZ' }])).toThrow(/hex/);
+    expect(() => run([{ op: 'acceptRaw', as: 'pA', hex: 'AB' }])).toThrow(/hex/); // lowercase only
+    expect(() => run([{ op: 'acceptRaw', as: 'pA', hex: '7b7d', utf8: '{}' }])).toThrow(/exactly one/);
+    expect(() => run([{ op: 'acceptRaw', as: 'pA' }])).toThrow(/exactly one/);
+  });
+
+  it('switchRules and adopt steps report their codes; the default world id is "w-test"', () => {
+    const steps = [
+      { op: 'adopt', payload: adoption('d1') },
+      { op: 'adopt', payload: adoption('d1') },
+      { op: 'adopt', payload: adoption('d2', { worldId: 'w-other' }) },
+      { op: 'switchRules', rules: 'zz' },
+      { op: 'switchRules', rules: '1'.repeat(64) },
+      { op: 'switchRules', rules: RULES_R1_DIGEST },
+      { op: 'accept', as: 'pA', payload: K1 },
+      { op: 'switchRules', rules: RULES_R1V2_DIGEST },
+      { op: 'tick', count: '5' },
+      { op: 'switchRules', rules: RULES_R1V2_DIGEST },
+      { op: 'adopt', payload: adoption('d3', { observedTick: '5', deadlineTick: '5' }) },
+    ];
+    const out = run(steps);
+    expect(out.steps.map((s) => s.code)).toEqual([
+      'ADOPTED',
+      'DUPLICATE',
+      'NOT_AVAILABLE',
+      'INVALID_DECLARATION',
+      'UNSUPPORTED_VERSION',
+      'NO_CHANGE',
+      'ACCEPTED',
+      'NOT_QUIESCENT',
+      'TICKED',
+      'TICKED',
+      'TICKED',
+      'TICKED',
+      'TICKED',
+      'RULES_SWITCHED',
+      'EXPIRED',
+    ]);
+    expect(out.steps.map((s) => s.commitNo)).toEqual(['1', '1', '1', '1', '1', '1', '2', '2', '3', '4', '5', '6', '7', '8', '8']);
+    expect(out.steps.at(-1)!.tick).toBe('5');
+    // neither kind touches state rows
+    expect(out.steps[0]!.stateRoot).toBe(out.genesis.stateRoot);
+    expect(out.steps[13]!.stateRoot).toBe(out.steps[12]!.stateRoot);
+    expect(out.steps[13]!.controlRoot).not.toBe(out.steps[12]!.controlRoot);
+    expect(out.final.balances).toEqual({ A: '5', B: '3', G: '2' });
+    // the genesis block always reports the generating bundle, r1 version 1
+    expect(out.genesis.rulesDigest).toBe(RULES_R1_DIGEST);
+  });
+
+  it('the top-level worldId selects the world for adopt and changes nothing else', () => {
+    const steps = [{ op: 'adopt', payload: adoption('d1', { worldId: 'w-x' }) }, { op: 'tick', count: '1' }];
+    const named = run(steps, { worldId: 'w-x' });
+    const unnamed = run(steps);
+    expect(named.steps.map((s) => s.code)).toEqual(['ADOPTED', 'TICKED']);
+    expect(unnamed.steps.map((s) => s.code)).toEqual(['NOT_AVAILABLE', 'TICKED']);
+    expect(named.genesis).toEqual(unnamed.genesis); // world identity is outside the hash domain
+    expect(() => run(steps, { worldId: 7 })).toThrow(/worldId/);
+  });
+
+  it('with a registry that lacks the test alias, switching to it is UNSUPPORTED_VERSION', () => {
+    const out = runScenario(
+      { name: 'x', seed: G1_SEED, params: G1_PARAMS, steps: [{ op: 'switchRules', rules: RULES_R1V2_DIGEST }] },
+      defaultRegistry(),
+    );
+    expect(out.steps.map((s) => s.code)).toEqual(['UNSUPPORTED_VERSION']);
   });
 });

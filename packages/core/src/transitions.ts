@@ -1,6 +1,6 @@
 import { InvalidParamsError } from './errors.ts';
 import { validateEnv, validateParams } from './params.ts';
-import { R1_RULES } from './r1/index.ts';
+import { R1V2_RULES, R1_RULES } from './r1/index.ts';
 import { rulesRowOf } from './records.ts';
 import { RuleRegistry } from './registry.ts';
 import type { WorldState } from './state.ts';
@@ -9,6 +9,14 @@ import type { AcceptResult, Env, TickResult } from './types.ts';
 /** A registry that knows rule bundle r1. */
 export function defaultRegistry(): RuleRegistry {
   return new RuleRegistry([R1_RULES]);
+}
+
+/**
+ * A registry for tests and reference tooling: r1 version 1 plus the test-only
+ * alias r1 version 2 (profile §11.1). Never use it for a production world.
+ */
+export function testRegistry(): RuleRegistry {
+  return new RuleRegistry([R1_RULES, R1V2_RULES]);
 }
 
 /** Validate seed and params and bundle them with a registry (default: r1 only). */

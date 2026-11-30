@@ -249,7 +249,13 @@ describe('AC-06: whole-plan validation', () => {
 
   it('runtime TRANSFER failures: unknown recipient, self transfer, unknown resource, receiver overflow', () => {
     const max = '9223372036854775807';
-    const w = new World(paramsWith({ balances: { A: '10', B: max, G: '0' }, principals: { pA: ['A'], pB: ['B'], pG: ['G'] } }));
+    // Params cap the total at 2^63-1 (profile §4.1), and transfers conserve it, so a credit can never
+    // overflow in a generated world. The overflow rule is therefore exercised on a test-only edited state.
+    expect(() => new World(paramsWith({ balances: { A: '10', B: max, G: '0' } }))).toThrow(/sum of balances/);
+    const w = new World(paramsWith({ balances: { A: '10', B: '0', G: '0' }, principals: { pA: ['A'], pB: ['B'], pG: ['G'] } }));
+    const edit = w.state.edit();
+    edit.put('balance', ['B', 'grain'], { actorId: 'B', resource: 'grain', qty: max });
+    w.state = edit.build();
     w.mustAccept('pA', command('unknown', 'A', 9, stage(0, transfer('Z', 1))));
     w.mustAccept('pA', command('self', 'A', 9, stage(0, transfer('A', 1))));
     w.mustAccept('pA', command('gold', 'A', 9, stage(0, transfer('B', 1, 'gold'))));
