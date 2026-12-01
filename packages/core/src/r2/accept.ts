@@ -5,9 +5,10 @@ import { limitsOf } from '../params.ts';
 import { publicReceiptOf } from '../receipt.ts';
 import { assertEnvMatches, clockOf, countersOf, sealCommit } from '../records.ts';
 import type { WorldState } from '../state.ts';
-import type { AcceptResult, Env, InboxRow, JobRow, OrderRow, PrincipalRow } from '../types.ts';
+import type { AcceptResult, InboxRow, JobRow, OrderRow, PrincipalRow, WorldEnv } from '../types.ts';
 import { authorityAllows } from './authority.ts';
 import { spanOf, validatePayload } from './schema.ts';
+import type { PayloadValidator } from './schema.ts';
 
 /**
  * Rejection details. Profile §9: an error body never mentions other
@@ -43,7 +44,22 @@ function orderOfCommand(state: WorldState, inbox: InboxRow): OrderRow {
  */
 export function acceptR2(
   state: WorldState,
-  env: Env,
+  env: WorldEnv,
+  principalId: string,
+  rawBody: Uint8Array | string,
+): AcceptResult {
+  return acceptWith(validatePayload, state, env, principalId, rawBody);
+}
+
+/**
+ * The acceptance procedure of profile v2 §6.4 with a bundle's own payload
+ * validator (r3 admits WORK and CRAFT ops, phase1-rules-m1 §6; nothing else
+ * of the procedure differs).
+ */
+export function acceptWith(
+  validate: PayloadValidator,
+  state: WorldState,
+  env: WorldEnv,
   principalId: string,
   rawBody: Uint8Array | string,
 ): AcceptResult {
@@ -61,7 +77,7 @@ export function acceptR2(
     if (e instanceof CanonError) return { code: 'INVALID_DECLARATION', detail: e.message };
     throw e;
   }
-  const checked = validatePayload(parsed, limits);
+  const checked = validate(parsed, limits);
   if (!checked.ok) return { code: 'INVALID_DECLARATION', detail: checked.detail };
   const payload = checked.value;
 

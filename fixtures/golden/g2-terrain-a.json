@@ -1,0 +1,143 @@
+{
+  "name": "g2-terrain-a",
+  "genesis": {
+    "genDigest": "28fecf8c73394d93de05092ebeeb3a2b5ef8c5f2f9df24b8b0c5463cf2ea172f",
+    "rulesDigest": "8fdeda3bc28fd9692c4c385845842950039c761da77ada987a28ad090d9c0365",
+    "paramsDigest": "22e87d75c7ba709f3f0f2f19ecff7594b8227e857fdd729b9a1db77bc7705642",
+    "stateRoot": "2e89c1a7bed53f80277add5dd1c8faaea1a5a37463458777ed8082d3d2248259",
+    "controlRoot": "0b10791739096c896eeb395f99ace9410ae367ece740d5d60affbe416889f595",
+    "logHead": "2a666a7907227e787c4674d2dfff6a3f107194462cad35e1f5da3a13a2aa8d21",
+    "cells": [
+      "mhfpphmh",
+      "ppffhfff",
+      "wpfhmfff",
+      "wphhhfff",
+      "wpmhpppf",
+      "wfpppppf",
+      "fwwwpppf",
+      "pppppfff"
+    ],
+    "settlements": [
+      [
+        "6",
+        "5"
+      ]
+    ]
+  },
+  "steps": [],
+  "final": {
+    "balances": {
+      "n/0/0": {
+        "coin": "10",
+        "grain": "5",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/0/1": {
+        "coin": "10",
+        "grain": "5",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "s/0": {
+        "coin": "0",
+        "grain": "0",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      }
+    },
+    "bodies": {
+      "n/0/0": [
+        "6",
+        "5"
+      ],
+      "n/0/1": [
+        "6",
+        "5"
+      ]
+    },
+    "orders": {},
+    "receipts": {},
+    "ledger": {
+      "coin": {
+        "resource": "coin",
+        "genesis": "20",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      },
+      "grain": {
+        "resource": "grain",
+        "genesis": "10",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      },
+      "ore": {
+        "resource": "ore",
+        "genesis": "0",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      },
+      "tools": {
+        "resource": "tools",
+        "genesis": "1",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      },
+      "wood": {
+        "resource": "wood",
+        "genesis": "0",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      }
+    },
+    "sites": {},
+    "vital": {
+      "n/0/0": {
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/0/1": {
+        "hunger": "0",
+        "toolWear": "0"
+      }
+    }
+  }
+}

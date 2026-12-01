@@ -309,7 +309,11 @@ describe('RuleRegistry', () => {
     expect(registry.get(RULES)).toMatchObject({ id: 'r2', version: '1' });
     // the profile v1 bundle is gone (profile §13.3)
     expect(registry.has(sha('["rules-v1",{"id":"r1","version":"1"}]'))).toBe(false);
-    expect(registry.digests()).toEqual([RULES]);
+    // per generator family (phase1-rules-m1 §9): g1 worlds see r2 version 1 only; r3 version 1 belongs to g2
+    expect(registry.digestsFor(GEN)).toEqual([RULES]);
+    expect(registry.digests()).toEqual([RULES, sha('["rules-v1",{"id":"r3","version":"1"}]')].sort());
+    expect(registry.getFor(GEN, RULES)).toMatchObject({ id: 'r2', version: '1' });
+    expect(() => registry.getFor(GEN, sha('["rules-v1",{"id":"r3","version":"1"}]'))).toThrow(UnsupportedVersionError);
     expect(() => registry.get('f'.repeat(64))).toThrow(UnsupportedVersionError);
   });
 

@@ -1,0 +1,519 @@
+{
+  "name": "g2-genesis",
+  "genesis": {
+    "genDigest": "28fecf8c73394d93de05092ebeeb3a2b5ef8c5f2f9df24b8b0c5463cf2ea172f",
+    "rulesDigest": "8fdeda3bc28fd9692c4c385845842950039c761da77ada987a28ad090d9c0365",
+    "paramsDigest": "91f2a3259e009e0bec8fa00359e73ef9557aecbbad13b657f32779ea3516eb52",
+    "stateRoot": "266f38cb9d17ff1a0e20dbd4a08aba320183fa461b7fb992242eb93b3536afc3",
+    "controlRoot": "d441de755a4ea7bbbc74339460c05d9f93f69333ed4c733d6e248ddeb237bbb5",
+    "logHead": "1fd83c915a66301244046e86ca3175d56828f308e4e3f2145e31399141f18c53",
+    "cells": [
+      "mmhffffwwwwfffffffffppppppppppffffffpphhhhhhhhhh",
+      "mmhhffffwfffffffffffppppwppppppfffpppppppphhhhhh",
+      "mmhhffffffffffffffffppppwpppppppfppppppppppphhhh",
+      "mmmhhffffffffffffffppppwwpppppppppppppppppppphhh",
+      "mmmhhfffffffffffffpppppwwwppppppppppppppppppphhh",
+      "mmmhhhfffffffffppppppppwwwppppppppppppppppppphhh",
+      "mmmmhhhhffffffppppppppwwwwwppppppppppppwwppppfhm",
+      "mmmmmhhhhhffffpppppppfwwwwwppppppppppwwwwwpppfhm",
+      "mmmmmmmhhhhffppppppppwwwwwwwppppppppwwwwwwpppfhm",
+      "mmmmmmmhhhhfpppppppppwwwwwwpppppppppppwwwwpppfhh",
+      "mmmmmmhhhhfppppppppppwwwwwpppppppppppppwwppppfhh",
+      "mmmmmmhhhhpppppppppppwwwwwpppppppppppppppppppphh",
+      "mmmmmmhhhhppppppppppwwwwwwpppppphpppppppppppppfh",
+      "mmmmmhhhhppppppppppwwwwwwppppppfhhpppppppppppppf",
+      "mmmmmhhhhpppppppwwwwwwwwwpppppfhhhhhhppppppppppp",
+      "mmmmmhhhhpppppppwwwwwwwwwppppphhmhhhhhhppppppppp",
+      "mmmmmhhhhppppppwwwwwwwwwwppppphhmmmmhhhhhhhppppp",
+      "mmmmmhhhhppppppwwwwwwwpppppppphhhhhhhhhhhppppppp",
+      "mmmmmhhhhppppppwwwwwwpppppppppffhhhfffffpppppppp",
+      "mmmmmmhhhhpppppwwwwwppppppppppffffffffffpppppppp",
+      "mmmmmmmhhhpppppwwwwwppppppppppffffffffffpppppppp",
+      "mmmmmmmmmhpppppwwwwpppppppppppfffffffffffppppppp",
+      "mmmmmmmmmhpppppwwwwpppppppppppffffffffffffpppppp",
+      "mmmmmmmmmhhppppwwwwpppppppppppfwwwwwffffffpppppp",
+      "mmmmmmmmmhhppppwwwwppppphpppppwwwwwwwwwffffppppp",
+      "mmmmmmmmmhhppppwwwwppppphpppppwwwwwwwfffffffffpp",
+      "mmmmmmmmmmhppppwwwpppppphppppppwwwwwffffffffffff",
+      "mmmmmmmmmmhpppppwppppppphppppppwwwwfffffffffffff",
+      "mmmmmmmmmmhhppppwppppppphppppppwwwwfffffffffffff",
+      "hmmmmmmmmmhhppppppppppphhppppppwwwffffffffffffff",
+      "hhmmmmmmmmhhppppfpppppphhpppppppwwffffffhhhhffff",
+      "hhmmmmmmmmhhhpffffppppphhhppppppwpfffffhhhhhhhhh"
+    ],
+    "settlements": [
+      [
+        "26",
+        "19"
+      ],
+      [
+        "27",
+        "5"
+      ],
+      [
+        "12",
+        "15"
+      ]
+    ]
+  },
+  "steps": [],
+  "final": {
+    "balances": {
+      "n/0/0": {
+        "coin": "10",
+        "grain": "6",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/0/1": {
+        "coin": "10",
+        "grain": "6",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "n/0/2": {
+        "coin": "10",
+        "grain": "6",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/0/3": {
+        "coin": "10",
+        "grain": "6",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "n/0/4": {
+        "coin": "10",
+        "grain": "6",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/0/5": {
+        "coin": "10",
+        "grain": "6",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "n/0/6": {
+        "coin": "10",
+        "grain": "6",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/0/7": {
+        "coin": "10",
+        "grain": "6",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "n/1/0": {
+        "coin": "10",
+        "grain": "6",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/1/1": {
+        "coin": "10",
+        "grain": "6",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "n/1/2": {
+        "coin": "10",
+        "grain": "6",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/1/3": {
+        "coin": "10",
+        "grain": "6",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "n/1/4": {
+        "coin": "10",
+        "grain": "6",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/1/5": {
+        "coin": "10",
+        "grain": "6",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "n/1/6": {
+        "coin": "10",
+        "grain": "6",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/1/7": {
+        "coin": "10",
+        "grain": "6",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "n/2/0": {
+        "coin": "10",
+        "grain": "6",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/2/1": {
+        "coin": "10",
+        "grain": "6",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "n/2/2": {
+        "coin": "10",
+        "grain": "6",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/2/3": {
+        "coin": "10",
+        "grain": "6",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "n/2/4": {
+        "coin": "10",
+        "grain": "6",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/2/5": {
+        "coin": "10",
+        "grain": "6",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "n/2/6": {
+        "coin": "10",
+        "grain": "6",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/2/7": {
+        "coin": "10",
+        "grain": "6",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "s/0": {
+        "coin": "0",
+        "grain": "0",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "s/1": {
+        "coin": "0",
+        "grain": "0",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "s/2": {
+        "coin": "0",
+        "grain": "0",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      }
+    },
+    "bodies": {
+      "n/0/0": [
+        "26",
+        "19"
+      ],
+      "n/0/1": [
+        "26",
+        "19"
+      ],
+      "n/0/2": [
+        "26",
+        "19"
+      ],
+      "n/0/3": [
+        "26",
+        "19"
+      ],
+      "n/0/4": [
+        "26",
+        "19"
+      ],
+      "n/0/5": [
+        "26",
+        "19"
+      ],
+      "n/0/6": [
+        "26",
+        "19"
+      ],
+      "n/0/7": [
+        "26",
+        "19"
+      ],
+      "n/1/0": [
+        "27",
+        "5"
+      ],
+      "n/1/1": [
+        "27",
+        "5"
+      ],
+      "n/1/2": [
+        "27",
+        "5"
+      ],
+      "n/1/3": [
+        "27",
+        "5"
+      ],
+      "n/1/4": [
+        "27",
+        "5"
+      ],
+      "n/1/5": [
+        "27",
+        "5"
+      ],
+      "n/1/6": [
+        "27",
+        "5"
+      ],
+      "n/1/7": [
+        "27",
+        "5"
+      ],
+      "n/2/0": [
+        "12",
+        "15"
+      ],
+      "n/2/1": [
+        "12",
+        "15"
+      ],
+      "n/2/2": [
+        "12",
+        "15"
+      ],
+      "n/2/3": [
+        "12",
+        "15"
+      ],
+      "n/2/4": [
+        "12",
+        "15"
+      ],
+      "n/2/5": [
+        "12",
+        "15"
+      ],
+      "n/2/6": [
+        "12",
+        "15"
+      ],
+      "n/2/7": [
+        "12",
+        "15"
+      ]
+    },
+    "orders": {},
+    "receipts": {},
+    "ledger": {
+      "coin": {
+        "resource": "coin",
+        "genesis": "240",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      },
+      "grain": {
+        "resource": "grain",
+        "genesis": "144",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      },
+      "ore": {
+        "resource": "ore",
+        "genesis": "0",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      },
+      "tools": {
+        "resource": "tools",
+        "genesis": "12",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      },
+      "wood": {
+        "resource": "wood",
+        "genesis": "0",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      }
+    },
+    "sites": {},
+    "vital": {
+      "n/0/0": {
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/0/1": {
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/0/2": {
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/0/3": {
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/0/4": {
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/0/5": {
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/0/6": {
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/0/7": {
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/1/0": {
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/1/1": {
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/1/2": {
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/1/3": {
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/1/4": {
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/1/5": {
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/1/6": {
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/1/7": {
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/2/0": {
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/2/1": {
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/2/2": {
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/2/3": {
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/2/4": {
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/2/5": {
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/2/6": {
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/2/7": {
+        "hunger": "0",
+        "toolWear": "0"
+      }
+    }
+  }
+}

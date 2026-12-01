@@ -1,0 +1,368 @@
+// Generator g2 (phase1-rules-m1 §2, §3): Parameters, terrain, settlements, sites,
+// actors, balances, vital, ledger and control rows, checked against an
+// independent reading of the spec written in the test helpers.
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+import {
+  G1_TABLES,
+  G2_TABLES,
+  GEN_G1_DIGEST,
+  GEN_G2_DIGEST,
+  InvalidParamsError,
+  RULES_R3V2_DIGEST,
+  RULES_R3_DIGEST,
+  RuleRegistry,
+  R2_RULES,
+  R3_RULES,
+  UnsupportedVersionError,
+  WorldState,
+  defaultRegistry,
+  genesis,
+  makeEnv,
+  makeWorldEnv,
+  paramsDigestOf,
+  validateG2Params,
+  validateWorldParams,
+} from '../src/index.ts';
+import type { G2Params } from '../src/index.ts';
+import { G2_PARAMS, G2_SEED, GEN_G2, RULES_R3, RULES_R3V2, T_PARAMS, g2With, indepLayout, indepSites } from './g2-helpers.ts';
+import { G1_PARAMS, G1_SEED, expectRootsConsistent, indepC1, indepH } from './helpers.ts';
+
+const ZERO = '0'.repeat(64);
+
+describe('g2 digests (phase1-rules-m1 §1)', () => {
+  it('genDigest and rulesDigest are the H values of §1, the test alias included', () => {
+    expect(GEN_G2_DIGEST).toBe(GEN_G2);
+    expect(RULES_R3_DIGEST).toBe(RULES_R3);
+    expect(RULES_R3V2_DIGEST).toBe(RULES_R3V2);
+    expect(R3_RULES).toMatchObject({ id: 'r3', version: '1', digest: RULES_R3, gen: GEN_G2 });
+    expect(GEN_G2).not.toBe(GEN_G1_DIGEST);
+  });
+});
+
+describe('g2-params-v1 (phase1-rules-m1 §2)', () => {
+  const clone = (): G2Params => JSON.parse(JSON.stringify(G2_PARAMS)) as G2Params;
+  type Mut = (p: Record<string, any>) => void;
+  const cases: [string, Mut][] = [
+    ['unknown top-level field', (p) => (p['extra'] = '1')],
+    ['missing field', (p) => delete p['start']],
+    ['wrong schema', (p) => (p['schema'] = 'g2-params-v2')],
+    ['unknown map field', (p) => (p['map']['depth'] = '1')],
+    ['width < 8', (p) => (p['map']['width'] = '7')],
+    ['height < 8', (p) => (p['map']['height'] = '7')],
+    ['width x height > 65536', (p) => Object.assign(p['map'], { width: '257', height: '256' })],
+    ['lattice 0', (p) => (p['map']['lattice'] = '0')],
+    ['lattice 65', (p) => (p['map']['lattice'] = '65')],
+    ['width not an IntString', (p) => (p['map']['width'] = '048')],
+    ['ticksPerDay 0', (p) => (p['calendar']['ticksPerDay'] = '0')],
+    ['daysPerSeason 0', (p) => (p['calendar']['daysPerSeason'] = '0')],
+    ['daysPerYear not a multiple', (p) => (p['calendar']['daysPerYear'] = '100')],
+    ['daysPerYear 0', (p) => (p['calendar']['daysPerYear'] = '0')],
+    ['count 0', (p) => (p['settlements']['count'] = '0')],
+    ['radius 0', (p) => (p['settlements']['radius'] = '0')],
+    ['minSpacing < 2 radius + 1', (p) => (p['settlements']['minSpacing'] = '10')],
+    ['npcsPerSettlement 0', (p) => (p['npcsPerSettlement'] = '0')],
+    ['count x npcs > 1000', (p) => Object.assign(p, { npcsPerSettlement: '334' })],
+    ['toolsEvery 0', (p) => (p['start']['toolsEvery'] = '0')],
+    ['grain a number token', (p) => (p['start']['grain'] = 6)],
+    ['negative law', (p) => (p['laws']['fieldGrowth'] = '-1')],
+    ['toolLife 0', (p) => (p['laws']['toolLife'] = '0')],
+    ['hungerMax 0', (p) => (p['laws']['hungerMax'] = '0')],
+    ['oreSpan 0', (p) => (p['laws']['oreSpan'] = '0')],
+    ['oreMin + oreSpan - 1 beyond int64', (p) => Object.assign(p['laws'], { oreMin: '9223372036854775807', oreSpan: '2' })],
+    ['genesis grain total beyond int64', (p) => (p['start']['grain'] = '400000000000000000')],
+    ['growing season out of range', (p) => (p['laws']['growingSeasons'] = ['0', '4'])],
+    ['growing seasons not ascending', (p) => (p['laws']['growingSeasons'] = ['1', '0'])],
+    ['growing seasons duplicated', (p) => (p['laws']['growingSeasons'] = ['1', '1'])],
+    ['growing season not an IntString', (p) => (p['laws']['growingSeasons'] = ['01'])],
+    ['growingSeasons not an array', (p) => (p['laws']['growingSeasons'] = '0')],
+    ['unknown law', (p) => (p['laws']['rain'] = '1')],
+    ['principal maps to an org', (p) => (p['principals'] = { pA: ['s/0'] })],
+    ['principal maps to a missing settlement', (p) => (p['principals'] = { pA: ['n/3/0'] })],
+    ['principal maps to a missing NPC', (p) => (p['principals'] = { pA: ['n/0/8'] })],
+    ['principal maps to a non-canonical id', (p) => (p['principals'] = { pA: ['n/0/01'] })],
+    ['principal with no actors', (p) => (p['principals'] = { pA: [] })],
+    ['principal with a duplicate', (p) => (p['principals'] = { pA: ['n/0/0', 'n/0/0'] })],
+    ['principal id not an Id', (p) => (p['principals'] = { 'p A': ['n/0/0'] })],
+    ['limit 0', (p) => (p['limits']['tickBudget'] = '0')],
+    ['unknown limit', (p) => (p['limits']['maxWorld'] = '1')],
+  ];
+
+  it('accepts G2 and the boundary values', () => {
+    expect(validateG2Params(clone())).toEqual(G2_PARAMS);
+    expect(validateWorldParams(clone())).toEqual(G2_PARAMS);
+    const ok: Mut[] = [
+      (p) => Object.assign(p['map'], { width: '8', height: '8', lattice: '1' }),
+      (p) => Object.assign(p['map'], { width: '256', height: '256', lattice: '64' }),
+      (p) => (p['laws']['growingSeasons'] = []),
+      (p) => (p['laws']['growingSeasons'] = ['3']),
+      (p) => (p['principals'] = {}),
+      (p) => (p['principals'] = { pA: ['n/2/7', 'n/0/0'] }),
+      (p) => Object.assign(p, { npcsPerSettlement: '333' }),
+      (p) => Object.assign(p['laws'], { fieldCap: '0', timberGrowth: '0', yieldOre: '0', toolBonus: '0' }),
+    ];
+    for (const mutate of ok) {
+      const p = clone();
+      mutate(p);
+      expect(validateG2Params(p)).toBe(p);
+    }
+  });
+
+  it.each(cases)('rejects: %s (stage "params")', (_name, mutate) => {
+    const p = clone();
+    mutate(p);
+    expect(() => validateG2Params(p)).toThrow(InvalidParamsError);
+    let error: unknown;
+    try {
+      makeWorldEnv(G2_SEED, p);
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(InvalidParamsError);
+    expect(error).toMatchObject({ code: 'INVALID_PARAMS', stage: 'params' });
+  });
+
+  it('rejects malformed seeds; makeEnv stays g1-only, makeWorldEnv takes both schemas', () => {
+    for (const seed of ['', '0'.repeat(63), 'A'.repeat(64)]) expect(() => makeWorldEnv(seed, G2_PARAMS)).toThrow(InvalidParamsError);
+    expect(() => makeEnv(G2_SEED, G2_PARAMS)).toThrow(/g1-params-v2/);
+    expect(makeWorldEnv(G1_SEED, G1_PARAMS).params).toBe(G1_PARAMS);
+  });
+
+  it('a seed for which the settlements cannot be placed is refused with stage "settlements"', () => {
+    // three settlements of radius 3 spaced 20 apart cannot fit on a 30 x 30 map
+    const crowded = g2With({ map: { width: '30', height: '30', lattice: '8' }, settlements: { count: '3', radius: '3', minSpacing: '20' } });
+    expect(indepLayout(G2_SEED, crowded)).toBe('settlements');
+    const env = makeWorldEnv(G2_SEED, crowded); // the params themselves are valid
+    let error: unknown;
+    try {
+      genesis(env);
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(InvalidParamsError);
+    expect(error).toMatchObject({ code: 'INVALID_PARAMS', stage: 'settlements' });
+  });
+});
+
+describe('generator g2 on the G2 fixture (phase1-rules-m1 §3)', () => {
+  const env = makeWorldEnv(G2_SEED, G2_PARAMS, defaultRegistry());
+  const { state, commit } = genesis(env);
+  const layout = indepLayout(G2_SEED, G2_PARAMS);
+  if (layout === 'settlements') throw new Error('G2 must place its settlements');
+
+  it('has the g2 table set: state actor, balance, body, cell, ledger, site, vital', () => {
+    expect(state.tableSet).toBe(G2_TABLES);
+    expect([...G2_TABLES.state]).toEqual(['actor', 'balance', 'body', 'cell', 'ledger', 'site', 'vital']);
+    expect([...G2_TABLES.control]).toEqual([...G1_TABLES.control]);
+    expect(Object.keys(state.dump().state)).toEqual(['actor', 'balance', 'body', 'cell', 'ledger', 'site', 'vital']);
+    expectRootsConsistent(state);
+  });
+
+  it('cells: one per cell with the independently computed terrain and passability', () => {
+    const names: Record<string, string> = { w: 'water', p: 'plains', f: 'forest', h: 'hills', m: 'mountain' };
+    expect(state.size('cell')).toBe(48 * 32);
+    for (let y = 0; y < 32; y++) {
+      for (let x = 0; x < 48; x++) {
+        const letter = layout.rows[y]![x]!;
+        const terrain = names[letter]!;
+        expect(state.get('cell', `${String(x)},${String(y)}`)).toEqual({
+          x: String(x),
+          y: String(y),
+          terrain,
+          passable: terrain !== 'water' && terrain !== 'mountain',
+        });
+      }
+    }
+  });
+
+  it('settlements: centres as an independent placement finds them, at least minSpacing apart', () => {
+    expect(layout.centres).toHaveLength(3);
+    for (const [i, a] of layout.centres.entries()) {
+      for (const b of layout.centres.slice(i + 1)) expect(Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]))).toBeGreaterThanOrEqual(11);
+    }
+    // every NPC of settlement k stands on its centre
+    layout.centres.forEach(([x, y], k) => {
+      for (let i = 0; i < 8; i++) {
+        expect(state.get('body', `n/${String(k)}/${String(i)}`)).toEqual({ actorId: `n/${String(k)}/${String(i)}`, x: String(x), y: String(y), born: '0', end: '1000000000' });
+      }
+    });
+  });
+
+  it('sites: exactly the rows of §3.4 (no centre, no water or mountain, nothing outside the regions)', () => {
+    const want = indepSites(G2_SEED, G2_PARAMS, layout);
+    const have = new Map(state.entries('site').map((e) => [e.key as string, e.row]));
+    expect([...have.keys()].sort()).toEqual([...want.keys()].sort());
+    for (const [key, row] of want) expect(have.get(key)).toEqual(row);
+    for (const [cx, cy] of layout.centres) expect(state.get('site', `${String(cx)},${String(cy)}`)).toBeUndefined();
+    const kinds = new Set(state.rows('site').map((s) => s.kind));
+    expect([...kinds].sort()).toEqual(['field', 'mine', 'woodlot']);
+  });
+
+  it('actors, balances, vital: 3 organisations and 24 people with the starting holdings of §3.5', () => {
+    expect(state.size('actor')).toBe(27);
+    expect(state.size('body')).toBe(24);
+    expect(state.size('balance')).toBe(27 * 5);
+    expect(state.size('vital')).toBe(24);
+    for (let k = 0; k < 3; k++) {
+      expect(state.get('actor', `s/${String(k)}`)).toEqual({ actorId: `s/${String(k)}`, kind: 'org', status: 'active', capabilities: ['transfer'] });
+      for (const r of ['coin', 'grain', 'ore', 'tools', 'wood']) expect(state.get('balance', [`s/${String(k)}`, r])?.qty).toBe('0');
+      for (let i = 0; i < 8; i++) {
+        const id = `n/${String(k)}/${String(i)}`;
+        expect(state.get('actor', id)).toEqual({ actorId: id, kind: 'person', status: 'active', capabilities: ['craft', 'move', 'transfer', 'work'] });
+        const q = (r: string): string | undefined => state.get('balance', [id, r])?.qty;
+        expect([q('grain'), q('coin'), q('tools'), q('ore'), q('wood')]).toEqual(['6', '10', i % 2 === 0 ? '1' : '0', '0', '0']);
+        expect(state.get('vital', id)).toEqual({ actorId: id, hunger: '0', toolWear: '0' });
+      }
+    }
+  });
+
+  it('ledger: one row per resource whose genesis is the sum of all holdings (§3.6)', () => {
+    const sums: Record<string, bigint> = {};
+    for (const b of state.rows('balance')) sums[b.resource] = (sums[b.resource] ?? 0n) + BigInt(b.qty);
+    expect(sums).toEqual({ coin: 240n, grain: 144n, ore: 0n, tools: 12n, wood: 0n });
+    for (const r of ['coin', 'grain', 'ore', 'tools', 'wood']) {
+      expect(state.get('ledger', r)).toEqual({
+        resource: r,
+        genesis: sums[r]!.toString(),
+        sources: { craft: '0', harvest: '0' },
+        sinks: { craft: '0', eat: '0', wear: '0' },
+      });
+    }
+  });
+
+  it('control rows as in profile v2 §4.2, with the g2 / r3 digests in the rules row', () => {
+    expect(state.get('rules', 'rules')).toEqual({
+      id: 'rules',
+      gen: GEN_G2,
+      rules: RULES_R3,
+      params: indepH('params-v1', G2_PARAMS),
+      canon: 'c1',
+      rng: 'r1',
+      effectiveTick: '0',
+    });
+    expect(state.dump().control['authority']).toEqual([
+      [['pA', 'n/0/0'], { principalId: 'pA', actorId: 'n/0/0', ops: ['cancel', 'command'], fromTick: '0', untilTick: null, revision: '0' }],
+      [['pB', 'n/1/0'], { principalId: 'pB', actorId: 'n/1/0', ops: ['cancel', 'command'], fromTick: '0', untilTick: null, revision: '0' }],
+    ]);
+    expect(state.rows('principal')).toEqual([
+      { principalId: 'pA', seq: '0' },
+      { principalId: 'pB', seq: '0' },
+    ]);
+    expect(state.get('clock', 'clock')).toEqual({ id: 'clock', tick: '0' });
+    expect(state.get('counters', 'counters')).toEqual({ id: 'counters', acceptSeq: '0', enqueueSeq: '0', deltaSeq: '0' });
+    for (const t of ['decision', 'inbox', 'job', 'order'] as const) expect(state.size(t)).toBe(0);
+  });
+
+  it('commit 0 is the profile v2 §4.3 genesis commit, hashed independently', () => {
+    const record = {
+      commitNo: '0',
+      kind: 'genesis',
+      tickBefore: '0',
+      tickAfter: '0',
+      cutoff: '0',
+      input: { seed: G2_SEED, params: G2_PARAMS, gen: GEN_G2, rules: RULES_R3 },
+      executed: [],
+      deltas: [],
+      control: [],
+      stateRoot: state.stateRoot,
+      controlRoot: state.controlRoot,
+      rules: RULES_R3,
+    };
+    expect(indepC1(commit.record)).toBe(indepC1(record));
+    expect(commit.hash).toBe(indepH('commit-v2', ZERO, record));
+    expect(state.logHead).toBe(commit.hash);
+    expect(commit.stateChanges).toHaveLength(48 * 32 + state.size('site') + 27 + 24 + 135 + 24 + 5);
+    expect(paramsDigestOf(G2_PARAMS)).toBe(indepH('params-v1', G2_PARAMS));
+  });
+
+  it('is deterministic and independent of a different calendar (terrain and settlements depend on map and settlements only)', () => {
+    const again = genesis(makeWorldEnv(G2_SEED, JSON.parse(JSON.stringify(G2_PARAMS)))).state;
+    expect([again.stateRoot, again.controlRoot, again.logHead]).toEqual([state.stateRoot, state.controlRoot, state.logHead]);
+    const t = genesis(makeWorldEnv(G2_SEED, T_PARAMS)).state;
+    expect(t.dump().state['cell']).toEqual(state.dump().state['cell']);
+    expect(t.rows('body').map((b) => `${b.x},${b.y}`)).toEqual(state.rows('body').map((b) => `${b.x},${b.y}`));
+  });
+});
+
+describe('generator g2 on small random maps (phase1-rules-m1 §3.1, §3.3 boundaries)', () => {
+  const smallArb = fc.record({
+    seed: fc.integer({ min: 0, max: 200 }).map((n) => n.toString(16).padStart(64, '0')),
+    width: fc.integer({ min: 8, max: 14 }),
+    height: fc.integer({ min: 8, max: 14 }),
+    lattice: fc.integer({ min: 1, max: 6 }),
+    count: fc.integer({ min: 1, max: 3 }),
+    radius: fc.integer({ min: 1, max: 2 }),
+    extra: fc.integer({ min: 0, max: 2 }),
+  });
+
+  it('property: cells, settlements and sites equal the independent reading, or both refuse placement', () => {
+    let placed = 0;
+    let refused = 0;
+    fc.assert(
+      fc.property(smallArb, (a) => {
+        const params = g2With({
+          map: { width: String(a.width), height: String(a.height), lattice: String(a.lattice) },
+          settlements: { count: String(a.count), radius: String(a.radius), minSpacing: String(2 * a.radius + 1 + a.extra) },
+          npcsPerSettlement: '2',
+          principals: { pA: ['n/0/0'] },
+        });
+        const want = indepLayout(a.seed, params);
+        const env = makeWorldEnv(a.seed, params);
+        if (want === 'settlements') {
+          refused += 1;
+          expect(() => genesis(env)).toThrow(expect.objectContaining({ stage: 'settlements' }) as Error);
+          return;
+        }
+        placed += 1;
+        const state = genesis(env).state;
+        const letters: Record<string, string> = { water: 'w', plains: 'p', forest: 'f', hills: 'h', mountain: 'm' };
+        const rows: string[] = [];
+        for (let y = 0; y < a.height; y++) {
+          let line = '';
+          for (let x = 0; x < a.width; x++) line += letters[state.get('cell', `${String(x)},${String(y)}`)!.terrain!] ?? '?';
+          rows.push(line);
+        }
+        expect(rows).toEqual(want.rows);
+        want.centres.forEach(([x, y], k) => expect(state.get('body', `n/${String(k)}/0`)).toMatchObject({ x: String(x), y: String(y) }));
+        const sites = indepSites(a.seed, params, want);
+        expect(state.size('site')).toBe(sites.size);
+        for (const [key, row] of sites) expect(state.get('site', key)).toEqual(row);
+      }),
+      { numRuns: 120, seed: 20261201 },
+    );
+    // both outcomes occur, so neither branch is vacuous
+    expect(placed).toBeGreaterThan(10);
+    expect(refused).toBeGreaterThan(5);
+  });
+});
+
+describe('table sets are per generator; g1 is untouched', () => {
+  it('a g1 world keeps the g1 table set; g1 rows cannot enter a g2-only table and vice versa', () => {
+    const g1 = genesis(makeWorldEnv(G1_SEED, G1_PARAMS)).state;
+    expect(g1.tableSet).toBe(G1_TABLES);
+    expect(Object.keys(g1.dump().state)).toEqual(['actor', 'balance', 'body', 'cell']);
+    expect(g1.hasTable('ledger')).toBe(false);
+    expect(() => g1.get('ledger', 'grain')).toThrow(/unknown table/);
+    expect(() => WorldState.fromRows([{ table: 'site', key: '1,1', row: { x: '1' } }])).toThrow(/unknown table/);
+    // the same rows under the g2 set give a different root: the root covers the whole set, empty tables included
+    expect(WorldState.empty(G2_TABLES).stateRoot).not.toBe(WorldState.empty().stateRoot);
+    expect(WorldState.empty(G2_TABLES).controlRoot).toBe(WorldState.empty().controlRoot);
+  });
+
+  it('fromRows picks the set the rules row names when none is given', () => {
+    const g2 = genesis(makeWorldEnv(G2_SEED, T_PARAMS)).state;
+    const rows = Object.entries(g2.dump().state)
+      .concat(Object.entries(g2.dump().control))
+      .flatMap(([table, list]) => list.map(([key, row]) => ({ table: table as never, key, row })));
+    const rebuilt = WorldState.fromRows(rows);
+    expect(rebuilt.tableSet).toBe(G2_TABLES);
+    expect([rebuilt.stateRoot, rebuilt.controlRoot]).toEqual([g2.stateRoot, g2.controlRoot]);
+    expect(() => WorldState.fromRows(rows, undefined, G1_TABLES)).toThrow(/unknown table/);
+  });
+
+  it('genesis needs the generating bundle in the registry for that generator', () => {
+    expect(() => genesis(makeWorldEnv(G2_SEED, T_PARAMS, new RuleRegistry([R2_RULES])))).toThrow(UnsupportedVersionError);
+    expect(() => genesis(makeWorldEnv(G1_SEED, G1_PARAMS, new RuleRegistry([R3_RULES])))).toThrow(UnsupportedVersionError);
+    expect(genesis(makeWorldEnv(G2_SEED, T_PARAMS, new RuleRegistry([R3_RULES]))).state.tableSet).toBe(G2_TABLES);
+  });
+});

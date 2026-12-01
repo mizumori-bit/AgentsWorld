@@ -1,0 +1,229 @@
+{
+  "name": "g2-terrain-c",
+  "genesis": {
+    "genDigest": "28fecf8c73394d93de05092ebeeb3a2b5ef8c5f2f9df24b8b0c5463cf2ea172f",
+    "rulesDigest": "8fdeda3bc28fd9692c4c385845842950039c761da77ada987a28ad090d9c0365",
+    "paramsDigest": "3e010c32ec532918a609a6ca7837dcd72ed6fde6e3f062da05f0cfaafb3f4357",
+    "stateRoot": "4bc6fe42648cd3d6e08159e0c26e3b10b00e816b501b9391c737a10e097c168c",
+    "controlRoot": "8aaca770d1f9403a8d89f408f930137751c4bb6e9eaf8f7b41b0ae4e8c8ac140",
+    "logHead": "924206bd3c4d74a3a2c33494ded320a049d8849bcfa69b61e78bffdd5ba8f47b",
+    "cells": [
+      "fpphppppp",
+      "pphhppppp",
+      "phhmhpppp",
+      "hmmmhpwww",
+      "mmmmppwpp",
+      "mmhhppwpp",
+      "mmhppwwpp",
+      "mhppppppp",
+      "mhpppphhh",
+      "hpppphmmm",
+      "mhpppphhh",
+      "mhppppppp"
+    ],
+    "settlements": [
+      [
+        "3",
+        "8"
+      ],
+      [
+        "6",
+        "1"
+      ],
+      [
+        "4",
+        "5"
+      ]
+    ]
+  },
+  "steps": [],
+  "final": {
+    "balances": {
+      "n/0/0": {
+        "coin": "10",
+        "grain": "5",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/0/1": {
+        "coin": "10",
+        "grain": "5",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "n/1/0": {
+        "coin": "10",
+        "grain": "5",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/1/1": {
+        "coin": "10",
+        "grain": "5",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "n/2/0": {
+        "coin": "10",
+        "grain": "5",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/2/1": {
+        "coin": "10",
+        "grain": "5",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "s/0": {
+        "coin": "0",
+        "grain": "0",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "s/1": {
+        "coin": "0",
+        "grain": "0",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "s/2": {
+        "coin": "0",
+        "grain": "0",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      }
+    },
+    "bodies": {
+      "n/0/0": [
+        "3",
+        "8"
+      ],
+      "n/0/1": [
+        "3",
+        "8"
+      ],
+      "n/1/0": [
+        "6",
+        "1"
+      ],
+      "n/1/1": [
+        "6",
+        "1"
+      ],
+      "n/2/0": [
+        "4",
+        "5"
+      ],
+      "n/2/1": [
+        "4",
+        "5"
+      ]
+    },
+    "orders": {},
+    "receipts": {},
+    "ledger": {
+      "coin": {
+        "resource": "coin",
+        "genesis": "60",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      },
+      "grain": {
+        "resource": "grain",
+        "genesis": "30",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      },
+      "ore": {
+        "resource": "ore",
+        "genesis": "0",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      },
+      "tools": {
+        "resource": "tools",
+        "genesis": "3",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      },
+      "wood": {
+        "resource": "wood",
+        "genesis": "0",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      }
+    },
+    "sites": {},
+    "vital": {
+      "n/0/0": {
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/0/1": {
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/1/0": {
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/1/1": {
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/2/0": {
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/2/1": {
+        "hunger": "0",
+        "toolWear": "0"
+      }
+    }
+  }
+}

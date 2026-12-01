@@ -1,0 +1,739 @@
+{
+  "name": "g2-ledger",
+  "seed": "000000000000000000000000000000000000000000000000000000000000002c",
+  "params": {
+    "schema": "g2-params-v1",
+    "map": {
+      "width": "10",
+      "height": "8",
+      "lattice": "3"
+    },
+    "calendar": {
+      "ticksPerDay": "5",
+      "daysPerYear": "4",
+      "daysPerSeason": "1"
+    },
+    "settlements": {
+      "count": "2",
+      "radius": "1",
+      "minSpacing": "3"
+    },
+    "npcsPerSettlement": "2",
+    "start": {
+      "grain": "2",
+      "coin": "5",
+      "toolsEvery": "1"
+    },
+    "laws": {
+      "fieldCap": "6",
+      "fieldGrowth": "1",
+      "timberCap": "4",
+      "timberGrowth": "1",
+      "oreMin": "2",
+      "oreSpan": "3",
+      "yieldField": "2",
+      "yieldWood": "2",
+      "yieldOre": "1",
+      "toolBonus": "1",
+      "toolLife": "2",
+      "growingSeasons": [
+        "0",
+        "2"
+      ],
+      "hungerMax": "3"
+    },
+    "principals": {
+      "pA": [
+        "n/0/0"
+      ],
+      "pB": [
+        "n/0/1"
+      ],
+      "pC": [
+        "n/1/0"
+      ],
+      "pD": [
+        "n/1/1"
+      ]
+    },
+    "limits": {
+      "maxStages": "8",
+      "maxOpsPerStage": "8",
+      "maxSpanTicks": "64",
+      "maxCommandBytes": "8192",
+      "rootBudget": "128",
+      "tickBudget": "128",
+      "maxLiveOrdersPerPrincipal": "16",
+      "maxAdmissionsPerPrincipalPerTick": "4"
+    }
+  },
+  "steps": [
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "a1",
+        "actor": "n/0/0",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "MOVE",
+                "toX": "6",
+                "toY": "1"
+              },
+              {
+                "kind": "WORK",
+                "site": "6,1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "command-v1",
+        "key": "b1",
+        "actor": "n/0/1",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "MOVE",
+                "toX": "4",
+                "toY": "1"
+              },
+              {
+                "kind": "WORK",
+                "site": "4,1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pC",
+      "payload": {
+        "schema": "command-v1",
+        "key": "c1",
+        "actor": "n/1/0",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "MOVE",
+                "toX": "4",
+                "toY": "4"
+              },
+              {
+                "kind": "MOVE",
+                "toX": "4",
+                "toY": "3"
+              },
+              {
+                "kind": "WORK",
+                "site": "4,3"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pD",
+      "payload": {
+        "schema": "command-v1",
+        "key": "d1",
+        "actor": "n/1/1",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "MOVE",
+                "toX": "4",
+                "toY": "4"
+              },
+              {
+                "kind": "WORK",
+                "site": "4,4"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "switchRules",
+      "rules": "63412c9ea0336c92d43ae76f5144843609fc2b744071331179f41d963a0bbf01"
+    },
+    {
+      "op": "tick",
+      "count": "1"
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "a2",
+        "actor": "n/0/0",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "MOVE",
+                "toX": "6",
+                "toY": "0"
+              },
+              {
+                "kind": "WORK",
+                "site": "6,0"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "command-v1",
+        "key": "b2",
+        "actor": "n/0/1",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "n/0/0",
+                "resource": "grain",
+                "qty": "1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pC",
+      "payload": {
+        "schema": "command-v1",
+        "key": "c2",
+        "actor": "n/1/0",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "MOVE",
+                "toX": "4",
+                "toY": "4"
+              },
+              {
+                "kind": "MOVE",
+                "toX": "5",
+                "toY": "4"
+              }
+            ]
+          },
+          {
+            "after": "2",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "n/1/1",
+                "resource": "grain",
+                "qty": "2"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "1"
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "command-v1",
+        "key": "b3",
+        "actor": "n/0/1",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "n/0/0",
+                "resource": "wood",
+                "qty": "2"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "a3",
+        "actor": "n/0/0",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "MOVE",
+                "toX": "6",
+                "toY": "1"
+              },
+              {
+                "kind": "MOVE",
+                "toX": "5",
+                "toY": "1"
+              },
+              {
+                "kind": "CRAFT",
+                "recipe": "tools"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pD",
+      "payload": {
+        "schema": "command-v1",
+        "key": "d2",
+        "actor": "n/1/1",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "WORK",
+                "site": "4,4"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "3"
+    },
+    {
+      "op": "accept",
+      "as": "pC",
+      "payload": {
+        "schema": "command-v1",
+        "key": "c3",
+        "actor": "n/1/0",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "CRAFT",
+                "recipe": "tools"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pD",
+      "payload": {
+        "schema": "command-v1",
+        "key": "d3",
+        "actor": "n/1/1",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "n/1/0",
+                "resource": "wood",
+                "qty": "2"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "a4",
+        "actor": "n/0/0",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "n/1/0",
+                "resource": "ore",
+                "qty": "1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "command-v1",
+        "key": "b4",
+        "actor": "n/0/1",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "s/0",
+                "resource": "coin",
+                "qty": "2"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "1"
+    },
+    {
+      "op": "accept",
+      "as": "pC",
+      "payload": {
+        "schema": "command-v1",
+        "key": "c4",
+        "actor": "n/1/0",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "CRAFT",
+                "recipe": "tools"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pD",
+      "payload": {
+        "schema": "command-v1",
+        "key": "d4",
+        "actor": "n/1/1",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "n/1/0",
+                "resource": "coin",
+                "qty": "1"
+              }
+            ]
+          },
+          {
+            "after": "3",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "n/1/0",
+                "resource": "coin",
+                "qty": "1"
+              }
+            ]
+          },
+          {
+            "after": "3",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "n/1/0",
+                "resource": "coin",
+                "qty": "1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "1"
+    },
+    {
+      "op": "accept",
+      "as": "pD",
+      "payload": {
+        "schema": "cancel-v2",
+        "key": "x4",
+        "targetKey": "d4"
+      }
+    },
+    {
+      "op": "tick",
+      "count": "3"
+    },
+    {
+      "op": "switchRules",
+      "rules": "e6e635766402963628cb521f01c91656bd056651ed03ac94934ab5c40e53904b"
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "command-v1",
+        "key": "b5",
+        "actor": "n/0/1",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "MOVE",
+                "toX": "5",
+                "toY": "1"
+              },
+              {
+                "kind": "MOVE",
+                "toX": "5",
+                "toY": "2"
+              },
+              {
+                "kind": "WORK",
+                "site": "5,2"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "5"
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "a5",
+        "actor": "n/0/0",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "MOVE",
+                "toX": "6",
+                "toY": "1"
+              },
+              {
+                "kind": "WORK",
+                "site": "6,1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "switchRules",
+      "rules": "8fdeda3bc28fd9692c4c385845842950039c761da77ada987a28ad090d9c0365"
+    },
+    {
+      "op": "tick",
+      "count": "1"
+    },
+    {
+      "op": "switchRules",
+      "rules": "8fdeda3bc28fd9692c4c385845842950039c761da77ada987a28ad090d9c0365"
+    },
+    {
+      "op": "tick",
+      "count": "9"
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "a6",
+        "actor": "n/0/0",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "n/1/0",
+                "resource": "grain",
+                "qty": "1"
+              },
+              {
+                "kind": "TRANSFER",
+                "to": "n/1/1",
+                "resource": "grain",
+                "qty": "1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "4"
+    },
+    {
+      "op": "accept",
+      "as": "pC",
+      "payload": {
+        "schema": "command-v1",
+        "key": "c5",
+        "actor": "n/1/0",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "MOVE",
+                "toX": "4",
+                "toY": "4"
+              },
+              {
+                "kind": "MOVE",
+                "toX": "4",
+                "toY": "3"
+              },
+              {
+                "kind": "WORK",
+                "site": "4,3"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "6"
+    },
+    {
+      "op": "accept",
+      "as": "pC",
+      "payload": {
+        "schema": "command-v1",
+        "key": "c6",
+        "actor": "n/1/0",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "n/1/1",
+                "resource": "tools",
+                "qty": "1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "6"
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "a7",
+        "actor": "n/0/0",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "s/0",
+                "resource": "gold",
+                "qty": "1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "1"
+    }
+  ]
+}

@@ -1,17 +1,12 @@
 import { H, INT64_MAX, isHex64, isId, isIntString, parseIntString } from '@mw/canon';
+import { GEN_G1_DIGEST, GEN_G2_DIGEST } from './digests.ts';
 import { InvalidParamsError } from './errors.ts';
-import type { Env, G1Limits, G1Params } from './types.ts';
+import { G2_PARAMS_SCHEMA, validateG2Params } from './g2/params.ts';
+import { LIMIT_FIELDS, hasExactKeys, isPlainObject } from './params-common.ts';
+import type { G1Limits, G1Params, G2Params, WorldEnv, WorldParams } from './types.ts';
 
-/** genDigest = H("gen-v1", {"id":"g1","version":"2"}) — generator g1 version 2 (profile §3). */
-export const GEN_G1_DIGEST: string = H('gen-v1', { id: 'g1', version: '2' });
-/** rulesDigest = H("rules-v1", {"id":"r2","version":"1"}) — the rule bundle every world is generated under. */
-export const RULES_R2_DIGEST: string = H('rules-v1', { id: 'r2', version: '1' });
-/**
- * Test-only alias bundle: H("rules-v1", {"id":"r2","version":"2"}) (profile §11.1).
- * Same meaning as r2 version 1; registered only by tests and reference tooling.
- */
-export const RULES_R2V2_DIGEST: string = H('rules-v1', { id: 'r2', version: '2' });
-/** Schema name of the Parameters this build implements (profile §4.1). */
+export { GEN_G1_DIGEST, RULES_R2V2_DIGEST, RULES_R2_DIGEST } from './digests.ts';
+/** Schema name of the g1 Parameters (profile §4.1). */
 export const PARAMS_SCHEMA = 'g1-params-v2';
 export const CANON_VERSION = 'c1';
 export const RNG_VERSION = 'r1';
@@ -22,29 +17,7 @@ const MAX_CELLS = 65536n;
 /** The fixed actors of generator g1. */
 export const G1_ACTORS = ['A', 'B', 'G'] as const;
 
-const LIMIT_FIELDS = [
-  'maxStages',
-  'maxOpsPerStage',
-  'maxSpanTicks',
-  'maxCommandBytes',
-  'rootBudget',
-  'tickBudget',
-  'maxLiveOrdersPerPrincipal',
-  'maxAdmissionsPerPrincipalPerTick',
-] as const;
-
 const PARAM_FIELDS = ['schema', 'width', 'height', 'resource', 'balances', 'lifespanEnd', 'principals', 'limits'];
-
-function isPlainObject(v: unknown): v is Record<string, unknown> {
-  if (typeof v !== 'object' || v === null || Array.isArray(v)) return false;
-  const proto: unknown = Object.getPrototypeOf(v);
-  return proto === Object.prototype || proto === null;
-}
-
-function hasExactKeys(o: Record<string, unknown>, keys: readonly string[]): boolean {
-  const own = Object.keys(o);
-  return own.length === keys.length && keys.every((k) => Object.hasOwn(o, k));
-}
 
 /**
  * Validate a `g1-params-v2` object (profile §4.1). Every field is required;
@@ -96,16 +69,36 @@ export function validateParams(v: unknown): G1Params {
   return v as G1Params;
 }
 
+/**
+ * Validate the Parameters of any implemented generator, chosen by `schema`:
+ * `g2-params-v1` (phase1-rules-m1 §2) or, for anything else, `g1-params-v2`
+ * (profile §4.1, whose error messages are unchanged). Throws InvalidParamsError.
+ */
+export function validateWorldParams(v: unknown): WorldParams {
+  if (isPlainObject(v) && v['schema'] === G2_PARAMS_SCHEMA) return validateG2Params(v);
+  return validateParams(v);
+}
+
+/** True for (structurally claimed) g2 Parameters; the narrowing every dispatch uses. */
+export function isG2Params(params: WorldParams): params is G2Params {
+  return params.schema === G2_PARAMS_SCHEMA;
+}
+
+/** The digest of the generator that the Parameters belong to. */
+export function genOfParams(params: WorldParams): string {
+  return isG2Params(params) ? GEN_G2_DIGEST : GEN_G1_DIGEST;
+}
+
 export type ParsedLimits = { readonly [K in keyof G1Limits]: bigint };
 
 type Derived = { readonly paramsDigest: string; readonly limits: ParsedLimits };
 
-const derivedMemo = new WeakMap<G1Params, Derived>();
+const derivedMemo = new WeakMap<WorldParams, Derived>();
 
-function derive(params: G1Params): Derived {
+function derive(params: WorldParams): Derived {
   let d = derivedMemo.get(params);
   if (d === undefined) {
-    validateParams(params);
+    validateWorldParams(params);
     const limits: { -readonly [K in keyof G1Limits]?: bigint } = {};
     for (const f of LIMIT_FIELDS) limits[f] = parseIntString(params.limits[f]);
     d = { paramsDigest: H('params-v1', params), limits: limits as ParsedLimits };
@@ -115,17 +108,17 @@ function derive(params: G1Params): Derived {
 }
 
 /** paramsDigest = H("params-v1", params). Validates the params. */
-export function paramsDigestOf(params: G1Params): string {
+export function paramsDigestOf(params: WorldParams): string {
   return derive(params).paramsDigest;
 }
 
 /** The limits of validated params as integers. */
-export function limitsOf(params: G1Params): ParsedLimits {
+export function limitsOf(params: WorldParams): ParsedLimits {
   return derive(params).limits;
 }
 
 /** Validate the seed and params of an Env. Throws InvalidParamsError. */
-export function validateEnv(env: Env): void {
+export function validateEnv(env: WorldEnv): void {
   if (!isHex64(env.seed)) throw new InvalidParamsError('seed must be 64 lowercase hex characters');
   derive(env.params);
 }

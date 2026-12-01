@@ -385,25 +385,30 @@ def cancel_invariants(label, ct, max_admissions):
     check(all(n == 1 for n in per_order.values()), label + ": at most one pending cancel per order")
 
 
-def replay_checks(name, scn, world):
+def replay_checks(name, scn, world, commit_hook=None):
     """S8.0 Replay: from the genesis rows, apply every delta's changes and every
     commit's control items, checking each before-row, and compare both roots after
     every commit.  Then S8.2 Verify: re-execute every commit from its record
-    alone (the accept body is taken from the new inbox row's after-image)."""
+    alone (the accept body is taken from the new inbox row's after-image).
+    The table sets are the generator's (M1 S3.8); commit_hook(label, rec, st, ct),
+    if given, runs on the replayed rows after every commit."""
     g0 = world.commits[0]["input"]
     w0 = m.World(g0["seed"], g0["params"], world_id=world.world_id)
     st, ct = Store(w0.state), Store(w0.control)
+    state_tables, control_tables = tuple(w0.state.t), tuple(w0.control.t)
     deltas = iter(world.deltas)
     for no, rec in enumerate(world.commits[1:], 1):
         label = "%s commit %d" % (name, no)
         for d in rec["deltas"]:
             delta = next(deltas)
             eq(d, sha(b'["delta-v2",' + jcs(delta) + b']'), label + ": deltaDigest (delta-v2)")
-            apply_items(name, label + " delta", st, delta["changes"], m.STATE_TABLES)
-        apply_items(name, label + " control", ct, rec["control"], m.CONTROL_TABLES)
+            apply_items(name, label + " delta", st, delta["changes"], state_tables)
+        apply_items(name, label + " control", ct, rec["control"], control_tables)
         eq(naive_root("state", st), rec["stateRoot"], label + ": replayed stateRoot")
         eq(naive_root("control", ct), rec["controlRoot"], label + ": replayed controlRoot")
         cancel_invariants(label, ct, int(g0["params"]["limits"]["maxAdmissionsPerPrincipalPerTick"]))
+        if commit_hook is not None:
+            commit_hook(label, rec, st, ct)
         if rec["kind"] == "accept":
             inp = rec["input"]
             eq(set(inp), {"principalId", "payloadDigest"}, label + ": accept input is {principalId, payloadDigest}")
@@ -2127,6 +2132,1154 @@ def adhoc_checks():
     eq(w.head()["commitNo"], "2", "... and recorded nothing")
 
 
+# ===========================================================================
+# Phase 1 M1: generator g2, rules r3 (docs/design/phase1-rules-m1.md)
+# Expectations below are reasoned from M1 by hand; terrain is re-derived by a second,
+# hashlib-only derivation (IndepMap) that does not call mwref.
+# ===========================================================================
+
+GEN2 = sha(b'["gen-v1",{"id":"g2","version":"1"}]')
+RULES3 = sha(b'["rules-v1",{"id":"r3","version":"1"}]')
+ALIAS3 = sha(b'["rules-v1",{"id":"r3","version":"2"}]')
+G2_SEED = "0" * 63 + "1"
+# M1 S2 G2, typed in canonical order
+G2_PARAMS_CANON = (
+    b'{"calendar":{"daysPerSeason":"90","daysPerYear":"360","ticksPerDay":"144"},'
+    b'"laws":{"fieldCap":"40","fieldGrowth":"2","growingSeasons":["0","1","2"],"hungerMax":"255",'
+    b'"oreMin":"100","oreSpan":"201","timberCap":"60","timberGrowth":"1","toolBonus":"2",'
+    b'"toolLife":"10","yieldField":"4","yieldOre":"2","yieldWood":"3"},'
+    b'"limits":{"maxAdmissionsPerPrincipalPerTick":"4","maxCommandBytes":"8192",'
+    b'"maxLiveOrdersPerPrincipal":"16","maxOpsPerStage":"8","maxSpanTicks":"64",'
+    b'"maxStages":"8","rootBudget":"128","tickBudget":"128"},'
+    b'"map":{"height":"32","lattice":"8","width":"48"},"npcsPerSettlement":"8",'
+    b'"principals":{"pA":["n/0/0"],"pB":["n/1/0"]},"schema":"g2-params-v1",'
+    b'"settlements":{"count":"3","minSpacing":"11","radius":"5"},'
+    b'"start":{"coin":"10","grain":"6","toolsEvery":"2"}}')
+RES5 = ("coin", "grain", "ore", "tools", "wood")
+DEP = "DEPLETED"
+LETTER_NAME = {"w": "water", "p": "plains", "f": "forest", "h": "hills", "m": "mountain"}
+
+
+def d64g2(seed, stream, entity):
+    """draw64(seed, genDigest(g2), stream, entity, "0", "0") from hand-typed bytes."""
+    return int(sha(('["draw-v1","%s","%s","%s","%s","0","0"]'
+                    % (seed, GEN2, stream, entity)).encode())[:16], 16)
+
+
+class IndepMap:
+    """A second derivation of M1 S3.1-S3.4 written without mwref: lattice draws,
+    bilinear integer interpolation, terrain letters, settlement placement, sites."""
+
+    def __init__(self, seed, p):
+        W, Hh, L = (int(p["map"][k]) for k in ("width", "height", "lattice"))
+        self.w, self.h = W, Hh
+        nx, ny = (W - 1) // L + 2, (Hh - 1) // L + 2
+        E, M = {}, {}
+        for i in range(nx):
+            for j in range(ny):
+                E[i, j] = d64g2(seed, "elev", "%d,%d" % (i, j)) % 1000
+                M[i, j] = d64g2(seed, "moist", "%d,%d" % (i, j)) % 1000
+        self.E, self.M, self.nx, self.ny = E, M, nx, ny
+        self.letter, self.em = {}, {}
+        for y in range(Hh):
+            for x in range(W):
+                i, j, fx, fy = x // L, y // L, x % L, y % L
+                ws = ((L - fx) * (L - fy), fx * (L - fy), (L - fx) * fy, fx * fy)
+                pts = ((i, j), (i + 1, j), (i, j + 1), (i + 1, j + 1))
+                e = sum(wt * E[pt] for wt, pt in zip(ws, pts)) // (L * L)
+                mo = sum(wt * M[pt] for wt, pt in zip(ws, pts)) // (L * L)
+                self.em[x, y] = (e, mo)
+                self.letter[x, y] = ("w" if e < 250 else "m" if e >= 800 else "h" if e >= 650
+                                     else "f" if mo >= 550 else "p")
+        r = int(p["settlements"]["radius"])
+        sp = int(p["settlements"]["minSpacing"])
+        count = int(p["settlements"]["count"])
+        cands = [(x, y) for y in range(Hh) for x in range(W)
+                 if self.letter[x, y] == "p" and r <= x < W - r and r <= y < Hh - r]
+        cands.sort(key=lambda c: (d64g2(seed, "settle", "%d,%d" % c), ('"%d,%d"' % c).encode()))
+        self.candidates = cands
+        chosen, self.decisions = [], []
+        for c in cands:
+            if len(chosen) == count:
+                break
+            dist = min([max(abs(c[0] - o[0]), abs(c[1] - o[1])) for o in chosen] or [None])
+            pick = all(max(abs(c[0] - o[0]), abs(c[1] - o[1])) >= sp for o in chosen)
+            self.decisions.append((c, pick, dist))
+            if pick:
+                chosen.append(c)
+        self.centres, self.ok = chosen, len(chosen) == count
+        self.sites = {}
+        if not self.ok:
+            return
+        lw = p["laws"]
+        for k, (cx, cy) in enumerate(chosen):
+            for y in range(cy - r, cy + r + 1):
+                for x in range(cx - r, cx + r + 1):
+                    ch = self.letter[x, y]
+                    if (x, y) == (cx, cy) or ch not in "pfh":
+                        continue
+                    if ch == "p":
+                        kind, stock = "field", int(lw["fieldCap"]) // 2
+                    elif ch == "f":
+                        kind, stock = "woodlot", int(lw["timberCap"])
+                    else:
+                        kind = "mine"
+                        stock = int(lw["oreMin"]) + d64g2(seed, "ore", "%d,%d" % (x, y)) % int(lw["oreSpan"])
+                    self.sites["%d,%d" % (x, y)] = {
+                        "x": str(x), "y": str(y), "kind": kind, "settlement": "s/%d" % k,
+                        "stock": str(stock), "asOfDay": "0"}
+
+    def rows(self):
+        return ["".join(self.letter[x, y] for x in range(self.w)) for y in range(self.h)]
+
+
+def growing_enum(p, a, b):
+    """G(a, b) by plain enumeration of the days a < d <= b (M1 S4)."""
+    dpy, dps = int(p["calendar"]["daysPerYear"]), int(p["calendar"]["daysPerSeason"])
+    gs = [int(s) for s in p["laws"]["growingSeasons"]]
+    return sum(1 for d in range(a + 1, b + 1) if (d % dpy) // dps in gs)
+
+
+def avail_indep(p, row, T):
+    """M1 S5 avail(T), written independently of mwref."""
+    lw = {k: int(v) for k, v in p["laws"].items() if k != "growingSeasons"}
+    stock, a = int(row["stock"]), int(row["asOfDay"])
+    d = T // int(p["calendar"]["ticksPerDay"])
+    if row["kind"] == "field":
+        return stock if stock >= lw["fieldCap"] else min(lw["fieldCap"], stock + lw["fieldGrowth"] * growing_enum(p, a, d))
+    if row["kind"] == "woodlot":
+        return stock if stock >= lw["timberCap"] else min(lw["timberCap"], stock + lw["timberGrowth"] * (d - a))
+    return stock
+
+
+def person_ids(p):
+    return ["n/%d/%d" % (k, i) for k in range(int(p["settlements"]["count"]))
+            for i in range(int(p["npcsPerSettlement"]))]
+
+
+def g2_genesis_rows(name, scn, world, im):
+    """Every genesis row of M1 S3, from the independent map and the text of S3.5-S3.7."""
+    p = scn["params"]
+    eq(im.ok, True, name + ": the independent derivation places every settlement")
+    W, Hh = int(p["map"]["width"]), int(p["map"]["height"])
+    cells = {k: r for k, r in world.state.rows("cell")}
+    eq(len(cells), W * Hh, name + ": one cell row per cell")
+    for y in range(Hh):
+        for x in range(W):
+            ch = im.letter[x, y]
+            eq(cells.get("%d,%d" % (x, y)),
+               {"x": str(x), "y": str(y), "terrain": LETTER_NAME[ch], "passable": ch in "pfh"},
+               "%s: cell %d,%d" % (name, x, y))
+    eq({k: r for k, r in world.state.rows("site")}, im.sites, name + ": site rows (S3.4)")
+    npcs, te = int(p["npcsPerSettlement"]), int(p["start"]["toolsEvery"])
+    actors, bodies, balances, vital = {}, {}, {}, {}
+    totals = dict.fromkeys(RES5, 0)
+    for k, (cx, cy) in enumerate(im.centres):
+        org = "s/%d" % k
+        actors[org] = {"actorId": org, "kind": "org", "status": "active", "capabilities": ["transfer"]}
+        for res in RES5:
+            balances[(org, res)] = {"actorId": org, "resource": res, "qty": "0"}
+        for i in range(npcs):
+            a = "n/%d/%d" % (k, i)
+            actors[a] = {"actorId": a, "kind": "person", "status": "active",
+                         "capabilities": ["craft", "move", "transfer", "work"]}
+            bodies[a] = {"actorId": a, "x": str(cx), "y": str(cy), "born": "0", "end": "1000000000"}
+            held = {"coin": int(p["start"]["coin"]), "grain": int(p["start"]["grain"]),
+                    "ore": 0, "tools": 1 if i % te == 0 else 0, "wood": 0}
+            for res in RES5:
+                balances[(a, res)] = {"actorId": a, "resource": res, "qty": str(held[res])}
+                totals[res] += held[res]
+            vital[a] = {"actorId": a, "hunger": "0", "toolWear": "0"}
+    eq({k: r for k, r in world.state.rows("actor")}, actors, name + ": actor rows (S3.5)")
+    eq({k: r for k, r in world.state.rows("body")}, bodies, name + ": body rows (S3.5)")
+    eq({tuple(k): r for k, r in world.state.rows("balance")}, balances, name + ": balance rows (S3.5)")
+    eq({k: r for k, r in world.state.rows("vital")}, vital, name + ": vital rows (S3.5)")
+    eq({k: r for k, r in world.state.rows("ledger")},
+       {res: {"resource": res, "genesis": str(totals[res]), "sources": {"craft": "0", "harvest": "0"},
+              "sinks": {"craft": "0", "eat": "0", "wear": "0"}} for res in RES5},
+       name + ": ledger rows (S3.6)")
+    eq(sorted(world.state.t), sorted(["actor", "balance", "body", "cell", "ledger", "site", "vital"]),
+       name + ": state tables (S3.8)")
+    eq(sorted(world.control.t), sorted(["authority", "clock", "counters", "decision", "inbox", "job",
+                                        "order", "principal", "rules"]), name + ": control tables (S3.8)")
+    pdig = sha(b'["params-v1",' + jcs(p) + b']')
+    eq(world.control.get("rules", "rules"),
+       {"id": "rules", "gen": GEN2, "rules": RULES3, "params": pdig, "canon": "c1", "rng": "r1",
+        "effectiveTick": "0"}, name + ": rules row (S3.8)")
+    auth = {(pid, a): {"principalId": pid, "actorId": a, "ops": ["cancel", "command"], "fromTick": "0",
+                       "untilTick": None, "revision": "0"}
+            for pid, acts in p["principals"].items() for a in acts}
+    eq({tuple(k): r for k, r in world.control.rows("authority")}, auth, name + ": authority rows (S3.7)")
+    eq({k: r for k, r in world.control.rows("principal")},
+       {pid: {"principalId": pid, "seq": "0"} for pid in p["principals"]}, name + ": principal rows")
+    rec = world.commits[0]
+    eq((rec["kind"], rec["input"], rec["executed"], rec["deltas"], rec["control"], rec["rules"]),
+       ("genesis", {"seed": scn["seed"], "params": p, "gen": GEN2, "rules": RULES3}, [], [], [], RULES3),
+       name + ": genesis commit (v2 S4.3 form)")
+    return totals
+
+
+def g2_invariants(scn):
+    """Per-commit checks on the replayed rows: the S3.6 ledger invariant per resource,
+    no negative balance, natural stock within its cap (stored and available at the
+    commit's tick), toolWear < toolLife, hunger <= hungerMax."""
+    p = scn["params"]
+    lw = {k: int(v) for k, v in p["laws"].items() if k != "growingSeasons"}
+    caps = {"field": lw["fieldCap"], "woodlot": lw["timberCap"], "mine": lw["oreMin"] + lw["oreSpan"] - 1}
+
+    def hook(label, rec, st, ct):
+        held = dict.fromkeys(RES5, 0)
+        neg = 0
+        for _, (key, row) in st.t["balance"].items():
+            q = int(row["qty"])
+            neg += q < 0
+            held[row["resource"]] = held.get(row["resource"], 0) + q
+        eq(neg, 0, label + ": no negative balance")
+        eq(sorted(held), list(RES5), label + ": only the five resources are held")
+        for _, (res, row) in st.t["ledger"].items():
+            s, k = row["sources"], row["sinks"]
+            want = (int(row["genesis"]) + int(s["craft"]) + int(s["harvest"])
+                    - int(k["craft"]) - int(k["eat"]) - int(k["wear"]))
+            eq(held[res], want, "%s: ledger invariant for %s (S3.6)" % (label, res))
+        T = int(rec["tickAfter"])
+        over = [key for _, (key, row) in st.t["site"].items()
+                if not 0 <= int(row["stock"]) <= caps[row["kind"]]
+                or not 0 <= avail_indep(p, row, T) <= caps[row["kind"]]]
+        eq(over, [], label + ": every site stock within its cap")
+        bad = [key for _, (key, row) in st.t["vital"].items()
+               if not (int(row["toolWear"]) < lw["toolLife"] and int(row["hunger"]) <= lw["hungerMax"])]
+        eq(bad, [], label + ": toolWear < toolLife and hunger <= hungerMax")
+    return hook
+
+
+def g2_record_checks(name, scn, world):
+    """M1 S7 and S9 on the records: the daily system job runs first on exactly the
+    day-start ticks, with one delta (cause orderId/stage null, ops [], execIndex 0);
+    other deltas name their order and stage; site rows change only under a WORK."""
+    tpd = int(scn["params"]["calendar"]["ticksPerDay"])
+    by_seq = {d["deltaSeq"]: d for d in world.deltas}
+    for no, rec in enumerate(world.commits):
+        if rec["kind"] != "tick":
+            continue
+        T = int(rec["tickAfter"])
+        label = "%s tick %d" % (name, T)
+        sys_jobs = [e for e in rec["executed"] if e["jobId"].startswith("sys/")]
+        if T % tpd == 0:
+            job = "sys/day/%d" % (T // tpd)
+            eq(sys_jobs, rec["executed"][:1], label + ": the system job comes first")
+            eq([(e["jobId"], e["outcome"], e["reason"]) for e in sys_jobs], [(job, "ok", None)],
+               label + ": exactly one daily system job (S7)")
+            if sys_jobs:
+                d = by_seq[sys_jobs[0]["deltaSeq"]]
+                eq((d["tick"], d["execIndex"], d["cause"], d["ops"]),
+                   (str(T), "0", {"jobId": job, "orderId": None, "stage": None}, []),
+                   label + ": the daily delta (S7)")
+                eq(rec["deltas"][0], sha(b'["delta-v2",' + jcs(d) + b']'), label + ": daily delta is first")
+                eq(sorted({c["table"] for c in d["changes"]} - {"balance", "ledger", "vital"}), [],
+                   label + ": the daily delta changes balances, the ledger and vitals only")
+                eq([c["key"] for c in d["changes"] if c["table"] == "ledger"]
+                   + sorted({c["key"][1] for c in d["changes"] if c["table"] == "balance"}),
+                   ["grain"] * (any(c["table"] == "ledger" for c in d["changes"])
+                                + any(c["table"] == "balance" for c in d["changes"])),
+                   label + ": the daily delta moves grain only")
+        else:
+            eq(sys_jobs, [], label + ": no system job outside a day start")
+        for idx, e in enumerate(rec["executed"]):
+            if e["deltaSeq"] is None:
+                continue
+            d = by_seq[e["deltaSeq"]]
+            eq((d["execIndex"], d["tick"], d["cause"]["jobId"]), (str(idx), str(T), e["jobId"]),
+               label + ": delta execIndex is its executed position")
+            if not e["jobId"].startswith("sys/"):
+                check(m.is_id(d["cause"]["orderId"]) and m.is_int_string(d["cause"]["stage"]),
+                      label + ": an order delta names its order and stage")
+            work_sites = {op["site"] for op in d["ops"] if op["kind"] == "WORK"}
+            changed = {c["key"] for c in d["changes"] if c["table"] == "site"}
+            check(changed <= work_sites, label + ": site rows change only under WORK")
+            eq(sorted({c["table"] for c in d["changes"]} & {"cell", "actor"}), [],
+               label + ": cells and actors never change")
+
+
+def run_g2(name):
+    """Run a g2 scenario with a per-step trace of codes, heads, executed lists and state."""
+    scn = load_scenario(scenario_path(name))
+    trace = []
+
+    def observe(index, kind, result, world):
+        s = world.state
+        bal = {}
+        for (aid, res), row in s.rows("balance"):
+            bal.setdefault(aid, {})[res] = int(row["qty"])
+        led = {}
+        for res, row in s.rows("ledger"):
+            led[res] = (int(row["genesis"]), int(row["sources"]["craft"]), int(row["sources"]["harvest"]),
+                        int(row["sinks"]["craft"]), int(row["sinks"]["eat"]), int(row["sinks"]["wear"]))
+        entry = {"kind": kind, "code": result["code"], "head": world.head(), "result": result,
+                 "bal": bal, "led": led,
+                 "pos": {k: (int(r["x"]), int(r["y"])) for k, r in s.rows("body")},
+                 "vital": {k: (int(r["hunger"]), int(r["toolWear"])) for k, r in s.rows("vital")},
+                 "sites": {k: (int(r["stock"]), int(r["asOfDay"])) for k, r in s.rows("site")},
+                 "deltas": len(world.deltas)}
+        if kind == "tick":
+            entry["executed"] = [(e["jobId"], e["outcome"], e["reason"], e["deltaSeq"])
+                                 for e in result["executed"]]
+        trace.append(entry)
+
+    golden, world = run_scenario(scn, observe)
+    return scn, golden, world, trace
+
+
+def g2_generic_checks(name, scn, golden, world, trace, im):
+    """Invariants for every g2 scenario that generates a world.  Returns the
+    genesis totals per resource (from the genesis rows of a fresh world)."""
+    totals = g2_genesis_rows(name, scn, m.World(scn["seed"], scn["params"]), im)
+    g = golden["genesis"]
+    pdig = sha(b'["params-v1",' + jcs(scn["params"]) + b']')
+    eq((g["genDigest"], g["rulesDigest"], g["paramsDigest"]), (GEN2, RULES3, pdig),
+       name + ": genesis digests from hand-typed bytes")
+    eq(set(g), {"genDigest", "rulesDigest", "paramsDigest", "stateRoot", "controlRoot", "logHead",
+                "cells", "settlements"}, name + ": golden genesis fields (S8)")
+    eq(g["cells"], im.rows(), name + ": golden cells == independent terrain")
+    eq(g["settlements"], [[str(x), str(y)] for x, y in im.centres], name + ": golden settlements")
+    eq(len(golden["steps"]), len(trace), name + ": one output element per expanded step")
+    prev = {"commitNo": "0", "tick": "0", "stateRoot": g["stateRoot"],
+            "controlRoot": g["controlRoot"], "logHead": g["logHead"]}
+    for i, out in enumerate(golden["steps"]):
+        eq(set(out), {"code", "commitNo", "tick", "stateRoot", "controlRoot", "logHead"},
+           "%s[%d] golden step fields" % (name, i))
+        cur = {k: out[k] for k in prev}
+        if out["code"] in (ACC, TICKED, "RULES_SWITCHED", "ADOPTED"):
+            eq(int(cur["commitNo"]), int(prev["commitNo"]) + 1, "%s[%d] commitNo +1" % (name, i))
+            check(cur["logHead"] != prev["logHead"], "%s[%d] logHead advances" % (name, i))
+        else:
+            eq(cur, prev, "%s[%d] a refused input leaves the head untouched" % (name, i))
+        eq(int(cur["tick"]), int(prev["tick"]) + (out["code"] == TICKED), "%s[%d] tick" % (name, i))
+        if out["code"] != TICKED:
+            eq(cur["stateRoot"], prev["stateRoot"], "%s[%d] only ticks touch state" % (name, i))
+        prev = cur
+    head = ZERO
+    rules_now = RULES3
+    delta_rules = []
+    for no, rec in enumerate(world.commits):
+        if rec["kind"] == "rules":
+            rules_now = rec["input"]["rules"]
+        eq(rec["rules"], rules_now, "%s commit %d carries the rules digest in effect" % (name, no))
+        delta_rules += [rules_now] * len(rec["deltas"])
+        eq(m.c1(rec), jcs(rec), "%s commit %d: c1 == independent serialiser" % (name, no))
+        head = sha(b'["commit-v2","' + head.encode() + b'",' + jcs(rec) + b']')
+        eq(world.commit_hashes[no], head, "%s commit %d hash chain (commit-v2)" % (name, no))
+    eq(world.log_head, head, name + " logHead is the last commitHash")
+    for n, d in enumerate(world.deltas):
+        eq(d["deltaSeq"], str(n + 1), name + " deltaSeq is gapless")
+        eq((d["class"], d["rng"], d["rules"]), ("V", [], delta_rules[n]), name + " delta constants")
+    eq(world.state_root(), naive_root("state", world.state, 7), name + " stateRoot vs naive tree")
+    eq(world.control_root(), naive_root("control", world.control, 11), name + " controlRoot vs naive tree")
+    eq(m.domain_root("state", shuffled_copy(world.state, 3)), world.state_root(),
+       name + " stateRoot insensitive to row insertion order")
+    replay_checks(name, scn, world, g2_invariants(scn))
+    g2_record_checks(name, scn, world)
+    response_checks(name, scn, [dict(tr, step=st) for tr, st in zip(trace, expand(scn["steps"]))])
+    fin = golden["final"]
+    eq(list(fin), ["balances", "bodies", "orders", "receipts", "ledger", "sites", "vital"],
+       name + ": final fields (S8)")
+    want = {}
+    for (a, r), row in world.state.rows("balance"):
+        want.setdefault(a, {})[r] = row["qty"]
+    eq(fin["balances"], want, name + ": final.balances is actor -> resource -> qty, every row")
+    eq(fin["ledger"], {res: row for res, row in world.state.rows("ledger")}, name + ": final.ledger rows")
+    eq(fin["vital"], {a: {"hunger": r["hunger"], "toolWear": r["toolWear"]}
+                      for a, r in world.state.rows("vital")}, name + ": final.vital")
+    acted = {k: {"stock": r["stock"], "asOfDay": r["asOfDay"]} for k, r in world.state.rows("site")
+             if r != im.sites[k]}
+    eq(fin["sites"], acted, name + ": final.sites lists exactly the sites that differ from genesis")
+    for k, r in world.state.rows("site"):
+        if k not in fin["sites"]:
+            eq(r, im.sites[k], name + ": an unacted site keeps its genesis row " + k)
+    for p_, ks in fin["receipts"].items():
+        for k, r in ks.items():
+            receipt_checks("%s final %s/%s" % (name, p_, k), r, p_)
+    golden2, _ = run_scenario(load_scenario(scenario_path(name)))
+    eq(dump_golden(golden2), dump_golden(golden), name + " is deterministic")
+    gpath = os.path.join(ROOT, "fixtures", "golden", name + ".json")
+    if os.path.exists(gpath):
+        with open(gpath, "rb") as f:
+            eq(f.read(), dump_golden(golden).encode("utf-8"), name + " golden file is current")
+    else:
+        print("note: %s has no golden file yet" % name)
+    return totals
+
+
+def expect_g2(name, trace, expected):
+    """expected: list of (code, tick, executed-or-None), one per expanded step."""
+    eq(len(trace), len(expected), name + ": number of steps")
+    for i, (tr, ex) in enumerate(zip(trace, expected)):
+        code, tick, executed = ex
+        eq(tr["code"], code, "%s[%d] code" % (name, i))
+        eq(tr["head"]["tick"], str(tick), "%s[%d] tick" % (name, i))
+        if executed is not None:
+            eq(tr["executed"], executed, "%s[%d] executed" % (name, i))
+
+
+def BAL(coin, grain, ore, tools, wood):
+    return {"coin": coin, "grain": grain, "ore": ore, "tools": tools, "wood": wood}
+
+
+def LED(genesis, src_craft=0, harvest=0, sink_craft=0, eat=0, wear=0):
+    return (genesis, src_craft, harvest, sink_craft, eat, wear)
+
+
+def led_rows(led):
+    return {res: {"resource": res, "genesis": str(v[0]),
+                  "sources": {"craft": str(v[1]), "harvest": str(v[2])},
+                  "sinks": {"craft": str(v[3]), "eat": str(v[4]), "wear": str(v[5])}}
+            for res, v in led.items()}
+
+
+def expect_final_g2(name, golden, balances, ledger, vital, bodies, sites, orders):
+    """Full final view: balances {actor: BAL}, ledger {res: LED}, vital {person: (h, tw)},
+    bodies {person: (x, y)}, sites {"x,y": (stock, asOfDay)}, orders {id: (status, pc, reason)}."""
+    fin = golden["final"]
+    eq(fin["balances"], {a: {r: str(q) for r, q in b.items()} for a, b in balances.items()},
+       name + ": final balances")
+    eq(fin["ledger"], led_rows(ledger), name + ": final ledger")
+    eq(fin["vital"], {a: {"hunger": str(h), "toolWear": str(t)} for a, (h, t) in vital.items()},
+       name + ": final vital")
+    eq(fin["bodies"], {a: [str(x), str(y)] for a, (x, y) in bodies.items()}, name + ": final bodies")
+    eq(fin["sites"], {k: {"stock": str(s), "asOfDay": str(d)} for k, (s, d) in sites.items()},
+       name + ": final sites")
+    expect_orders(name, golden, orders)
+
+
+ZB = BAL(0, 0, 0, 0, 0)
+
+
+def unit_checks_g2():
+    # digests (M1 S1) and the registry per generator
+    eq((m.GEN2_DIGEST, m.RULES3_DIGEST, m.RULES3_ALIAS_DIGEST), (GEN2, RULES3, ALIAS3),
+       "g2 / r3 / r3-alias digests from hand-typed bytes")
+    eq(len({GEN, RULES, ALIAS, GEN2, RULES3, ALIAS3}), 6, "six distinct digests")
+    eq(m.G2_REGISTRY, (RULES3, ALIAS3), "the g2 registry is the r3 family (test alias included)")
+    # the G2 fixture (read-only) equals M1 S2, typed by hand
+    with open(os.path.join(ROOT, "fixtures", "g2", "params.json"), "rb") as f:
+        fixture = m.strict_parse(f.read())
+    eq(m.c1(fixture), G2_PARAMS_CANON, "fixtures/g2/params.json equals M1 S2 G2 (canonical bytes)")
+    with open(os.path.join(ROOT, "fixtures", "g2", "seed.txt"), "r", encoding="ascii") as f:
+        eq(f.read().strip(), G2_SEED, "fixtures/g2/seed.txt is 0x63 + 1")
+    # site strings (M1 S6): "x,y" with decimal IntStrings
+    for s, ok_ in (("8,2", True), ("0,0", True), ("10,11", True), ("08,2", False), ("8,02", False),
+                   ("-1,2", False), ("8,2,0", False), ("8", False), ("8,", False), (",2", False),
+                   ("8, 2", False), ("8,2\n", False), ("a,b", False), ("8;2", False),
+                   ("9223372036854775807,0", True), ("9223372036854775808,0", False)):
+        eq(m.is_site_key(s), ok_, "site string %r" % s)
+    # WORK and CRAFT exist in r3 only
+    lim = m.strict_parse(G2_PARAMS_CANON)["limits"]
+
+    def struct(ops, family):
+        try:
+            m.check_structure({"schema": "command-v1", "key": "k", "actor": "n/0/0", "expiresTick": "9",
+                               "plan": [{"after": "0", "ops": ops}]}, lim, family)
+            return True
+        except m.DeclError:
+            return False
+
+    W82 = {"kind": "WORK", "site": "8,2"}
+    CR = {"kind": "CRAFT", "recipe": "tools"}
+    eq([struct([W82], "r3"), struct([CR], "r3"), struct([W82], "r2"), struct([CR], "r2")],
+       [True, True, False, False], "WORK and CRAFT are known to r3 only")
+    for bad, label in (({"kind": "WORK"}, "WORK without site"),
+                       ({"kind": "WORK", "site": "8,2", "x": "y"}, "WORK with an extra field"),
+                       ({"kind": "WORK", "site": ["8", "2"]}, "site is not a string"),
+                       ({"kind": "CRAFT", "recipe": "axe"}, "unknown recipe"),
+                       ({"kind": "CRAFT"}, "CRAFT without recipe"),
+                       ({"kind": "CRAFT", "recipe": "tools", "n": "2"}, "CRAFT with an extra field"),
+                       ({"kind": "work", "site": "8,2"}, "kind is case-sensitive")):
+        eq(struct([bad], "r3"), False, "r3 structure rejects: " + label)
+    eq(m.stage_cost([{"after": "0", "ops": [W82, CR]}], 0), 1 + 2 + 0 + 2 + 1,
+       "cost: WORK and CRAFT count 1 each (S6.3)")
+
+    # the calendar (M1 S4): G(a, b) by the year cycle equals enumeration
+    base = m.strict_parse(G2_PARAMS_CANON)
+
+    def cal(tpd, dpy, dps, gs):
+        p = json.loads(json.dumps(base))
+        p["calendar"] = {"ticksPerDay": tpd, "daysPerYear": dpy, "daysPerSeason": dps}
+        p["laws"]["growingSeasons"] = gs
+        return p
+
+    for p in (cal("2", "6", "2", ["0", "2"]), cal("4", "4", "2", ["1"]), cal("3", "1", "1", []),
+              cal("1", "3", "1", ["0", "1", "2"]), cal("144", "360", "90", ["0", "1", "2"]),
+              cal("5", "4", "1", ["0", "2"])):
+        c = m.Calendar(p)
+        pairs = [(a, b) for a in range(0, 26) for b in range(a, 26)]
+        pairs += [(0, 359), (0, 360), (0, 361), (89, 271), (100, 1000), (359, 1081), (5, 5)]
+        bad = [(a, b) for a, b in pairs if c.growing_days(a, b) != growing_enum(p, a, b)]
+        eq(bad, [], "G(a, b) == enumeration for %s / %s" % (p["calendar"], p["laws"]["growingSeasons"]))
+    g = cal("2", "6", "2", ["0", "2"])
+    eq([growing_enum(g, 0, 2), growing_enum(g, 2, 3), growing_enum(g, 2, 7), growing_enum(g, 0, 7)],
+       [1, 0, 4, 5], "g2-growth calendar: G(0,2)=1, G(2,3)=0, G(2,7)=4, G(0,7)=5 (by hand)")
+    c = m.Calendar(m.strict_parse(G2_PARAMS_CANON))
+    eq([c.day(143), c.day(144), c.season(89), c.season(90), c.season(270), c.season(360), c.year(359),
+        c.year(360), c.is_day_start(0), c.is_day_start(144), c.is_day_start(145)],
+       [0, 1, 0, 1, 3, 0, 0, 1, False, True, False], "G2 calendar: day, season, year, day start")
+    eq(c.growing_days(0, 360), 270, "G2: 270 growing days in the first 360 (days 1..360)")
+
+    # Parameters (M1 S2): every violation is INVALID_PARAMS at stage "params"
+    def mod(**path_values):
+        p = json.loads(json.dumps(base))
+        for path, v in path_values.items():
+            parts = path.split("__")
+            node = p
+            for part in parts[:-1]:
+                node = node[part]
+            if v is DROP:
+                del node[parts[-1]]
+            else:
+                node[parts[-1]] = v
+        return p
+
+    def stage(p, seed=G2_SEED):
+        try:
+            m.validate_params_g2(p)
+            if not m.is_hex64(seed):
+                return "seed"
+            return None
+        except m.GenesisError as e:
+            return e.stage
+
+    eq(stage(base), None, "G2 params are valid")
+    for label, p in (
+            ("width 8 height 8", mod(map__width="8", map__height="8")),
+            ("256 x 256 cells", mod(map__width="256", map__height="256")),
+            ("lattice 1", mod(map__lattice="1")), ("lattice 64", mod(map__lattice="64")),
+            ("ticksPerDay 1", mod(calendar__ticksPerDay="1")),
+            ("daysPerYear == daysPerSeason", mod(calendar__daysPerYear="90", laws__growingSeasons=["0"])),
+            ("empty growingSeasons", mod(laws__growingSeasons=[])),
+            ("growing season 3 of 4", mod(laws__growingSeasons=["3"])),
+            ("minSpacing == 2 radius + 1", mod(settlements__minSpacing="11")),
+            ("count x npcs == 1000", mod(settlements__count="125")),
+            ("laws at 0", mod(laws__fieldCap="0", laws__yieldOre="0", laws__oreMin="0", laws__toolBonus="0")),
+            ("oreMin + oreSpan - 1 == 2^63-1", mod(laws__oreMin=str(m.INT64_MAX), laws__oreSpan="1")),
+            ("empty principals", mod(principals={})),
+            ("principal with two persons", mod(principals={"p/x": ["n/2/7", "n/0/0"]}))):
+        eq(stage(p), None, "g2 params accepted: " + label)
+    for label, p in (
+            ("width 7", mod(map__width="7")), ("height 7", mod(map__height="7")),
+            ("257 x 256 cells", mod(map__width="257", map__height="256")),
+            ("lattice 0", mod(map__lattice="0")), ("lattice 65", mod(map__lattice="65")),
+            ("ticksPerDay 0", mod(calendar__ticksPerDay="0")),
+            ("daysPerSeason 0", mod(calendar__daysPerSeason="0")),
+            ("daysPerYear not a multiple", mod(calendar__daysPerYear="100")),
+            ("daysPerYear 0 (reading: positive multiple)", mod(calendar__daysPerYear="0")),
+            ("count 0", mod(settlements__count="0")), ("radius 0", mod(settlements__radius="0")),
+            ("minSpacing == 2 radius", mod(settlements__minSpacing="10")),
+            ("npcsPerSettlement 0", mod(npcsPerSettlement="0")),
+            ("count x npcs == 1001", mod(settlements__count="143", npcsPerSettlement="7")),
+            ("toolsEvery 0", mod(start__toolsEvery="0")),
+            ("toolLife 0", mod(laws__toolLife="0")), ("hungerMax 0", mod(laws__hungerMax="0")),
+            ("oreSpan 0 (reading: mod 0 undefined)", mod(laws__oreSpan="0")),
+            ("oreMin + oreSpan - 1 > 2^63-1", mod(laws__oreMin=str(m.INT64_MAX), laws__oreSpan="2")),
+            ("genesis grain total > 2^63-1", mod(start__grain=str(m.INT64_MAX // 24 + 1))),
+            ("growingSeasons unordered", mod(laws__growingSeasons=["2", "1"])),
+            ("growingSeasons duplicate", mod(laws__growingSeasons=["1", "1"])),
+            ("growing season == seasonsPerYear", mod(laws__growingSeasons=["4"])),
+            ("growing season not an IntString", mod(laws__growingSeasons=["01"])),
+            ("growingSeasons not an array", mod(laws__growingSeasons="0")),
+            ("principal names an org", mod(principals={"pA": ["s/0"]})),
+            ("principal names settlement 3", mod(principals={"pA": ["n/3/0"]})),
+            ("principal names npc 8", mod(principals={"pA": ["n/0/8"]})),
+            ("principal list empty", mod(principals={"pA": []})),
+            ("principal list duplicate", mod(principals={"pA": ["n/0/0", "n/0/0"]})),
+            ("principal key not an Id", mod(principals={"p A": ["n/0/0"]})),
+            ("principal list not an array", mod(principals={"pA": "n/0/0"})),
+            ("width with a leading zero", mod(map__width="048")),
+            ("unknown top-level field", mod(note="x")),
+            ("unknown map field", mod(map__depth="1")),
+            ("missing laws field", mod(laws__hungerMax=DROP)),
+            ("missing start field", mod(start__coin=DROP)),
+            ("limit 0", mod(limits__tickBudget="0")),
+            ("g1 field set", mod(resource="grain")),
+            ("schema g2-params-v2", mod(schema="g2-params-v2"))):
+        eq(stage(p), "params", "g2 params rejected at stage params: " + label)
+    eq(stage(base, "0" * 63), "seed", "a short seed is not Hex64")
+    try:
+        m.World("0" * 63, base)
+        check(False, "a g2 world with a malformed seed must not be created")
+    except m.GenesisError as e:
+        eq(e.stage, "params", "a malformed g2 seed is rejected before generation")
+    try:
+        m.World(G2_SEED, mod(map__lattice="0"))
+        check(False, "no g2 world with lattice 0")
+    except m.GenesisError as e:
+        eq(e.stage, "params", "World(): invalid g2 Parameters raise stage params")
+
+    # hand-computed G2 cells (M1 S3.1): lattice values from the draws, then the formula by hand
+    E = lambda i, j: d64g2(G2_SEED, "elev", "%d,%d" % (i, j)) % 1000          # noqa: E731
+    Mo = lambda i, j: d64g2(G2_SEED, "moist", "%d,%d" % (i, j)) % 1000        # noqa: E731
+    eq([E(1, 0), E(2, 0), E(1, 1), E(2, 1)], [132, 551, 770, 422], "G2 elevation lattice around (13,6)")
+    eq([Mo(1, 0), Mo(2, 0), Mo(1, 1), Mo(2, 1)], [996, 814, 856, 305], "G2 moisture lattice around (13,6)")
+    # (13,6): i=1 j=0 fx=5 fy=6, L=8: weights 3*2, 5*2, 3*6, 5*6
+    eq((3 * 2 * 132 + 5 * 2 * 551 + 3 * 6 * 770 + 5 * 6 * 422, 32822 // 64), (32822, 512), "e(13,6) = 512")
+    eq((3 * 2 * 996 + 5 * 2 * 814 + 3 * 6 * 856 + 5 * 6 * 305, 38674 // 64), (38674, 604), "m(13,6) = 604")
+    # (47,31): i=5 j=3 fx=fy=7 (the last lattice column and row, nx=7, ny=5)
+    eq([E(5, 3), E(6, 3), E(5, 4), E(6, 4)], [283, 427, 789, 698], "G2 elevation lattice around (47,31)")
+    eq((1 * 1 * 283 + 7 * 1 * 427 + 1 * 7 * 789 + 7 * 7 * 698) // 64, 671, "e(47,31) = 671: hills")
+    # (26,19), a settlement centre: i=3 j=2 fx=2 fy=3
+    eq([E(3, 2), E(4, 2), E(3, 3), E(4, 3)], [239, 875, 682, 81], "G2 elevation lattice around (26,19)")
+    eq([Mo(3, 2), Mo(4, 2), Mo(3, 3), Mo(4, 3)], [45, 829, 292, 688], "G2 moisture lattice around (26,19)")
+    eq(((6 * 5 * 239 + 2 * 5 * 875 + 6 * 3 * 682 + 2 * 3 * 81) // 64,
+        (6 * 5 * 45 + 2 * 5 * 829 + 6 * 3 * 292 + 2 * 3 * 688) // 64), (448, 297), "e, m (26,19): plains")
+    eq((E(0, 0), E(1, 1)), (959, 770), "lattice points (0,0) -> mountain, (8,8) -> hills")
+    eq([m.terrain_of(e, mo) for e, mo in ((249, 0), (250, 549), (250, 550), (649, 999), (650, 0),
+                                          (799, 999), (800, 0))],
+       ["water", "plains", "forest", "forest", "hills", "hills", "mountain"], "terrain thresholds")
+
+
+DROP = object()
+
+
+def check_g2_genesis():
+    name = "g2-genesis"
+    scn, golden, world, trace = run_g2(name)
+    eq((scn["seed"], m.c1(scn["params"])), (G2_SEED, G2_PARAMS_CANON), name + ": G2 seed and params")
+    im = IndepMap(scn["seed"], scn["params"])
+    totals = g2_generic_checks(name, scn, golden, world, trace, im)
+    eq(golden["steps"], [], name + ": no steps")
+    # hand-computed cells (see unit_checks_g2) as letters of the golden
+    rows = golden["genesis"]["cells"]
+    eq((len(rows), {len(r) for r in rows}), (32, {48}), name + ": 32 rows of 48 letters")
+    eq([rows[6][13], rows[31][47], rows[19][26], rows[0][0], rows[8][8]], ["f", "h", "p", "m", "h"],
+       name + ": cells (13,6) (47,31) (26,19) (0,0) (8,8)")
+    counts = {ch: sum(r.count(ch) for r in rows) for ch in "wpfhm"}
+    eq(counts, {"w": 195, "p": 678, "f": 256, "h": 200, "m": 207}, name + ": cells per terrain")
+    eq(golden["genesis"]["settlements"], [["26", "19"], ["27", "5"], ["12", "15"]],
+       name + ": settlement centres in settlement order")
+    eq(len(im.candidates), 417, name + ": 417 plains candidates inside the band")
+    eq([(c, pk) for c, pk, _ in im.decisions[:4]],
+       [((26, 19), True), ((27, 5), True), ((22, 25), False), ((12, 15), True)],
+       name + ": draw order picks, skips (22,25) (6 < 11 from (26,19)), picks (12,15)")
+    per_kind = {}
+    for k, r in world.state.rows("site"):
+        per_kind[(r["settlement"], r["kind"])] = per_kind.get((r["settlement"], r["kind"]), 0) + 1
+    eq(per_kind, {("s/0", "field"): 84, ("s/0", "woodlot"): 12, ("s/0", "mine"): 8,
+                  ("s/1", "field"): 79, ("s/1", "woodlot"): 6,
+                  ("s/2", "field"): 73, ("s/2", "woodlot"): 1, ("s/2", "mine"): 27},
+       name + ": sites per settlement and kind")
+    eq(totals, {"coin": 240, "grain": 144, "ore": 0, "tools": 12, "wood": 0},
+       name + ": ledger genesis: 24 x 10 coin, 24 x 6 grain, 3 x 4 tools")
+    eq({t: len(world.state.t[t]) for t in world.state.t},
+       {"actor": 27, "balance": 135, "body": 24, "cell": 1536, "ledger": 5, "site": 290, "vital": 24},
+       name + ": state row counts")
+    eq(golden["final"]["sites"], {}, name + ": no site acted upon")
+    mines = [r for _, r in world.state.rows("site") if r["kind"] == "mine"]
+    check(all(100 <= int(r["stock"]) <= 300 for r in mines), name + ": mine stock in [oreMin, oreMin+oreSpan-1]")
+    # AC-01 for g2: reversed cell order, same world
+    coords = [(x, y) for y in range(32) for x in range(48)]
+    rev = m.World(scn["seed"], scn["params"], cell_order=list(reversed(coords)))
+    eq((rev.state_root(), rev.control_root(), rev.log_head),
+       (golden["genesis"]["stateRoot"], golden["genesis"]["controlRoot"], golden["genesis"]["logHead"]),
+       name + ": reversed cell order")
+    return golden
+
+
+def check_g2_terrain():
+    expected = {
+        # name: (centres, first candidate decisions (cell, pick, distance) checked by hand)
+        "g2-terrain-a": ([(6, 5)], None),
+        "g2-terrain-b": ([(9, 2), (2, 5)], None),
+        "g2-terrain-c": ([(3, 8), (6, 1), (4, 5)],
+                         [((3, 8), True, None), ((5, 7), False, 2), ((6, 1), True, 7),
+                          ((5, 2), False, 1), ((4, 5), True, 3)]),
+        "g2-terrain-d": ([(1, 3), (8, 5)], None),
+    }
+    for name, (centres, decisions) in expected.items():
+        scn, golden, world, trace = run_g2(name)
+        im = IndepMap(scn["seed"], scn["params"])
+        g2_generic_checks(name, scn, golden, world, trace, im)
+        eq(im.centres, centres, name + ": settlement centres (independent derivation)")
+        if decisions is not None:
+            eq(im.decisions, decisions, name + ": draw order; (5,7) is skipped at Chebyshev 2 = "
+               "minSpacing-1, (4,5) is picked at exactly minSpacing 3")
+        W, Hh = int(scn["params"]["map"]["width"]), int(scn["params"]["map"]["height"])
+        eq((len(golden["genesis"]["cells"]), {len(r) for r in golden["genesis"]["cells"]}),
+           (Hh, {W}), name + ": cells is height rows of width letters")
+    # d: a centre on the edge of the candidate band, x == radius
+    eq(IndepMap(seed_tail("23"), load_scenario(scenario_path("g2-terrain-d"))["params"]).centres[0][0], 1,
+       "g2-terrain-d: first centre at x == radius")
+    # c: lattice 3, 9 x 12: nx = 8 div 3 + 2 = 4, ny = 11 div 3 + 2 = 5
+    imc = IndepMap(seed_tail("14"), load_scenario(scenario_path("g2-terrain-c"))["params"])
+    eq((imc.nx, imc.ny), (4, 5), "g2-terrain-c: lattice 4 x 5")
+    # genesis failures (M1 S8): only {name, genesisError, stage}
+    for name, stage_ in (("g2-terrain-fail", "settlements"), ("g2-terrain-params", "params")):
+        scn = load_scenario(scenario_path(name))
+        golden, world = run_scenario(scn)
+        eq(golden, {"name": name, "genesisError": "INVALID_PARAMS", "stage": stage_},
+           name + ": genesis-failure golden form")
+        eq(world, None, name + ": no world")
+        eq(scn["steps"], [], name + ": no steps")
+        gpath = os.path.join(ROOT, "fixtures", "golden", name + ".json")
+        if os.path.exists(gpath):
+            with open(gpath, "rb") as f:
+                eq(f.read(), dump_golden(golden).encode("utf-8"), name + " golden file is current")
+        golden2, _ = run_scenario(load_scenario(scenario_path(name)))
+        eq(dump_golden(golden2), dump_golden(golden), name + " is deterministic")
+    scn = load_scenario(scenario_path("g2-terrain-fail"))
+    imf = IndepMap(scn["seed"], scn["params"])
+    eq((len(imf.candidates), imf.centres, imf.ok), (7, [(2, 2)], False),
+       "g2-terrain-fail: 7 candidates, only (2,2) placed")
+    eq(max(max(abs(c[0] - 2), abs(c[1] - 2)) for c in imf.candidates), 4,
+       "g2-terrain-fail: every candidate within Chebyshev 4 < 5 of (2,2)")
+    scn = load_scenario(scenario_path("g2-terrain-params"))
+    eq((scn["params"]["settlements"]["radius"], scn["params"]["settlements"]["minSpacing"]), ("2", "4"),
+       "g2-terrain-params: minSpacing 4 < 2 x 2 + 1")
+    # same seed and map as g2-terrain-params, minSpacing 5: valid and placed
+    ok_params = json.loads(json.dumps(scn["params"]))
+    ok_params["settlements"]["minSpacing"] = "5"
+    eq(IndepMap(scn["seed"], ok_params).centres, [(9, 2), (2, 5)], "g2-terrain-params with minSpacing 5")
+    eq(ok_params, load_scenario(scenario_path("g2-terrain-b"))["params"],
+       "g2-terrain-params differs from g2-terrain-b in minSpacing only")
+    try:
+        m.validate_params_g2(load_scenario(scenario_path("g2-terrain-fail"))["params"])
+        check(True, "g2-terrain-fail has valid Parameters: its failure is the placement")
+    except m.GenesisError:
+        check(False, "g2-terrain-fail must have valid Parameters")
+
+
+def seed_tail(tail):
+    return "0" * (64 - len(tail)) + tail
+
+
+def ok2(job, seq):
+    return (job, "ok", None, str(seq))
+
+
+def check_g2_work():
+    name = "g2-work"
+    scn, golden, world, trace = run_g2(name)
+    im = IndepMap(scn["seed"], scn["params"])
+    g2_generic_checks(name, scn, golden, world, trace, im)
+    eq(im.centres, [(7, 2)], name + ": centre (7,2)")
+    eq([im.letter[c] for c in ((8, 2), (6, 2), (8, 3), (9, 3))], ["p", "f", "h", "h"],
+       name + ": field (8,2), woodlot (6,2), mines (8,3) (9,3)")
+    eq((im.sites["8,2"]["stock"], im.sites["6,2"]["stock"], im.sites["8,3"]["stock"]), ("5", "6", "4"),
+       name + ": fieldCap div 2 = 5, timberCap 6, mine 3 + draw mod 2 = 4")
+    eq(d64g2(scn["seed"], "ore", "8,3") % 2, 1, name + ": ore draw of (8,3) mod 2")
+    eq("7,2" in im.sites, False, name + ": the centre has no site row")
+    A, B, C = "n/0/0", "n/0/1", "n/0/2"
+    expect_g2(name, trace, [
+        (ACC, 0, None), (ACC, 0, None), (ACC, 0, None), (INV, 0, None), (INV, 0, None), (INV, 0, None),
+        (TICKED, 1, [ok2("j/1/0", 1), failed("j/2/0", NA), failed("j/3/0", NA)]),
+        (ACC, 1, None), (ACC, 1, None),
+        (TICKED, 2, [ok2("j/4/0", 2), ok2("j/5/0", 3)]),
+        (ACC, 2, None), (ACC, 2, None),
+        (TICKED, 3, [ok2("j/6/0", 4), ok2("j/7/0", 5)]),
+        (ACC, 3, None), (ACC, 3, None),
+        (TICKED, 4, [ok2("sys/day/1", 6), failed("j/4/1", DEP), ok2("j/8/0", 7), ok2("j/9/0", 8)]),
+        (ACC, 4, None), (ACC, 4, None),
+        (TICKED, 5, [failed("j/10/0", DEP), failed("j/11/0", DEP)]),
+        (TICKED, 6, []), (TICKED, 7, []),
+        (ACC, 7, None),
+        (TICKED, 8, [ok2("sys/day/2", 9), ok2("j/12/0", 10)]),
+        (TICKED, 9, []),
+    ])
+    t = trace
+    # T=1: field (8,2) 5 -> 1 (tool: 2 + 2), A grain 5 + 4
+    eq((t[6]["bal"][A]["grain"], t[6]["pos"][A], t[6]["vital"][A], t[6]["sites"]["8,2"], t[6]["led"]["grain"]),
+       (9, (8, 2), (0, 1), (1, 0), LED(15, harvest=4)), name + " T=1: WORK with a tool")
+    eq(t[6]["sites"]["6,2"], (6, 0), name + " T=1: a failed WORK leaves its site alone")
+    # T=2: B moves (dry run of stage 1 sees 1 left), A takes the last 1
+    eq((t[9]["pos"][B], t[9]["bal"][A]["grain"], t[9]["vital"][A], t[9]["sites"]["8,2"]),
+       ((8, 2), 10, (0, 2), (0, 0)), name + " T=2: q = min(stock 1, y 4)")
+    # T=3: mine 4 -> 1 (1 + 2); third use of A's tool: tools 0, wear 1, toolWear 0
+    eq((t[12]["pos"][A], t[12]["bal"][A], t[12]["vital"][A], t[12]["sites"]["8,3"], t[12]["led"]["tools"],
+        t[12]["led"]["ore"]),
+       ((8, 3), BAL(10, 10, 3, 0, 0), (0, 0), (1, 0), LED(2, wear=1), LED(0, harvest=3)),
+       name + " T=3: tool worn out on the third use")
+    eq((t[12]["pos"][C], t[12]["bal"][C]["wood"], t[12]["vital"][C], t[12]["sites"]["6,2"]),
+       ((6, 2), 3, (0, 1), (3, 0)), name + " T=3: woodlot at cap, 3 of 6")
+    # T=4 (day 1): everybody eats; b2 stage 1 finds (8,2) still 0 (day 1 is not a growing day)
+    eq(({a: t[15]["bal"][a]["grain"] for a in (A, B, C)}, t[15]["led"]["grain"]),
+       ({A: 9, B: 4, C: 4}, LED(15, harvest=5, eat=3)), name + " T=4: daily meal")
+    eq((t[15]["sites"]["8,2"], t[15]["sites"]["8,3"], t[15]["bal"][A]["ore"]), ((0, 0), (0, 1), 4),
+       name + " T=4: DEPLETED does not rewrite (8,2); mine without a tool gives 1")
+    eq((t[15]["bal"][C], t[15]["vital"][C], t[15]["sites"]["6,2"], t[15]["led"]["tools"], t[15]["led"]["wood"]),
+       (BAL(10, 4, 0, 0, 7), (0, 0), (0, 1), LED(2, wear=2), LED(0, harvest=7)),
+       name + " T=4: woodlot 3 + 1 day = 4: 3 then 1 in one stage, tool gone on the second")
+    eq({k: v for k, v in t[18].items() if k in ("bal", "sites", "led", "vital", "pos")},
+       {k: v for k, v in t[15].items() if k in ("bal", "sites", "led", "vital", "pos")},
+       name + " T=5: two DEPLETED orders change nothing")
+    eq((t[22]["pos"][B], t[22]["bal"][B], t[22]["sites"]["6,2"], t[22]["led"]["wood"], t[22]["led"]["grain"]),
+       ((6, 2), BAL(10, 3, 0, 0, 1), (0, 2), LED(0, harvest=8), LED(15, harvest=5, eat=6)),
+       name + " T=8: woodlot regrew 1 in a day; no tool: yield 1")
+    expect_final_g2(name, golden,
+                    balances={A: BAL(10, 8, 4, 0, 0), B: BAL(10, 3, 0, 0, 1), C: BAL(10, 3, 0, 0, 7), "s/0": ZB},
+                    ledger={"coin": LED(30), "grain": LED(15, harvest=5, eat=6), "ore": LED(0, harvest=4),
+                            "tools": LED(2, wear=2), "wood": LED(0, harvest=8)},
+                    vital={A: (0, 0), B: (0, 0), C: (0, 0)},
+                    bodies={A: (8, 3), B: (6, 2), C: (6, 2)},
+                    sites={"6,2": (0, 2), "8,2": (0, 0), "8,3": (0, 1)},
+                    orders={"o/1": ("completed", "1", None), "o/2": ("failed", "0", NA),
+                            "o/3": ("failed", "0", NA), "o/4": ("failed", "1", DEP),
+                            "o/5": ("completed", "1", None), "o/6": ("completed", "1", None),
+                            "o/7": ("completed", "1", None), "o/8": ("completed", "1", None),
+                            "o/9": ("completed", "1", None), "o/10": ("failed", "0", DEP),
+                            "o/11": ("failed", "0", DEP), "o/12": ("completed", "1", None)})
+    expect_receipts(name, golden, {
+        "pA": {"a1": cr("completed", 1, 1), "a2": cr("completed", 2, 1), "a3": cr("completed", 3, 1),
+               "a4": cr("completed", 4, 1), "a5": cr("failed", 5, 0)},
+        "pB": {"b1": cr("failed", 1, 0), "b2": cr("failed", 2, 1), "b3": cr("completed", 3, 1)},
+        "pC": {"c1": cr("failed", 1, 0), "c2": cr("completed", 2, 1), "c3": cr("completed", 3, 1),
+               "c4": cr("failed", 4, 0)}})
+    eq(golden["final"]["receipts"]["pB"]["b2"]["reason"], DEP, name + ": DEPLETED is a receipt reason")
+    # the daily delta and the two-WORK delta, item by item
+    d6, d8 = world.deltas[5], world.deltas[7]
+    eq([(c["table"], c["key"]) for c in d6["changes"]],
+       [("balance", [A, "grain"]), ("balance", [B, "grain"]), ("balance", [C, "grain"]), ("ledger", "grain")],
+       name + ": daily delta items (vitals unchanged at hunger 0 are not listed)")
+    eq([(c["table"], c["key"]) for c in d8["changes"]],
+       [("balance", [C, "tools"]), ("balance", [C, "wood"]), ("ledger", "tools"), ("ledger", "wood"),
+        ("site", "6,2"), ("vital", C)], name + ": two-WORK delta items")
+    site_item = [c for c in d8["changes"] if c["table"] == "site"][0]
+    eq((site_item["before"]["stock"], site_item["before"]["asOfDay"], site_item["after"]["stock"],
+        site_item["after"]["asOfDay"]), ("3", "0", "0", "1"), name + ": settle then subtract, one item")
+    eq((d8["ops"], d8["cause"]), ([{"kind": "WORK", "site": "6,2"}] * 2,
+                                  {"jobId": "j/9/0", "orderId": "o/9", "stage": "0"}), name + ": delta 8 ops")
+
+
+def check_g2_growth():
+    name = "g2-growth"
+    scn, golden, world, trace = run_g2(name)
+    im = IndepMap(scn["seed"], scn["params"])
+    g2_generic_checks(name, scn, golden, world, trace, im)
+    eq((im.sites["8,2"]["stock"], im.sites["7,1"]["stock"], im.sites["6,2"]["stock"], im.sites["5,2"]["kind"]),
+       ("4", "4", "5", "woodlot"), name + ": fields 9 div 2 = 4, woodlot at cap 5")
+    A, B = "n/0/0", "n/0/1"
+    day = lambda n, s: ok2("sys/day/%d" % n, s)   # noqa: E731
+    expect_g2(name, trace, [
+        (ACC, 0, None), (ACC, 0, None),
+        (TICKED, 1, [ok2("j/1/0", 1), ok2("j/2/0", 2)]),
+        (TICKED, 2, [day(1, 3)]), (TICKED, 3, []),
+        (ACC, 3, None),
+        (TICKED, 4, [day(2, 4), ok2("j/3/0", 5)]), (TICKED, 5, []),
+        (ACC, 5, None), (ACC, 5, None), (ACC, 5, None),
+        (TICKED, 6, [day(3, 6), failed("j/4/0", DEP), ok2("j/5/0", 7), failed("j/6/0", NA)]),
+        (TICKED, 7, []), (TICKED, 8, [day(4, 8)]), (TICKED, 9, []), (TICKED, 10, [day(5, 9)]),
+        (TICKED, 11, []), (TICKED, 12, [day(6, 10)]), (TICKED, 13, []),
+        (ACC, 13, None), (ACC, 13, None),
+        (TICKED, 14, [day(7, 11), ok2("j/7/0", 12), ok2("j/8/0", 13)]),
+        (TICKED, 15, []), (TICKED, 16, [day(8, 14)]), (TICKED, 17, []),
+        (ACC, 17, None),
+        (TICKED, 18, [day(9, 15), ok2("j/9/0", 16)]), (TICKED, 19, []),
+    ])
+    t = trace
+    eq((t[2]["sites"]["8,2"], t[2]["sites"]["6,2"], t[2]["bal"][A]["grain"], t[2]["bal"][B]["wood"]),
+       ((0, 0), (0, 0), 24, 5), name + " T=1 day 0: field 4 and woodlot 5 taken whole")
+    eq((t[6]["sites"]["8,2"], t[6]["bal"][A]["grain"]), ((0, 2), 24),
+       name + " T=4 day 2: G(0,2) = 1 (day 1 grows, day 2 is season 1): 2 x 1")
+    eq((t[11]["sites"]["8,2"], t[11]["sites"]["6,2"], t[11]["bal"][B]["wood"], t[11]["sites"]["5,2"]),
+       ((0, 2), (0, 3), 8, (5, 0)),
+       name + " T=6 day 3: G(2,3) = 0 -> DEPLETED, not rewritten; woodlot +3 in any season")
+    eq((t[21]["sites"]["8,2"], t[21]["sites"]["7,1"], t[21]["pos"][A], t[21]["bal"][A]["grain"]),
+       ((0, 7), (0, 7), (7, 1), 36),
+       name + " T=14 day 7: G(2,7) = 4 -> 8; untouched (7,1): 4 + 2 x G(0,7)=5 = 14 -> cap 9")
+    eq((t[26]["sites"]["6,2"], t[26]["bal"][B]["wood"]), ((0, 9), 13),
+       name + " T=18 day 9: woodlot 6 days -> cap 5")
+    expect_final_g2(name, golden,
+                    balances={A: BAL(0, 34, 0, 1, 0), B: BAL(0, 11, 0, 1, 13), "s/0": ZB},
+                    ledger={"coin": LED(0), "grain": LED(40, harvest=23, eat=18), "ore": LED(0),
+                            "tools": LED(2), "wood": LED(0, harvest=13)},
+                    vital={A: (0, 4), B: (0, 3)},
+                    bodies={A: (7, 1), B: (6, 2)},
+                    sites={"6,2": (0, 9), "7,1": (0, 7), "8,2": (0, 7)},
+                    orders={"o/1": ("completed", "1", None), "o/2": ("completed", "1", None),
+                            "o/3": ("completed", "1", None), "o/4": ("failed", "0", DEP),
+                            "o/5": ("completed", "1", None), "o/6": ("failed", "0", NA),
+                            "o/7": ("completed", "1", None), "o/8": ("completed", "1", None),
+                            "o/9": ("completed", "1", None)})
+    g3 = golden["final"]["receipts"]["pA"]["g3"]
+    eq((g3["status"], g3["reason"], g3["pc"], g3["stageCount"], g3["resultTick"], g3["deltaCount"]),
+       ("failed", DEP, "0", "2", "6", "0"),
+       name + ": g3's dry run tries stage 1 at T=6, not at its own tick (profile S12)")
+    eq(t[11]["pos"][A], (8, 2), name + " T=6: g3 moved nobody")
+    # nothing but WORK ever wrote a site row: count the site items over the whole history
+    site_items = [(d["tick"], c["key"]) for d in world.deltas for c in d["changes"] if c["table"] == "site"]
+    eq(site_items, [("1", "8,2"), ("1", "6,2"), ("4", "8,2"), ("6", "6,2"), ("14", "8,2"), ("14", "7,1"),
+                    ("18", "6,2")], name + ": site rows are written only by successful WORKs")
+
+
+def check_g2_daily():
+    name = "g2-daily"
+    scn, golden, world, trace = run_g2(name)
+    im = IndepMap(scn["seed"], scn["params"])
+    g2_generic_checks(name, scn, golden, world, trace, im)
+    A, B = "n/0/0", "n/0/1"
+    day = lambda n, s: ok2("sys/day/%d" % n, s)   # noqa: E731
+    eq(m.stage_cost([{"after": "0", "ops": [{"kind": "MOVE", "toX": "8", "toY": "2"}]}], 0), 4,
+       name + ": a one-op command costs the whole tick budget 4")
+    expect_g2(name, trace, [
+        (ACC, 0, None), (TICKED, 1, [ok2("j/1/0", 1)]),
+        (ACC, 1, None), (TICKED, 2, [ok2("j/2/0", 2)]),
+        (TICKED, 3, [day(1, 3)]), (TICKED, 4, []), (TICKED, 5, []),
+        (ACC, 5, None),
+        (TICKED, 6, [day(2, 4), failed("j/3/0", INS)]), (TICKED, 7, []), (TICKED, 8, []),
+        (ACC, 8, None),
+        (TICKED, 9, [day(3, 5), ok2("j/4/0", 6)]), (TICKED, 10, []), (TICKED, 11, []),
+        (TICKED, 12, [day(4, 7)]),
+        (ACC, 12, None), (TICKED, 13, [ok2("j/5/0", 8)]),
+        (ACC, 13, None), (TICKED, 14, [ok2("j/6/0", 9)]),
+        (TICKED, 15, [day(5, 10)]), (TICKED, 16, []), (TICKED, 17, []), (TICKED, 18, [day(6, 11)]),
+        (TICKED, 19, []), (TICKED, 20, []),
+        (ACC, 20, None), (ACC, 20, None),
+        (TICKED, 21, [day(7, 12), ok2("j/7/0", 13)]), (TICKED, 22, [ok2("j/8/0", 14)]),
+        (TICKED, 23, []), (TICKED, 24, [day(8, 15)]), (TICKED, 25, []),
+    ])
+    t = trace
+    gh = lambda i: (t[i]["bal"][A]["grain"], t[i]["vital"][A][0], t[i]["bal"][B]["grain"], t[i]["vital"][B][0])  # noqa: E731
+    # (A grain, A hunger, B grain, B hunger)
+    eq(gh(3), (2, 0, 1, 0), name + " T=2: A harvested 1")
+    eq(gh(4), (1, 0, 0, 0), name + " T=3 day 1: both eat")
+    eq(gh(8), (0, 0, 0, 1), name + " T=6 day 2: A eats before its own transfer runs (INSUFFICIENT); B hungry")
+    eq(gh(12), (1, 1, 0, 2), name + " T=9 day 3: both hungry, then A's WORK (cost 4) still runs")
+    eq(gh(15), (0, 0, 0, 2), name + " T=12 day 4: A eats, hunger back to 0; B stays at hungerMax 2")
+    eq(gh(19), (0, 0, 1, 2), name + " T=14: A gives B 1 grain")
+    eq(gh(20), (0, 1, 0, 0), name + " T=15 day 5: B eats, hunger 2 -> 0")
+    eq(gh(23), (0, 2, 0, 1), name + " T=18 day 6")
+    eq(gh(28), (0, 2, 0, 2), name + " T=21 day 7: A stays at the cap")
+    eq((t[28]["pos"][A], t[28]["pos"][B]), ((7, 2), (7, 2)), name + " T=21: o/7 ran, o/8 deferred")
+    eq(t[28]["result"]["executed"][-1]["jobId"], "j/7/0", name + " T=21: the daily job used no budget")
+    eq(world.receipt("pB", "b1")["status"], "completed", name + ": b1 completed in the end")
+    eq((t[29]["pos"][B], t[31]["deltas"]), ((8, 2), 15), name + " T=22: o/8 ran; 15 deltas by T=24")
+    eq(t[31]["bal"], t[30]["bal"], name + " T=24: nobody can eat")
+    eq((world.deltas[14]["cause"]["jobId"], world.deltas[14]["changes"]), ("sys/day/8", []),
+       name + " T=24: the daily delta exists with no change (S7.3)")
+    eq([(c["table"], c["key"]) for c in world.deltas[11]["changes"]], [("vital", B)],
+       name + " T=21: only B's hunger changed (A stays at the cap)")
+    eq((world.deltas[5]["execIndex"], world.deltas[5]["cause"]["jobId"]), ("1", "j/4/0"),
+       name + " T=9: the order delta follows the daily delta")
+    expect_final_g2(name, golden,
+                    balances={A: BAL(0, 0, 0, 1, 0), B: BAL(0, 0, 0, 1, 0), "s/0": ZB},
+                    ledger={"coin": LED(0), "grain": LED(2, harvest=3, eat=5), "ore": LED(0),
+                            "tools": LED(2), "wood": LED(0)},
+                    vital={A: (2, 3), B: (2, 0)},
+                    bodies={A: (7, 2), B: (8, 2)},
+                    sites={"8,2": (2, 4)},
+                    orders={"o/1": ("completed", "1", None), "o/2": ("completed", "1", None),
+                            "o/3": ("failed", "0", INS), "o/4": ("completed", "1", None),
+                            "o/5": ("completed", "1", None), "o/6": ("completed", "1", None),
+                            "o/7": ("completed", "1", None), "o/8": ("completed", "1", None)})
+    # the deferral is visible in pB's receipt between T=21 and T=22 (profile S8.3)
+    scn2 = load_scenario(scenario_path(name))
+    w = m.World(scn2["seed"], scn2["params"])
+    for st in expand(scn2["steps"])[:29]:
+        if st["op"] == "accept":
+            w.accept(st["as"], st["payload"])
+        else:
+            w.tick()
+    eq(w.receipt("pB", "b1")["status"], "deferred", name + ": o/8 is deferred after T=21")
+
+
+def check_g2_craft():
+    name = "g2-craft"
+    scn, golden, world, trace = run_g2(name)
+    im = IndepMap(scn["seed"], scn["params"])
+    g2_generic_checks(name, scn, golden, world, trace, im)
+    eq(im.centres, [(5, 1), (5, 4)], name + ": centres (5,1) and (5,4), Chebyshev 3 = minSpacing")
+    eq({k: im.sites[k]["kind"] for k in ("4,0", "5,0", "6,0", "4,1", "4,2", "5,2", "4,3", "4,4")},
+       {"4,0": "mine", "5,0": "mine", "6,0": "mine", "4,1": "woodlot", "4,2": "woodlot", "5,2": "field",
+        "4,3": "field", "4,4": "woodlot"}, name + ": sites used")
+    eq((im.letter[4, 3], im.letter[5, 3]), ("p", "w"), name + ": path via (4,3); (5,3) is water")
+    A, B, C, D = "n/0/0", "n/0/1", "n/1/0", "n/1/1"
+    expect_g2(name, trace, [
+        (ACC, 0, None), (INV, 0, None), (ACC, 0, None), (ACC, 0, None),
+        (TICKED, 1, [failed("j/1/0", INS), ok2("j/2/0", 1), ok2("j/3/0", 2)]),
+        (ACC, 1, None), (ACC, 1, None), (ACC, 1, None),
+        (TICKED, 2, [ok2("j/4/0", 3), failed("j/5/0", NA), failed("j/6/0", INS)]),
+        (ACC, 2, None), (ACC, 2, None),
+        (TICKED, 3, [ok2("j/7/0", 4), failed("j/8/0", NA)]),
+        (ACC, 3, None), (ACC, 3, None), (ACC, 3, None),
+        (TICKED, 4, [ok2("j/9/0", 5), failed("j/10/0", INS), ok2("j/11/0", 6)]),
+        (ACC, 4, None), (ACC, 4, None),
+        (TICKED, 5, [ok2("j/12/0", 7), failed("j/13/0", INS)]),
+        (ACC, 5, None),
+        (TICKED, 6, [ok2("j/14/0", 8)]), (TICKED, 7, []),
+    ])
+    t = trace
+    eq((t[4]["pos"][B], t[4]["bal"][B]["wood"], t[4]["sites"]["4,2"], t[4]["pos"][C], t[4]["bal"][C]["wood"],
+        t[4]["vital"][C], t[4]["sites"]["4,4"]),
+       ((4, 2), 2, (8, 0), (4, 4), 3, (0, 1), (7, 0)), name + " T=1: wood for B (no tool) and C (tool)")
+    eq((t[8]["pos"][A], t[8]["bal"][A]["ore"], t[8]["vital"][A], t[8]["sites"]["5,0"], t[8]["pos"][C]),
+       ((5, 0), 4, (0, 2), (1, 0), (4, 4)), name + " T=2: two WORKs 5 -> 3 -> 1; C's failed stage moved nobody")
+    eq((t[11]["pos"][A], t[11]["bal"][A]["wood"], t[11]["vital"][A], t[11]["sites"]["4,1"]),
+       ((4, 1), 3, (0, 3), (7, 0)), name + " T=3: wood 3 for A; CRAFT at (4,1) is NOT_AVAILABLE")
+    eq((t[15]["pos"][A], t[15]["bal"][A], t[15]["bal"][B]["ore"], t[15]["bal"][C]["ore"],
+        t[15]["led"]["wood"], t[15]["led"]["ore"], t[15]["led"]["tools"]),
+       ((5, 1), BAL(3, 5, 1, 2, 1), 1, 1, LED(0, harvest=8, sink_craft=2), LED(0, harvest=4, sink_craft=1),
+        LED(2, src_craft=1)), name + " T=4: craft at the own centre, wood 1 < 2 refused, ore handed on")
+    eq((t[18]["pos"][B], t[18]["bal"][B], t[18]["sites"]["4,4"], t[18]["pos"][C], t[18]["bal"][C]),
+       ((5, 4), BAL(3, 5, 0, 1, 2), (5, 0), (4, 4), BAL(3, 5, 1, 1, 3)),
+       name + " T=5: B works s/1's woodlot (7 -> 5, no tool) and crafts at s/1's centre; "
+       "C's [CRAFT, CRAFT] fails whole")
+    eq((t[20]["pos"][C], t[20]["bal"][C]), ((5, 4), BAL(3, 5, 0, 2, 1)), name + " T=6: C crafts")
+    expect_final_g2(name, golden,
+                    balances={A: BAL(3, 5, 1, 2, 1), B: BAL(3, 5, 0, 1, 2), C: BAL(3, 5, 0, 2, 1),
+                              D: BAL(3, 5, 0, 0, 0), "s/0": ZB, "s/1": ZB},
+                    ledger={"coin": LED(12), "grain": LED(20), "ore": LED(0, harvest=4, sink_craft=3),
+                            "tools": LED(2, src_craft=3), "wood": LED(0, harvest=10, sink_craft=6)},
+                    vital={A: (0, 3), B: (0, 0), C: (0, 1), D: (0, 0)},
+                    bodies={A: (5, 1), B: (5, 4), C: (5, 4), D: (5, 4)},
+                    sites={"4,1": (7, 0), "4,2": (8, 0), "4,4": (5, 0), "5,0": (1, 0)},
+                    orders={"o/1": ("failed", "0", INS), "o/2": ("completed", "1", None),
+                            "o/3": ("completed", "1", None), "o/4": ("completed", "1", None),
+                            "o/5": ("failed", "0", NA), "o/6": ("failed", "0", INS),
+                            "o/7": ("completed", "1", None), "o/8": ("failed", "0", NA),
+                            "o/9": ("completed", "1", None), "o/10": ("failed", "0", INS),
+                            "o/11": ("completed", "1", None), "o/12": ("completed", "1", None),
+                            "o/13": ("failed", "0", INS), "o/14": ("completed", "1", None)})
+    craft = [d for d in world.deltas if {"kind": "CRAFT", "recipe": "tools"} in d["ops"]]
+    eq([d["cause"]["jobId"] for d in craft], ["j/9/0", "j/12/0", "j/14/0"], name + ": three crafts")
+    eq(sorted((c["table"], c["key"] if isinstance(c["key"], str) else c["key"][1]) for c in craft[0]["changes"]),
+       [("balance", "ore"), ("balance", "tools"), ("balance", "wood"), ("body", A), ("ledger", "ore"),
+        ("ledger", "tools"), ("ledger", "wood")], name + ": a craft delta (with its MOVE)")
+
+
+def check_g2_ledger():
+    name = "g2-ledger"
+    scn, golden, world, trace = run_g2(name)
+    im = IndepMap(scn["seed"], scn["params"])
+    g2_generic_checks(name, scn, golden, world, trace, im)
+    s60 = 2 + d64g2(scn["seed"], "ore", "6,0") % 3
+    eq(s60, 3, name + ": mine (6,0) holds oreMin 2 + draw mod 3 = 3")
+    A, B, C, D = "n/0/0", "n/0/1", "n/1/0", "n/1/1"
+    day = lambda n, s: ok2("sys/day/%d" % n, s)   # noqa: E731
+    E_ = []
+
+    def ticks(first, last, days):
+        for T in range(first, last + 1):
+            E_.append((TICKED, T, [days[T]] if T in days else []))
+
+    E_ += [(ACC, 0, None)] * 4 + [("UNSUPPORTED_VERSION", 0, None)]
+    E_ += [(TICKED, 1, [ok2("j/1/0", 1), ok2("j/2/0", 2), ok2("j/3/0", 3), ok2("j/4/0", 4)])]
+    E_ += [(ACC, 1, None)] * 3 + [(TICKED, 2, [ok2("j/5/0", 5), ok2("j/6/0", 6), ok2("j/7/0", 7)])]
+    E_ += [(ACC, 2, None)] * 3 + [(TICKED, 3, [ok2("j/8/0", 8), ok2("j/9/0", 9), ok2("j/10/0", 10)]),
+                                  (TICKED, 4, [ok2("j/7/1", 11)]), (TICKED, 5, [day(1, 12)])]
+    E_ += [(ACC, 5, None)] * 4 + [(TICKED, 6, [failed("j/11/0", INS), ok2("j/12/0", 13), ok2("j/13/0", 14),
+                                               ok2("j/14/0", 15)])]
+    E_ += [(ACC, 6, None)] * 2 + [(TICKED, 7, [ok2("j/15/0", 16), ok2("j/16/0", 17)])]
+    E_ += [(ACC, 7, None), (TICKED, 8, [cjob("c/17", "cancelled")]), (TICKED, 9, []),
+           (TICKED, 10, [day(2, 18)])]
+    E_ += [("RULES_SWITCHED", 10, None), (ACC, 10, None), (TICKED, 11, [ok2("j/18/0", 19)])]
+    ticks(12, 15, {15: day(3, 20)})
+    E_ += [(ACC, 15, None), ("NOT_QUIESCENT", 15, None), (TICKED, 16, [ok2("j/19/0", 21)]),
+           ("RULES_SWITCHED", 16, None)]
+    ticks(17, 25, {20: day(4, 22), 25: day(5, 23)})
+    E_ += [(ACC, 25, None), (TICKED, 26, [ok2("j/20/0", 24)])]
+    ticks(27, 29, {})
+    E_ += [(ACC, 29, None), (TICKED, 30, [day(6, 25), ok2("j/21/0", 26)])]
+    ticks(31, 35, {35: day(7, 27)})
+    E_ += [(ACC, 35, None), (TICKED, 36, [ok2("j/22/0", 28)])]
+    ticks(37, 41, {40: day(8, 29)})
+    E_ += [(ACC, 41, None), (TICKED, 42, [failed("j/23/0", INS)])]
+    expect_g2(name, trace, E_)
+    eq(trace[-1]["bal"], trace[-3]["bal"], name + " T=42: the gold transfer changed nothing")
+    t = trace
+    eq((t[9]["bal"][A], t[9]["vital"][A], t[9]["sites"]["6,0"], t[9]["led"]["tools"]),
+       (BAL(5, 6, 2, 0, 0), (0, 0), (1, 0), LED(4, wear=1)), name + " T=2: A's tool wears out (toolLife 2)")
+    eq((t[13]["bal"][A], t[13]["bal"][D], t[13]["sites"]["4,4"], t[13]["led"]["tools"]),
+       (BAL(5, 6, 1, 1, 0), BAL(5, 2, 0, 0, 4), (0, 0), LED(4, src_craft=1, wear=2)),
+       name + " T=3: A crafts with B's wood; D takes the last 1 and wears out")
+    eq({a: t[15]["bal"][a]["grain"] for a in (A, B, C, D)}, {A: 5, B: 0, C: 2, D: 3},
+       name + " T=5 day 1: four meals")
+    eq((t[23]["bal"][C], t[23]["bal"][D]["coin"]), (BAL(6, 2, 0, 2, 0), 4),
+       name + " T=7: C crafts; d4 stage 0 pays 1 coin")
+    eq((t[25]["bal"][D]["coin"], t[27]["vital"][B]), (4, (1, 1)),
+       name + " T=8 cancel stops d4 after one stage; T=10 B is hungry (toolWear 1 since T=1)")
+    eq((t[30]["sites"]["5,2"], t[30]["bal"][B], t[30]["led"]["tools"]),
+       ((1, 2), BAL(3, 3, 0, 0, 1), LED(4, src_craft=2, wear=3)),
+       name + " T=11 (alias): field 3 + G(0,2)=1 -> 4, 3 taken; B's tool wears out")
+    eq(t[37]["sites"]["6,1"], (0, 3), name + " T=16: field (6,1) regrew 1 (only day 2 grows in days 1-3)")
+    eq((t[54]["sites"]["4,3"], t[54]["bal"][C], t[54]["vital"][C]),
+       ((0, 6), BAL(6, 3, 0, 1, 0), (0, 0)),
+       name + " T=30 day 6: C eats its last grain, then G(0,6)=3 -> 3 harvested, tool worn out")
+    expect_final_g2(name, golden,
+                    balances={A: BAL(5, 0, 0, 1, 0), B: BAL(3, 0, 0, 0, 1), C: BAL(6, 1, 0, 0, 0),
+                              D: BAL(4, 0, 0, 1, 2), "s/0": BAL(2, 0, 0, 0, 0), "s/1": ZB},
+                    ledger={"coin": LED(20), "grain": LED(8, harvest=13, eat=20),
+                            "ore": LED(0, harvest=2, sink_craft=2), "tools": LED(4, src_craft=2, wear=4),
+                            "wood": LED(0, harvest=7, sink_craft=4)},
+                    vital={A: (3, 1), B: (3, 0), C: (0, 0), D: (2, 0)},
+                    bodies={A: (6, 1), B: (5, 2), C: (4, 3), D: (4, 4)},
+                    sites={"4,1": (1, 0), "4,3": (0, 6), "4,4": (0, 0), "5,2": (1, 2), "6,0": (s60 - 2, 0),
+                           "6,1": (0, 3)},
+                    orders=dict({"o/%d" % i: ("completed", "1", None)
+                                 for i in (1, 2, 3, 4, 5, 6, 8, 9, 10, 12, 13, 14, 15, 18, 19, 20, 21, 22)},
+                                **{"o/7": ("completed", "2", None), "o/11": ("failed", "0", INS),
+                                   "o/16": ("cancelled", "1", "CANCELLED"), "o/23": ("failed", "0", INS)}))
+    eq([d["deltaSeq"] for d in world.deltas if d["rules"] == ALIAS3], ["19", "20", "21"],
+       name + ": deltas 19-21 ran under the r3 alias")
+    eq(len(world.deltas), 29, name + ": 29 deltas")
+    eq(world.control.get("rules", "rules")["rules"], RULES3, name + ": back on r3 version 1")
+
+
+def adhoc_checks_g2():
+    base = load_scenario(scenario_path("g2-work"))
+
+    def fresh():
+        return m.World(base["seed"], base["params"])
+
+    def run1(w, principal, actor, ops, key="q"):
+        code = w.accept(principal, {"schema": "command-v1", "key": key, "actor": actor,
+                                    "expiresTick": "99", "plan": [{"after": "0", "ops": ops}]})["code"]
+        if code != ACC:
+            return code
+        return w.tick()["executed"][-1]
+
+    MV82 = {"kind": "MOVE", "toX": "8", "toY": "2"}
+    # receiver range: WORK into a full balance row, CRAFT into a full tools row (planted rows)
+    w = fresh()
+    w.state.put("balance", ["n/0/0", "grain"],
+                {"actorId": "n/0/0", "resource": "grain", "qty": str(m.INT64_MAX)})
+    e = run1(w, "pA", "n/0/0", [MV82, {"kind": "WORK", "site": "8,2"}])
+    eq((e["outcome"], e["reason"]), ("failed", NA), "WORK whose receiver addition overflows: NOT_AVAILABLE")
+    w = fresh()
+    for res, q in (("wood", "2"), ("ore", "1"), ("tools", str(m.INT64_MAX))):
+        w.state.put("balance", ["n/0/0", res], {"actorId": "n/0/0", "resource": res, "qty": q})
+    e = run1(w, "pA", "n/0/0", [{"kind": "CRAFT", "recipe": "tools"}])
+    eq((e["outcome"], e["reason"]), ("failed", NA), "CRAFT whose tools addition overflows: NOT_AVAILABLE")
+    # WORK / CRAFT are unknown to a g1 world (r2)
+    g1 = m.World(ZERO, m.strict_parse(G1_PARAMS_CANON))
+    eq(g1.accept("pA", {"schema": "command-v1", "key": "w", "actor": "A", "expiresTick": "9",
+                        "plan": [{"after": "0", "ops": [{"kind": "WORK", "site": "0,0"}]}]})["code"],
+       INV, "WORK is an unknown op under r2")
+    eq(g1.switch_rules(RULES3)["code"], "UNSUPPORTED_VERSION", "a g1 world does not register r3")
+    w = fresh()
+    eq([w.switch_rules(RULES)["code"], w.switch_rules(ALIAS)["code"], w.switch_rules(ALIAS3)["code"],
+        w.switch_rules(RULES3)["code"]],
+       ["UNSUPPORTED_VERSION", "UNSUPPORTED_VERSION", "RULES_SWITCHED", "RULES_SWITCHED"],
+       "a g2 world registers the r3 family only")
+    # TRANSFER of each of the five resources, to an org; an unknown resource is INSUFFICIENT
+    w = fresh()
+    eq(run1(w, "pA", "n/0/0", [{"kind": "TRANSFER", "to": "s/0", "resource": r, "qty": "1"}
+                               for r in ("coin", "grain", "tools")])["outcome"], "ok",
+       "TRANSFER coin, grain and tools to the org")
+    eq(run1(w, "pA", "n/0/0", [{"kind": "TRANSFER", "to": "s/0", "resource": "gold", "qty": "1"}], "q2")["reason"],
+       INS, "TRANSFER of a resource nobody holds: INSUFFICIENT (no row)")
+    eq([w.state.get("balance", ["s/0", r])["qty"] for r in RES5], ["1", "1", "0", "1", "0"],
+       "the org received coin, grain and tools")
+    eq(w.state.get("balance", ["s/0", "gold"]), None, "no row for an unknown resource")
+    # a person standing on a site of another kind / the work of an org is impossible by Parameters
+    w = fresh()
+    eq(run1(w, "pA", "n/0/0", [{"kind": "WORK", "site": "9,9"}]), {"jobId": "j/1/0", "outcome": "failed",
+                                                                     "reason": NA, "deltaSeq": None},
+       "WORK on a cell outside every region")
+    # a stage-0 dry run evaluates later stages at the current tick (S12: no future conditions)
+    w = fresh()
+    code = w.accept("pA", {"schema": "command-v1", "key": "dry", "actor": "n/0/0", "expiresTick": "99",
+                           "plan": [{"after": "0", "ops": [MV82]},
+                                    {"after": "1", "ops": [{"kind": "WORK", "site": "8,2"}]},
+                                    {"after": "1", "ops": [{"kind": "WORK", "site": "8,2"}]}]})["code"]
+    eq(code, ACC, "dry-run probe accepted")
+    eq([e["outcome"] for e in w.tick()["executed"]], ["ok"], "5 + 0 growth: 4 then 1, both fit in the dry run")
+
+
 def main():
     unit_checks()
     s1 = check_s1()
@@ -2144,6 +3297,15 @@ def main():
     check_x5()
     check_x6()
     adhoc_checks()
+    unit_checks_g2()
+    check_g2_genesis()
+    check_g2_terrain()
+    check_g2_work()
+    check_g2_growth()
+    check_g2_daily()
+    check_g2_craft()
+    check_g2_ledger()
+    adhoc_checks_g2()
     if FAILURES:
         print("selfcheck: %d of %d checks FAILED" % (len(FAILURES), CHECKS))
         return 1

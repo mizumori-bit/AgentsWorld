@@ -68,9 +68,10 @@ describe('rule bundle digests and registries', () => {
   });
 
   it('the alias can be registered but is not part of defaultRegistry()', () => {
-    expect(defaultRegistry().digests()).toEqual([V1]);
+    const G1 = indepH('gen-v1', { id: 'g1', version: '2' });
+    expect(defaultRegistry().digestsFor(G1)).toEqual([V1]);
     expect(defaultRegistry().has(V2)).toBe(false);
-    expect(testRegistry().digests()).toEqual([V1, V2].sort());
+    expect(testRegistry().digestsFor(G1)).toEqual([V1, V2].sort());
     expect(new RuleRegistry().register(R2_RULES).register(R2V2_RULES).has(V2)).toBe(true);
   });
 });

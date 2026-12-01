@@ -1,14 +1,19 @@
 import { CanonError, canonicalize, isIntString } from '@mw/canon';
 import { adoptDecision } from './decision.ts';
+import { GEN_G2_DIGEST, RULES_R3_DIGEST } from './digests.ts';
 import { InvalidParamsError } from './errors.ts';
+import type { GenesisStage } from './errors.ts';
+import { TERRAIN_LETTER, g2Layout } from './g2/generate.ts';
+import type { Terrain } from './g2/generate.ts';
+import { G2_PARAMS_SCHEMA } from './g2/params.ts';
 import { genesis } from './genesis.ts';
-import { GEN_G1_DIGEST, RULES_R2_DIGEST, paramsDigestOf } from './params.ts';
+import { GEN_G1_DIGEST, RULES_R2_DIGEST, isG2Params, paramsDigestOf } from './params.ts';
 import { publicReceiptOf } from './receipt.ts';
 import type { RuleRegistry } from './registry.ts';
 import { switchRules } from './rules-switch.ts';
 import type { WorldState } from './state.ts';
-import { accept, makeEnv, testRegistry, tick } from './transitions.ts';
-import type { PublicReceipt } from './types.ts';
+import { accept, makeWorldEnv, testRegistry, tick } from './transitions.ts';
+import type { CommitBundle, G2Env, LedgerRow, PublicReceipt, WorldEnv } from './types.ts';
 
 export type ScenarioStepOutput = {
   code: string;
@@ -39,6 +44,37 @@ export type ScenarioOutput = {
     receipts: { [principalId: string]: { [key: string]: PublicReceipt } };
   };
 };
+
+/** Golden-format output of a g2 scenario (phase1-rules-m1 §8). */
+export type G2ScenarioOutput = {
+  name: string;
+  genesis: ScenarioOutput['genesis'] & {
+    /** Terrain initials (w/p/f/h/m), one string per row y = 0 … height-1. */
+    cells: string[];
+    /** Settlement centres in settlement order. */
+    settlements: [string, string][];
+  };
+  steps: ScenarioStepOutput[];
+  final: {
+    /** actor → resource → quantity. */
+    balances: { [actorId: string]: { [resource: string]: string } };
+    bodies: { [actorId: string]: [string, string] };
+    orders: { [orderId: string]: { status: string; pc: string; reason: string | null } };
+    receipts: { [principalId: string]: { [key: string]: PublicReceipt } };
+    /** The whole ledger row of every resource. */
+    ledger: { [resource: string]: LedgerRow };
+    /** Only the sites that were acted on: those whose row differs from its genesis row. */
+    sites: { [siteKey: string]: { stock: string; asOfDay: string } };
+    /** Every person's hunger and tool wear. */
+    vital: { [actorId: string]: { hunger: string; toolWear: string } };
+  };
+};
+
+/** Golden form of a g2 scenario whose genesis is refused (phase1-rules-m1 §8). */
+export type ScenarioGenesisFailure = { name: string; genesisError: 'INVALID_PARAMS'; stage: GenesisStage };
+
+/** Any golden-format output. */
+export type AnyScenarioOutput = ScenarioOutput | G2ScenarioOutput | ScenarioGenesisFailure;
 
 /** World id used for `adopt` steps when the scenario does not name one (profile §10). */
 export const SCENARIO_DEFAULT_WORLD_ID = 'w-test';
@@ -115,18 +151,26 @@ function rawBodyOf(step: Record<string, unknown>, where: string): string | Uint8
 }
 
 /**
- * Run a cross-check scenario (profile §10) in memory and return the golden-format output.
+ * Run a cross-check scenario (profile §10; phase1-rules-m1 §8 for g2) in
+ * memory and return the golden-format output.
  *
  * `scenario` is the already decoded scenario document. Step kinds: `accept`
  * (payload), `acceptRaw` (`utf8` text or `hex` bytes), `tick` (count),
  * `switchRules` (rules digest), `adopt` (payload) and `adoptRaw` (`utf8` or
  * `hex`, like `acceptRaw` but without `as`); adoptions are checked against the
  * scenario's `worldId`, default "w-test". Unless a registry is passed, the
- * runner uses `testRegistry()` (r2 version 1 and the test alias version 2),
+ * runner uses `testRegistry()` (r2 and r3, each with its test alias version 2),
  * like the reference tooling. `final.receipts` holds the public receipt of
  * every inbox row, by principal and key (profile §10).
+ *
+ * The generator is chosen by `params.schema`. A g1 scenario returns the
+ * profile §10 shape (`ScenarioOutput`) and throws for invalid params or seed.
+ * A g2 scenario returns `G2ScenarioOutput` (§8 additions: `genesis.cells`,
+ * `genesis.settlements`, two-level `final.balances`, `final.ledger`,
+ * `final.sites`, `final.vital`), or, when genesis is refused, the failure form
+ * `{name, genesisError: "INVALID_PARAMS", stage: "params" | "settlements"}`.
  */
-export function runScenario(scenario: unknown, registry?: RuleRegistry): ScenarioOutput {
+export function runScenario(scenario: unknown, registry?: RuleRegistry): AnyScenarioOutput {
   if (!isRecord(scenario)) return bad('document must be an object');
   const name = scenario['name'];
   const seed = scenario['seed'];
@@ -137,8 +181,17 @@ export function runScenario(scenario: unknown, registry?: RuleRegistry): Scenari
   if (typeof worldId !== 'string') return bad('worldId must be a string');
   if (!Array.isArray(steps)) return bad('steps must be an array');
 
-  const env = makeEnv(seed, scenario['params'], registry ?? testRegistry());
-  const g = genesis(env);
+  const params = scenario['params'];
+  const isG2 = isRecord(params) && params['schema'] === G2_PARAMS_SCHEMA;
+  let env: WorldEnv;
+  let g: { state: WorldState; commit: CommitBundle };
+  try {
+    env = makeWorldEnv(seed, params, registry ?? testRegistry());
+    g = genesis(env);
+  } catch (e) {
+    if (isG2 && e instanceof InvalidParamsError) return { name, genesisError: 'INVALID_PARAMS', stage: e.stage };
+    throw e;
+  }
   let state = g.state;
   const out: ScenarioStepOutput[] = [];
 
@@ -182,10 +235,6 @@ export function runScenario(scenario: unknown, registry?: RuleRegistry): Scenari
     return bad(`${where}.op is unknown`);
   });
 
-  const balances: { [actorId: string]: string } = {};
-  for (const row of state.rows('balance')) {
-    if (row.resource === env.params.resource) balances[row.actorId] = row.qty;
-  }
   const bodies: { [actorId: string]: [string, string] } = {};
   for (const row of state.rows('body')) bodies[row.actorId] = [row.x, row.y];
   const orders: { [orderId: string]: { status: string; pc: string; reason: string | null } } = {};
@@ -200,17 +249,89 @@ export function runScenario(scenario: unknown, registry?: RuleRegistry): Scenari
     else byKey[row.key] = receipt;
   }
 
+  const envParams = env.params;
+  if (isG2Params(envParams)) {
+    return g2Output(name, { seed: env.seed, params: envParams, registry: env.registry }, g.state, state, out, { bodies, orders, receipts });
+  }
+
+  const balances: { [actorId: string]: string } = {};
+  for (const row of state.rows('balance')) {
+    if (row.resource === envParams.resource) balances[row.actorId] = row.qty;
+  }
   return {
     name,
     genesis: {
       genDigest: GEN_G1_DIGEST,
       rulesDigest: RULES_R2_DIGEST,
-      paramsDigest: paramsDigestOf(env.params),
+      paramsDigest: paramsDigestOf(envParams),
       stateRoot: g.state.stateRoot,
       controlRoot: g.state.controlRoot,
       logHead: g.state.logHead,
     },
     steps: out,
     final: { balances, bodies, orders, receipts },
+  };
+}
+
+/** Assign an own property (never reaching Object.prototype, whatever the key). */
+function setOwn<V>(o: { [k: string]: V }, key: string, value: V): void {
+  Object.defineProperty(o, key, { value, enumerable: true, writable: true, configurable: true });
+}
+
+/** The g2 golden output (phase1-rules-m1 §8) of a finished run. */
+function g2Output(
+  name: string,
+  env: G2Env,
+  genesisState: WorldState,
+  state: WorldState,
+  steps: ScenarioStepOutput[],
+  common: Pick<G2ScenarioOutput['final'], 'bodies' | 'orders' | 'receipts'>,
+): G2ScenarioOutput {
+  const width = BigInt(env.params.map.width);
+  const height = BigInt(env.params.map.height);
+  const cells: string[] = [];
+  for (let y = 0n; y < height; y += 1n) {
+    let line = '';
+    for (let x = 0n; x < width; x += 1n) {
+      const cell = genesisState.get('cell', `${x.toString()},${y.toString()}`);
+      const letter = cell?.terrain === undefined ? undefined : TERRAIN_LETTER[cell.terrain as Terrain];
+      if (letter === undefined) throw new InvalidParamsError(`scenario: cell ${x.toString()},${y.toString()} has no terrain`);
+      line += letter;
+    }
+    cells.push(line);
+  }
+  const settlements = g2Layout(env.seed, env.params).centres.map((c): [string, string] => [c.x.toString(), c.y.toString()]);
+
+  const balances: G2ScenarioOutput['final']['balances'] = {};
+  for (const row of state.rows('balance')) {
+    const byResource = Object.hasOwn(balances, row.actorId) ? balances[row.actorId] : undefined;
+    if (byResource === undefined) setOwn(balances, row.actorId, { [row.resource]: row.qty });
+    else setOwn(byResource, row.resource, row.qty);
+  }
+  const ledger: G2ScenarioOutput['final']['ledger'] = {};
+  for (const row of state.rows('ledger')) setOwn(ledger, row.resource, row);
+  const sites: G2ScenarioOutput['final']['sites'] = {};
+  for (const e of state.entries('site')) {
+    const before = genesisState.get('site', e.key);
+    if (before !== undefined && canonicalize(before) === canonicalize(e.row)) continue;
+    setOwn(sites, `${e.row.x},${e.row.y}`, { stock: e.row.stock, asOfDay: e.row.asOfDay });
+  }
+  const vital: G2ScenarioOutput['final']['vital'] = {};
+  for (const row of state.rows('vital')) setOwn(vital, row.actorId, { hunger: row.hunger, toolWear: row.toolWear });
+
+  return {
+    name,
+    genesis: {
+      genDigest: GEN_G2_DIGEST,
+      rulesDigest: RULES_R3_DIGEST,
+      paramsDigest: paramsDigestOf(env.params),
+      stateRoot: genesisState.stateRoot,
+      controlRoot: genesisState.controlRoot,
+      logHead: genesisState.logHead,
+      cells,
+      settlements,
+    },
+    steps,
+    final: { balances, ...common, ledger, sites, vital },
   };
 }

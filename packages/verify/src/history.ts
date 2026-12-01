@@ -1,22 +1,24 @@
 import { canonicalize, isHex64, isIntString } from '@mw/canon';
-import { CorruptHistoryError, DOMAIN_TABLES, GEN_G1_DIGEST, WorldState, cloneC1, commitHashOf, isTableName } from '@mw/core';
+import { CorruptHistoryError, G1_TABLES, G2_TABLES, GEN_G2_DIGEST, WorldState, cloneC1, commitHashOf, generatorOf, isTableName } from '@mw/core';
 import type {
   CommitBundle,
   CommitRecord,
   DeltaRecord,
   Domain,
-  G1Params,
   Head,
   Key,
   Row,
   TableName,
+  TableSet,
+  WorldParams,
 } from '@mw/core';
 
 /** Manifest-level inputs of a world: what Genesis is regenerated from, and whose history this is. */
 export type HistoryManifest = {
   readonly worldId: string;
   readonly seed: string;
-  readonly params: G1Params;
+  /** Parameters of the world's generator (`g1-params-v2` or `g2-params-v1`). */
+  readonly params: WorldParams;
 };
 
 /**
@@ -74,13 +76,13 @@ export function snapshotOf(state: WorldState): Snapshot {
   return { commitNo: state.commitNo.toString(), head: state.head(), state: dump.state, control: dump.control };
 }
 
-function rowsOf(part: unknown, domain: Domain, commitNo: string): { table: TableName; key: Key; row: Row }[] {
+function rowsOf(part: unknown, domain: Domain, commitNo: string, set: TableSet): { table: TableName; key: Key; row: Row }[] {
   if (typeof part !== 'object' || part === null || Array.isArray(part)) {
     throw new CorruptHistoryError(`snapshot ${commitNo}: ${domain} section is not an object`, { commitNo });
   }
   const tables = part as { readonly [t: string]: unknown };
   const names = Object.keys(tables);
-  const expected = DOMAIN_TABLES[domain];
+  const expected = set[domain];
   if (names.length !== expected.length || !expected.every((t) => Object.hasOwn(tables, t))) {
     throw new CorruptHistoryError(`snapshot ${commitNo}: ${domain} section does not hold exactly the ${domain} tables`, { commitNo });
   }
@@ -101,11 +103,21 @@ function rowsOf(part: unknown, domain: Domain, commitNo: string): { table: Table
   return out;
 }
 
+/** The generator digest named by the rules row of a snapshot's control section, read defensively. */
+function snapshotGen(control: unknown): unknown {
+  const list: unknown = typeof control === 'object' && control !== null ? (control as { rules?: unknown }).rules : undefined;
+  const entry: unknown = Array.isArray(list) ? (list as unknown[])[0] : undefined;
+  const row: unknown = Array.isArray(entry) ? (entry as unknown[])[1] : undefined;
+  return typeof row === 'object' && row !== null ? (row as { gen?: unknown }).gen : undefined;
+}
+
 /**
  * Rebuild a state from a snapshot and check that the snapshot is internally
  * consistent: both roots and every head field must follow from the rows.
- * Throws CorruptHistoryError otherwise. This checks the snapshot against
- * itself only; whether it belongs to a given history is checked by the caller.
+ * The snapshot must hold exactly the tables of the generator its rules row
+ * names (g2's set for a g2 world, g1's otherwise). Throws CorruptHistoryError
+ * otherwise. This checks the snapshot against itself only; whether it belongs
+ * to a given history is checked by the caller.
  */
 export function restoreSnapshot(snapshot: Snapshot): WorldState {
   const commitNo = typeof snapshot.commitNo === 'string' ? snapshot.commitNo : '?';
@@ -117,11 +129,12 @@ export function restoreSnapshot(snapshot: Snapshot): WorldState {
   if (typeof head !== 'object' || head === null) return corrupt('head is missing');
   const logHead = (head as { logHead?: unknown }).logHead;
   if (!isHex64(logHead)) return corrupt('head.logHead is not a Hex64');
+  const set = snapshotGen(snapshot.control) === GEN_G2_DIGEST ? G2_TABLES : G1_TABLES;
 
   let state: WorldState;
   try {
-    const rows = [...rowsOf(snapshot.state, 'state', commitNo), ...rowsOf(snapshot.control, 'control', commitNo)];
-    state = WorldState.fromRows(rows, { commitNo: BigInt(snapshot.commitNo), logHead });
+    const rows = [...rowsOf(snapshot.state, 'state', commitNo, set), ...rowsOf(snapshot.control, 'control', commitNo, set)];
+    state = WorldState.fromRows(rows, { commitNo: BigInt(snapshot.commitNo), logHead }, set);
   } catch (e) {
     if (e instanceof CorruptHistoryError) throw e;
     return corrupt(`rows cannot be loaded (${e instanceof Error ? e.message : 'unknown error'})`);
@@ -240,14 +253,17 @@ export class MemoryHistory implements HistorySource {
   }
 }
 
+/** Human-readable list of the generators this build implements, for UNSUPPORTED_VERSION details. */
+export const IMPLEMENTED_GENERATORS = 'generator g1 version 2 and generator g2 version 1';
+
 /**
  * The generator digest a history names at its starting point when that is a
- * Hex64 other than the generator this build implements (g1 version 2), else
- * null: `record.input.gen` of commit 0, or the `gen` of the snapshot's rules
- * row. Such a history (for example one made under profile v1) cannot be
- * regenerated or evaluated here: UNSUPPORTED_VERSION (profile §13.3), not
- * CORRUPT_HISTORY. Reads the raw source defensively; anything malformed is
- * left to the regular checks.
+ * Hex64 other than the generators this build implements (g1 version 2, g2
+ * version 1), else null: `record.input.gen` of commit 0, or the `gen` of the
+ * snapshot's rules row. Such a history (for example one made under profile v1)
+ * cannot be regenerated or evaluated here: UNSUPPORTED_VERSION (profile
+ * §13.3), not CORRUPT_HISTORY. Reads the raw source defensively; anything
+ * malformed is left to the regular checks.
  */
 export function foreignGenerator(source: HistorySource, fromSnapshot: bigint | null): string | null {
   let gen: unknown;
@@ -255,13 +271,9 @@ export function foreignGenerator(source: HistorySource, fromSnapshot: bigint | n
     const input: unknown = (source.commit(0n)?.record as { input?: unknown } | undefined)?.input;
     gen = typeof input === 'object' && input !== null ? (input as { gen?: unknown }).gen : undefined;
   } else {
-    const control: unknown = source.snapshot(fromSnapshot)?.control;
-    const list: unknown = typeof control === 'object' && control !== null ? (control as { rules?: unknown }).rules : undefined;
-    const entry: unknown = Array.isArray(list) ? (list as unknown[])[0] : undefined;
-    const row: unknown = Array.isArray(entry) ? (entry as unknown[])[1] : undefined;
-    gen = typeof row === 'object' && row !== null ? (row as { gen?: unknown }).gen : undefined;
+    gen = snapshotGen(source.snapshot(fromSnapshot)?.control);
   }
-  return isHex64(gen) && gen !== GEN_G1_DIGEST ? gen : null;
+  return isHex64(gen) && generatorOf(gen) === undefined ? gen : null;
 }
 
 /** C1 text of a value, or null when it is not a C1 value (e.g. a tampered record holding a JSON number). */

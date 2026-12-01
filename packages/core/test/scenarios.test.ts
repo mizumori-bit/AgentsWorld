@@ -1,17 +1,23 @@
-// Cross-check against the independent reference implementation (profile §10).
+// Cross-check against the independent reference implementation (profile §10, phase1-rules-m1 §8).
 //
 // Every fixtures/scenarios/<name>.json must have a same-named fixtures/golden/<name>.json
 // and vice versa; each pair is run and deep-compared. The suite FAILS (never skips)
-// when a pair is incomplete, when a directory is missing, or when one of the
-// baseline scenarios has disappeared. This test only reads those two directories;
-// golden files are never produced or updated from here.
+// when a pair is incomplete, when a directory is missing, or when one of the 14
+// g1 baseline scenarios has disappeared. g2 scenarios (g2-*) are whatever pairs
+// exist: each must match, and a missing half of a pair fails like any other.
+// This test only reads those two directories; golden files are never produced
+// or updated from here.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { RULES_R2V2_DIGEST, RULES_R2_DIGEST, defaultRegistry, runScenario } from '../src/index.ts';
+import type { RuleRegistry, ScenarioOutput } from '../src/index.ts';
 import { G1_PARAMS, G1_SEED, K1, K2, adoption, cancel, command, indepH, paramsWith, stage, transfer } from './helpers.ts';
 
 const SCENARIOS = new URL('../../../fixtures/scenarios/', import.meta.url);
 const GOLDEN = new URL('../../../fixtures/golden/', import.meta.url);
+
+/** The output of a g1 scenario (the profile §10 shape). */
+const runG1 = (scenario: unknown, registry?: RuleRegistry): ScenarioOutput => runScenario(scenario, registry) as ScenarioOutput;
 
 /** The scenarios that must always be present: the 14 names of the profile v2 §10 table. */
 const REQUIRED = [
@@ -60,6 +66,17 @@ describe('cross-check scenarios against fixtures/golden', () => {
     expect(scenarioNames.length).toBeGreaterThanOrEqual(REQUIRED.length);
   });
 
+  it('every g2-* name is a complete pair (scenario and golden), and every g2 golden is in a g2 form', () => {
+    const g2Names = [...new Set([...scenarioNames, ...goldenNames])].filter((n) => n.startsWith('g2-'));
+    for (const name of g2Names) {
+      expect(scenarioNames.includes(name) && goldenNames.includes(name), `${name}: half of the pair is missing`).toBe(true);
+      const golden = JSON.parse(readFileSync(new URL(`${name}.json`, GOLDEN), 'utf8')) as Record<string, unknown>;
+      // either the genesis-failure form (no steps) or a run whose genesis carries the g2 additions
+      if ('genesisError' in golden) expect(Object.keys(golden).sort(), name).toEqual(['genesisError', 'name', 'stage']);
+      else expect(Object.keys(golden['genesis'] as object), name).toEqual(expect.arrayContaining(['cells', 'settlements']));
+    }
+  });
+
   // one case per name seen anywhere (or required): an incomplete pair fails here as well
   for (const name of allNames) {
     it(`${name}: output equals the golden file`, () => {
@@ -95,7 +112,7 @@ describe('scenario runner (profile §10 format)', () => {
       { op: 'tick', count: '6' },
     ],
   };
-  const out = runScenario(JSON.parse(JSON.stringify(scenario)));
+  const out = runG1(JSON.parse(JSON.stringify(scenario)));
 
   it('emits one output step per input step, with tick counts expanded', () => {
     expect(out.name).toBe('inline-baseline');
@@ -154,13 +171,13 @@ describe('scenario runner (profile §10 format)', () => {
   });
 
   it('is deterministic and contains no JSON numbers', () => {
-    const again = runScenario(JSON.parse(JSON.stringify(scenario)));
+    const again = runG1(JSON.parse(JSON.stringify(scenario)));
     expect(JSON.stringify(again)).toBe(JSON.stringify(out));
     expect(JSON.stringify(out)).not.toMatch(/[:[,]\s*-?\d/);
   });
 
   it('a genesis-only scenario has no steps', () => {
-    const g = runScenario({ name: 'g', seed: G1_SEED, params: G1_PARAMS, steps: [] });
+    const g = runG1({ name: 'g', seed: G1_SEED, params: G1_PARAMS, steps: [] });
     expect(g.steps).toEqual([]);
     expect(g.final).toEqual({ balances: { A: '10', B: '0', G: '0' }, bodies: { A: ['0', '0'], B: ['1', '0'] }, orders: {}, receipts: {} });
     expect(g.genesis).toEqual(out.genesis);
@@ -168,7 +185,7 @@ describe('scenario runner (profile §10 format)', () => {
 
   it('final.receipts lists the public receipt of every inbox row by principal and key, cancels included', () => {
     const params = paramsWith({ balances: { B: '4' }, principals: { pA: ['A'], pB: ['B'], constructor: ['A'] } });
-    const r = runScenario(
+    const r = runG1(
       JSON.parse(
         JSON.stringify({
           name: 'r',
@@ -212,19 +229,19 @@ describe('scenario runner (profile §10 format)', () => {
   });
 
   it('rejects malformed scenario documents', () => {
-    expect(() => runScenario(null)).toThrow(/scenario/);
-    expect(() => runScenario({ name: 'x', seed: G1_SEED, params: G1_PARAMS })).toThrow(/steps/);
-    expect(() => runScenario({ name: 'x', seed: G1_SEED, params: G1_PARAMS, steps: [{ op: 'jump' }] })).toThrow(/op is unknown/);
-    expect(() => runScenario({ name: 'x', seed: G1_SEED, params: G1_PARAMS, steps: [{ op: 'tick', count: 1 }] })).toThrow(/count/);
-    expect(() => runScenario({ name: 'x', seed: 'zz', params: G1_PARAMS, steps: [] })).toThrow(/seed/);
-    expect(() => runScenario({ name: 'x', seed: G1_SEED, params: { ...G1_PARAMS, width: 3 }, steps: [] })).toThrow(/width/);
+    expect(() => runG1(null)).toThrow(/scenario/);
+    expect(() => runG1({ name: 'x', seed: G1_SEED, params: G1_PARAMS })).toThrow(/steps/);
+    expect(() => runG1({ name: 'x', seed: G1_SEED, params: G1_PARAMS, steps: [{ op: 'jump' }] })).toThrow(/op is unknown/);
+    expect(() => runG1({ name: 'x', seed: G1_SEED, params: G1_PARAMS, steps: [{ op: 'tick', count: 1 }] })).toThrow(/count/);
+    expect(() => runG1({ name: 'x', seed: 'zz', params: G1_PARAMS, steps: [] })).toThrow(/seed/);
+    expect(() => runG1({ name: 'x', seed: G1_SEED, params: { ...G1_PARAMS, width: 3 }, steps: [] })).toThrow(/width/);
   });
 });
 
 describe('scenario runner: acceptRaw hex, switchRules and adopt steps', () => {
   const hexOf = (text: string): string => Buffer.from(text, 'utf8').toString('hex');
-  const run = (steps: object[], extra: object = {}): ReturnType<typeof runScenario> =>
-    runScenario(JSON.parse(JSON.stringify({ name: 'x', seed: G1_SEED, params: G1_PARAMS, steps, ...extra })));
+  const run = (steps: object[], extra: object = {}): ScenarioOutput =>
+    runG1(JSON.parse(JSON.stringify({ name: 'x', seed: G1_SEED, params: G1_PARAMS, steps, ...extra })));
 
   it('acceptRaw.hex carries raw bytes, including invalid UTF-8 and non-NFC bytes', () => {
     const k1Hex = hexOf(JSON.stringify(K1));
@@ -336,7 +353,7 @@ describe('scenario runner: acceptRaw hex, switchRules and adopt steps', () => {
   });
 
   it('with a registry that lacks the test alias, switching to it is UNSUPPORTED_VERSION', () => {
-    const out = runScenario(
+    const out = runG1(
       { name: 'x', seed: G1_SEED, params: G1_PARAMS, steps: [{ op: 'switchRules', rules: RULES_R2V2_DIGEST }] },
       defaultRegistry(),
     );

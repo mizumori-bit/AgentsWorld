@@ -1,9 +1,12 @@
 import { INT64_MAX, canonicalize, compareUtf8, toIntString } from '@mw/canon';
 import type { RowReader, StateDraft } from '../state.ts';
-import { DOMAIN_TABLES } from '../state.ts';
 import type { Key, Op, Row, RowChange, StateTable, TableName, TableRows } from '../types.ts';
 
-export type OpFailure = 'NOT_AVAILABLE' | 'INSUFFICIENT';
+/** Terminal reasons an op can fail with: r2's two, plus r3's DEPLETED (phase1-rules-m1 §6). */
+export type OpFailure = 'NOT_AVAILABLE' | 'INSUFFICIENT' | 'DEPLETED';
+
+/** The op semantics of a rule bundle: check and apply one op on a working copy; null on success. */
+export type OpApplier = (view: WorkingCopy, actorId: string, op: Op) => OpFailure | null;
 
 type Slot = { readonly table: StateTable; readonly key: Key; readonly keyC1: string; row: Row };
 
@@ -37,15 +40,11 @@ export class WorkingCopy implements RowReader {
    */
   diff(): RowChange[] {
     const out: RowChange[] = [];
-    for (const table of DOMAIN_TABLES.state) {
-      const slots = [...this.#slots.values()]
-        .filter((s) => s.table === table)
-        .sort((a, b) => compareUtf8(a.keyC1, b.keyC1));
-      for (const s of slots) {
-        const before: Row | undefined = this.#base.get(s.table, s.key);
-        if (before !== undefined && canonicalize(before) === canonicalize(s.row)) continue;
-        out.push({ table: s.table, key: s.key, before: before ?? null, after: s.row });
-      }
+    const slots = [...this.#slots.values()].sort((a, b) => compareUtf8(a.table, b.table) || compareUtf8(a.keyC1, b.keyC1));
+    for (const s of slots) {
+      const before: Row | undefined = this.#base.get(s.table, s.key);
+      if (before !== undefined && canonicalize(before) === canonicalize(s.row)) continue;
+      out.push({ table: s.table, key: s.key, before: before ?? null, after: s.row });
     }
     return out;
   }
@@ -79,6 +78,9 @@ export function applyOp(view: WorkingCopy, actorId: string, op: Op): OpFailure |
     view.put('body', actorId, { ...body, x: cell.x, y: cell.y });
     return null;
   }
+
+  // r2 knows MOVE and TRANSFER only; acceptance never admits another kind into an r2 world
+  if (op.kind !== 'TRANSFER') return 'NOT_AVAILABLE';
 
   // TRANSFER
   if (!actor.capabilities.includes('transfer')) return 'NOT_AVAILABLE';

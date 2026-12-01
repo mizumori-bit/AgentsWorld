@@ -1,11 +1,14 @@
-"""Muse World Phase 0 profile v2 -- independent reference implementation.
+"""Muse World Phase 0 profile v2 + Phase 1 M1 -- independent reference implementation.
 
-Derived from docs/design/phase0-profile-v2.md only.  Python >= 3.10, stdlib only.
-Clarity over speed: both hash roots are recomputed from scratch at every commit.
+Derived from docs/design/phase0-profile-v2.md and docs/design/phase1-rules-m1.md
+only.  Python >= 3.10, stdlib only.  Clarity over speed: both hash roots are
+recomputed from scratch at every commit.
 
-Section references (S1 .. S13) are to the profile.  There are no v1 code paths
-(profile S13.3): g1 version 1, r1, cancel-v1 and the world-wide admission
-limits are gone.
+Section references (S1 .. S13) are to the profile; references written "M1 Sn"
+are to phase1-rules-m1.md (generator g2, rule bundle r3).  There are no v1 code
+paths (profile S13.3): g1 version 1, r1, cancel-v1 and the world-wide admission
+limits are gone.  Generator g1 (version 2) with rules r2 is kept unchanged next
+to generator g2 (version 1) with rules r3; the generator selects the family.
 """
 import hashlib
 import re
@@ -20,6 +23,8 @@ RE_INT = re.compile(r"(0|[1-9][0-9]*)")
 RE_SINT = re.compile(r"(0|-?[1-9][0-9]*)")
 RE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}")
 RE_HEX64 = re.compile(r"[0-9a-f]{64}")
+# M1 S6: a WORK site is "x,y" with x and y in decimal (canonical, no sign)
+RE_SITE = re.compile(r"(0|[1-9][0-9]*),(0|[1-9][0-9]*)")
 
 INV = "INVALID_DECLARATION"
 NA = "NOT_AVAILABLE"
@@ -31,6 +36,16 @@ class StrictError(ValueError):
 
 class DeclError(ValueError):
     """Structural / schema / limit violation (S6.4 step 1 or 5, S4.1)."""
+
+
+class GenesisError(DeclError):
+    """M1 S2: g2 Parameters rejected, no world is generated (INVALID_PARAMS).
+    stage is "params" (a constraint of M1 S2 is violated) or "settlements"
+    (the seed admits fewer than `count` settlements, M1 S3.3)."""
+
+    def __init__(self, stage, message):
+        DeclError.__init__(self, "%s: %s" % (stage, message))
+        self.stage = stage
 
 
 # --------------------------------------------------------------------------
@@ -52,6 +67,13 @@ def is_id(s):
 
 def is_hex64(s):
     return isinstance(s, str) and RE_HEX64.fullmatch(s) is not None
+
+
+def is_site_key(s):
+    """M1 S6: "x,y", both decimal IntStrings (the cell / site key form)."""
+    if not isinstance(s, str) or RE_SITE.fullmatch(s) is None:
+        return False
+    return all(int(part) <= INT64_MAX for part in s.split(","))
 
 
 def istr(n):
@@ -362,6 +384,13 @@ RULES_DIGEST = H("rules-v1", {"id": "r2", "version": "1"})
 # only in tests and in the reference implementation (so: in every scenario run).
 RULES_ALIAS_DIGEST = H("rules-v1", {"id": "r2", "version": "2"})
 DEFAULT_REGISTRY = (RULES_DIGEST, RULES_ALIAS_DIGEST)
+# M1 S1: generator g2 version 1 and rule bundle r3 version 1, plus the r3 test
+# alias (version 2, same semantics; registered only in tests and here).  The
+# registry is chosen by the generator: g1 -> r2 family, g2 -> r3 family.
+GEN2_DIGEST = H("gen-v1", {"id": "g2", "version": "1"})
+RULES3_DIGEST = H("rules-v1", {"id": "r3", "version": "1"})
+RULES3_ALIAS_DIGEST = H("rules-v1", {"id": "r3", "version": "2"})
+G2_REGISTRY = (RULES3_DIGEST, RULES3_ALIAS_DIGEST)
 DEFAULT_WORLD_ID = "w-test"
 ROUTER_PRINCIPAL = "sys/router"
 DELTA_DOMAIN = "delta-v2"
@@ -447,12 +476,251 @@ def validate_params(p):
 
 
 # --------------------------------------------------------------------------
+# M1 S2 Parameters g2-params-v1
+# --------------------------------------------------------------------------
+
+G2_PARAMS_SCHEMA = "g2-params-v1"
+G2_KEYS = {"schema", "map", "calendar", "settlements", "npcsPerSettlement", "start",
+           "laws", "principals", "limits"}
+G2_MAP_KEYS = {"width", "height", "lattice"}
+G2_CALENDAR_KEYS = {"ticksPerDay", "daysPerYear", "daysPerSeason"}
+G2_SETTLEMENT_KEYS = {"count", "radius", "minSpacing"}
+G2_START_KEYS = {"grain", "coin", "toolsEvery"}
+G2_LAW_INT_KEYS = {"fieldCap", "fieldGrowth", "timberCap", "timberGrowth", "oreMin", "oreSpan",
+                   "yieldField", "yieldWood", "yieldOre", "toolBonus", "toolLife", "hungerMax"}
+G2_LAW_KEYS = G2_LAW_INT_KEYS | {"growingSeasons"}
+RESOURCES = ("coin", "grain", "ore", "tools", "wood")     # byte order
+PERSON_CAPABILITIES = ["craft", "move", "transfer", "work"]
+BODY_END_G2 = "1000000000"                               # M1 S3.5
+
+
+def is_g2_params(params):
+    return isinstance(params, dict) and params.get("schema") == G2_PARAMS_SCHEMA
+
+
+def g2_person_ids(params):
+    """Every generated person actor id n/k/i of M1 S3.5 (params assumed valid)."""
+    count = int(params["settlements"]["count"])
+    npcs = int(params["npcsPerSettlement"])
+    return ["n/%d/%d" % (k, i) for k in range(count) for i in range(npcs)]
+
+
+def _ints(obj, keys, what):
+    if not isinstance(obj, dict) or set(obj) != set(keys):
+        raise GenesisError("params", "%s: field set mismatch" % what)
+    for k in keys:
+        if not is_int_string(obj[k]):
+            raise GenesisError("params", "%s.%s is not an IntString" % (what, k))
+    return {k: int(obj[k]) for k in keys}
+
+
+def validate_params_g2(p):
+    """M1 S2.  Every violation raises GenesisError("params", ...).
+
+    Readings where the text is silent (listed in the README): daysPerYear >= 1
+    (0 is a multiple of daysPerSeason but makes season() undefined); oreSpan >= 1
+    (`mod oreSpan` is undefined for 0); the genesis totals and the largest ore
+    stock must be IntStrings (N x start.grain, N x start.coin, oreMin+oreSpan-1
+    <= 2^63-1, N = count x npcsPerSettlement); growingSeasons ascending by value."""
+    try:
+        check_value(p)
+    except StrictError as e:
+        raise GenesisError("params", str(e))
+    if not isinstance(p, dict) or set(p) != G2_KEYS:
+        raise GenesisError("params", "field set mismatch")
+    if p["schema"] != G2_PARAMS_SCHEMA:
+        raise GenesisError("params", "unknown schema")
+    mp = _ints(p["map"], G2_MAP_KEYS, "map")
+    if mp["width"] < 8 or mp["height"] < 8:
+        raise GenesisError("params", "width >= 8 and height >= 8 required")
+    if mp["width"] * mp["height"] > MAX_CELLS:
+        raise GenesisError("params", "width x height exceeds %d" % MAX_CELLS)
+    if not 1 <= mp["lattice"] <= 64:
+        raise GenesisError("params", "1 <= lattice <= 64 required")
+    cal = _ints(p["calendar"], G2_CALENDAR_KEYS, "calendar")
+    if cal["ticksPerDay"] < 1 or cal["daysPerSeason"] < 1:
+        raise GenesisError("params", "ticksPerDay >= 1 and daysPerSeason >= 1 required")
+    if cal["daysPerYear"] < 1 or cal["daysPerYear"] % cal["daysPerSeason"] != 0:
+        raise GenesisError("params", "daysPerYear must be a positive multiple of daysPerSeason")
+    seasons_per_year = cal["daysPerYear"] // cal["daysPerSeason"]
+    st = _ints(p["settlements"], G2_SETTLEMENT_KEYS, "settlements")
+    if st["count"] < 1 or st["radius"] < 1:
+        raise GenesisError("params", "count >= 1 and radius >= 1 required")
+    if st["minSpacing"] < 2 * st["radius"] + 1:
+        raise GenesisError("params", "minSpacing >= 2 x radius + 1 required")
+    if not is_int_string(p["npcsPerSettlement"]) or int(p["npcsPerSettlement"]) < 1:
+        raise GenesisError("params", "npcsPerSettlement must be an IntString >= 1")
+    n_persons = st["count"] * int(p["npcsPerSettlement"])
+    if n_persons > 1000:
+        raise GenesisError("params", "count x npcsPerSettlement exceeds 1000")
+    start = _ints(p["start"], G2_START_KEYS, "start")
+    if start["toolsEvery"] < 1:
+        raise GenesisError("params", "toolsEvery >= 1 required")
+    if n_persons * start["grain"] > INT64_MAX or n_persons * start["coin"] > INT64_MAX:
+        raise GenesisError("params", "genesis total exceeds 2^63-1")
+    laws = p["laws"]
+    if not isinstance(laws, dict) or set(laws) != G2_LAW_KEYS:
+        raise GenesisError("params", "laws: field set mismatch")
+    lw = _ints({k: laws[k] for k in G2_LAW_INT_KEYS}, G2_LAW_INT_KEYS, "laws")
+    if lw["toolLife"] < 1 or lw["hungerMax"] < 1:
+        raise GenesisError("params", "toolLife >= 1 and hungerMax >= 1 required")
+    if lw["oreSpan"] < 1:
+        raise GenesisError("params", "oreSpan >= 1 required (mod oreSpan)")
+    if lw["oreMin"] + lw["oreSpan"] - 1 > INT64_MAX:
+        raise GenesisError("params", "largest ore stock exceeds 2^63-1")
+    gs = laws["growingSeasons"]
+    if not isinstance(gs, list) or not all(is_int_string(s) for s in gs):
+        raise GenesisError("params", "growingSeasons must be an array of IntString")
+    values = [int(s) for s in gs]
+    if any(v >= seasons_per_year for v in values):
+        raise GenesisError("params", "growing season out of range")
+    if any(values[i] >= values[i + 1] for i in range(len(values) - 1)):
+        raise GenesisError("params", "growingSeasons must be strictly ascending")
+    pr = p["principals"]
+    if not isinstance(pr, dict):
+        raise GenesisError("params", "principals is not an object")
+    persons = set(g2_person_ids(p))
+    for pid, actors in pr.items():
+        if not is_id(pid):
+            raise GenesisError("params", "principal key is not an Id")
+        if not isinstance(actors, list) or len(actors) < 1:
+            raise GenesisError("params", "principal actor list must be a non-empty array")
+        if not all(isinstance(a, str) for a in actors) or len(set(actors)) != len(actors):
+            raise GenesisError("params", "principal actor list has a duplicate or non-string")
+        for a in actors:
+            if a not in persons:
+                raise GenesisError("params", "principal names no generated person actor")
+    lim = p["limits"]
+    if not isinstance(lim, dict) or set(lim) != LIMIT_KEYS:
+        raise GenesisError("params", "limits field set mismatch")
+    for k in LIMIT_KEYS:
+        if not is_int_string(lim[k]) or int(lim[k]) < 1:
+            raise GenesisError("params", "limit %s must be an IntString >= 1" % k)
+
+
+# --------------------------------------------------------------------------
+# M1 S3.1 terrain, S3.3 settlement placement (pure functions of seed + params)
+# --------------------------------------------------------------------------
+
+TERRAIN_CHAR = {"water": "w", "plains": "p", "forest": "f", "hills": "h", "mountain": "m"}
+PASSABLE_TERRAIN = ("plains", "forest", "hills")
+SITE_KIND = {"plains": "field", "forest": "woodlot", "hills": "mine"}
+SITE_RESOURCE = {"field": "grain", "woodlot": "wood", "mine": "ore"}
+SITE_YIELD = {"field": "yieldField", "woodlot": "yieldWood", "mine": "yieldOre"}
+
+
+def cell_key(x, y):
+    return "%d,%d" % (x, y)
+
+
+def g2_draw64(seed, stream, entity):
+    return draw64(seed, GEN2_DIGEST, stream, entity, "0", "0")
+
+
+def g2_lattice(seed, params):
+    """E[i][j], M[i][j] for 0 <= i < nx, 0 <= j < ny (M1 S3.1)."""
+    w, h = int(params["map"]["width"]), int(params["map"]["height"])
+    L = int(params["map"]["lattice"])
+    nx, ny = (w - 1) // L + 2, (h - 1) // L + 2
+    E = [[g2_draw64(seed, "elev", "%d,%d" % (i, j)) % 1000 for j in range(ny)] for i in range(nx)]
+    M = [[g2_draw64(seed, "moist", "%d,%d" % (i, j)) % 1000 for j in range(ny)] for i in range(nx)]
+    return E, M
+
+
+def bilinear(V, x, y, L):
+    i, j, fx, fy = x // L, y // L, x % L, y % L
+    return ((L - fx) * (L - fy) * V[i][j] + fx * (L - fy) * V[i + 1][j]
+            + (L - fx) * fy * V[i][j + 1] + fx * fy * V[i + 1][j + 1]) // (L * L)
+
+
+def terrain_of(e, m):
+    if e < 250:
+        return "water"
+    if e >= 800:
+        return "mountain"
+    if e >= 650:
+        return "hills"
+    return "forest" if m >= 550 else "plains"
+
+
+def g2_terrain(seed, params):
+    """{(x, y): terrain name} for every cell."""
+    w, h = int(params["map"]["width"]), int(params["map"]["height"])
+    L = int(params["map"]["lattice"])
+    E, M = g2_lattice(seed, params)
+    return {(x, y): terrain_of(bilinear(E, x, y, L), bilinear(M, x, y, L))
+            for y in range(h) for x in range(w)}
+
+
+def g2_settlements(seed, params, terrain):
+    """Settlement centres in settlement-number order (M1 S3.3); GenesisError
+    ("settlements") when fewer than `count` can be placed."""
+    w, h = int(params["map"]["width"]), int(params["map"]["height"])
+    count = int(params["settlements"]["count"])
+    r = int(params["settlements"]["radius"])
+    spacing = int(params["settlements"]["minSpacing"])
+    candidates = [(x, y) for (x, y), t in terrain.items()
+                  if t == "plains" and r <= x < w - r and r <= y < h - r]
+    candidates.sort(key=lambda c: (g2_draw64(seed, "settle", cell_key(*c)), c1(cell_key(*c))))
+    chosen = []
+    for c in candidates:
+        if all(max(abs(c[0] - o[0]), abs(c[1] - o[1])) >= spacing for o in chosen):
+            chosen.append(c)
+            if len(chosen) == count:
+                return chosen
+    raise GenesisError("settlements", "only %d of %d settlements can be placed"
+                       % (len(chosen), count))
+
+
+class Calendar:
+    """M1 S4.  All arithmetic on Python integers."""
+
+    def __init__(self, params):
+        cal = params["calendar"]
+        self.ticks_per_day = int(cal["ticksPerDay"])
+        self.days_per_year = int(cal["daysPerYear"])
+        self.days_per_season = int(cal["daysPerSeason"])
+        self.growing = frozenset(int(s) for s in params["laws"]["growingSeasons"])
+        self.growing_per_year = len(self.growing) * self.days_per_season
+
+    def day(self, T):
+        return T // self.ticks_per_day
+
+    def season(self, d):
+        return (d % self.days_per_year) // self.days_per_season
+
+    def year(self, d):
+        return d // self.days_per_year
+
+    def is_day_start(self, T):
+        return T >= 1 and T % self.ticks_per_day == 0
+
+    def _growing_below(self, n):
+        """Number of growing days d with 0 <= d < n (n >= 0), by the year cycle."""
+        full, rest = divmod(n, self.days_per_year)
+        out = full * self.growing_per_year
+        for s in self.growing:
+            lo = s * self.days_per_season
+            out += max(0, min(rest, lo + self.days_per_season) - lo)
+        return out
+
+    def growing_days(self, a, b):
+        """G(a, b): days d with a < d <= b whose season is a growing season."""
+        if a > b:
+            raise ValueError("G(a, b) needs a <= b")
+        return self._growing_below(b + 1) - self._growing_below(a + 1)
+
+
+# --------------------------------------------------------------------------
 # Tables, S5 hash tree, S8.0 change items
 # --------------------------------------------------------------------------
 
 STATE_TABLES = ("actor", "balance", "body", "cell")
 CONTROL_TABLES = ("authority", "clock", "counters", "decision",
                   "inbox", "job", "order", "principal", "rules")
+# M1 S3.8: the table sets are defined per generator; the control set is unchanged
+STATE_TABLES_G2 = ("actor", "balance", "body", "cell", "ledger", "site", "vital")
+CONTROL_TABLES_G2 = CONTROL_TABLES
 
 
 class Tables:
@@ -551,10 +819,20 @@ def _exact(obj, keys, what):
         raise DeclError("%s: field set mismatch" % what)
 
 
-def check_op(op):
+def check_op(op, family="r2"):
+    """family is the rule-bundle family of the world: "r2" knows MOVE and TRANSFER,
+    "r3" adds WORK and CRAFT (M1 S6)."""
     if not isinstance(op, dict) or not isinstance(op.get("kind"), str):
         raise DeclError("op: not an object with kind")
-    if op["kind"] == "MOVE":
+    if family == "r3" and op["kind"] == "WORK":
+        _exact(op, ("kind", "site"), "WORK")
+        if not is_site_key(op["site"]):
+            raise DeclError("WORK: site must be \"x,y\" with decimal IntStrings")
+    elif family == "r3" and op["kind"] == "CRAFT":
+        _exact(op, ("kind", "recipe"), "CRAFT")
+        if op["recipe"] != "tools":
+            raise DeclError("CRAFT: unknown recipe")
+    elif op["kind"] == "MOVE":
         _exact(op, ("kind", "toX", "toY"), "MOVE")
         if not (is_signed_int_string(op["toX"]) and is_signed_int_string(op["toY"])):
             raise DeclError("MOVE: coordinates must be SignedIntString")
@@ -568,7 +846,7 @@ def check_op(op):
         raise DeclError("op: unknown kind")
 
 
-def check_structure(payload, limits):
+def check_structure(payload, limits, family="r2"):
     """S6.4 step 1 after strict parsing.  Returns "command" or "cancel"."""
     if not isinstance(payload, dict) or not isinstance(payload.get("schema"), str):
         raise DeclError("payload is not an object with a schema")
@@ -611,7 +889,7 @@ def check_structure(payload, limits):
         if not 1 <= len(ops) <= int(limits["maxOpsPerStage"]):
             raise DeclError("stage: op count out of range")
         for op in ops:
-            check_op(op)
+            check_op(op, family)
     if span > int(limits["maxSpanTicks"]):
         raise DeclError("command-v1: span exceeds maxSpanTicks")
     if root_cost(plan) > int(limits["rootBudget"]):
@@ -737,31 +1015,49 @@ PUBLIC_RECEIPT_KEYS = ("principalId", "key", "kind", "payloadDigest", "principal
 
 class World:
     def __init__(self, seed, params, cell_order=None, world_id=DEFAULT_WORLD_ID,
-                 registry=DEFAULT_REGISTRY):
-        """Create the G1-generator (version 2) world.  cell_order (optional) is
-        only a test hook: a permutation of the (x, y) generation order; it must
-        not change any digest.  world_id is outside both hash domains; registry
-        is the set of rule-bundle digests this engine can evaluate (S11.1)."""
+                 registry=None):
+        """Create a world.  Parameters with schema g2-params-v1 select generator g2
+        (M1, rules r3); anything else is generator g1 version 2 (rules r2).
+        cell_order (optional) is only a test hook: a permutation of the (x, y)
+        generation order; it must not change any digest.  world_id is outside both
+        hash domains; registry is the set of rule-bundle digests this engine can
+        evaluate (S11.1), by default the family of the generator (M1 S1).
+
+        g2 rejections raise GenesisError (stage "params" or "settlements")."""
+        g2 = is_g2_params(params)
         if not is_hex64(seed):
+            if g2:
+                raise GenesisError("params", "seed must be 64 lowercase hex characters")
             raise DeclError("seed must be 64 lowercase hex characters")
-        validate_params(params)
+        if g2:
+            validate_params_g2(params)
+        else:
+            validate_params(params)
         if not is_id(world_id):
             raise DeclError("worldId must be an Id")
         self.world_id = world_id
-        self.registry = tuple(registry)
         self.seed = seed
         self.params = params
         self.limits = params["limits"]
-        self.gen = GEN_DIGEST
-        self.rules = RULES_DIGEST  # always equal to the rules row's "rules" field
+        self.gen_id = "g2" if g2 else "g1"
+        self.family = "r3" if g2 else "r2"
+        if registry is None:
+            registry = G2_REGISTRY if g2 else DEFAULT_REGISTRY
+        self.registry = tuple(registry)
+        self.gen = GEN2_DIGEST if g2 else GEN_DIGEST
+        # always equal to the rules row's "rules" field
+        self.rules = RULES3_DIGEST if g2 else RULES_DIGEST
         self.params_digest = params_digest(params)
-        self.state = Tables(STATE_TABLES)
-        self.control = Tables(CONTROL_TABLES)
+        self.state = Tables(STATE_TABLES_G2 if g2 else STATE_TABLES)
+        self.control = Tables(CONTROL_TABLES_G2 if g2 else CONTROL_TABLES)
         self.commits = []       # commitRecord list
         self.commit_hashes = []
         self.deltas = []        # deltaRecord list
         self.log_head = ZERO64  # prevHash for genesis
-        self._genesis(cell_order)
+        if g2:
+            self._genesis_g2(cell_order)
+        else:
+            self._genesis(cell_order)
 
     # ---- S4.2 / S4.3 -------------------------------------------------------
 
@@ -791,6 +1087,11 @@ class World:
         for a in ACTORS:
             self.state.put("balance", [a, res],
                            {"actorId": a, "resource": res, "qty": p["balances"][a]})
+        self._genesis_control_and_commit()
+
+    def _genesis_control_and_commit(self):
+        """S4.2 control rows (unchanged by M1 S3.7) and the S4.3 genesis commit."""
+        p = self.params
         for pid, actors in p["principals"].items():
             for a in actors:
                 self.control.put("authority", [pid, a], {
@@ -812,6 +1113,78 @@ class World:
             "stateRoot": self.state_root(), "controlRoot": self.control_root(),
             "rules": self.rules}
         self._append_commit(record)
+
+    # ---- M1 S3 genesis of generator g2 -------------------------------------
+
+    def _genesis_g2(self, cell_order):
+        p = self.params
+        w, h = int(p["map"]["width"]), int(p["map"]["height"])
+        self.calendar = Calendar(p)
+        self.laws = {k: int(p["laws"][k]) for k in G2_LAW_INT_KEYS}
+        terrain = g2_terrain(self.seed, p)                       # S3.1
+        centres = g2_settlements(self.seed, p, terrain)          # S3.3 (may raise)
+        self.centres = [(x, y) for x, y in centres]
+        self.terrain_rows = ["".join(TERRAIN_CHAR[terrain[x, y]] for x in range(w))
+                             for y in range(h)]
+        coords = [(x, y) for y in range(h) for x in range(w)]
+        if cell_order is not None:
+            coords = list(cell_order)
+        for x, y in coords:                                      # S3.2
+            t = terrain[x, y]
+            self.state.put("cell", cell_key(x, y), {"x": istr(x), "y": istr(y), "terrain": t,
+                                                    "passable": t in PASSABLE_TERRAIN})
+        r = int(p["settlements"]["radius"])
+        lw = self.laws
+        for k, (cx, cy) in enumerate(self.centres):              # S3.4
+            for y in range(cy - r, cy + r + 1):
+                for x in range(cx - r, cx + r + 1):
+                    t = terrain[x, y]
+                    if t not in SITE_KIND or (x, y) == (cx, cy):
+                        continue
+                    kind = SITE_KIND[t]
+                    if kind == "field":
+                        stock = lw["fieldCap"] // 2
+                    elif kind == "woodlot":
+                        stock = lw["timberCap"]
+                    else:
+                        stock = lw["oreMin"] + g2_draw64(self.seed, "ore", cell_key(x, y)) % lw["oreSpan"]
+                    self.state.put("site", cell_key(x, y), {
+                        "x": istr(x), "y": istr(y), "kind": kind, "settlement": "s/%d" % k,
+                        "stock": istr(stock), "asOfDay": "0"})
+        self.genesis_sites = {kb: c1(row) for kb, (_, row) in self.state.t["site"].items()}
+        npcs = int(p["npcsPerSettlement"])
+        start = {k: int(v) for k, v in p["start"].items()}
+        totals = {res: 0 for res in RESOURCES}
+        for k, (cx, cy) in enumerate(self.centres):              # S3.5
+            org = "s/%d" % k
+            self.state.put("actor", org, {"actorId": org, "kind": "org", "status": "active",
+                                          "capabilities": ["transfer"]})
+            for res in RESOURCES:
+                self.state.put("balance", [org, res], {"actorId": org, "resource": res, "qty": "0"})
+            for i in range(npcs):
+                aid = "n/%d/%d" % (k, i)
+                self.state.put("actor", aid, {"actorId": aid, "kind": "person", "status": "active",
+                                              "capabilities": list(PERSON_CAPABILITIES)})
+                self.state.put("body", aid, {"actorId": aid, "x": istr(cx), "y": istr(cy),
+                                             "born": "0", "end": BODY_END_G2})
+                held = {"coin": start["coin"], "grain": start["grain"], "ore": 0,
+                        "tools": 1 if i % start["toolsEvery"] == 0 else 0, "wood": 0}
+                for res in RESOURCES:
+                    self.state.put("balance", [aid, res],
+                                   {"actorId": aid, "resource": res, "qty": istr(held[res])})
+                    totals[res] += held[res]
+                self.state.put("vital", aid, {"actorId": aid, "hunger": "0", "toolWear": "0"})
+        for res in RESOURCES:                                    # S3.6
+            self.state.put("ledger", res, {
+                "resource": res, "genesis": istr(totals[res]),
+                "sources": {"craft": "0", "harvest": "0"},
+                "sinks": {"craft": "0", "eat": "0", "wear": "0"}})
+        self._genesis_control_and_commit()                       # S3.7
+
+    def genesis_view_g2(self):
+        """M1 S8 golden genesis additions: terrain letters per row, centres."""
+        return {"cells": list(self.terrain_rows),
+                "settlements": [[istr(x), istr(y)] for x, y in self.centres]}
 
     # ---- accessors ---------------------------------------------------------
 
@@ -906,7 +1279,7 @@ class World:
             return {"code": INV, "detail": "raw input exceeds maxCommandBytes"}
         try:
             payload = strict_parse(data)
-            kind = check_structure(payload, lim)
+            kind = check_structure(payload, lim, self.family)
         except (StrictError, DeclError) as e:
             return {"code": INV, "detail": str(e)}
         if not is_id(principal):
@@ -997,9 +1370,14 @@ class World:
 
     # ---- S7 op semantics (on a working copy of the state domain) -----------
 
-    def _apply_op(self, work, actor_id, op):
-        """Apply one op to work.  Returns None on success or the failure reason."""
+    def _apply_op(self, work, actor_id, op, T=None):
+        """Apply one op to work.  Returns None on success or the failure reason.
+        T is the tick being executed (M1: the day of T settles natural stock)."""
         actor = work.get("actor", actor_id)
+        if op["kind"] == "WORK":
+            return self._apply_work(work, actor_id, actor, op, T)
+        if op["kind"] == "CRAFT":
+            return self._apply_craft(work, actor_id, actor)
         if op["kind"] == "MOVE":
             if actor is None or "move" not in actor["capabilities"]:
                 return NA
@@ -1035,12 +1413,157 @@ class World:
         work.put("balance", [to, res], dict(dst, qty=istr(dst_qty + qty)))
         return None
 
-    def _try_ops(self, work, actor_id, ops):
+    def _try_ops(self, work, actor_id, ops, T=None):
         for op in ops:
-            reason = self._apply_op(work, actor_id, op)
+            reason = self._apply_op(work, actor_id, op, T)
             if reason is not None:
                 return reason
         return None
+
+    # ---- M1 S5 natural stock, S6 WORK and CRAFT ------------------------------
+
+    def site_avail(self, row, T):
+        """M1 S5: avail(T) of a site row (lazy evaluation; nothing is written)."""
+        stock, as_of = int(row["stock"]), int(row["asOfDay"])
+        day = self.calendar.day(T)
+        lw = self.laws
+        if row["kind"] == "field":
+            if stock >= lw["fieldCap"]:
+                return stock
+            return min(lw["fieldCap"],
+                       stock + lw["fieldGrowth"] * self.calendar.growing_days(as_of, day))
+        if row["kind"] == "woodlot":
+            if stock >= lw["timberCap"]:
+                return stock
+            return min(lw["timberCap"], stock + lw["timberGrowth"] * (day - as_of))
+        return stock
+
+    @staticmethod
+    def _qty(work, actor_id, res):
+        row = work.get("balance", [actor_id, res])
+        return int(row["qty"]) if row is not None else 0
+
+    @staticmethod
+    def _set_qty(work, actor_id, res, qty):
+        row = work.get("balance", [actor_id, res])
+        if row is None:
+            row = {"actorId": actor_id, "resource": res, "qty": "0"}
+        work.put("balance", [actor_id, res], dict(row, qty=istr(qty)))
+
+    @staticmethod
+    def _ledger_add(work, res, side, field, amount):
+        """ledger[res][side][field] += amount; None when the result leaves IntString."""
+        row = work.get("ledger", res)
+        value = int(row[side][field]) + amount
+        if value > INT64_MAX:
+            return None
+        return dict(row, **{side: dict(row[side], **{field: istr(value)})})
+
+    def _apply_work(self, work, actor_id, actor, op, T):
+        """M1 S6 WORK, checks in table order on the working copy."""
+        if actor is None or "work" not in actor["capabilities"]:
+            return NA
+        body = work.get("body", actor_id)
+        if body is None or body["x"] + "," + body["y"] != op["site"]:
+            return NA
+        site = work.get("site", op["site"])
+        if site is None:
+            return NA
+        stock = self.site_avail(site, T)                  # settle first ...
+        if stock == 0:
+            return "DEPLETED"
+        kind = site["kind"]
+        res = SITE_RESOURCE[kind]
+        tools = self._qty(work, actor_id, "tools")
+        used = tools >= 1
+        y = self.laws[SITE_YIELD[kind]] + (self.laws["toolBonus"] if used else 0)
+        q = min(stock, y)
+        have = self._qty(work, actor_id, res)
+        harvested = self._ledger_add(work, res, "sources", "harvest", q)
+        if have + q > INT64_MAX or harvested is None:     # receiver range (v2 TRANSFER rule)
+            return NA
+        vital = work.get("vital", actor_id) if used else None
+        if used and vital is None:
+            return NA
+        # ... then apply
+        work.put("site", op["site"], dict(site, stock=istr(stock - q),
+                                          asOfDay=istr(self.calendar.day(T))))
+        self._set_qty(work, actor_id, res, have + q)
+        work.put("ledger", res, harvested)
+        if used:
+            wear = int(vital["toolWear"]) + 1
+            if wear == self.laws["toolLife"]:
+                worn = self._ledger_add(work, "tools", "sinks", "wear", 1)
+                if worn is None:
+                    return NA
+                self._set_qty(work, actor_id, "tools", tools - 1)
+                work.put("ledger", "tools", worn)
+                wear = 0
+            work.put("vital", actor_id, dict(vital, toolWear=istr(wear)))
+        return None
+
+    def _apply_craft(self, work, actor_id, actor):
+        """M1 S6 CRAFT (recipe "tools"), checks in table order on the working copy."""
+        if actor is None or "craft" not in actor["capabilities"]:
+            return NA
+        body = work.get("body", actor_id)
+        if body is None or (int(body["x"]), int(body["y"])) not in self.centres:
+            return NA
+        wood = self._qty(work, actor_id, "wood")
+        ore = self._qty(work, actor_id, "ore")
+        if wood < 2 or ore < 1:
+            return "INSUFFICIENT"
+        tools = self._qty(work, actor_id, "tools")
+        wood_sink = self._ledger_add(work, "wood", "sinks", "craft", 2)
+        ore_sink = self._ledger_add(work, "ore", "sinks", "craft", 1)
+        tools_src = self._ledger_add(work, "tools", "sources", "craft", 1)
+        if tools + 1 > INT64_MAX or None in (wood_sink, ore_sink, tools_src):
+            return NA
+        self._set_qty(work, actor_id, "wood", wood - 2)
+        self._set_qty(work, actor_id, "ore", ore - 1)
+        self._set_qty(work, actor_id, "tools", tools + 1)
+        work.put("ledger", "wood", wood_sink)
+        work.put("ledger", "ore", ore_sink)
+        work.put("ledger", "tools", tools_src)
+        return None
+
+    # ---- M1 S7 daily system job ------------------------------------------------
+
+    def _run_daily(self, T, executed, delta_digests):
+        """sys/day/<day(T)>: runs before every order job of a day-start tick, costs no
+        tick budget, always makes exactly one delta (execIndex "0")."""
+        d = self.calendar.day(T)
+        job_id = "sys/day/%d" % d
+        work = self.state.copy()
+        persons = sorted((row for _, row in work.rows("actor")
+                          if row["kind"] == "person" and row["status"] == "active"),
+                         key=lambda row: row["actorId"].encode("utf-8"))
+        for person in persons:
+            aid = person["actorId"]
+            vital = work.get("vital", aid)
+            grain = self._qty(work, aid, "grain")
+            if grain >= 1:
+                eaten = self._ledger_add(work, "grain", "sinks", "eat", 1)
+                if eaten is None:
+                    raise OverflowError("grain.sinks.eat leaves the IntString range")
+                self._set_qty(work, aid, "grain", grain - 1)
+                work.put("ledger", "grain", eaten)
+                hunger = 0
+            else:
+                hunger = min(self.laws["hungerMax"], int(vital["hunger"]) + 1)
+            work.put("vital", aid, dict(vital, hunger=istr(hunger)))
+        (delta_seq,) = self._bump("deltaSeq")
+        delta = {
+            "deltaSeq": delta_seq, "tick": istr(T), "execIndex": istr(len(executed)),
+            "class": "V",
+            "cause": {"jobId": job_id, "orderId": None, "stage": None},
+            "rules": self.rules, "ops": [],
+            "changes": change_items(self.state, work),
+            "rng": []}
+        self.deltas.append(delta)
+        delta_digests.append(delta_digest(delta))
+        self.state = work
+        executed.append({"jobId": job_id, "outcome": "ok", "reason": None, "deltaSeq": delta_seq})
 
     # ---- S7 tick -----------------------------------------------------------
 
@@ -1055,6 +1578,9 @@ class World:
         due.sort(key=lambda r: (int(r["dueTick"]), int(r["enqueueSeq"])))
         executed = []
         delta_digests = []
+        if self.gen_id == "g2" and self.calendar.is_day_start(T):
+            # M1 S7: the daily system job precedes every order job, outside the budget
+            self._run_daily(T, executed, delta_digests)
         for listed in due:
             J = self.control.get("job", listed["jobId"])
             if J["status"] != "pending":
@@ -1109,12 +1635,13 @@ class World:
                 if s == 0:                                               # 4
                     sim = self.state.copy()
                     for st in plan:
-                        reason = self._try_ops(sim, actor_id, st["ops"])
+                        # every stage is tried at this tick T (S12: no future conditions)
+                        reason = self._try_ops(sim, actor_id, st["ops"], T)
                         if reason is not None:
                             break
                 if reason is None:                                       # 5
                     work = self.state.copy()
-                    reason = self._try_ops(work, actor_id, plan[s]["ops"])
+                    reason = self._try_ops(work, actor_id, plan[s]["ops"], T)
                 outcome = "ok" if reason is None else "failed"
         if outcome == "ok":                                              # 6
             (delta_seq,) = self._bump("deltaSeq")
@@ -1298,6 +1825,8 @@ class World:
     # ---- S10 projection ------------------------------------------------------
 
     def final_view(self):
+        if self.gen_id == "g2":
+            return self.final_view_g2()
         res = self.params["resource"]
         balances = {}
         for a in ACTORS:
@@ -1315,3 +1844,36 @@ class World:
             receipts.setdefault(pid, {})[key] = self.receipt(pid, key)
         return {"balances": balances, "bodies": bodies, "orders": orders,
                 "receipts": receipts}
+
+    def final_view_g2(self):
+        """M1 S8: balances are actor -> resource -> qty (every balance row); ledger is
+        the whole ledger row per resource; sites lists only the sites whose row differs
+        from its genesis row ("acted upon"), as "x,y" -> {stock, asOfDay}; vital is
+        every person's {hunger, toolWear}.  bodies, orders, receipts as in S10."""
+        common = self._final_common()
+        balances = {}
+        for (aid, res), row in self.state.rows("balance"):
+            balances.setdefault(aid, {})[res] = row["qty"]
+        ledger = {key: row for key, row in self.state.rows("ledger")}
+        sites = {}
+        for kb, (key, row) in sorted(self.state.t["site"].items()):
+            if c1(row) != self.genesis_sites.get(kb):
+                sites[key] = {"stock": row["stock"], "asOfDay": row["asOfDay"]}
+        vital = {key: {"hunger": row["hunger"], "toolWear": row["toolWear"]}
+                 for key, row in self.state.rows("vital")}
+        return {"balances": balances, "bodies": common["bodies"], "orders": common["orders"],
+                "receipts": common["receipts"], "ledger": ledger, "sites": sites,
+                "vital": vital}
+
+    def _final_common(self):
+        bodies = {}
+        for key, row in self.state.rows("body"):
+            bodies[key] = [row["x"], row["y"]]
+        orders = {}
+        for key, row in sorted(self.control.rows("order"),
+                               key=lambda kr: int(kr[0].split("/")[1])):
+            orders[key] = {"status": row["status"], "pc": row["pc"], "reason": row["reason"]}
+        receipts = {}
+        for (pid, key), _ in self.control.rows("inbox"):
+            receipts.setdefault(pid, {})[key] = self.receipt(pid, key)
+        return {"bodies": bodies, "orders": orders, "receipts": receipts}

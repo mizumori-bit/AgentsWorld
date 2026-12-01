@@ -1,7 +1,9 @@
 import { bit } from '@mw/canon';
-import { CANON_VERSION, GEN_G1_DIGEST, RNG_VERSION, RULES_R2_DIGEST, paramsDigestOf, validateEnv } from './params.ts';
+import { GEN_G2_DIGEST, RULES_R3_DIGEST } from './digests.ts';
+import { g2Rows } from './g2/generate.ts';
+import { CANON_VERSION, GEN_G1_DIGEST, RNG_VERSION, RULES_R2_DIGEST, isG2Params, paramsDigestOf, validateEnv } from './params.ts';
 import { commitHashOf } from './records.ts';
-import { DOMAIN_TABLES, WorldState, ZERO_HASH, domainOf } from './state.ts';
+import { G1_TABLES, G2_TABLES, WorldState, ZERO_HASH } from './state.ts';
 import type { CValue } from '@mw/canon';
 import type {
   ActorRow,
@@ -9,12 +11,13 @@ import type {
   CommitBundle,
   CommitRecord,
   Domain,
-  Env,
   G1Params,
   Key,
   Row,
   RowChange,
   TableName,
+  TableSet,
+  WorldEnv,
 } from './types.ts';
 
 export type GenesisRow = { readonly table: TableName; readonly key: Key; readonly row: Row };
@@ -105,22 +108,21 @@ export function g1Rows(seed: string, params: G1Params): GenesisRow[] {
 
 function allRowsAsChanges(state: WorldState, domain: Domain): RowChange[] {
   const out: RowChange[] = [];
-  for (const table of DOMAIN_TABLES[domain]) {
+  for (const table of state.tableSet[domain]) {
     for (const e of state.entries(table)) out.push({ table, key: e.key, before: null, after: e.row });
   }
   return out;
 }
 
-/**
- * Generate the world (commit 0) with generator g1 version 2 under rule bundle
- * r2 version 1. The registry must know r2 version 1 (UnsupportedVersionError otherwise).
- */
-export function genesis(env: Env): { state: WorldState; commit: CommitBundle } {
-  validateEnv(env);
-  env.registry.get(RULES_R2_DIGEST);
-  const rows = g1Rows(env.seed, env.params);
-  for (const r of rows) domainOf(r.table);
-  const built = WorldState.fromRows(rows);
+/** Seal commit 0 (profile v2 §4.3) over generated rows. */
+function sealGenesis(
+  env: WorldEnv,
+  rows: readonly GenesisRow[],
+  tableSet: TableSet,
+  gen: string,
+  rules: string,
+): { state: WorldState; commit: CommitBundle } {
+  const built = WorldState.fromRows(rows, undefined, tableSet);
   const record: CommitRecord = {
     commitNo: '0',
     kind: 'genesis',
@@ -130,15 +132,15 @@ export function genesis(env: Env): { state: WorldState; commit: CommitBundle } {
     input: {
       seed: env.seed,
       params: env.params as unknown as CValue,
-      gen: GEN_G1_DIGEST,
-      rules: RULES_R2_DIGEST,
+      gen,
+      rules,
     },
     executed: [],
     deltas: [],
     control: [],
     stateRoot: built.stateRoot,
     controlRoot: built.controlRoot,
-    rules: RULES_R2_DIGEST,
+    rules,
   };
   const hash = commitHashOf(ZERO_HASH, record);
   const state = built.withHead(0n, hash);
@@ -153,4 +155,24 @@ export function genesis(env: Env): { state: WorldState; commit: CommitBundle } {
       controlChanges: allRowsAsChanges(state, 'control'),
     },
   };
+}
+
+/**
+ * Generate the world (commit 0). The generator is chosen by the Parameters:
+ * `g1-params-v2` → generator g1 version 2 under rule bundle r2 version 1
+ * (profile v2 §4); `g2-params-v1` → generator g2 version 1 under rule bundle
+ * r3 version 1 (phase1-rules-m1 §3). The registry must know that bundle for
+ * that generator (UnsupportedVersionError otherwise). Invalid seed or params,
+ * and a g2 seed for which the settlements cannot be placed, throw
+ * InvalidParamsError (its `stage` says which).
+ */
+export function genesis(env: WorldEnv): { state: WorldState; commit: CommitBundle } {
+  validateEnv(env);
+  const params = env.params;
+  if (isG2Params(params)) {
+    env.registry.getFor(GEN_G2_DIGEST, RULES_R3_DIGEST);
+    return sealGenesis(env, g2Rows(env.seed, params, paramsDigestOf(params)), G2_TABLES, GEN_G2_DIGEST, RULES_R3_DIGEST);
+  }
+  env.registry.getFor(GEN_G1_DIGEST, RULES_R2_DIGEST);
+  return sealGenesis(env, g1Rows(env.seed, params), G1_TABLES, GEN_G1_DIGEST, RULES_R2_DIGEST);
 }

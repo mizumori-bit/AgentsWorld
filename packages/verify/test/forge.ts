@@ -5,7 +5,7 @@
 // the rules would never have produced. Replay must accept such a history
 // (it evaluates no rule); Verify must reject it.
 import { commitHashOf, deltaDigestOf } from '../../core/src/index.ts';
-import type { CommitBundle, CommitRecord, DeltaRecord, G1Params, Key, Row, RowChange, TableName, WorldState } from '../../core/src/index.ts';
+import type { CommitBundle, CommitRecord, DeltaRecord, Key, Row, RowChange, TableName, WorldParams, WorldState } from '../../core/src/index.ts';
 import { G1_PARAMS, G1_SEED, WORLD_ID } from '../../core/test/helpers.ts';
 import type { World } from '../../core/test/helpers.ts';
 import { MemoryHistory, snapshotOf } from '../src/index.ts';
@@ -19,7 +19,7 @@ export type LooseDelta = {
   tick: string;
   execIndex: string;
   class: string;
-  cause: { jobId: string; orderId: string; stage: string };
+  cause: { jobId: string; orderId: string | null; stage: string | null };
   rules: string;
   ops: LooseRow[];
   changes: LooseChange[];
@@ -99,7 +99,7 @@ export const MANIFEST = { worldId: WORLD_ID, seed: G1_SEED, params: G1_PARAMS } 
 
 /** The recorded history of a test world as a HistorySource. */
 export function historyOf(
-  w: { readonly commits: readonly CommitBundle[]; readonly env: { readonly seed: string; readonly params: G1Params } },
+  w: { readonly commits: readonly CommitBundle[]; readonly env: { readonly seed: string; readonly params: WorldParams } },
   snapshots: readonly Snapshot[] = [],
   worldId: string = WORLD_ID,
 ): MemoryHistory {

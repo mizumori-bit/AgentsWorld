@@ -1,4 +1,4 @@
-import { RULES_R2V2_DIGEST, RULES_R2_DIGEST } from '../params.ts';
+import { GEN_G1_DIGEST, RULES_R2V2_DIGEST, RULES_R2_DIGEST } from '../digests.ts';
 import type { RuleSet } from '../registry.ts';
 import { acceptR2 } from './accept.ts';
 import { tickR2 } from './tick.ts';
@@ -8,6 +8,7 @@ export const R2_RULES: RuleSet = Object.freeze({
   id: 'r2',
   version: '1',
   digest: RULES_R2_DIGEST,
+  gen: GEN_G1_DIGEST,
   accept: acceptR2,
   tick: tickR2,
 });
@@ -21,6 +22,7 @@ export const R2V2_RULES: RuleSet = Object.freeze({
   id: 'r2',
   version: '2',
   digest: RULES_R2V2_DIGEST,
+  gen: GEN_G1_DIGEST,
   accept: acceptR2,
   tick: tickR2,
 });

@@ -1,0 +1,334 @@
+// Shared tooling for the g2 / r3 tests: the G2 fixture, derived parameter sets,
+// payload builders for the r3 ops, a driver with purity checks, and an
+// independent implementation of the g2 generator (terrain, placement, sites)
+// written with plain JavaScript numbers and node:crypto, sharing no code with src/.
+import { readFileSync } from 'node:fs';
+import { expect } from 'vitest';
+import { accept, genesis, makeWorldEnv, switchRules, testRegistry, tick } from '../src/index.ts';
+import type { AcceptResult, CommitBundle, G2Params, PublicReceipt, RuleRegistry, SwitchRulesResult, WorldEnv, WorldState } from '../src/index.ts';
+import { indepH, snapshotOf } from './helpers.ts';
+import type { OpJson } from './helpers.ts';
+
+// ---------------------------------------------------------------------------
+// The G2 fixture (read-only)
+// ---------------------------------------------------------------------------
+export const G2_PARAMS = JSON.parse(readFileSync(new URL('../../../fixtures/g2/params.json', import.meta.url), 'utf8')) as G2Params;
+export const G2_SEED = readFileSync(new URL('../../../fixtures/g2/seed.txt', import.meta.url), 'utf8').trim();
+
+/** Digests derived by hand from phase1-rules-m1 §1 (C1 text written out literally). */
+export const GEN_G2 = indepH('gen-v1', { id: 'g2', version: '1' });
+export const RULES_R3 = indepH('rules-v1', { id: 'r3', version: '1' });
+export const RULES_R3V2 = indepH('rules-v1', { id: 'r3', version: '2' });
+
+type Writable<T> = { -readonly [K in keyof T]: T[K] };
+export type G2Patch = {
+  map?: Partial<G2Params['map']>;
+  calendar?: Partial<G2Params['calendar']>;
+  settlements?: Partial<G2Params['settlements']>;
+  npcsPerSettlement?: string;
+  start?: Partial<G2Params['start']>;
+  laws?: Partial<Writable<G2Params['laws']>>;
+  principals?: { [p: string]: string[] };
+  limits?: Partial<G2Params['limits']>;
+};
+
+/** A derived g2 world: G2 params with some fields replaced. */
+export function g2With(patch: G2Patch, base: G2Params = G2_PARAMS): G2Params {
+  return {
+    schema: 'g2-params-v1',
+    map: { ...base.map, ...patch.map },
+    calendar: { ...base.calendar, ...patch.calendar },
+    settlements: { ...base.settlements, ...patch.settlements },
+    npcsPerSettlement: patch.npcsPerSettlement ?? base.npcsPerSettlement,
+    start: { ...base.start, ...patch.start },
+    laws: { ...base.laws, ...patch.laws },
+    principals: patch.principals ?? base.principals,
+    limits: { ...base.limits, ...patch.limits },
+  };
+}
+
+/**
+ * The world most rule tests use: the G2 map and seed (so the same terrain and
+ * settlements), a short calendar (4 ticks a day, 2-day seasons, 3 seasons a
+ * year, season 2 barren), small caps and yields, and two principals.
+ */
+export const T_PARAMS = g2With({
+  calendar: { ticksPerDay: '4', daysPerYear: '6', daysPerSeason: '2' },
+  start: { grain: '2', coin: '10', toolsEvery: '2' },
+  laws: {
+    fieldCap: '6',
+    fieldGrowth: '2',
+    timberCap: '5',
+    timberGrowth: '1',
+    oreMin: '3',
+    oreSpan: '2',
+    yieldField: '4',
+    yieldWood: '3',
+    yieldOre: '2',
+    toolBonus: '2',
+    toolLife: '3',
+    growingSeasons: ['0', '1'],
+    hungerMax: '3',
+  },
+  principals: { pA: ['n/0/0', 'n/0/1', 'n/0/2'], pB: ['n/1/0'] },
+});
+
+// ---------------------------------------------------------------------------
+// Payload builders for r3
+// ---------------------------------------------------------------------------
+export type G2OpJson = OpJson | { kind: 'WORK'; site: string } | { kind: 'CRAFT'; recipe: string };
+export type G2StageJson = { after: string; ops: G2OpJson[] };
+export type G2CommandJson = { schema: 'command-v1'; key: string; actor: string; expiresTick: string; plan: G2StageJson[] };
+
+export const work = (site: string): G2OpJson => ({ kind: 'WORK', site });
+export const craft = (recipe = 'tools'): G2OpJson => ({ kind: 'CRAFT', recipe });
+export const g2Stage = (after: string | number, ...ops: G2OpJson[]): G2StageJson => ({ after: String(after), ops });
+export const g2Command = (key: string, actor: string, expiresTick: string | number, ...plan: G2StageJson[]): G2CommandJson => ({
+  schema: 'command-v1',
+  key,
+  actor,
+  expiresTick: String(expiresTick),
+  plan,
+});
+
+// ---------------------------------------------------------------------------
+// A driver with purity checks
+// ---------------------------------------------------------------------------
+export class G2World {
+  readonly env: WorldEnv;
+  readonly genesisState: WorldState;
+  state: WorldState;
+  readonly commits: CommitBundle[] = [];
+  #key = 0;
+
+  constructor(params: G2Params = T_PARAMS, seed: string = G2_SEED, registry: RuleRegistry = testRegistry()) {
+    this.env = makeWorldEnv(seed, params, registry);
+    const g = genesis(this.env);
+    this.genesisState = g.state;
+    this.state = g.state;
+    this.commits.push(g.commit);
+  }
+
+  accept(as: string, payload: object | string): AcceptResult {
+    const body = typeof payload === 'string' ? payload : JSON.stringify(payload);
+    const before = this.state;
+    const snapshot = snapshotOf(before);
+    const result = accept(before, this.env, as, body);
+    expect(snapshotOf(before)).toBe(snapshot); // purity
+    if (result.code === 'ACCEPTED') {
+      this.state = result.state;
+      this.commits.push(result.commit);
+    }
+    return result;
+  }
+
+  mustAccept(as: string, payload: object | string): PublicReceipt {
+    const result = this.accept(as, payload);
+    if (result.code !== 'ACCEPTED') throw new Error(`expected ACCEPTED, got ${JSON.stringify(result)}`);
+    return result.receipt;
+  }
+
+  /** Accept a one-stage command of `ops` for `actor` under a fresh key; returns the key. */
+  order(as: string, actor: string, ...ops: G2OpJson[]): string {
+    const key = `t${String(++this.#key)}`;
+    const t = BigInt(this.state.head().tick);
+    this.mustAccept(as, g2Command(key, actor, (t + 3n).toString(), g2Stage(0, ...ops)));
+    return key;
+  }
+
+  tick(n = 1): CommitBundle[] {
+    const out: CommitBundle[] = [];
+    for (let i = 0; i < n; i++) {
+      const before = this.state;
+      const snapshot = snapshotOf(before);
+      const result = tick(before, this.env);
+      expect(snapshotOf(before)).toBe(snapshot); // purity
+      this.state = result.state;
+      this.commits.push(result.commit);
+      out.push(result.commit);
+    }
+    return out;
+  }
+
+  /** Tick until the clock reads `T`. */
+  tickTo(T: number): CommitBundle[] {
+    const now = Number(this.state.head().tick);
+    if (T < now) throw new Error(`already at tick ${String(now)}`);
+    return this.tick(T - now);
+  }
+
+  switchRules(digest: string): SwitchRulesResult {
+    const result = switchRules(this.state, this.env, digest);
+    if (result.code === 'RULES_SWITCHED') {
+      this.state = result.state;
+      this.commits.push(result.commit);
+    }
+    return result;
+  }
+
+  qty(actor: string, resource: string): string {
+    return this.state.get('balance', [actor, resource])?.qty ?? '-';
+  }
+
+  site(key: string): { stock: string; asOfDay: string } | undefined {
+    const row = this.state.get('site', key);
+    return row === undefined ? undefined : { stock: row.stock, asOfDay: row.asOfDay };
+  }
+
+  vital(actor: string): { hunger: string; toolWear: string } | undefined {
+    const row = this.state.get('vital', actor);
+    return row === undefined ? undefined : { hunger: row.hunger, toolWear: row.toolWear };
+  }
+
+  position(actor: string): string {
+    const b = this.state.get('body', actor);
+    return b === undefined ? 'none' : `${b.x},${b.y}`;
+  }
+
+  /** The receipt status/reason of a key of `as`. */
+  outcome(as: string, key: string): string {
+    const order = this.state.rows('order').find((o) => o.issuer[0] === as && o.issuer[1] === key);
+    return order === undefined ? 'none' : `${order.status}${order.reason === null ? '' : `:${order.reason}`}`;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Geography helpers (from the rows of a state)
+// ---------------------------------------------------------------------------
+
+/** A shortest 4-neighbour path over passable cells from `from` to `to` (both "x,y"), excluding `from`; null if none. */
+export function pathTo(state: WorldState, from: string, to: string): string[] | null {
+  const prev = new Map<string, string | null>([[from, null]]);
+  const queue = [from];
+  while (queue.length > 0) {
+    const at = queue.shift()!;
+    if (at === to) break;
+    const [x, y] = at.split(',').map(Number) as [number, number];
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const next = `${String(x + dx)},${String(y + dy)}`;
+      if (prev.has(next)) continue;
+      const cell = state.get('cell', next);
+      if (cell === undefined || !cell.passable) continue;
+      prev.set(next, at);
+      queue.push(next);
+    }
+  }
+  if (!prev.has(to)) return null;
+  const path: string[] = [];
+  for (let at: string | null = to; at !== null && at !== from; at = prev.get(at) ?? null) path.unshift(at);
+  return path;
+}
+
+/** MOVE ops along a path. */
+export function movesAlong(path: readonly string[]): G2OpJson[] {
+  return path.map((key) => {
+    const [x, y] = key.split(',') as [string, string];
+    return { kind: 'MOVE', toX: x, toY: y };
+  });
+}
+
+/** The site of `kind` of settlement `s/k` nearest (by path length) to its centre, with the path to it. */
+export function nearestSite(state: WorldState, centre: string, settlement: string, kind: string): { key: string; path: string[] } {
+  let best: { key: string; path: string[] } | null = null;
+  for (const e of state.entries('site')) {
+    if (e.row.kind !== kind || e.row.settlement !== settlement) continue;
+    const key = `${e.row.x},${e.row.y}`;
+    const path = pathTo(state, centre, key);
+    if (path !== null && (best === null || path.length < best.path.length || (path.length === best.path.length && key < best.key))) best = { key, path };
+  }
+  if (best === null) throw new Error(`no reachable ${kind} in ${settlement}`);
+  return best;
+}
+
+/** Walk `actor` (commanded by `as`) along `path`, at most 8 moves per one-stage command and one tick each. */
+export function walk(w: G2World, as: string, actor: string, path: readonly string[]): void {
+  for (let i = 0; i < path.length; i += 8) {
+    const key = w.order(as, actor, ...movesAlong(path.slice(i, i + 8)));
+    w.tick();
+    expect(w.outcome(as, key)).toBe('completed');
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Independent g2 generator (phase1-rules-m1 §3), numbers and node:crypto only
+// ---------------------------------------------------------------------------
+
+/** draw64(seed, genDigest(g2), stream, entity, "0", "0") as a BigInt. */
+export function indepDraw64(seed: string, stream: string, entity: string): bigint {
+  return BigInt(`0x${indepH('draw-v1', seed, GEN_G2, stream, entity, '0', '0').slice(0, 16)}`);
+}
+
+export type IndepLayout = {
+  /** Terrain initials by row (y), then column (x). */
+  readonly rows: string[];
+  /** Settlement centres in settlement order. */
+  readonly centres: [number, number][];
+};
+
+/** Terrain letters and settlement centres, or the string "settlements" when placement fails. */
+export function indepLayout(seed: string, params: G2Params): IndepLayout | 'settlements' {
+  const W = Number(params.map.width);
+  const Hh = Number(params.map.height);
+  const L = Number(params.map.lattice);
+  const nx = Math.floor((W - 1) / L) + 2;
+  const ny = Math.floor((Hh - 1) / L) + 2;
+  const grid = (stream: string): number[][] =>
+    Array.from({ length: nx }, (_, i) => Array.from({ length: ny }, (_, j) => Number(indepDraw64(seed, stream, `${String(i)},${String(j)}`) % 1000n)));
+  const E = grid('elev');
+  const M = grid('moist');
+  const at = (V: number[][], x: number, y: number): number => {
+    const i = Math.floor(x / L);
+    const j = Math.floor(y / L);
+    const fx = x % L;
+    const fy = y % L;
+    const sum = (L - fx) * (L - fy) * V[i]![j]! + fx * (L - fy) * V[i + 1]![j]! + (L - fx) * fy * V[i]![j + 1]! + fx * fy * V[i + 1]![j + 1]!;
+    return Math.floor(sum / (L * L));
+  };
+  const letter = (e: number, m: number): string => (e < 250 ? 'w' : e >= 800 ? 'm' : e >= 650 ? 'h' : m >= 550 ? 'f' : 'p');
+  const rows: string[] = [];
+  for (let y = 0; y < Hh; y++) {
+    let line = '';
+    for (let x = 0; x < W; x++) line += letter(at(E, x, y), at(M, x, y));
+    rows.push(line);
+  }
+  const r = Number(params.settlements.radius);
+  const spacing = Number(params.settlements.minSpacing);
+  const count = Number(params.settlements.count);
+  const candidates: { x: number; y: number; draw: bigint; c1: Buffer }[] = [];
+  for (let y = r; y < Hh - r; y++) {
+    for (let x = r; x < W - r; x++) {
+      if (rows[y]![x] !== 'p') continue;
+      const key = `${String(x)},${String(y)}`;
+      candidates.push({ x, y, draw: indepDraw64(seed, 'settle', key), c1: Buffer.from(JSON.stringify(key), 'utf8') });
+    }
+  }
+  candidates.sort((a, b) => (a.draw !== b.draw ? (a.draw < b.draw ? -1 : 1) : Buffer.compare(a.c1, b.c1)));
+  const centres: [number, number][] = [];
+  for (const c of candidates) {
+    if (centres.length === count) break;
+    if (centres.every(([x, y]) => Math.max(Math.abs(x - c.x), Math.abs(y - c.y)) >= spacing)) centres.push([c.x, c.y]);
+  }
+  return centres.length < count ? 'settlements' : { rows, centres };
+}
+
+/** The site rows an independent reading of §3.4 expects, keyed "x,y". */
+export function indepSites(seed: string, params: G2Params, layout: IndepLayout): Map<string, Record<string, string>> {
+  const r = Number(params.settlements.radius);
+  const out = new Map<string, Record<string, string>>();
+  layout.centres.forEach(([cx, cy], k) => {
+    for (let y = cy - r; y <= cy + r; y++) {
+      for (let x = cx - r; x <= cx + r; x++) {
+        const t = layout.rows[y]![x]!;
+        const key = `${String(x)},${String(y)}`;
+        const base = { x: String(x), y: String(y), settlement: `s/${String(k)}`, asOfDay: '0' };
+        if (t === 'p' && !(x === cx && y === cy)) out.set(key, { ...base, kind: 'field', stock: String(Math.floor(Number(params.laws.fieldCap) / 2)) });
+        else if (t === 'f') out.set(key, { ...base, kind: 'woodlot', stock: params.laws.timberCap });
+        else if (t === 'h') {
+          const stock = BigInt(params.laws.oreMin) + (indepDraw64(seed, 'ore', key) % BigInt(params.laws.oreSpan));
+          out.set(key, { ...base, kind: 'mine', stock: stock.toString() });
+        }
+      }
+    }
+  });
+  return out;
+}

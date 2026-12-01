@@ -1,7 +1,8 @@
 import { H, canonicalize, compareUtf8, isIntString, sha256Hex } from '@mw/canon';
+import { GEN_G2_DIGEST } from './digests.ts';
 import { InvariantError } from './errors.ts';
-import { CONTROL_TABLES, STATE_TABLES } from './types.ts';
-import type { Domain, Head, Key, Row, RowChange, TableName, TableRows } from './types.ts';
+import { CONTROL_TABLES, G2_STATE_TABLES, STATE_TABLES } from './types.ts';
+import type { Domain, Head, Key, Row, RowChange, TableName, TableRows, TableSet } from './types.ts';
 
 // ---------------------------------------------------------------------------
 // Hash tree primitives (profile §5)
@@ -23,26 +24,66 @@ export const BUCKET_HEX: readonly string[] = (() => {
 
 const BUCKET_INDEX: ReadonlyMap<string, number> = new Map(BUCKET_HEX.map((h, i) => [h, i]));
 
+/** Table set of generator g1 (profile v2 §4.2): state `actor, balance, body, cell`. */
+export const G1_TABLES: TableSet = Object.freeze({ name: 'g1', state: STATE_TABLES, control: CONTROL_TABLES });
+/** Table set of generator g2 (phase1-rules-m1 §3.8): state `actor, balance, body, cell, ledger, site, vital`. */
+export const G2_TABLES: TableSet = Object.freeze({ name: 'g2', state: G2_STATE_TABLES, control: CONTROL_TABLES });
+
+/** The g1 table set by domain (kept for callers that predate per-generator table sets). */
 export const DOMAIN_TABLES: { readonly [D in Domain]: readonly TableName[] } = {
   state: STATE_TABLES,
   control: CONTROL_TABLES,
 };
 
-const ALL_TABLES: readonly TableName[] = [...STATE_TABLES, ...CONTROL_TABLES];
-
+/** Domain of every table any generator defines; a name has the same domain in every set. */
 const DOMAIN_OF: ReadonlyMap<TableName, Domain> = new Map<TableName, Domain>([
-  ...STATE_TABLES.map((t): [TableName, Domain] => [t, 'state']),
+  ...[...STATE_TABLES, ...G2_STATE_TABLES].map((t): [TableName, Domain] => [t, 'state']),
   ...CONTROL_TABLES.map((t): [TableName, Domain] => [t, 'control']),
 ]);
 
+/** Domain of a table of any generator. Throws InvariantError for a name no generator defines. */
 export function domainOf(table: TableName): Domain {
   const d = DOMAIN_OF.get(table);
   if (d === undefined) throw new InvariantError(`unknown table ${table}`);
   return d;
 }
 
+/** True for the name of a table of any generator (whether a given world has it is `TableSet` business). */
 export function isTableName(v: unknown): v is TableName {
   return typeof v === 'string' && DOMAIN_OF.has(v as TableName);
+}
+
+/**
+ * The table set a world built from these rows has: g2 when a `rules` row names
+ * generator g2, otherwise g1 (rows without a rules row, e.g. bare test states).
+ */
+export function tableSetForRows(rows: Iterable<{ readonly table: TableName; readonly key: Key; readonly row: Row }>): TableSet {
+  for (const r of rows) {
+    if (r.table !== 'rules' || r.key !== 'rules') continue;
+    const row: unknown = r.row; // rows may come from outside (a snapshot): read defensively
+    if (typeof row === 'object' && row !== null && (row as { gen?: unknown }).gen === GEN_G2_DIGEST) return G2_TABLES;
+  }
+  return G1_TABLES;
+}
+
+/** Check a table set: known names of the right domain, ascending byte order, the control tables the indexes need. */
+function checkTableSet(set: TableSet): void {
+  for (const domain of ['state', 'control'] as const) {
+    const list = set[domain];
+    for (let i = 0; i < list.length; i++) {
+      const name = list[i];
+      if (name === undefined || !isTableName(name) || domainOf(name) !== domain) {
+        throw new InvariantError(`table set ${set.name}: ${String(name)} is not a ${domain} table`);
+      }
+      const prev = list[i - 1];
+      if (prev !== undefined && compareUtf8(prev, name) >= 0) {
+        throw new InvariantError(`table set ${set.name}: ${domain} tables must be distinct and in ascending byte order`);
+      }
+    }
+  }
+  for (const needed of ['clock', 'counters', 'inbox', 'job', 'order', 'rules'] as const) {
+    if (!set.control.includes(needed)) throw new InvariantError(`table set ${set.name}: control table ${needed} is required`);
+  }
 }
 
 type Entry = {
@@ -88,9 +129,9 @@ function tableHashOf(nameC1: string, bucketHashes: readonly string[]): string {
   return sha256Hex(`["table-v1",${nameC1},[${bucketHashes.map((h) => `"${h}"`).join(',')}]]`);
 }
 
-function rootOf(domain: Domain, tables: ReadonlyMap<TableName, TableData>): string {
-  // DOMAIN_TABLES lists are in ascending byte order of the table name
-  const pairs = DOMAIN_TABLES[domain]
+function rootOf(domain: Domain, tables: ReadonlyMap<TableName, TableData>, set: TableSet): string {
+  // table-set lists are in ascending byte order of the table name
+  const pairs = set[domain]
     .map((name) => {
       const t = mustTable(tables, name);
       return `[${t.nameC1},"${t.hash}"]`;
@@ -706,6 +747,8 @@ export const ZERO_HASH = '0'.repeat(64);
 export class WorldState implements RowReader {
   readonly #tables: ReadonlyMap<TableName, TableData>;
   readonly #indexes: Indexes;
+  /** The tables of this world, chosen by its generator; the hash tree covers exactly these. */
+  readonly tableSet: TableSet;
   readonly stateRoot: string;
   readonly controlRoot: string;
   /** Number of the last commit applied to this state (-1 before genesis is sealed). */
@@ -716,6 +759,7 @@ export class WorldState implements RowReader {
   /** @internal use WorldState.empty / fromRows / StateDraft.build */
   constructor(
     token: symbol,
+    tableSet: TableSet,
     tables: ReadonlyMap<TableName, TableData>,
     stateRoot: string,
     controlRoot: string,
@@ -726,6 +770,7 @@ export class WorldState implements RowReader {
     if (token !== INTERNAL) throw new InvariantError('WorldState cannot be constructed directly');
     this.#tables = tables;
     this.#indexes = indexes;
+    this.tableSet = tableSet;
     this.stateRoot = stateRoot;
     this.controlRoot = controlRoot;
     this.commitNo = commitNo;
@@ -733,23 +778,38 @@ export class WorldState implements RowReader {
     Object.freeze(this);
   }
 
-  /** A state with every table present and empty. */
-  static empty(): WorldState {
+  /** A state with every table of the set (default: generator g1's) present and empty. */
+  static empty(tableSet: TableSet = G1_TABLES): WorldState {
+    checkTableSet(tableSet);
     const tables = new Map<TableName, TableData>();
-    for (const name of ALL_TABLES) tables.set(name, emptyTable(name));
-    return new WorldState(INTERNAL, tables, rootOf('state', tables), rootOf('control', tables), -1n, ZERO_HASH, EMPTY_INDEXES);
+    for (const name of [...tableSet.state, ...tableSet.control]) tables.set(name, emptyTable(name));
+    return new WorldState(
+      INTERNAL,
+      tableSet,
+      tables,
+      rootOf('state', tables, tableSet),
+      rootOf('control', tables, tableSet),
+      -1n,
+      ZERO_HASH,
+      EMPTY_INDEXES,
+    );
   }
 
   /**
    * Build a state from explicit rows (genesis, snapshot restore, tests).
-   * Insertion order does not matter. Duplicate keys are rejected.
+   * Insertion order does not matter. Duplicate keys are rejected, and so are
+   * rows of a table outside the table set. Without `tableSet` the set is the
+   * one the rows' `rules` row names (`tableSetForRows`: g2 for a g2 world,
+   * otherwise g1).
    */
   static fromRows(
     rows: Iterable<{ readonly table: TableName; readonly key: Key; readonly row: Row }>,
     head: { readonly commitNo: bigint; readonly logHead: string } = { commitNo: -1n, logHead: ZERO_HASH },
+    tableSet?: TableSet,
   ): WorldState {
-    const draft = WorldState.empty().edit();
-    for (const r of rows) {
+    const list = [...rows];
+    const draft = WorldState.empty(tableSet ?? tableSetForRows(list)).edit();
+    for (const r of list) {
       if (draft.get(r.table, r.key) !== undefined) {
         throw new InvariantError(`duplicate key in table ${r.table}: ${canonicalize(r.key)}`);
       }
@@ -781,6 +841,11 @@ export class WorldState implements RowReader {
     return mustTable(this.#tables, table).hash;
   }
 
+  /** True when `table` is a table of this world's set. */
+  hasTable(table: string): boolean {
+    return this.#tables.has(table as TableName);
+  }
+
   /** Start a copy-on-write edit. The receiver is never modified. */
   edit(): StateDraft {
     return new StateDraft(INTERNAL, this, this.#tables, this.#indexes);
@@ -788,7 +853,7 @@ export class WorldState implements RowReader {
 
   /** Same rows and roots, different head position. */
   withHead(commitNo: bigint, logHead: string): WorldState {
-    return new WorldState(INTERNAL, this.#tables, this.stateRoot, this.controlRoot, commitNo, logHead, this.#indexes);
+    return new WorldState(INTERNAL, this.tableSet, this.#tables, this.stateRoot, this.controlRoot, commitNo, logHead, this.#indexes);
   }
 
   // --- derived indexes (outside the hash domain; a pure function of the rows) ---
@@ -902,7 +967,7 @@ export class WorldState implements RowReader {
   recomputeRoots(): { stateRoot: string; controlRoot: string } {
     const root = (domain: Domain): string => {
       const tableHashes: [string, string][] = [];
-      for (const name of [...DOMAIN_TABLES[domain]].sort(compareUtf8)) {
+      for (const name of [...this.tableSet[domain]].sort(compareUtf8)) {
         const byBucket = new Map<string, { key: Key; keyC1: string; rowHash: string }[]>();
         for (const e of allEntries(mustTable(this.#tables, name))) {
           const b = H('bucket', name, e.key).slice(0, 2);
@@ -932,7 +997,7 @@ export class WorldState implements RowReader {
   dump(): StateDump {
     const part = (domain: Domain): { [table: string]: (readonly [Key, Row])[] } => {
       const out: { [table: string]: (readonly [Key, Row])[] } = {};
-      for (const name of DOMAIN_TABLES[domain]) {
+      for (const name of this.tableSet[domain]) {
         out[name] = allEntries(mustTable(this.#tables, name)).map((e) => [e.key, e.row] as const);
       }
       return out;
@@ -962,6 +1027,11 @@ export class StateDraft implements RowReader {
     this.#base = base;
     this.#tables = new Map(tables);
     this.#indexes = new IndexEditor(indexes);
+  }
+
+  /** The table set of the state being edited. */
+  get tableSet(): TableSet {
+    return this.#base.tableSet;
   }
 
   get<T extends TableName>(table: T, key: Key): TableRows[T] | undefined {
@@ -1063,7 +1133,7 @@ export class StateDraft implements RowReader {
    */
   changes(domain: Domain): RowChange[] {
     const out: RowChange[] = [];
-    for (const table of DOMAIN_TABLES[domain]) {
+    for (const table of this.#base.tableSet[domain]) {
       const touched = this.#first.get(table);
       if (touched === undefined) continue;
       const t = mustTable(this.#tables, table);
@@ -1097,10 +1167,11 @@ export class StateDraft implements RowReader {
       if (domainOf(table) === 'state') stateDirty = true;
       else controlDirty = true;
     }
-    const stateRoot = stateDirty ? rootOf('state', this.#tables) : this.#base.stateRoot;
-    const controlRoot = controlDirty ? rootOf('control', this.#tables) : this.#base.controlRoot;
+    const set = this.#base.tableSet;
+    const stateRoot = stateDirty ? rootOf('state', this.#tables, set) : this.#base.stateRoot;
+    const controlRoot = controlDirty ? rootOf('control', this.#tables, set) : this.#base.controlRoot;
     const indexes = this.#indexes.build(mustTable(this.#tables, 'inbox'));
-    return new WorldState(INTERNAL, this.#tables, stateRoot, controlRoot, this.#base.commitNo, this.#base.logHead, indexes);
+    return new WorldState(INTERNAL, set, this.#tables, stateRoot, controlRoot, this.#base.commitNo, this.#base.logHead, indexes);
   }
 
   #assertOpen(): void {

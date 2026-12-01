@@ -1,12 +1,13 @@
 import { CanonError, canonicalize, isHex64, isIntString } from '@mw/canon';
 import { CorruptHistoryError, InvariantError } from './errors.ts';
 import { clockOf, commitHashOf, deltaDigestOf, rulesRowOf } from './records.ts';
-import { cloneC1, domainOf, isTableName } from './state.ts';
+import { cloneC1 } from './state.ts';
 import type { StateDraft, WorldState } from './state.ts';
 import type { CommitBundle, Domain, RowChange } from './types.ts';
 
 function applyChange(draft: StateDraft, change: RowChange, domain: Domain, commitNo: string): void {
-  if (!isTableName(change.table) || domainOf(change.table) !== domain) {
+  // only the tables of this world's generator (its table set) exist in it
+  if (!draft.tableSet[domain].includes(change.table)) {
     throw new CorruptHistoryError(`commit ${commitNo}: table ${change.table} is not in the ${domain} domain`, {
       commitNo,
     });

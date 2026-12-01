@@ -5,16 +5,17 @@ import { assertEnvMatches, clockOf, countersOf, rulesRowOf, sealCommit } from '.
 import type { RowReader, StateDraft, WorldState } from '../state.ts';
 import type {
   DeltaRecord,
-  Env,
   ExecutedEntry,
   JobRow,
   OrderRow,
   RowChange,
   Stage,
   TickResult,
+  WorldEnv,
 } from '../types.ts';
 import { authorityAllows } from './authority.ts';
 import { WorkingCopy, applyOp } from './ops.ts';
+import type { OpApplier } from './ops.ts';
 import { CANCEL_COST, stageCost } from './schema.ts';
 
 function planOf(reader: RowReader, order: OrderRow): { plan: readonly Stage[]; acceptSeq: string } {
@@ -45,7 +46,14 @@ type StageOutcome =
   | { readonly outcome: 'ok'; readonly changes: RowChange[]; readonly work: WorkingCopy }
   | { readonly outcome: 'failed' | 'expired'; readonly reason: string };
 
-function evaluateStage(draft: StateDraft, order: OrderRow, plan: readonly Stage[], s: number, T: bigint): StageOutcome {
+function evaluateStage(
+  draft: StateDraft,
+  order: OrderRow,
+  plan: readonly Stage[],
+  s: number,
+  T: bigint,
+  applyOp: OpApplier,
+): StageOutcome {
   // 1. expiry (exclusive)
   if (T >= BigInt(order.expiresTick)) return { outcome: 'expired', reason: 'EXPIRED' };
   // 2. machine authority of the issuer at T
@@ -76,10 +84,47 @@ function evaluateStage(draft: StateDraft, order: OrderRow, plan: readonly Stage[
 }
 
 /**
+ * A job the rules themselves run in a tick, before every order job
+ * (phase1-rules-m1 §7). It produces exactly one delta, even an empty one; its
+ * `executed` entry is `{jobId, "ok", null, deltaSeq}` and its delta's cause has
+ * a null orderId and stage. It is not charged against the tick budget.
+ */
+export type SystemJob = {
+  readonly jobId: string;
+  /**
+   * Run the job on a working copy over the state at the start of the tick;
+   * `reader` is that state (for enumerating rows, which a working copy cannot).
+   */
+  readonly run: (view: WorkingCopy, reader: StateDraft) => void;
+};
+
+/** What distinguishes one bundle's tick from another's; everything else is profile v2 §7. */
+export type TickDialect = {
+  /** The op semantics in force during tick T. */
+  readonly opsAt: (env: WorldEnv, T: bigint) => OpApplier;
+  /** The system jobs of tick T, in order (none for r2). */
+  readonly systemJobsAt: (env: WorldEnv, T: bigint) => readonly SystemJob[];
+};
+
+const R2_DIALECT: TickDialect = {
+  opsAt: () => applyOp,
+  systemJobsAt: () => [],
+};
+
+/**
  * Tick procedure of rule bundle r2 (profile §7). Always produces one
  * `kind:"tick"` commit, even when nothing was due.
  */
-export function tickR2(state: WorldState, env: Env): TickResult {
+export function tickR2(state: WorldState, env: WorldEnv): TickResult {
+  return tickWith(R2_DIALECT, state, env);
+}
+
+/**
+ * The tick procedure of profile v2 §7 under a bundle's dialect: its system
+ * jobs first (each one delta, outside the tick budget), then the due order
+ * jobs in (dueTick, enqueueSeq) order with the bundle's op semantics.
+ */
+export function tickWith(dialect: TickDialect, state: WorldState, env: WorldEnv): TickResult {
   assertEnvMatches(state, env);
   const limits = limitsOf(env.params);
   const draft = state.edit();
@@ -94,6 +139,7 @@ export function tickR2(state: WorldState, env: Env): TickResult {
   let enqueueSeq = BigInt(counters.enqueueSeq);
   let deltaSeq = BigInt(counters.deltaSeq);
   let remaining = limits.tickBudget;
+  const applyOpAtT = dialect.opsAt(env, T);
 
   // Pending jobs with dueTick <= T in (dueTick, enqueueSeq) order, fixed at the start of the tick.
   // Taken from the pending-job index of the input state: terminal jobs are never enumerated.
@@ -101,6 +147,28 @@ export function tickR2(state: WorldState, env: Env): TickResult {
 
   const executed: ExecutedEntry[] = [];
   const deltas: DeltaRecord[] = [];
+
+  // System jobs (r3: the daily job at the start of a day) run before every order job, outside the budget.
+  for (const job of dialect.systemJobsAt(env, T)) {
+    const view = new WorkingCopy(draft);
+    job.run(view, draft);
+    const changes = view.diff();
+    view.applyTo(draft);
+    deltaSeq += 1n;
+    const deltaSeqStr = toIntString(deltaSeq);
+    deltas.push({
+      deltaSeq: deltaSeqStr,
+      tick: tStr,
+      execIndex: toIntString(BigInt(executed.length)),
+      class: 'V',
+      cause: { jobId: job.jobId, orderId: null, stage: null },
+      rules: rulesDigest,
+      ops: [],
+      changes,
+      rng: [],
+    });
+    executed.push({ jobId: job.jobId, outcome: 'ok', reason: null, deltaSeq: deltaSeqStr });
+  }
 
   for (const candidate of due) {
     const job = draft.get('job', candidate.key);
@@ -148,7 +216,7 @@ export function tickR2(state: WorldState, env: Env): TickResult {
     remaining -= cost;
     const budgetUsed = toIntString(BigInt(order.budgetUsed) + cost);
 
-    const result = evaluateStage(draft, order, plan, s, T);
+    const result = evaluateStage(draft, order, plan, s, T, applyOpAtT);
     if (result.outcome !== 'ok') {
       draft.put('order', order.orderId, {
         ...order,

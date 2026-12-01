@@ -1,8 +1,9 @@
-"""Scenario runner for the Phase 0 reference implementation (profile v2 S10).
+"""Scenario runner for the reference implementation (profile v2 S10, M1 S8).
 
     python tools/refimpl/run_scenario.py <scenario.json> [--out <golden.json>]
 
-Without --out the golden document is printed to stdout.
+Without --out the golden document is printed to stdout.  The generator is chosen
+by params.schema: "g2-params-v1" is g2 (rules r3), anything else g1 (rules r2).
 """
 import json
 import os
@@ -83,9 +84,15 @@ def run_scenario(scn, observe=None):
 
     observe(index, step_kind, result, world), if given, is called after every
     expanded step (test hook; does not influence the output).
+
+    A g2 scenario whose Parameters are rejected (M1 S2, S3.3) yields the
+    genesis-failure golden {name, genesisError, stage} and world None.
     """
-    world = mwref.World(scn["seed"], scn["params"],
-                        world_id=scn.get("worldId", mwref.DEFAULT_WORLD_ID))
+    try:
+        world = mwref.World(scn["seed"], scn["params"],
+                            world_id=scn.get("worldId", mwref.DEFAULT_WORLD_ID))
+    except mwref.GenesisError as e:
+        return {"name": scn["name"], "genesisError": "INVALID_PARAMS", "stage": e.stage}, None
     g = world.head()
     golden = {
         "name": scn["name"],
@@ -95,6 +102,8 @@ def run_scenario(scn, observe=None):
                     "logHead": g["logHead"]},
         "steps": [],
     }
+    if world.gen_id == "g2":
+        golden["genesis"].update(world.genesis_view_g2())
 
     def emit(kind, result):
         entry = {"code": result["code"]}

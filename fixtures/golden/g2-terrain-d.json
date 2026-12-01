@@ -1,0 +1,186 @@
+{
+  "name": "g2-terrain-d",
+  "genesis": {
+    "genDigest": "28fecf8c73394d93de05092ebeeb3a2b5ef8c5f2f9df24b8b0c5463cf2ea172f",
+    "rulesDigest": "8fdeda3bc28fd9692c4c385845842950039c761da77ada987a28ad090d9c0365",
+    "paramsDigest": "0be6cdc7ea8685e58a2f4ee4ce36d760b1e8ef0db98cd578d7b194d14351e7ca",
+    "stateRoot": "85727ec67e275a0a375940fbbbe1e322e0b2de1bf06d22cdde3abb5347e53000",
+    "controlRoot": "97ea623ac3ea90a8bcdb0e23094552cc3482239c282fdc7d81871736ed6dcd90",
+    "logHead": "d7f5a6102535d20010c6528b8ef0df622e47c532541f5976fc55b6f0f7ad7970",
+    "cells": [
+      "pphhhpphhmh",
+      "ppppppphhmh",
+      "ppffffhhhmh",
+      "hpfwfhmmhhh",
+      "pfffffmhhpp",
+      "pfffffhfppp",
+      "fffhffffppw",
+      "hffffffffpp",
+      "mhfffffffff",
+      "mhfwwwwffhh"
+    ],
+    "settlements": [
+      [
+        "1",
+        "3"
+      ],
+      [
+        "8",
+        "5"
+      ]
+    ]
+  },
+  "steps": [],
+  "final": {
+    "balances": {
+      "n/0/0": {
+        "coin": "10",
+        "grain": "5",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/0/1": {
+        "coin": "10",
+        "grain": "5",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "n/1/0": {
+        "coin": "10",
+        "grain": "5",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/1/1": {
+        "coin": "10",
+        "grain": "5",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "s/0": {
+        "coin": "0",
+        "grain": "0",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "s/1": {
+        "coin": "0",
+        "grain": "0",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      }
+    },
+    "bodies": {
+      "n/0/0": [
+        "1",
+        "3"
+      ],
+      "n/0/1": [
+        "1",
+        "3"
+      ],
+      "n/1/0": [
+        "8",
+        "5"
+      ],
+      "n/1/1": [
+        "8",
+        "5"
+      ]
+    },
+    "orders": {},
+    "receipts": {},
+    "ledger": {
+      "coin": {
+        "resource": "coin",
+        "genesis": "40",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      },
+      "grain": {
+        "resource": "grain",
+        "genesis": "20",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      },
+      "ore": {
+        "resource": "ore",
+        "genesis": "0",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      },
+      "tools": {
+        "resource": "tools",
+        "genesis": "2",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      },
+      "wood": {
+        "resource": "wood",
+        "genesis": "0",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      }
+    },
+    "sites": {},
+    "vital": {
+      "n/0/0": {
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/0/1": {
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/1/0": {
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/1/1": {
+        "hunger": "0",
+        "toolWear": "0"
+      }
+    }
+  }
+}

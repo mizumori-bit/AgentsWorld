@@ -19,7 +19,7 @@ import type {
   DecisionAdoptionV1,
   DecisionResultType,
   DecisionRow,
-  Env,
+  WorldEnv,
 } from './types.ts';
 
 /** principalId recorded in the `input` of every `kind:"decision"` commit. */
@@ -171,7 +171,7 @@ function adoptionFieldProblem(v: CValue): string | null {
  * causes a world effect: effects still arrive as `command-v1` and are checked
  * against the current state. Pure: `state` is not modified.
  */
-export function adoptDecision(state: WorldState, env: Env, worldId: string, rawBody: Uint8Array | string): AdoptResult {
+export function adoptDecision(state: WorldState, env: WorldEnv, worldId: string, rawBody: Uint8Array | string): AdoptResult {
   assertEnvMatches(state, env);
   const limits = limitsOf(env.params);
 

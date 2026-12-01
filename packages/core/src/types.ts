@@ -6,7 +6,9 @@ import type { WorldState } from './state.ts';
 // Tables
 // ---------------------------------------------------------------------------
 
+/** State tables of generator g1 (profile v2 §4.2), ascending byte order. */
 export const STATE_TABLES = ['actor', 'balance', 'body', 'cell'] as const;
+/** Control tables of every generator (profile v2 §4.2, phase1-rules-m1 §3.8), ascending byte order. */
 export const CONTROL_TABLES = [
   'authority',
   'clock',
@@ -18,11 +20,27 @@ export const CONTROL_TABLES = [
   'principal',
   'rules',
 ] as const;
+/** State tables of generator g2 (phase1-rules-m1 §3.8), ascending byte order. */
+export const G2_STATE_TABLES = ['actor', 'balance', 'body', 'cell', 'ledger', 'site', 'vital'] as const;
 
-export type StateTable = (typeof STATE_TABLES)[number];
+/** A state table of any generator. */
+export type StateTable = (typeof STATE_TABLES)[number] | (typeof G2_STATE_TABLES)[number];
 export type ControlTable = (typeof CONTROL_TABLES)[number];
 export type TableName = StateTable | ControlTable;
 export type Domain = 'state' | 'control';
+
+/**
+ * The tables of each domain of a world, chosen by its generator
+ * (phase1-rules-m1 §9: "表集合 … 生成器ごとに定義"). Each list is in ascending
+ * byte order of the table name; the hash tree (profile v2 §5) covers exactly
+ * these tables, empty ones included.
+ */
+export type TableSet = {
+  /** The generator family the set belongs to ("g1", "g2"). */
+  readonly name: string;
+  readonly state: readonly TableName[];
+  readonly control: readonly TableName[];
+};
 
 /** A row is a C1 object; a key is a C1 string or array of strings. */
 export type Row = { readonly [field: string]: CValue };
@@ -54,17 +72,79 @@ export type G1Params = {
   readonly limits: G1Limits;
 };
 
+/** Environment of a g1 world. */
 export type Env = {
   readonly seed: string;
   readonly params: G1Params;
   readonly registry: RuleRegistry;
 };
 
+/** `laws` of `g2-params-v1` (phase1-rules-m1 §2). */
+export type G2Laws = {
+  readonly fieldCap: string;
+  readonly fieldGrowth: string;
+  readonly timberCap: string;
+  readonly timberGrowth: string;
+  readonly oreMin: string;
+  readonly oreSpan: string;
+  readonly yieldField: string;
+  readonly yieldWood: string;
+  readonly yieldOre: string;
+  readonly toolBonus: string;
+  readonly toolLife: string;
+  readonly growingSeasons: readonly string[];
+  readonly hungerMax: string;
+};
+
+/** Parameters `g2-params-v1` (phase1-rules-m1 §2). */
+export type G2Params = {
+  readonly schema: 'g2-params-v1';
+  readonly map: { readonly width: string; readonly height: string; readonly lattice: string };
+  readonly calendar: { readonly ticksPerDay: string; readonly daysPerYear: string; readonly daysPerSeason: string };
+  readonly settlements: { readonly count: string; readonly radius: string; readonly minSpacing: string };
+  readonly npcsPerSettlement: string;
+  readonly start: { readonly grain: string; readonly coin: string; readonly toolsEvery: string };
+  readonly laws: G2Laws;
+  readonly principals: { readonly [principalId: string]: readonly string[] };
+  readonly limits: G1Limits;
+};
+
+/** Environment of a g2 world. */
+export type G2Env = {
+  readonly seed: string;
+  readonly params: G2Params;
+  readonly registry: RuleRegistry;
+};
+
+/** Parameters of any implemented generator. */
+export type WorldParams = G1Params | G2Params;
+/** Environment of a world of any implemented generator. */
+export type WorldEnv = Env | G2Env;
+
 // ---------------------------------------------------------------------------
-// Row shapes (profile §4.2, §6.4)
+// Row shapes (profile §4.2, §6.4; phase1-rules-m1 §3)
 // ---------------------------------------------------------------------------
 
-export type CellRow = { readonly x: string; readonly y: string; readonly passable: boolean };
+/** g1 cells have no `terrain`; g2 cells do (phase1-rules-m1 §3.2). */
+export type CellRow = { readonly x: string; readonly y: string; readonly terrain?: string; readonly passable: boolean };
+/** Row of the g2 `site` table (phase1-rules-m1 §3.4), key "x,y". */
+export type SiteRow = {
+  readonly x: string;
+  readonly y: string;
+  readonly kind: string;
+  readonly settlement: string;
+  readonly stock: string;
+  readonly asOfDay: string;
+};
+/** Row of the g2 `vital` table (phase1-rules-m1 §3.5), key actorId (persons only). */
+export type VitalRow = { readonly actorId: string; readonly hunger: string; readonly toolWear: string };
+/** Row of the g2 `ledger` table (phase1-rules-m1 §3.6), key resource. */
+export type LedgerRow = {
+  readonly resource: string;
+  readonly genesis: string;
+  readonly sources: { readonly craft: string; readonly harvest: string };
+  readonly sinks: { readonly craft: string; readonly eat: string; readonly wear: string };
+};
 export type ActorRow = {
   readonly actorId: string;
   readonly kind: string;
@@ -112,7 +192,12 @@ export type TransferOp = {
   readonly resource: string;
   readonly qty: string;
 };
-export type Op = MoveOp | TransferOp;
+/** r3 only (phase1-rules-m1 §6): work the site "x,y" the actor stands on. */
+export type WorkOp = { readonly kind: 'WORK'; readonly site: string };
+/** r3 only (phase1-rules-m1 §6): make one tool at a settlement centre. */
+export type CraftOp = { readonly kind: 'CRAFT'; readonly recipe: 'tools' };
+/** Ops of every bundle; r2 admits MOVE and TRANSFER only (anything else is INVALID_DECLARATION). */
+export type Op = MoveOp | TransferOp | WorkOp | CraftOp;
 export type Stage = { readonly after: string; readonly ops: readonly Op[] };
 
 export type CommandV1 = {
@@ -183,6 +268,9 @@ export type TableRows = {
   readonly balance: BalanceRow;
   readonly body: BodyRow;
   readonly cell: CellRow;
+  readonly ledger: LedgerRow;
+  readonly site: SiteRow;
+  readonly vital: VitalRow;
   readonly authority: AuthorityRow;
   readonly clock: ClockRow;
   readonly counters: CountersRow;
@@ -216,7 +304,11 @@ export type DeltaRecord = {
   readonly tick: string;
   readonly execIndex: string;
   readonly class: 'S' | 'V' | 'R';
-  readonly cause: { readonly jobId: string; readonly orderId: string; readonly stage: string };
+  /**
+   * Stage job: its jobId, orderId and stage. System job (phase1-rules-m1 §7, §9):
+   * jobId "sys/…", orderId and stage null.
+   */
+  readonly cause: { readonly jobId: string; readonly orderId: string | null; readonly stage: string | null };
   readonly rules: string;
   readonly ops: readonly Op[];
   readonly changes: readonly RowChange[];

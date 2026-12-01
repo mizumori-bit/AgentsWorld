@@ -34,13 +34,23 @@ export class UnsupportedVersionError extends Error {
   }
 }
 
+/** Where world generation was refused (phase1-rules-m1 §2, §8). */
+export type GenesisStage = 'params' | 'settlements';
+
 /** Invalid Parameters / seed, or an Env that does not belong to the given state. */
 export class InvalidParamsError extends Error {
   readonly code = 'INVALID_PARAMS';
+  /**
+   * "params": the Parameters or the seed are invalid (or do not belong to the
+   * state); "settlements": generator g2 could not place every settlement for
+   * this seed (phase1-rules-m1 §3.3).
+   */
+  readonly stage: GenesisStage;
 
-  constructor(message: string) {
+  constructor(message: string, stage: GenesisStage = 'params') {
     super(message);
     this.name = 'InvalidParamsError';
+    this.stage = stage;
   }
 }
 

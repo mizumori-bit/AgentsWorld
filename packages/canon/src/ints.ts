@@ -53,6 +53,43 @@ export function toSignedIntString(n: bigint): string {
   return n.toString();
 }
 
+/**
+ * Truncating division `a div b` of a non-negative integer by a positive one
+ * (for these operands truncation and flooring agree). Binary long division on
+ * BigInt shifts: the determinism fence bans the `/` operator in pure packages.
+ * Throws RangeError when `a < 0` or `b <= 0`.
+ */
+export function divNonNeg(a: bigint, b: bigint): bigint {
+  if (a < 0n || b <= 0n) throw new RangeError('divNonNeg needs a >= 0 and b > 0');
+  if (a < b) return 0n;
+  let divisor = b;
+  let bit = 1n;
+  while (divisor << 1n <= a) {
+    divisor <<= 1n;
+    bit <<= 1n;
+  }
+  let quotient = 0n;
+  let rest = a;
+  while (bit > 0n) {
+    if (rest >= divisor) {
+      rest -= divisor;
+      quotient |= bit;
+    }
+    divisor >>= 1n;
+    bit >>= 1n;
+  }
+  return quotient;
+}
+
+/**
+ * Non-negative remainder `a mod b` of a non-negative integer by a positive one.
+ * Throws RangeError when `a < 0` or `b <= 0`.
+ */
+export function modNonNeg(a: bigint, b: bigint): bigint {
+  if (a < 0n || b <= 0n) throw new RangeError('modNonNeg needs a >= 0 and b > 0');
+  return a % b;
+}
+
 export function assertId(v: unknown): string {
   if (!isId(v)) throw new CanonError('BAD_ID', 'not an Id');
   return v;

@@ -524,6 +524,284 @@ scenario("x6-cancel-at-limit", [
 ], params=X6_PARAMS)
 
 
+# ==========================================================================================
+# Phase 1 M1 (docs/design/phase1-rules-m1.md S8): generator g2, rule bundle r3
+# ==========================================================================================
+# The G2 Parameters (M1 S2) are embedded below; selfcheck.py compares them with hand-typed
+# canonical bytes and with fixtures/g2/params.json (read-only input fixture).
+G2_SEED = "0" * 63 + "1"
+G2_LIMITS = {"maxStages": "8", "maxOpsPerStage": "8", "maxSpanTicks": "64",
+             "maxCommandBytes": "8192", "rootBudget": "128", "tickBudget": "128",
+             "maxLiveOrdersPerPrincipal": "16", "maxAdmissionsPerPrincipalPerTick": "4"}
+G2_PARAMS = {
+    "schema": "g2-params-v1",
+    "map": {"width": "48", "height": "32", "lattice": "8"},
+    "calendar": {"ticksPerDay": "144", "daysPerYear": "360", "daysPerSeason": "90"},
+    "settlements": {"count": "3", "radius": "5", "minSpacing": "11"},
+    "npcsPerSettlement": "8",
+    "start": {"grain": "6", "coin": "10", "toolsEvery": "2"},
+    "laws": {"fieldCap": "40", "fieldGrowth": "2", "timberCap": "60", "timberGrowth": "1",
+             "oreMin": "100", "oreSpan": "201",
+             "yieldField": "4", "yieldWood": "3", "yieldOre": "2", "toolBonus": "2", "toolLife": "10",
+             "growingSeasons": ["0", "1", "2"], "hungerMax": "255"},
+    "principals": {"pA": ["n/0/0"], "pB": ["n/1/0"]},
+    "limits": dict(G2_LIMITS)}
+
+
+def g2(width, height, lattice, count, radius, spacing, npcs="2", calendar=("4", "4", "2"),
+       start=("5", "10", "2"), laws=None, principals=None, limits=None):
+    """Small g2 Parameters.  calendar = (ticksPerDay, daysPerYear, daysPerSeason),
+    start = (grain, coin, toolsEvery); laws override the G2 laws field by field."""
+    p = copy.deepcopy(G2_PARAMS)
+    p["map"] = {"width": width, "height": height, "lattice": lattice}
+    p["calendar"] = dict(zip(("ticksPerDay", "daysPerYear", "daysPerSeason"), calendar))
+    p["settlements"] = {"count": count, "radius": radius, "minSpacing": spacing}
+    p["npcsPerSettlement"] = npcs
+    p["start"] = dict(zip(("grain", "coin", "toolsEvery"), start))
+    p["laws"]["growingSeasons"] = ["0"]          # valid for every calendar used here
+    p["laws"].update(laws or {})
+    p["principals"] = principals or {"pA": ["n/0/0"]}
+    p["limits"].update(limits or {})
+    return p
+
+
+def seed_of(hex_tail):
+    return "0" * (64 - len(hex_tail)) + hex_tail
+
+
+def WK(site):
+    return {"kind": "WORK", "site": site}
+
+
+CRAFT = {"kind": "CRAFT", "recipe": "tools"}
+
+
+def TRR(to, qty, resource):
+    return TR(to, qty, resource)
+
+
+def switch_to(digest):
+    return {"op": "switchRules", "rules": digest}
+
+
+def one(key, actor, *ops, expires="60"):
+    """A single-stage command."""
+    return cmd(key, actor, expires, ("0", list(ops)))
+
+
+# ---- g2-genesis: the G2 fixture only -------------------------------------------------------
+scenario("g2-genesis", [], seed=G2_SEED, params=copy.deepcopy(G2_PARAMS))
+
+# ---- g2-terrain-*: small maps, lattice 2..4 (M1 S3.1, S3.3) -----------------------------------
+# a: 8 x 8, lattice 2 (divides the width), one settlement
+scenario("g2-terrain-a", [], seed=seed_of("11"), params=g2("8", "8", "2", "1", "1", "3"))
+# b: 12 x 9 (width != height), lattice 4 (does not divide 9), two settlements
+scenario("g2-terrain-b", [], seed=seed_of("12"), params=g2("12", "9", "4", "2", "2", "5"))
+# c: 9 x 12, lattice 3, three settlements; two centres are exactly minSpacing apart
+scenario("g2-terrain-c", [], seed=seed_of("14"), params=g2("9", "12", "3", "3", "1", "3"))
+# d: 11 x 10, lattice 3, a centre on the edge of the candidate band (x == radius)
+scenario("g2-terrain-d", [], seed=seed_of("23"), params=g2("11", "10", "3", "2", "1", "4"))
+# fail: 12 x 9, lattice 4: seven plains candidates, but no two are 5 apart -> stage settlements
+scenario("g2-terrain-fail", [], seed=seed_of("11"), params=g2("12", "9", "4", "2", "2", "5"))
+# params: minSpacing == 2 x radius (one below the minimum) -> stage params
+scenario("g2-terrain-params", [], seed=seed_of("12"), params=g2("12", "9", "4", "2", "2", "4"))
+
+# ---- g2-work (M1 S5, S6) ----------------------------------------------------------------------
+# seed ..0b, 10 x 10, lattice 3: one settlement, centre (7,2).  Around it: woodlot (6,2),
+# field (8,2), mine (8,3) (stock oreMin 3 + draw mod 2 = 4).  ticksPerDay 4; days 2 and 3 of
+# every 4-day year are the only growing days.  n/0/0 (pA) and n/0/2 (pC) hold a tool,
+# n/0/1 (pB) does not; toolLife 3.
+WORK_PARAMS = g2("10", "10", "3", "1", "2", "5", npcs="3", calendar=("4", "4", "2"),
+                 start=("5", "10", "2"),
+                 laws={"fieldCap": "10", "fieldGrowth": "1", "timberCap": "6", "timberGrowth": "1",
+                       "oreMin": "3", "oreSpan": "2", "yieldField": "2", "yieldWood": "1",
+                       "yieldOre": "1", "toolBonus": "2", "toolLife": "3",
+                       "growingSeasons": ["1"], "hungerMax": "255"},
+                 principals={"pA": ["n/0/0"], "pB": ["n/0/1"], "pC": ["n/0/2"]})
+A0, A1, A2 = "n/0/0", "n/0/1", "n/0/2"
+scenario("g2-work", [
+    acc("pA", one("a1", A0, MV("8", "2"), WK("8,2"))),              # o/1 field, tool: 4 of 5
+    acc("pB", one("b1", A1, WK("7,2"))),                            # o/2 the centre has no site
+    acc("pC", one("c1", A2, WK("6,2"))),                            # o/3 body is not on the site
+    acc("pA", one("ax1", A0, WK("08,2"))),                          # not decimal: INVALID
+    acc("pA", one("ax2", A0, WK("8,2,0"))),                         # three parts: INVALID
+    acc("pB", one("bx", A1, dict(WK("8,2"), tool="x"))),            # unknown field: INVALID
+    tick(1),                                                        # T=1
+    acc("pB", cmd("b2", A1, "60", ("0", [MV("8", "2")]), ("2", [WK("8,2")]))),   # o/4
+    acc("pA", one("a2", A0, WK("8,2"))),                            # o/5 takes the last 1
+    tick(1),                                                        # T=2
+    acc("pA", one("a3", A0, MV("8", "3"), WK("8,3"))),              # o/6 mine, 3rd use: tool gone
+    acc("pC", one("c2", A2, MV("6", "2"), WK("6,2"))),              # o/7 woodlot at cap: 3 of 6
+    tick(1),                                                        # T=3
+    acc("pA", one("a4", A0, WK("8,3"))),                            # o/8 mine without a tool
+    acc("pC", one("c3", A2, WK("6,2"), WK("6,2"))),                 # o/9 two WORKs, tool gone
+    tick(1),                                                        # T=4 day 1: o/4 DEPLETED
+    acc("pA", one("a5", A0, WK("8,3"))),                            # o/10 mine empty: DEPLETED
+    acc("pC", one("c4", A2, WK("6,2"))),                            # o/11 same day: DEPLETED
+    tick(3),                                                        # T=5..7
+    acc("pB", one("b3", A1, MV("7", "2"), MV("6", "2"), WK("6,2"))),   # o/12 regrown 1, no tool
+    tick(2),                                                        # T=8 day 2, T=9
+], seed=seed_of("b"), params=WORK_PARAMS)
+
+# ---- g2-growth (M1 S4, S5) -------------------------------------------------------------------------
+# Same map.  ticksPerDay 2, 6-day year of three 2-day seasons, growing seasons 0 and 2 (season 1,
+# days 2-3 and 8-9, does not grow fields; woodlots grow every day).  Yields of 20 always take the
+# whole available stock; toolBonus 0.
+GROWTH_PARAMS = g2("10", "10", "3", "1", "2", "5", npcs="2", calendar=("2", "6", "2"),
+                   start=("20", "0", "1"),
+                   laws={"fieldCap": "9", "fieldGrowth": "2", "timberCap": "5", "timberGrowth": "1",
+                         "oreMin": "1", "oreSpan": "1", "yieldField": "20", "yieldWood": "20",
+                         "yieldOre": "1", "toolBonus": "0", "toolLife": "100",
+                         "growingSeasons": ["0", "2"], "hungerMax": "255"},
+                   principals={"pA": ["n/0/0"], "pB": ["n/0/1"]})
+scenario("g2-growth", [
+    acc("pA", one("g1", A0, MV("8", "2"), WK("8,2"))),             # o/1 T=1 day 0: field 4 -> 0
+    acc("pB", one("h1", A1, MV("6", "2"), WK("6,2"))),             # o/2 woodlot at cap 5 -> 0
+    tick(3),                                                       # T=1..3
+    acc("pA", one("g2", A0, WK("8,2"))),                           # o/3 T=4 day 2: G(0,2) = 1
+    tick(2),                                                       # T=4, 5
+    # o/4: the stage-0 dry run tries stage 1's WORK at T=6 (day 3, G(2,3) = 0): DEPLETED,
+    # although at its own tick T=8 (day 4) the field would hold 2
+    acc("pA", cmd("g3", A0, "60", ("0", [MV("8", "1")]), ("2", [MV("8", "2"), WK("8,2")]))),
+    acc("pB", one("h2", A1, WK("6,2"))),                           # o/5 woodlot: 3 days -> 3
+    acc("pB", one("h9", A1, WK("5,2"))),                           # o/6 not on (5,2): untouched
+    tick(8),                                                       # T=6..13
+    acc("pA", one("g4", A0, WK("8,2"))),                           # o/7 T=14 day 7: G(2,7) = 4
+    acc("pA", one("g5", A0, MV("8", "1"), MV("7", "1"), WK("7,1"))),   # o/8 untouched field: cap 9
+    tick(4),                                                       # T=14..17
+    acc("pB", one("h3", A1, WK("6,2"))),                           # o/9 T=18 day 9: 6 days, cap 5
+    tick(2),                                                       # T=18, 19
+], seed=seed_of("b"), params=GROWTH_PARAMS)
+
+# ---- g2-daily (M1 S7) ------------------------------------------------------------------------------
+# Same map.  ticksPerDay 3 (day starts at T = 3, 6, 9, ...), a one-day year with one season and
+# no growing season, start grain 1, hungerMax 2, tickBudget 4 (= the cost of a one-op command).
+DAILY_PARAMS = g2("10", "10", "3", "1", "2", "5", npcs="2", calendar=("3", "1", "1"),
+                  start=("1", "0", "1"),
+                  laws={"fieldCap": "10", "fieldGrowth": "0", "timberCap": "1", "timberGrowth": "0",
+                        "oreMin": "0", "oreSpan": "1", "yieldField": "1", "yieldWood": "1",
+                        "yieldOre": "1", "toolBonus": "0", "toolLife": "100",
+                        "growingSeasons": [], "hungerMax": "2"},
+                  principals={"pA": ["n/0/0"], "pB": ["n/0/1"]},
+                  limits={"tickBudget": "4"})
+scenario("g2-daily", [
+    acc("pA", one("a1", A0, MV("8", "2"))),                        # o/1 T=1
+    tick(1),
+    acc("pA", one("a2", A0, WK("8,2"))),                           # o/2 T=2: grain 1 -> 2
+    tick(4),                                                       # T=2..5 (T=3 day 1: both eat)
+    acc("pA", one("a3", A0, TRR(A1, "1", "grain"))),               # o/3 T=6: A eats first -> INS
+    tick(3),                                                       # T=6..8
+    acc("pA", one("a4", A0, WK("8,2"))),                           # o/4 T=9: cost 4 == budget
+    tick(4),                                                       # T=9..12
+    acc("pA", one("a5", A0, WK("8,2"))),                           # o/5 T=13
+    tick(1),
+    acc("pA", one("a6", A0, TRR(A1, "1", "grain"))),               # o/6 T=14
+    tick(7),                                                       # T=14..20
+    acc("pA", one("a7", A0, MV("7", "2"))),                        # o/7 T=21 (day start) runs,
+    acc("pB", one("b1", A1, MV("8", "2"))),                        # o/8 ... is deferred to T=22
+    tick(5),                                                       # T=21..25 (T=24: empty delta)
+], seed=seed_of("b"), params=DAILY_PARAMS)
+
+# ---- g2-craft (M1 S6) ------------------------------------------------------------------------------
+# seed ..2c, 10 x 8, lattice 3: two settlements, s/0 at (5,1) and s/1 at (5,4) (exactly
+# minSpacing 3 apart).  Mines (4,0) (5,0) (6,0) hold oreMin 5 (oreSpan 1).  n/0/0 (pA) and
+# n/1/0 (pC) start with a tool, n/0/1 (pB) does not.  ticksPerDay 10: no day starts.
+CRAFT_PARAMS = g2("10", "8", "3", "2", "1", "3", npcs="2", calendar=("10", "4", "1"),
+                  start=("5", "3", "2"),
+                  laws={"fieldCap": "10", "fieldGrowth": "1", "timberCap": "10", "timberGrowth": "1",
+                        "oreMin": "5", "oreSpan": "1", "yieldField": "1", "yieldWood": "2",
+                        "yieldOre": "1", "toolBonus": "1", "toolLife": "4",
+                        "growingSeasons": ["0"], "hungerMax": "10"},
+                  principals={"pA": ["n/0/0"], "pB": ["n/0/1"], "pC": ["n/1/0"]})
+C0 = "n/1/0"
+scenario("g2-craft", [
+    acc("pA", one("k1", A0, CRAFT)),                                       # o/1 nothing: INS
+    acc("pA", one("kx", A0, {"kind": "CRAFT", "recipe": "axe"})),          # unknown recipe
+    acc("pB", one("b1", A1, MV("5", "2"), MV("4", "2"), WK("4,2"))),       # o/2 wood 2
+    acc("pC", one("c1", C0, MV("4", "4"), WK("4,4"))),                     # o/3 wood 3
+    tick(1),                                                               # T=1
+    acc("pA", one("k2", A0, MV("5", "0"), WK("5,0"), WK("5,0"))),          # o/4 ore 4
+    acc("pB", one("b2", A1, CRAFT)),                                       # o/5 not a centre: NA
+    acc("pC", one("c2", C0, MV("5", "4"), CRAFT)),                         # o/6 ore 0: INS
+    tick(1),                                                               # T=2
+    acc("pA", one("k3", A0, MV("4", "0"), MV("4", "1"), WK("4,1"))),       # o/7 wood 3
+    acc("pA", one("k4", A0, CRAFT)),                                       # o/8 at (4,1): NA
+    tick(1),                                                               # T=3
+    acc("pA", one("k5", A0, MV("5", "1"), CRAFT)),                         # o/9 own centre: ok
+    acc("pA", one("k6", A0, CRAFT)),                                       # o/10 wood 1: INS
+    acc("pA", one("k7", A0, TRR(A1, "1", "ore"), TRR(C0, "1", "ore"))),    # o/11
+    tick(1),                                                               # T=4
+    # o/12: on the way, n/0/1 (settlement 0) works a woodlot of settlement 1, then crafts at
+    # the other settlement's centre
+    acc("pB", one("b3", A1, MV("4", "3"), MV("4", "4"), WK("4,4"), MV("5", "4"), CRAFT)),
+    acc("pC", one("c3", C0, MV("5", "4"), CRAFT, CRAFT)),                  # o/13 2nd fails: INS
+    tick(1),                                                               # T=5
+    acc("pC", one("c4", C0, MV("5", "4"), CRAFT)),                         # o/14
+    tick(2),                                                               # T=6, 7
+], seed=seed_of("2c"), params=CRAFT_PARAMS)
+
+# ---- g2-ledger (M1 S3.6): harvest, craft, transfer, eating and wear mixed over 42 ticks -----------
+# Same map as g2-craft.  Everybody starts with a tool (toolsEvery 1), toolLife 2, ticksPerDay 5,
+# a 4-day year of 1-day seasons with growing seasons 0 and 2.  Also: an org receives coin, a
+# multi-stage order is cancelled, switchRules to r2 is UNSUPPORTED_VERSION (the registry holds the
+# r3 family only) and the r3 alias is switched to and back.
+LEDGER_PARAMS = g2("10", "8", "3", "2", "1", "3", npcs="2", calendar=("5", "4", "1"),
+                   start=("2", "5", "1"),
+                   laws={"fieldCap": "6", "fieldGrowth": "1", "timberCap": "4", "timberGrowth": "1",
+                         "oreMin": "2", "oreSpan": "3", "yieldField": "2", "yieldWood": "2",
+                         "yieldOre": "1", "toolBonus": "1", "toolLife": "2",
+                         "growingSeasons": ["0", "2"], "hungerMax": "3"},
+                   principals={"pA": ["n/0/0"], "pB": ["n/0/1"], "pC": ["n/1/0"], "pD": ["n/1/1"]})
+D0 = "n/1/1"
+R3 = mwref.RULES3_DIGEST
+R3A = mwref.RULES3_ALIAS_DIGEST
+scenario("g2-ledger", [
+    acc("pA", one("a1", A0, MV("6", "1"), WK("6,1"))),                     # o/1
+    acc("pB", one("b1", A1, MV("4", "1"), WK("4,1"))),                     # o/2
+    acc("pC", one("c1", C0, MV("4", "4"), MV("4", "3"), WK("4,3"))),       # o/3 (via 4,4)
+    acc("pD", one("d1", D0, MV("4", "4"), WK("4,4"))),                     # o/4
+    switch_to(R1),                                                         # r2: not in the registry
+    tick(1),                                                               # T=1
+    acc("pA", one("a2", A0, MV("6", "0"), WK("6,0"))),                     # o/5 wear: tool gone
+    acc("pB", one("b2", A1, TRR(A0, "1", "grain"))),                       # o/6
+    acc("pC", cmd("c2", C0, "60", ("0", [MV("4", "4"), MV("5", "4")]),
+                  ("2", [TRR(D0, "2", "grain")]))),                       # o/7
+    tick(1),                                                               # T=2
+    acc("pB", one("b3", A1, TRR(A0, "2", "wood"))),                        # o/8
+    acc("pA", one("a3", A0, MV("6", "1"), MV("5", "1"), CRAFT)),           # o/9
+    acc("pD", one("d2", D0, WK("4,4"))),                                   # o/10 wear: tool gone
+    tick(3),                                                               # T=3, 4, 5 (day 1)
+    acc("pC", one("c3", C0, CRAFT)),                                       # o/11 INS
+    acc("pD", one("d3", D0, TRR(C0, "2", "wood"))),                        # o/12
+    acc("pA", one("a4", A0, TRR(C0, "1", "ore"))),                         # o/13
+    acc("pB", one("b4", A1, TRR("s/0", "2", "coin"))),                     # o/14 to the org
+    tick(1),                                                               # T=6
+    acc("pC", one("c4", C0, CRAFT)),                                       # o/15
+    acc("pD", cmd("d4", D0, "60", ("0", [TRR(C0, "1", "coin")]),
+                  ("3", [TRR(C0, "1", "coin")]), ("3", [TRR(C0, "1", "coin")]))),   # o/16
+    tick(1),                                                               # T=7
+    acc("pD", cancel("x4", "d4")),                                         # c/17
+    tick(3),                                                               # T=8, 9, 10 (day 2)
+    switch_to(R3A),                                                        # quiescent: switched
+    acc("pB", one("b5", A1, MV("5", "1"), MV("5", "2"), WK("5,2"))),       # o/18
+    tick(5),                                                               # T=11..15 (day 3)
+    acc("pA", one("a5", A0, MV("6", "1"), WK("6,1"))),                     # o/19
+    switch_to(R3),                                                         # o/19 live: NOT_QUIESCENT
+    tick(1),                                                               # T=16
+    switch_to(R3),                                                         # back to version 1
+    tick(9),                                                               # T=17..25 (days 4, 5)
+    acc("pA", one("a6", A0, TRR(C0, "1", "grain"), TRR(D0, "1", "grain"))),   # o/20
+    tick(4),                                                               # T=26..29
+    acc("pC", one("c5", C0, MV("4", "4"), MV("4", "3"), WK("4,3"))),       # o/21 runs after day 6
+    tick(6),                                                               # T=30..35 (days 6, 7)
+    acc("pC", one("c6", C0, TRR(D0, "1", "tools"))),                       # o/22
+    tick(6),                                                               # T=36..41 (day 8)
+    # a resource outside the five is a well-formed Id: accepted, INSUFFICIENT (no balance row)
+    acc("pA", one("a7", A0, TRR("s/0", "1", "gold"))),                     # o/23
+    tick(1),                                                               # T=42
+], seed=seed_of("2c"), params=LEDGER_PARAMS)
+
+
 def main():
     out_dir = os.path.join(ROOT, "fixtures", "scenarios")
     os.makedirs(out_dir, exist_ok=True)

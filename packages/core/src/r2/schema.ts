@@ -54,7 +54,11 @@ export function spanOf(plan: readonly Stage[]): bigint {
   return total;
 }
 
-function validateOp(v: CValue, where: string): Validation<Op> {
+/** Structural check of one op of a stage (`where` names its position for the detail). */
+export type OpValidator = (v: CValue, where: string) => Validation<Op>;
+
+/** The ops of rule bundle r2: MOVE and TRANSFER (profile §6.1). */
+export function validateOp(v: CValue, where: string): Validation<Op> {
   if (!isObject(v)) return fail(`${where}: op must be an object`);
   const kind = v['kind'];
   if (kind === 'MOVE') {
@@ -78,7 +82,7 @@ function validateOp(v: CValue, where: string): Validation<Op> {
   return fail(`${where}: unknown op kind`);
 }
 
-function validateCommand(v: { readonly [k: string]: CValue }, limits: ParsedLimits): Validation<CommandV1> {
+function validateCommand(v: { readonly [k: string]: CValue }, limits: ParsedLimits, opOf: OpValidator): Validation<CommandV1> {
   if (!hasExactKeys(v, ['schema', 'key', 'actor', 'expiresTick', 'plan'])) {
     return fail('command-v1: unknown or missing fields');
   }
@@ -104,7 +108,7 @@ function validateCommand(v: { readonly [k: string]: CValue }, limits: ParsedLimi
     const m = BigInt(ops.length);
     if (m < 1n || m > limits.maxOpsPerStage) return fail(`${where}: op count out of range`);
     for (let j = 0; j < ops.length; j++) {
-      const op = validateOp(ops[j] ?? null, `${where}.ops[${String(j)}]`);
+      const op = opOf(ops[j] ?? null, `${where}.ops[${String(j)}]`);
       if (!op.ok) return op;
     }
   }
@@ -128,10 +132,20 @@ function validateCancel(v: { readonly [k: string]: CValue }): Validation<CancelV
  * `command-v1` and `cancel-v2`; `cancel-v1` is an unknown schema (profile §6.2).
  */
 export function validatePayload(v: CValue, limits: ParsedLimits): Validation<Payload> {
+  return validatePayloadWith(v, limits, validateOp);
+}
+
+/** A payload validator: `validatePayload` with the ops of a given bundle. */
+export type PayloadValidator = (v: CValue, limits: ParsedLimits) => Validation<Payload>;
+
+/** `validatePayload` with another op vocabulary (r3 adds WORK and CRAFT, phase1-rules-m1 §6). */
+export function validatePayloadWith(v: CValue, limits: ParsedLimits, opOf: OpValidator): Validation<Payload> {
   if (!isObject(v)) return fail('body must be a JSON object');
   if (BigInt(canonicalBytes(v).length) > limits.maxCommandBytes) return fail('body exceeds maxCommandBytes');
   const schema = v['schema'];
-  if (schema === 'command-v1') return validateCommand(v, limits);
+  if (schema === 'command-v1') return validateCommand(v, limits, opOf);
   if (schema === 'cancel-v2') return validateCancel(v);
   return fail('unknown schema');
 }
+
+export { fail as validationFailure, hasExactKeys as hasExactFields, isObject as isCObject };
