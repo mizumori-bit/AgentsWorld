@@ -1,9 +1,10 @@
 import { canonicalize, compareUtf8, divNonNeg, draw64, toIntString } from '@mw/canon';
 import { CANON_VERSION, RNG_VERSION } from '../params.ts';
-import { GEN_G2_DIGEST, RULES_R4_DIGEST } from '../digests.ts';
+import { GEN_G2_DIGEST, RULES_R5_DIGEST } from '../digests.ts';
 import { InvalidParamsError } from '../errors.ts';
 import type { G2Params, Key, Row, TableName } from '../types.ts';
-import { G2_RESOURCES, g2Numbers } from './params.ts';
+import { marketDepth } from '../r5/ops.ts';
+import { G2_RESOURCES, TRADED, g2Numbers } from './params.ts';
 
 /** Terrain of a g2 cell (phase1-rules-m1 §3.1). */
 export type Terrain = 'water' | 'plains' | 'forest' | 'hills' | 'mountain';
@@ -181,6 +182,8 @@ export function g2Rows(seed: string, params: G2Params, paramsDigest: string): G2
   const layout = g2Layout(seed, params);
   const external = externalActors(params);
   const rows: G2Row[] = [];
+  // every market starts alike: market.coin and market.stock at market.price
+  const genesisDepth = marketDepth((r) => (r === 'coin' ? n.marketCoin : n.stock[r as keyof typeof n.stock]), params.market.price, n.bidPerMille);
 
   // cells (§3.2)
   for (let y = 0n; y < n.height; y += 1n) {
@@ -225,15 +228,18 @@ export function g2Rows(seed: string, params: G2Params, paramsDigest: string): G2
       }
     }
     // the settlement's organisation (§3.5): no body, all five balances at zero
-    rows.push({ table: 'actor', key: settlement, row: { actorId: settlement, kind: 'org', status: 'active', capabilities: ['transfer'] } });
-    for (const r of G2_RESOURCES) balance(settlement, r, 0n);
+    // the settlement's organisation runs its market (phase1-rules-m3 §3): coin and stock from the Parameters
+    rows.push({ table: 'actor', key: settlement, row: { actorId: settlement, kind: 'org', status: 'active', capabilities: ['trade', 'transfer'] } });
+    balance(settlement, 'coin', n.marketCoin);
+    for (const r of TRADED) balance(settlement, r, n.stock[r]);
+    rows.push({ table: 'market', key: settlement, row: { settlementId: settlement, prices: { ...params.market.price } } });
     // its NPCs
     for (let i = 0n; i < n.npcs; i += 1n) {
       const actorId = `n/${k.toString()}/${i.toString()}`;
       rows.push({
         table: 'actor',
         key: actorId,
-        row: { actorId, kind: 'person', status: 'active', capabilities: ['craft', 'move', 'transfer', 'work'] },
+        row: { actorId, kind: 'person', status: 'active', capabilities: ['craft', 'move', 'trade', 'transfer', 'work'] },
       });
       rows.push({
         table: 'body',
@@ -249,7 +255,23 @@ export function g2Rows(seed: string, params: G2Params, paramsDigest: string): G2
       // the NPC (phase1-rules-m2 §3.2) and, for an internally controlled one, its mind (§3.4)
       const controller = external.has(actorId) ? 'external' : 'internal';
       rows.push({ table: 'npc', key: actorId, row: { actorId, home: settlement, controller, traits: traitsOf(seed, actorId) } });
-      if (controller === 'internal') rows.push({ table: 'mind', key: actorId, row: { actorId, thinkAt: '1' } });
+      if (controller === 'internal') {
+        rows.push({ table: 'mind', key: actorId, row: { actorId, thinkAt: '1', intent: null, lastOrder: null } });
+        // an internal NPC knows its home market from the start, with its genesis prices and depth (phase1-rules-m3 §3, §7.2)
+        rows.push({
+          table: 'belief',
+          key: [actorId, settlement],
+          row: {
+            actorId,
+            settlementId: settlement,
+            x: centre.x.toString(),
+            y: centre.y.toString(),
+            prices: { ...params.market.price },
+            ...genesisDepth,
+            seenAt: '0',
+          },
+        });
+      }
     }
   });
 
@@ -286,7 +308,7 @@ export function g2Rows(seed: string, params: G2Params, paramsDigest: string): G2
     row: {
       id: 'rules',
       gen: GEN_G2_DIGEST,
-      rules: RULES_R4_DIGEST,
+      rules: RULES_R5_DIGEST,
       params: paramsDigest,
       canon: CANON_VERSION,
       rng: RNG_VERSION,

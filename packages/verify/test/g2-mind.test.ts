@@ -81,7 +81,7 @@ describe('an M1 history (generator g2 version 1, r3) is UNSUPPORTED_VERSION, not
 describe('a rules switch among busy NPCs (phase1-rules-m2 §11) is re-executed by verify', () => {
   const w = new G2World(G2_PARAMS, G2_SEED);
   w.tick(30);
-  const v2 = indepH('rules-v1', { id: 'r4', version: '2' });
+  const v2 = indepH('rules-v1', { id: 'r5', version: '2' });
   const switched = w.switchRules(v2);
   w.tick(20);
   const switchIndex = w.commits.findIndex((c) => c.record.kind === 'rules');

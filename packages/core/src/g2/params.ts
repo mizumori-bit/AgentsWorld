@@ -3,14 +3,18 @@ import { InvalidParamsError } from '../errors.ts';
 import { LIMIT_FIELDS, hasExactKeys, isPlainObject, isSystemPrincipal } from '../params-common.ts';
 import type { G2Params } from '../types.ts';
 
-/** Schema name of the g2 Parameters (phase1-rules-m2 §2; g2-params-v1 of M1 is not accepted any more). */
-export const G2_PARAMS_SCHEMA = 'g2-params-v2';
+/** Schema name of the g2 Parameters (phase1-rules-m3 §2; g2-params-v1 and -v2 are not accepted any more). */
+export const G2_PARAMS_SCHEMA = 'g2-params-v3';
 
 /** The five resources of g2, in ascending byte order (phase1-rules-m1 §3.5). */
 export const G2_RESOURCES = ['coin', 'grain', 'ore', 'tools', 'wood'] as const;
 export type G2Resource = (typeof G2_RESOURCES)[number];
+/** The resources a market trades, in the order of phase1-rules-m3 §2 and §6 (also their byte order). */
+export const TRADED = ['grain', 'ore', 'tools', 'wood'] as const;
+export type Traded = (typeof TRADED)[number];
+const MARKET_FIELDS = ['coin', 'stock', 'target', 'price', 'priceMin', 'priceMax', 'bidPerMille', 'maxTradeQty'];
 
-const FIELDS = ['schema', 'map', 'calendar', 'settlements', 'npcsPerSettlement', 'start', 'laws', 'principals', 'limits'];
+const FIELDS = ['schema', 'map', 'calendar', 'settlements', 'npcsPerSettlement', 'start', 'laws', 'principals', 'limits', 'market', 'keep'];
 const MAP_FIELDS = ['width', 'height', 'lattice'];
 const CALENDAR_FIELDS = ['ticksPerDay', 'daysPerYear', 'daysPerSeason'];
 const SETTLEMENT_FIELDS = ['count', 'radius', 'minSpacing'];
@@ -32,6 +36,7 @@ const LAW_NUMBERS = [
   'ticksPerStep',
   'restTicks',
   'fatigueRecovery',
+  'stepCost',
 ] as const;
 const LAW_FIELDS = [...LAW_NUMBERS, 'growingSeasons'];
 
@@ -50,8 +55,8 @@ export function parsePersonId(id: string): { readonly k: bigint; readonly i: big
 }
 
 /**
- * Validate a `g2-params-v2` object (phase1-rules-m1 §2, §10 with the laws of
- * phase1-rules-m2 §2): every field required,
+ * Validate a `g2-params-v3` object (phase1-rules-m1 §2, §10; phase1-rules-m2 §2;
+ * phase1-rules-m3 §2): every field required,
  * exact field sets at every level, every constraint of §2. Settlement placement
  * (which also depends on the seed) is checked by generation. Throws
  * InvalidParamsError with stage "params".
@@ -107,9 +112,7 @@ export function validateG2Params(v: unknown): G2Params {
   const start = section(v, 'start', START_FIELDS);
   const grain = int(start, 'start', 'grain');
   const coin = int(start, 'start', 'coin');
-  int(start, 'start', 'toolsEvery', 1n);
-  if (count * npcs * grain > INT64_MAX) return bad('the genesis total of grain must not exceed 2^63-1');
-  if (count * npcs * coin > INT64_MAX) return bad('the genesis total of coin must not exceed 2^63-1');
+  const toolsEvery = int(start, 'start', 'toolsEvery', 1n);
 
   // laws
   const laws = section(v, 'laws', LAW_FIELDS);
@@ -158,6 +161,39 @@ export function validateG2Params(v: unknown): G2Params {
   // limits: as in profile v2 §4.1
   const limits = section(v, 'limits', LIMIT_FIELDS);
   for (const f of LIMIT_FIELDS) int(limits, 'limits', f, 1n);
+
+  // market and keep (phase1-rules-m3 §2)
+  const market = section(v, 'market', MARKET_FIELDS);
+  const amounts = (parent: Record<string, unknown>, name: string, min: bigint): Record<Traded, bigint> => {
+    const o = section(parent, name, TRADED);
+    return { grain: int(o, name, 'grain', min), ore: int(o, name, 'ore', min), tools: int(o, name, 'tools', min), wood: int(o, name, 'wood', min) };
+  };
+  const marketCoin = int(market, 'market', 'coin');
+  const stock = amounts(market, 'stock', 0n);
+  amounts(market, 'target', 1n);
+  const price = amounts(market, 'price', 0n);
+  const priceMin = int(market, 'market', 'priceMin', 1n);
+  const priceMax = int(market, 'market', 'priceMax', 1n);
+  for (const r of TRADED) {
+    if (price[r] < priceMin || price[r] > priceMax) return bad(`market.price.${r} must lie in [priceMin, priceMax]`);
+  }
+  if (priceMin > priceMax) return bad('market.priceMin must not exceed market.priceMax');
+  const bidPerMille = int(market, 'market', 'bidPerMille', 1n);
+  if (bidPerMille > 1000n) return bad('market.bidPerMille must be <= 1000');
+  int(market, 'market', 'maxTradeQty', 1n);
+  amounts(v, 'keep', 0n);
+
+  // the genesis total of each resource (people and settlement markets) must be storable as an IntString
+  const people = count * npcs;
+  const toolsPerSettlement = divNonNeg(npcs - 1n, toolsEvery) + 1n; // NPCs i with i mod toolsEvery == 0
+  const totals: [string, bigint][] = [
+    ['coin', people * coin + count * marketCoin],
+    ['grain', people * grain + count * stock.grain],
+    ['ore', count * stock.ore],
+    ['tools', count * (toolsPerSettlement + stock.tools)],
+    ['wood', count * stock.wood],
+  ];
+  for (const [r, total] of totals) if (total > INT64_MAX) return bad(`the genesis total of ${r} must not exceed 2^63-1`);
   return v as G2Params;
 }
 
@@ -192,11 +228,25 @@ export type G2Numbers = {
   readonly ticksPerStep: bigint;
   readonly restTicks: bigint;
   readonly fatigueRecovery: bigint;
+  readonly stepCost: bigint;
+  readonly marketCoin: bigint;
+  readonly stock: Readonly<Record<Traded, bigint>>;
+  readonly target: Readonly<Record<Traded, bigint>>;
+  readonly price: Readonly<Record<Traded, bigint>>;
+  readonly priceMin: bigint;
+  readonly priceMax: bigint;
+  readonly bidPerMille: bigint;
+  readonly maxTradeQty: bigint;
+  readonly keep: Readonly<Record<Traded, bigint>>;
   /** growingSeasons as integers, ascending. */
   readonly growingSeasons: readonly bigint[];
 };
 
 const numbersMemo = new WeakMap<G2Params, G2Numbers>();
+
+function tradedOf(o: { readonly grain: string; readonly ore: string; readonly tools: string; readonly wood: string }): Record<Traded, bigint> {
+  return { grain: BigInt(o.grain), ore: BigInt(o.ore), tools: BigInt(o.tools), wood: BigInt(o.wood) };
+}
 
 /** The integers of g2 Parameters (validated on first use, then memoized per params object). */
 export function g2Numbers(params: G2Params): G2Numbers {
@@ -234,6 +284,16 @@ export function g2Numbers(params: G2Params): G2Numbers {
       ticksPerStep: BigInt(laws.ticksPerStep),
       restTicks: BigInt(laws.restTicks),
       fatigueRecovery: BigInt(laws.fatigueRecovery),
+      stepCost: BigInt(laws.stepCost),
+      marketCoin: BigInt(params.market.coin),
+      stock: tradedOf(params.market.stock),
+      target: tradedOf(params.market.target),
+      price: tradedOf(params.market.price),
+      priceMin: BigInt(params.market.priceMin),
+      priceMax: BigInt(params.market.priceMax),
+      bidPerMille: BigInt(params.market.bidPerMille),
+      maxTradeQty: BigInt(params.market.maxTradeQty),
+      keep: tradedOf(params.keep),
       growingSeasons: laws.growingSeasons.map((s) => BigInt(s)),
     };
     numbersMemo.set(params, n);

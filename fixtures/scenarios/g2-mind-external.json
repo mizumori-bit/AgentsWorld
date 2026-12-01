@@ -2,7 +2,7 @@
   "name": "g2-mind-external",
   "seed": "0000000000000000000000000000000000000000000000000000000000000056",
   "params": {
-    "schema": "g2-params-v2",
+    "schema": "g2-params-v3",
     "map": {
       "width": "8",
       "height": "8",
@@ -43,7 +43,8 @@
       "sightRadius": "2",
       "ticksPerStep": "1",
       "restTicks": "3",
-      "fatigueRecovery": "6"
+      "fatigueRecovery": "6",
+      "stepCost": "15"
     },
     "principals": {
       "pA": [
@@ -59,6 +60,37 @@
       "tickBudget": "128",
       "maxLiveOrdersPerPrincipal": "16",
       "maxAdmissionsPerPrincipalPerTick": "4"
+    },
+    "market": {
+      "coin": "200",
+      "stock": {
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      },
+      "target": {
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      },
+      "price": {
+        "grain": "2",
+        "ore": "6",
+        "tools": "30",
+        "wood": "4"
+      },
+      "priceMin": "1",
+      "priceMax": "1000",
+      "bidPerMille": "900",
+      "maxTradeQty": "10"
+    },
+    "keep": {
+      "grain": "8",
+      "ore": "1",
+      "tools": "1",
+      "wood": "2"
     }
   },
   "steps": [
@@ -76,12 +108,12 @@
             "ops": [
               {
                 "kind": "MOVE",
-                "toX": "3",
-                "toY": "2"
+                "toX": "5",
+                "toY": "4"
               },
               {
                 "kind": "WORK",
-                "site": "3,2"
+                "site": "5,4"
               }
             ]
           }
@@ -102,8 +134,8 @@
             "ops": [
               {
                 "kind": "MOVE",
-                "toX": "4",
-                "toY": "1"
+                "toX": "5",
+                "toY": "4"
               }
             ]
           }
@@ -125,7 +157,7 @@
     },
     {
       "op": "switchRules",
-      "rules": "2114f85b8cb592d8823d534762123bd3fd11391aad3d461572e33e534b42a8b2"
+      "rules": "463d909dbba88c35283f3308b3e2e4bcf312e590941f99ba246b4d28d6604036"
     },
     {
       "op": "tick",
@@ -145,12 +177,22 @@
             "ops": [
               {
                 "kind": "MOVE",
-                "toX": "3",
-                "toY": "1"
+                "toX": "5",
+                "toY": "3"
+              },
+              {
+                "kind": "MOVE",
+                "toX": "5",
+                "toY": "2"
+              },
+              {
+                "kind": "MOVE",
+                "toX": "4",
+                "toY": "2"
               },
               {
                 "kind": "WORK",
-                "site": "3,1"
+                "site": "4,2"
               }
             ]
           }
@@ -163,7 +205,7 @@
     },
     {
       "op": "switchRules",
-      "rules": "0755f67266c2deea7665aa95692702238354e1532368589d201ac2c68a3ce39a"
+      "rules": "6547040f4fec655cb63479fb23f0f2b8adb94ef16c7418b2816333c07ef621e2"
     },
     {
       "op": "tick",

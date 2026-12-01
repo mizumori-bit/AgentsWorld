@@ -1,6 +1,6 @@
 import { CanonError, canonicalize, isIntString } from '@mw/canon';
 import { adoptDecision } from './decision.ts';
-import { GEN_G2_DIGEST, RULES_R4_DIGEST } from './digests.ts';
+import { GEN_G2_DIGEST, RULES_R5_DIGEST } from './digests.ts';
 import { InvalidParamsError } from './errors.ts';
 import type { GenesisStage } from './errors.ts';
 import { TERRAIN_LETTER, g2Layout } from './g2/generate.ts';
@@ -13,7 +13,7 @@ import type { RuleRegistry } from './registry.ts';
 import { switchRules } from './rules-switch.ts';
 import type { WorldState } from './state.ts';
 import { accept, makeWorldEnv, testRegistry, tick } from './transitions.ts';
-import type { CommitBundle, G2Env, LedgerRow, PublicReceipt, SettlementRow, WorldEnv } from './types.ts';
+import type { CommitBundle, G2Env, LedgerRow, PublicReceipt, SettlementRow, TradedAmounts, WorldEnv } from './types.ts';
 
 export type ScenarioStepOutput = {
   code: string;
@@ -73,6 +73,10 @@ export type G2ScenarioOutput = {
     mind: { [actorId: string]: { thinkAt: string } };
     /** The rows of the settlement table, by settlementId (phase1-rules-m2 §7). */
     settlements: { [settlementId: string]: SettlementRow };
+    /** The prices of every market, by settlementId (phase1-rules-m3 §8). */
+    markets: { [settlementId: string]: { prices: TradedAmounts } };
+    /** Every belief row, by actorId, then settlementId (phase1-rules-m3 §8). */
+    beliefs: { [actorId: string]: { [settlementId: string]: { prices: TradedAmounts; seenAt: string; x: string; y: string } } };
   };
 };
 
@@ -165,7 +169,7 @@ function rawBodyOf(step: Record<string, unknown>, where: string): string | Uint8
  * `switchRules` (rules digest), `adopt` (payload) and `adoptRaw` (`utf8` or
  * `hex`, like `acceptRaw` but without `as`); adoptions are checked against the
  * scenario's `worldId`, default "w-test". Unless a registry is passed, the
- * runner uses `testRegistry()` (r2 and r3, each with its test alias version 2),
+ * runner uses `testRegistry()` (r2 and r5, each with its test alias version 2),
  * like the reference tooling. `final.receipts` holds the public receipt of
  * every inbox row, by principal and key (profile §10).
  *
@@ -175,7 +179,8 @@ function rawBodyOf(step: Record<string, unknown>, where: string): string | Uint8
  * `genesis.cells`, `genesis.settlements`, two-level `final.balances`,
  * `final.ledger`, `final.sites`, `final.vital`; phase1-rules-m2 §7:
  * `final.npc`, `final.mind`, `final.settlements`, fatigue in `final.vital`,
- * mind orders in `final.orders`), or, when genesis is refused, the failure form
+ * mind orders in `final.orders`; phase1-rules-m3 §8: `final.markets`,
+ * `final.beliefs`), or, when genesis is refused, the failure form
  * `{name, genesisError: "INVALID_PARAMS", stage: "params" | "settlements"}`.
  */
 export function runScenario(scenario: unknown, registry?: RuleRegistry): AnyScenarioOutput {
@@ -334,12 +339,21 @@ function g2Output(
   for (const row of state.rows('mind')) setOwn(mind, row.actorId, { thinkAt: row.thinkAt });
   const settlementRows: G2ScenarioOutput['final']['settlements'] = {};
   for (const row of state.rows('settlement')) setOwn(settlementRows, row.settlementId, row);
+  const markets: G2ScenarioOutput['final']['markets'] = {};
+  for (const row of state.rows('market')) setOwn(markets, row.settlementId, { prices: row.prices });
+  const beliefs: G2ScenarioOutput['final']['beliefs'] = {};
+  for (const row of state.rows('belief')) {
+    const entry = { prices: row.prices, seenAt: row.seenAt, x: row.x, y: row.y };
+    const bySettlement = Object.hasOwn(beliefs, row.actorId) ? beliefs[row.actorId] : undefined;
+    if (bySettlement === undefined) setOwn(beliefs, row.actorId, { [row.settlementId]: entry });
+    else setOwn(bySettlement, row.settlementId, entry);
+  }
 
   return {
     name,
     genesis: {
       genDigest: GEN_G2_DIGEST,
-      rulesDigest: RULES_R4_DIGEST,
+      rulesDigest: RULES_R5_DIGEST,
       paramsDigest: paramsDigestOf(env.params),
       stateRoot: genesisState.stateRoot,
       controlRoot: genesisState.controlRoot,
@@ -348,6 +362,6 @@ function g2Output(
       settlements,
     },
     steps,
-    final: { balances, ...common, ledger, sites, vital, npc, mind, settlements: settlementRows },
+    final: { balances, ...common, ledger, sites, vital, npc, mind, settlements: settlementRows, markets, beliefs },
   };
 }

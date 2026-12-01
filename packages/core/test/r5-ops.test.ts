@@ -12,8 +12,8 @@ import {
   GEN_G1_DIGEST,
   RULES_R2V2_DIGEST,
   RULES_R2_DIGEST,
-  RULES_R4V2_DIGEST,
-  RULES_R4_DIGEST,
+  RULES_R5V2_DIGEST,
+  RULES_R5_DIGEST,
   UnsupportedVersionError,
   WorldState,
   accept,
@@ -308,7 +308,7 @@ describe('the daily system job (§7)', () => {
       execIndex: '0',
       class: 'V',
       cause: { jobId: 'sys/day/1', orderId: null, stage: null },
-      rules: RULES_R4_DIGEST,
+      rules: RULES_R5_DIGEST,
       ops: [],
       changes: undefined,
       rng: [],
@@ -474,20 +474,20 @@ describe('the registry selects the rule family by generator (§1, §9)', () => {
     const w = new G2World();
     expect(w.switchRules(RULES_R2_DIGEST).code).toBe('UNSUPPORTED_VERSION');
     expect(w.switchRules(RULES_R2V2_DIGEST).code).toBe('UNSUPPORTED_VERSION');
-    expect(w.switchRules(RULES_R4_DIGEST).code).toBe('NO_CHANGE');
-    expect(w.switchRules(RULES_R4V2_DIGEST).code).toBe('RULES_SWITCHED');
+    expect(w.switchRules(RULES_R5_DIGEST).code).toBe('NO_CHANGE');
+    expect(w.switchRules(RULES_R5V2_DIGEST).code).toBe('RULES_SWITCHED');
     w.tickTo(4);
-    expect(w.commits.at(-1)!.deltas[0]!.rules).toBe(RULES_R4V2_DIGEST); // the daily job runs under the alias too
+    expect(w.commits.at(-1)!.deltas[0]!.rules).toBe(RULES_R5V2_DIGEST); // the daily job runs under the alias too
     expect(ledger(w, 'grain')).toBe(`g48 h0 c+0 c-0 e${String(PEOPLE)} w0`);
     const g1 = new World();
-    expect(g1.switchRules(RULES_R4_DIGEST).code).toBe('UNSUPPORTED_VERSION');
-    expect(g1.switchRules(RULES_R4V2_DIGEST).code).toBe('UNSUPPORTED_VERSION');
+    expect(g1.switchRules(RULES_R5_DIGEST).code).toBe('UNSUPPORTED_VERSION');
+    expect(g1.switchRules(RULES_R5V2_DIGEST).code).toBe('UNSUPPORTED_VERSION');
   });
 
   it('the alias gives the same rows as version 1 (only the rules row and the recorded digest differ)', () => {
     const a = new G2World();
     const b = new G2World();
-    b.switchRules(RULES_R4V2_DIGEST);
+    b.switchRules(RULES_R5V2_DIGEST);
     for (const x of [a, b]) {
       const f = nearestSite(x.state, CENTRE0, 's/0', 'field');
       x.order('pA', 'n/0/0', ...movesAlong(f.path), work(f.key));

@@ -1,0 +1,128 @@
+{
+  "name": "g2-market-depth",
+  "seed": "0000000000000000000000000000000000000000000000000000000000000001",
+  "params": {
+    "schema": "g2-params-v3",
+    "map": {
+      "width": "8",
+      "height": "8",
+      "lattice": "3"
+    },
+    "calendar": {
+      "ticksPerDay": "50",
+      "daysPerYear": "4",
+      "daysPerSeason": "1"
+    },
+    "settlements": {
+      "count": "1",
+      "radius": "1",
+      "minSpacing": "3"
+    },
+    "npcsPerSettlement": "2",
+    "start": {
+      "grain": "18",
+      "coin": "60",
+      "toolsEvery": "1"
+    },
+    "laws": {
+      "fieldCap": "0",
+      "fieldGrowth": "0",
+      "timberCap": "0",
+      "timberGrowth": "0",
+      "oreMin": "2",
+      "oreSpan": "1",
+      "yieldField": "2",
+      "yieldWood": "2",
+      "yieldOre": "1",
+      "toolBonus": "1",
+      "toolLife": "5",
+      "growingSeasons": [
+        "0"
+      ],
+      "hungerMax": "5",
+      "sightRadius": "1",
+      "ticksPerStep": "1",
+      "restTicks": "3",
+      "fatigueRecovery": "6",
+      "stepCost": "15"
+    },
+    "principals": {
+      "pA": [
+        "n/0/0"
+      ]
+    },
+    "limits": {
+      "maxStages": "8",
+      "maxOpsPerStage": "8",
+      "maxSpanTicks": "64",
+      "maxCommandBytes": "8192",
+      "rootBudget": "128",
+      "tickBudget": "128",
+      "maxLiveOrdersPerPrincipal": "16",
+      "maxAdmissionsPerPrincipalPerTick": "4"
+    },
+    "market": {
+      "coin": "4",
+      "stock": {
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      },
+      "target": {
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      },
+      "price": {
+        "grain": "2",
+        "ore": "6",
+        "tools": "30",
+        "wood": "4"
+      },
+      "priceMin": "1",
+      "priceMax": "1000",
+      "bidPerMille": "900",
+      "maxTradeQty": "10"
+    },
+    "keep": {
+      "grain": "8",
+      "ore": "1",
+      "tools": "1",
+      "wood": "2"
+    }
+  },
+  "steps": [
+    {
+      "op": "tick",
+      "count": "2"
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "a1",
+        "actor": "n/0/0",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "BUY",
+                "resource": "grain",
+                "qty": "2"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "8"
+    }
+  ]
+}

@@ -15,10 +15,10 @@ import type { OpJson } from './helpers.ts';
 export const G2_PARAMS = JSON.parse(readFileSync(new URL('../../../fixtures/g2/params.json', import.meta.url), 'utf8')) as G2Params;
 export const G2_SEED = readFileSync(new URL('../../../fixtures/g2/seed.txt', import.meta.url), 'utf8').trim();
 
-/** Digests derived by hand from phase1-rules-m2 §1. */
-export const GEN_G2 = indepH('gen-v1', { id: 'g2', version: '2' });
-export const RULES_R4 = indepH('rules-v1', { id: 'r4', version: '1' });
-export const RULES_R4V2 = indepH('rules-v1', { id: 'r4', version: '2' });
+/** Digests derived by hand from phase1-rules-m3 §1. */
+export const GEN_G2 = indepH('gen-v1', { id: 'g2', version: '3' });
+export const RULES_R5 = indepH('rules-v1', { id: 'r5', version: '1' });
+export const RULES_R5V2 = indepH('rules-v1', { id: 'r5', version: '2' });
 
 type Writable<T> = { -readonly [K in keyof T]: T[K] };
 export type G2Patch = {
@@ -30,12 +30,18 @@ export type G2Patch = {
   laws?: Partial<Writable<G2Params['laws']>>;
   principals?: { [p: string]: string[] };
   limits?: Partial<G2Params['limits']>;
+  market?: Partial<Omit<G2Params['market'], 'stock' | 'target' | 'price'>> & {
+    stock?: Partial<G2Params['market']['stock']>;
+    target?: Partial<G2Params['market']['target']>;
+    price?: Partial<G2Params['market']['price']>;
+  };
+  keep?: Partial<G2Params['keep']>;
 };
 
 /** A derived g2 world: G2 params with some fields replaced. */
 export function g2With(patch: G2Patch, base: G2Params = G2_PARAMS): G2Params {
   return {
-    schema: 'g2-params-v2',
+    schema: 'g2-params-v3',
     map: { ...base.map, ...patch.map },
     calendar: { ...base.calendar, ...patch.calendar },
     settlements: { ...base.settlements, ...patch.settlements },
@@ -44,8 +50,34 @@ export function g2With(patch: G2Patch, base: G2Params = G2_PARAMS): G2Params {
     laws: { ...base.laws, ...patch.laws },
     principals: patch.principals ?? base.principals,
     limits: { ...base.limits, ...patch.limits },
+    market: {
+      ...base.market,
+      ...patch.market,
+      stock: { ...base.market.stock, ...patch.market?.stock },
+      target: { ...base.market.target, ...patch.market?.target },
+      price: { ...base.market.price, ...patch.market?.price },
+    },
+    keep: { ...base.keep, ...patch.keep },
   };
 }
+
+/**
+ * Markets that never trade: empty, unpaid, prices pinned at 1000 (priceMin =
+ * priceMax, so they never move) and a keep of 1000 (nobody has a surplus to
+ * sell). Worlds of the M1 / M2 tests use it so that their numbers stay as they were.
+ */
+export const INERT_MARKET: Pick<G2Patch, 'market' | 'keep'> = {
+  market: {
+    coin: '0',
+    stock: { grain: '0', ore: '0', tools: '0', wood: '0' },
+    target: { grain: '1', ore: '1', tools: '1', wood: '1' },
+    price: { grain: '1000', ore: '1000', tools: '1000', wood: '1000' },
+    priceMin: '1000',
+    priceMax: '1000',
+    bidPerMille: '1000',
+  },
+  keep: { grain: '1000', ore: '1000', tools: '1000', wood: '1000' },
+};
 
 /** Every person of the G2 map (3 settlements of 8), by settlement. */
 const everyone = (k: number): string[] => Array.from({ length: 8 }, (_, i) => `n/${String(k)}/${String(i)}`);
@@ -53,11 +85,12 @@ const everyone = (k: number): string[] => Array.from({ length: 8 }, (_, i) => `n
 /**
  * The world most rule tests use: the G2 map and seed (so the same terrain and
  * settlements), a short calendar (4 ticks a day, 2-day seasons, 3 seasons a
- * year, season 2 barren), small caps and yields, and principals pA, pB, pC for
- * every person of s/0, s/1, s/2: every NPC is "external", nobody thinks, and
- * only the tests move people.
+ * year, season 2 barren), small caps and yields, principals pA, pB, pC for
+ * every person of s/0, s/1, s/2 (every NPC is "external", nobody thinks, and
+ * only the tests move people) and inert markets.
  */
 export const T_PARAMS = g2With({
+  ...INERT_MARKET,
   calendar: { ticksPerDay: '4', daysPerYear: '6', daysPerSeason: '2' },
   start: { grain: '2', coin: '10', toolsEvery: '2' },
   laws: {
@@ -78,19 +111,38 @@ export const T_PARAMS = g2With({
     ticksPerStep: '2',
     restTicks: '36',
     fatigueRecovery: '2',
+    stepCost: '15',
   },
   principals: { pA: everyone(0), pB: everyone(1), pC: everyone(2) },
 });
 
+/**
+ * T_PARAMS (everybody external, short days) with the G2 fixture's market and
+ * keep (phase1-rules-m3 §2), except the stock, which stays at half the target
+ * (grain 20, ore 5, tools 2, wood 10, as §2 printed it before the §11
+ * calibration) so that the hand-worked trades and the first daily price rise
+ * of the market tests keep their numbers.
+ */
+export const M_PARAMS = g2With(
+  { market: { ...G2_PARAMS.market, stock: { grain: '20', ore: '5', tools: '2', wood: '10' } }, keep: G2_PARAMS.keep },
+  T_PARAMS,
+);
+
 // ---------------------------------------------------------------------------
 // Payload builders for r3
 // ---------------------------------------------------------------------------
-export type G2OpJson = OpJson | { kind: 'WORK'; site: string } | { kind: 'CRAFT'; recipe: string };
+export type G2OpJson =
+  | OpJson
+  | { kind: 'WORK'; site: string }
+  | { kind: 'CRAFT'; recipe: string }
+  | { kind: 'SELL' | 'BUY'; resource: string; qty: string };
 export type G2StageJson = { after: string; ops: G2OpJson[] };
 export type G2CommandJson = { schema: 'command-v1'; key: string; actor: string; expiresTick: string; plan: G2StageJson[] };
 
 export const work = (site: string): G2OpJson => ({ kind: 'WORK', site });
 export const craft = (recipe = 'tools'): G2OpJson => ({ kind: 'CRAFT', recipe });
+export const sell = (resource: string, qty: string | number): G2OpJson => ({ kind: 'SELL', resource, qty: String(qty) });
+export const buy = (resource: string, qty: string | number): G2OpJson => ({ kind: 'BUY', resource, qty: String(qty) });
 export const g2Stage = (after: string | number, ...ops: G2OpJson[]): G2StageJson => ({ after: String(after), ops });
 export const g2Command = (key: string, actor: string, expiresTick: string | number, ...plan: G2StageJson[]): G2CommandJson => ({
   schema: 'command-v1',

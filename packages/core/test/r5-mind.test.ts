@@ -1,14 +1,18 @@
 // Rule bundle r4's minds (phase1-rules-m2 §5, §6, §9): the Controller on
 // hand-built perception views, the perception boundary as a property, the
 // think phase and mind orders in running worlds, and the in-memory simulation.
+import { readFileSync } from 'node:fs';
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
   InvalidParamsError,
-  RULES_R4_DIGEST,
+  RULES_R5_DIGEST,
+  beliefsAfter,
+  candidatesOf,
   decide,
   desiresOf,
   genesis,
+  intentAtThinking,
   makeWorldEnv,
   mindConstants,
   perceive,
@@ -20,7 +24,7 @@ import {
   tick,
 } from '../src/index.ts';
 import type { CommitBundle, G2Env, G2Params, MindConstants, PerceptionView, StateDraft, WorldState } from '../src/index.ts';
-import { G2World, G2_PARAMS, G2_SEED, RULES_R4V2, T_PARAMS, g2Command, g2Stage, g2With, work } from './g2-helpers.ts';
+import { G2World, G2_PARAMS, G2_SEED, RULES_R5V2, T_PARAMS, g2Command, g2Stage, g2With, sell, work } from './g2-helpers.ts';
 import { driveG2, g2ScenarioArb } from './g2-history.ts';
 import { G1_SEED, K1, World, cancel, expectIndexesMatchRows, expectRootsConsistent, indepC1, indepH, paramsWith } from './helpers.ts';
 import { fcParams } from './history.ts';
@@ -31,7 +35,7 @@ import { fcParams } from './history.ts';
 
 const K: MindConstants = {
   seed: G2_SEED,
-  rulesDigest: RULES_R4_DIGEST,
+  rulesDigest: RULES_R5_DIGEST,
   sightRadius: 2n,
   maxStages: 8n,
   ticksPerStep: 2n,
@@ -40,7 +44,14 @@ const K: MindConstants = {
   tickBudget: 128n,
   rootBudget: 128n,
   maxSpanTicks: 64n,
+  stepCost: 15n,
+  bidPerMille: 900n,
+  maxTradeQty: 10n,
+  keep: { grain: 8n, ore: 1n, tools: 1n, wood: 2n },
 };
+
+type Prices = { grain: string; ore: string; tools: string; wood: string };
+const PRICES: Prices = { grain: '2', ore: '6', tools: '30', wood: '4' };
 
 type ViewPatch = {
   holdings?: Partial<PerceptionView['holdings']>;
@@ -50,11 +61,21 @@ type ViewPatch = {
   sites?: { x: number; y: number; kind: string; avail: number }[];
   centres?: { x: number; y: number }[];
   tick?: string;
+  /** Map width (default 5: the map is the window); the window stays x 0..4. */
+  mapWidth?: number;
+  /** Depths default to DEEP (99 of everything): only the tests about depth set them. */
+  markets?: { settlementId: string; x: number; y: number; prices?: Partial<Prices>; bidDepth?: Partial<Prices>; askDepth?: Partial<Prices> }[];
+  beliefs?: { settlementId: string; x: number; y: number; prices?: Partial<Prices>; bidDepth?: Partial<Prices>; askDepth?: Partial<Prices>; seenAt?: string }[];
+  intent?: PerceptionView['intent'];
+  lastFailure?: PerceptionView['lastFailure'];
 };
 
-/** A 5 x 5 window around (2, 2), all plains unless walled off. */
+const DEEP: Prices = { grain: '99', ore: '99', tools: '99', wood: '99' };
+
+/** A 5-row map, all plains unless walled off, and the 5 x 5 window around (2, 2). */
 function view(p: ViewPatch = {}): PerceptionView {
   const walls = new Set(p.walls ?? []);
+  const width = p.mapWidth ?? 5;
   const cells = [];
   for (let y = 0; y <= 4; y++) {
     for (let x = 0; x <= 4; x++) {
@@ -62,7 +83,40 @@ function view(p: ViewPatch = {}): PerceptionView {
       cells.push({ x: String(x), y: String(y), terrain: walls.has(key) ? 'water' : 'plains', passable: !walls.has(key) });
     }
   }
+  const terrain: string[] = [];
+  const passable: string[] = [];
+  for (let y = 0; y <= 4; y++) {
+    let t = '';
+    let q = '';
+    for (let x = 0; x < width; x++) {
+      const wall = walls.has(`${String(x)},${String(y)}`);
+      t += wall ? 'w' : 'p';
+      q += wall ? '0' : '1';
+    }
+    terrain.push(t);
+    passable.push(q);
+  }
   return {
+    markets: (p.markets ?? []).map((m) => ({
+      settlementId: m.settlementId,
+      x: String(m.x),
+      y: String(m.y),
+      prices: { ...PRICES, ...m.prices },
+      bidDepth: { ...DEEP, ...m.bidDepth },
+      askDepth: { ...DEEP, ...m.askDepth },
+    })),
+    beliefs: (p.beliefs ?? []).map((b) => ({
+      settlementId: b.settlementId,
+      x: String(b.x),
+      y: String(b.y),
+      prices: { ...PRICES, ...b.prices },
+      bidDepth: { ...DEEP, ...b.bidDepth },
+      askDepth: { ...DEEP, ...b.askDepth },
+      seenAt: b.seenAt ?? '0',
+    })),
+    intent: p.intent ?? null,
+    lastFailure: p.lastFailure ?? null,
+    map: { width: String(width), height: '5', terrain, passable },
     actorId: 'n/0/1',
     tick: p.tick ?? '10',
     day: '2',
@@ -149,7 +203,7 @@ describe('desires and utilities (§6.4, §6.5), worked out by hand', () => {
 
   it('resting: 100 + 25·(9 − d) + 150·fatigue; no order, thinkAt = T + restTicks', () => {
     const d = decide(view({ vital: { fatigue: '3' }, traits: { diligence: '1' }, sites: [{ x: 3, y: 2, kind: 'field', avail: 1 }] }), K);
-    expect(d).toEqual({ kind: 'rest', key: 'rest', utility: 100n + 200n + 450n, thinkAt: '46', truncatedFrom: null });
+    expect(d).toEqual({ kind: 'rest', key: 'rest', utility: 100n + 200n + 450n, thinkAt: '46', truncatedFrom: null, intent: null });
   });
 
   it('empty sites, unreachable sites and sites outside the view are no candidates', () => {
@@ -196,6 +250,282 @@ describe('distance and path (§6.3), plans and the maxStages split (§6.7)', () 
   });
 });
 
+describe('markets and beliefs in the Controller (phase1-rules-m3 §7), worked out by hand', () => {
+  // d = 9 keeps the rest at 100; t = 0
+  const base = { traits: { diligence: '9' } };
+
+  it('beliefs: markets in the window are remembered as they are now (seenAt = T); the others are kept; new ones are added', () => {
+    const v = view({
+      mapWidth: 12,
+      markets: [
+        { settlementId: 's/0', x: 2, y: 2, prices: { grain: '7' }, bidDepth: { grain: '3' }, askDepth: { ore: '0' } },
+        { settlementId: 's/2', x: 1, y: 1 },
+      ],
+      beliefs: [
+        { settlementId: 's/0', x: 2, y: 2, prices: { grain: '99' }, bidDepth: { grain: '50' }, seenAt: '0' },
+        { settlementId: 's/1', x: 9, y: 2, prices: { wood: '20' }, askDepth: { wood: '1' }, seenAt: '3' },
+      ],
+    });
+    // phase1-rules-m3 §7.2: prices and both depths are replaced together
+    expect(beliefsAfter(v)).toEqual([
+      { settlementId: 's/0', x: '2', y: '2', prices: { ...PRICES, grain: '7' }, bidDepth: { ...DEEP, grain: '3' }, askDepth: { ...DEEP, ore: '0' }, seenAt: '10' },
+      { settlementId: 's/1', x: '9', y: '2', prices: { ...PRICES, wood: '20' }, bidDepth: DEEP, askDepth: { ...DEEP, wood: '1' }, seenAt: '3' },
+      { settlementId: 's/2', x: '1', y: '1', prices: PRICES, bidDepth: DEEP, askDepth: DEEP, seenAt: '10' },
+    ]);
+  });
+
+  it('sell a surplus: q = min(hold − keep, maxTradeQty), U = 150 + (bid·q) div 2 + 10t − stepCost·travel', () => {
+    // grain 12, keep 8: q = 4; grain at 10 → bid 9: 150 + 36 div 2 = 168 > rest 100
+    const d = decide(view({ ...base, holdings: { grain: '12' }, beliefs: [{ settlementId: 's/0', x: 2, y: 2, prices: { grain: '10' } }] }), K);
+    expect(d).toMatchObject({ kind: 'act', key: 'sell:grain:s/0', utility: 168n });
+    if (d.kind === 'act') expect(d.plan).toEqual([{ after: '0', ops: [{ kind: 'SELL', resource: 'grain', qty: '4' }] }]);
+  });
+
+  it('buy grain when short: F + 100 − stepCost·travel, BUY grain 4; buy a tool when there is none: 700 − stepCost·travel', () => {
+    // grain 0: F = 500 → 600; coin 20 ≥ 4·2, < 30 for a tool
+    const g = decide(view({ ...base, holdings: { coin: '20' }, beliefs: [{ settlementId: 's/0', x: 2, y: 2 }] }), K);
+    expect(g).toMatchObject({ key: 'buygrain:s/0', utility: 600n });
+    if (g.kind === 'act') expect(g.plan[0]!.ops[0]).toEqual({ kind: 'BUY', resource: 'grain', qty: '4' });
+    // grain 5, coin 40: no buygrain (grain >= 3); buytools 700
+    const t = decide(view({ ...base, holdings: { coin: '40', grain: '5' }, beliefs: [{ settlementId: 's/0', x: 2, y: 2 }] }), K);
+    expect(t).toMatchObject({ key: 'buytools:s/0', utility: 700n });
+    if (t.kind === 'act') expect(t.plan[0]!.ops[0]).toEqual({ kind: 'BUY', resource: 'tools', qty: '1' });
+  });
+
+  it('trade: buy where it is cheap to sell where it is dear; U = 100 + 5πq + 20t − stepCost·(travel + D)', () => {
+    // wood at 2 here (s/0), believed 20 at s/1 seven steps east (bid 18): π = 16, q = min(10, 10 div 2) = 5,
+    // U = 100 + 400 − 15·7 = 395
+    const d = decide(
+      view({
+        ...base,
+        mapWidth: 12,
+        holdings: { coin: '10', grain: '5' },
+        beliefs: [
+          { settlementId: 's/0', x: 2, y: 2, prices: { wood: '2' } },
+          { settlementId: 's/1', x: 9, y: 2, prices: { wood: '20' } },
+        ],
+      }),
+      K,
+    );
+    expect(d).toMatchObject({ kind: 'act', key: 'trade:wood:s/0:s/1', utility: 395n });
+    if (d.kind === 'act') expect(d.plan).toEqual([{ after: '0', ops: [{ kind: 'BUY', resource: 'wood', qty: '5' }] }]);
+    // §7.5: choosing it sets the intent: sell wood at s/1 until T + ticksPerDay + ticksPerStep·(travel + D) = 10 + 4 + 2·(0 + 7)
+    expect(d.intent).toEqual({ resource: 'wood', from: 's/0', to: 's/1', untilTick: '28' });
+  });
+
+  it('a trade cut down to no stage sets no intent; one cut down to moves does (§7.5, §11.1)', () => {
+    // s/0 two steps west of the NPC, s/1 seven steps east of s/0: D = 7; U = 100 + 5·16·5 − 15·(2 + 7) = 365
+    const v = view({
+      ...base,
+      mapWidth: 12,
+      holdings: { coin: '10', grain: '5' },
+      beliefs: [
+        { settlementId: 's/0', x: 0, y: 2, prices: { wood: '2' } },
+        { settlementId: 's/1', x: 7, y: 2, prices: { wood: '20' } },
+      ],
+    });
+    const whole = decide(v, K);
+    expect(whole).toMatchObject({ kind: 'act', key: 'trade:wood:s/0:s/1', utility: 365n });
+    // untilTick = 10 + 4 + 2·(2 + 7): travel(s/0) = 2 from (2,2) to (0,2)
+    expect(whole.intent).toEqual({ resource: 'wood', from: 's/0', to: 's/1', untilTick: '32' });
+    // a tick budget of 3 keeps no stage: a rest, and no intent
+    expect(decide(v, { ...K, tickBudget: 3n })).toEqual({ kind: 'rest', key: 'rest', utility: 365n, thinkAt: '46', truncatedFrom: 'trade:wood:s/0:s/1', intent: null });
+    // Σafter ≤ 2 keeps two moves and drops the BUY: the order is created, so the intent is set
+    const moves = decide(v, { ...K, maxSpanTicks: 2n });
+    expect(moves.kind).toBe('act');
+    if (moves.kind === 'act') expect(moves.plan.map((st) => (st.ops[0] as { kind: string }).kind)).toEqual(['MOVE', 'MOVE']);
+    expect(moves.intent).toEqual({ resource: 'wood', from: 's/0', to: 's/1', untilTick: '32' });
+  });
+
+  it('depth caps the quantities (§7.4): sell by bidDepth, buygrain by askDepth, buytools needs one in stock', () => {
+    // grain 20, keep 8: 12, maxTradeQty 10, bidDepth 3 → SELL grain 3; grain at 10 (bid 9): 150 + 27 div 2 = 163
+    const sell = (bidDepth: string): PerceptionView =>
+      view({ ...base, holdings: { grain: '20' }, beliefs: [{ settlementId: 's/0', x: 2, y: 2, prices: { grain: '10' }, bidDepth: { grain: bidDepth } }] });
+    const d = decide(sell('3'), K);
+    expect(d).toMatchObject({ kind: 'act', key: 'sell:grain:s/0', utility: 163n });
+    if (d.kind === 'act') expect(d.plan[0]!.ops[0]).toEqual({ kind: 'SELL', resource: 'grain', qty: '3' });
+    // a market that cannot pay for one is no candidate
+    expect(candidatesOf(sell('0'), new Map(), K, beliefsAfter(sell('0'))).map((c) => c.key)).not.toContain('sell:grain:s/0');
+    // buygrain: q = min(4, maxTradeQty, askDepth, coin div ask) = min(4, 10, 2, 5 div 2) = 2
+    const short = (askDepth: string, coin = '5'): PerceptionView =>
+      view({ ...base, holdings: { coin }, beliefs: [{ settlementId: 's/0', x: 2, y: 2, askDepth: { grain: askDepth } }] });
+    const g = decide(short('2'), K);
+    expect(g).toMatchObject({ key: 'buygrain:s/0', utility: 600n });
+    if (g.kind === 'act') expect(g.plan[0]!.ops[0]).toEqual({ kind: 'BUY', resource: 'grain', qty: '2' });
+    expect(decide(short('0'), K).key).toBe('rest');
+    // what it can pay for (§11.1): coin 3 buys 3 div 2 = 1; coin 1 buys none
+    const poor = decide(short('2', '3'), K);
+    expect(poor.key).toBe('buygrain:s/0');
+    if (poor.kind === 'act') expect(poor.plan[0]!.ops[0]).toEqual({ kind: 'BUY', resource: 'grain', qty: '1' });
+    expect(decide(short('99', '7'), K).key).toBe('buygrain:s/0');
+    const seven = decide(short('99', '7'), K);
+    if (seven.kind === 'act') expect(seven.plan[0]!.ops[0]).toEqual({ kind: 'BUY', resource: 'grain', qty: '3' });
+    expect(decide(short('99', '1'), K).key).toBe('rest');
+    // maxTradeQty 3 caps buygrain below 4
+    const three = decide(short('99', '20'), { ...K, maxTradeQty: 3n });
+    expect(three.key).toBe('buygrain:s/0');
+    if (three.kind === 'act') expect(three.plan[0]!.ops[0]).toEqual({ kind: 'BUY', resource: 'grain', qty: '3' });
+    // buytools: none in stock → no candidate
+    const tools = (askDepth: string): PerceptionView =>
+      view({ ...base, holdings: { coin: '40', grain: '5' }, beliefs: [{ settlementId: 's/0', x: 2, y: 2, askDepth: { tools: askDepth } }] });
+    expect(decide(tools('1'), K).key).toBe('buytools:s/0');
+    expect(decide(tools('0'), K).key).toBe('rest');
+  });
+
+  it('trade: q is capped by the stock where it buys and the coin where it sells (§7.4)', () => {
+    const trade = (askDepth: string, bidDepth: string): PerceptionView =>
+      view({
+        ...base,
+        mapWidth: 12,
+        holdings: { coin: '10', grain: '5' },
+        beliefs: [
+          { settlementId: 's/0', x: 2, y: 2, prices: { wood: '2' }, askDepth: { wood: askDepth } },
+          { settlementId: 's/1', x: 9, y: 2, prices: { wood: '20' }, bidDepth: { wood: bidDepth } },
+        ],
+      });
+    // q = min(10, 10 div 2, 3, 99) = 3: U = 100 + 5·16·3 − 105 = 235
+    const a = decide(trade('3', '99'), K);
+    expect(a).toMatchObject({ key: 'trade:wood:s/0:s/1', utility: 235n });
+    if (a.kind === 'act') expect(a.plan[0]!.ops[0]).toEqual({ kind: 'BUY', resource: 'wood', qty: '3' });
+    // q = min(10, 5, 99, 2) = 2: U = 100 + 160 − 105 = 155
+    expect(decide(trade('99', '2'), K)).toMatchObject({ key: 'trade:wood:s/0:s/1', utility: 155n });
+    expect(decide(trade('0', '99'), K).key).toBe('rest');
+    expect(decide(trade('99', '0'), K).key).toBe('rest');
+  });
+
+  describe('the trade intent (§7.5)', () => {
+    const INTENT = { resource: 'wood', from: 's/0', to: 's/1', untilTick: '18' };
+    // wood 20 at both markets (bid 18); standing at s/0, s/1 two steps east
+    const carrying = (p: ViewPatch = {}): PerceptionView =>
+      view({
+        ...base,
+        holdings: { wood: '3', coin: '100', grain: '5', tools: '1' },
+        beliefs: [
+          { settlementId: 's/0', x: 2, y: 2, prices: { wood: '20' } },
+          { settlementId: 's/1', x: 4, y: 2, prices: { wood: '20' } },
+        ],
+        intent: INTENT,
+        ...p,
+      });
+    const keys = (v: PerceptionView): string[] => candidatesOf(v, new Map(), K, beliefsAfter(v)).map((c) => c.key);
+
+    it('is dropped at the start of thinking when nothing of it is held or T > untilTick', () => {
+      expect(intentAtThinking(carrying())).toEqual(INTENT);
+      expect(intentAtThinking(carrying({ tick: '18' }))).toEqual(INTENT);
+      expect(intentAtThinking(carrying({ tick: '19' }))).toBeNull();
+      expect(intentAtThinking(carrying({ holdings: { wood: '0', coin: '100', grain: '5', tools: '1' } }))).toBeNull();
+      expect(intentAtThinking(carrying({ intent: null }))).toBeNull();
+      // the decision carries the intent after thinking
+      expect(decide(carrying({ tick: '19' }), K).intent).toBeNull();
+      expect(decide(carrying(), K).intent).toEqual(INTENT);
+    });
+
+    it('its resource is sold only at "to", all of it (keep is not held back); no trade at all while it lasts', () => {
+      const v = carrying();
+      const ks = keys(v);
+      expect(ks.filter((k) => k.startsWith('sell:wood:'))).toEqual(['sell:wood:s/1']);
+      expect(ks.filter((k) => k.startsWith('trade:wood:'))).toEqual([]);
+      // q = min(3, 10, 99) = 3: U = 150 + 54 div 2 − 15·2 = 147
+      const d = decide(v, K);
+      expect(d).toMatchObject({ kind: 'act', key: 'sell:wood:s/1', utility: 147n });
+      if (d.kind === 'act') expect(d.plan.at(-1)!.ops[0]).toEqual({ kind: 'SELL', resource: 'wood', qty: '3' });
+      // without the intent: the surplus over keep (1) at the nearer market, 150 + 18 div 2 = 159
+      const free = decide(carrying({ intent: null }), K);
+      expect(free).toMatchObject({ key: 'sell:wood:s/0', utility: 159n });
+      expect(free.intent).toBeNull();
+      // the cap by depth still applies at "to"
+      const shallow = carrying({
+        beliefs: [
+          { settlementId: 's/0', x: 2, y: 2, prices: { wood: '20' } },
+          { settlementId: 's/1', x: 4, y: 2, prices: { wood: '20' }, bidDepth: { wood: '2' } },
+        ],
+      });
+      const s = decide(shallow, K);
+      expect(s.key).toBe('sell:wood:s/1');
+      if (s.kind === 'act') expect(s.plan.at(-1)!.ops[0]).toEqual({ kind: 'SELL', resource: 'wood', qty: '2' });
+      // one cargo at a time (§7.5, §11.1): while the intent lasts, no trade in any resource
+      const ore = carrying({
+        beliefs: [
+          { settlementId: 's/0', x: 2, y: 2, prices: { wood: '2', ore: '2' } },
+          { settlementId: 's/1', x: 4, y: 2, prices: { wood: '20', ore: '40' } },
+        ],
+      });
+      expect(keys(ore).filter((k) => k.startsWith('trade:'))).toEqual([]);
+      expect(decide(ore, K).intent).toEqual(INTENT);
+      const free2 = keys(carrying({ intent: null, beliefs: ore.beliefs.map((b) => ({ ...b, x: Number(b.x), y: Number(b.y) })) }));
+      expect(free2).toContain('trade:wood:s/0:s/1');
+      expect(free2).toContain('trade:ore:s/0:s/1');
+      // a grain intent does not stop buygrain (§11.1)
+      const grain = carrying({ holdings: { grain: '2', coin: '100', tools: '1' }, intent: { ...INTENT, resource: 'grain' } });
+      expect(keys(grain)).toContain('buygrain:s/0');
+    });
+  });
+
+  describe('learning from a failed market order (§7.2 失敗からの学習)', () => {
+    const remote = { settlementId: 's/1', x: 9, y: 2, prices: { ore: '6' }, bidDepth: { ore: '8' }, askDepth: { grain: '7' }, seenAt: '4' };
+
+    it('a SELL that failed MARKET_EMPTY zeroes the believed bidDepth of that resource there, seenAt kept; a BUY the askDepth', () => {
+      const sold = view({ mapWidth: 12, beliefs: [remote], lastFailure: { settlementId: 's/1', side: 'SELL', resource: 'ore' } });
+      expect(beliefsAfter(sold)).toEqual([
+        { settlementId: 's/1', x: '9', y: '2', prices: { ...PRICES, ore: '6' }, bidDepth: { ...DEEP, ore: '0' }, askDepth: { ...DEEP, grain: '7' }, seenAt: '4' },
+      ]);
+      const bought = view({ mapWidth: 12, beliefs: [remote], lastFailure: { settlementId: 's/1', side: 'BUY', resource: 'grain' } });
+      expect(beliefsAfter(bought)).toEqual([
+        { settlementId: 's/1', x: '9', y: '2', prices: { ...PRICES, ore: '6' }, bidDepth: { ...DEEP, ore: '8' }, askDepth: { ...DEEP, grain: '0' }, seenAt: '4' },
+      ]);
+      // no belief about the failed market: nothing is created
+      expect(beliefsAfter(view({ lastFailure: { settlementId: 's/1', side: 'SELL', resource: 'ore' } }))).toEqual([]);
+    });
+
+    it('a market in the window overwrites what was learnt with its current depth', () => {
+      const here = view({
+        beliefs: [{ ...remote, settlementId: 's/0', x: 2, y: 2 }],
+        markets: [{ settlementId: 's/0', x: 2, y: 2, bidDepth: { ore: '3' } }],
+        lastFailure: { settlementId: 's/0', side: 'SELL', resource: 'ore' },
+      });
+      expect(beliefsAfter(here)[0]).toMatchObject({ bidDepth: { ...DEEP, ore: '3' }, seenAt: '10' });
+    });
+
+    it('the same sale is no candidate any more; other resources there still are', () => {
+      // s/1 two steps east: ore 6 − keep 1 = 5 at bid 5: 150 + 12 − 30 = 132 > rest 100; wood 3 at bid 3: 124
+      const near = { ...remote, x: 4, prices: { ore: '6', wood: '4' } };
+      const v = view({ ...base, mapWidth: 12, holdings: { ore: '6', wood: '5' }, beliefs: [near] });
+      expect(decide(v, K).key).toBe('sell:ore:s/1');
+      const after = view({ ...base, mapWidth: 12, holdings: { ore: '6', wood: '5' }, beliefs: [near], lastFailure: { settlementId: 's/1', side: 'SELL', resource: 'ore' } });
+      const ks = candidatesOf(after, new Map(), K, beliefsAfter(after)).map((c) => c.key);
+      expect(ks).not.toContain('sell:ore:s/1');
+      expect(ks).toContain('sell:wood:s/1');
+    });
+  });
+
+  it('a believed market outside the window is reached over the whole map; an unreachable one is no candidate', () => {
+    // grain 12 to sell at s/1 (9,2), believed at 100 (bid 90): 150 + 180 − 15·7 = 225
+    const far = { ...base, mapWidth: 12, holdings: { grain: '12' }, beliefs: [{ settlementId: 's/1', x: 9, y: 2, prices: { grain: '100' } }] };
+    const d = decide(view(far), K);
+    expect(d).toMatchObject({ kind: 'act', key: 'sell:grain:s/1', utility: 225n });
+    if (d.kind === 'act') {
+      expect(d.path).toEqual(['3,2', '4,2', '5,2', '6,2', '7,2', '8,2', '9,2']); // leaves the 5 x 5 window
+      expect(d.plan.map((st) => (st.ops[0] as { kind: string }).kind)).toEqual(['MOVE', 'MOVE', 'MOVE', 'MOVE', 'MOVE', 'MOVE', 'MOVE', 'SELL']);
+    }
+    // a wall across the map from row 0 to row 4 at x = 6: s/1 cannot be reached
+    expect(decide(view({ ...far, walls: ['6,0', '6,1', '6,2', '6,3', '6,4'] }), K).key).toBe('rest');
+  });
+
+  it('a stale belief drives the choice until the market is seen: what the NPC sees now replaces it', () => {
+    const stale = { ...base, holdings: { grain: '12' }, beliefs: [{ settlementId: 's/0', x: 2, y: 2, prices: { grain: '100' } }] };
+    expect(decide(view(stale), K).key).toBe('sell:grain:s/0');
+    // standing at s/0, it sees grain at 2 (bid 1): 150 + 4 div 2 = 152 — still a sale, but at the seen price
+    const seen = decide(view({ ...stale, markets: [{ settlementId: 's/0', x: 2, y: 2 }] }), K);
+    expect(seen).toMatchObject({ key: 'sell:grain:s/0', utility: 152n });
+  });
+
+  it('stepCost replaces the 15 of the M2 utilities', () => {
+    const v = view({ vital: { hunger: '4' }, sites: [{ x: 4, y: 2, kind: 'field', avail: 5 }] });
+    expect(decide(v, K).utility).toBe(1000n + 150n - 15n * 2n);
+    expect(decide(v, { ...K, stepCost: 100n }).utility).toBe(1000n + 150n - 100n * 2n);
+  });
+});
+
 describe('ties are broken by draw64("mind", C1([actorId, T, key])) under the active rules digest (§6.6)', () => {
   const draw = (k: MindConstants, tickText: string, key: string): bigint =>
     BigInt(`0x${indepH('draw-v1', k.seed, k.rulesDigest, 'mind', indepC1(['n/0/1', tickText, key]), tickText, '0').slice(0, 16)}`);
@@ -203,7 +533,7 @@ describe('ties are broken by draw64("mind", C1([actorId, T, key])) under the act
   it('two fields at the same distance: the smaller draw wins, at every tick and under each digest', () => {
     let left = 0;
     for (let t = 1; t <= 40; t++) {
-      for (const rulesDigest of [RULES_R4_DIGEST, indepH('rules-v1', { id: 'r4', version: '2' })]) {
+      for (const rulesDigest of [RULES_R5_DIGEST, indepH('rules-v1', { id: 'r5', version: '2' })]) {
         const k = { ...K, rulesDigest };
         const v = view({ tick: String(t), vital: { hunger: '2' }, sites: [{ x: 1, y: 2, kind: 'field', avail: 5 }, { x: 3, y: 2, kind: 'field', avail: 5 }] });
         const want = draw(k, String(t), 'harvest:1,2') < draw(k, String(t), 'harvest:3,2') ? 'harvest:1,2' : 'harvest:3,2';
@@ -244,16 +574,21 @@ function readyToThink(state: WorldState, actorId: string, T: bigint): WorldState
 }
 
 /**
- * Change every row the NPC must not perceive (§6.2): other actors' balances,
- * vitals, positions, npc rows and minds; sites outside its window; the ledger;
- * other actors' orders.
+ * Change every row the NPC must not perceive (§6.2): other actors' balances
+ * (except the stock and coin of the markets in its window, which it sees as
+ * depth, phase1-rules-m3 §7.1), vitals, positions, npc rows and minds (their
+ * thinkAt, trade intents and last orders); sites outside its window; the ledger; other
+ * actors' orders; other NPCs' beliefs and the markets outside the window.
  */
 function changeOutside(state: WorldState, env: G2Env, actorId: string, T: bigint, r: (n: number) => number): WorldState {
   const v = perceive(state, env, actorId, T);
   const inWindow = new Set(v.cells.map((c) => `${c.x},${c.y}`));
   const passable = state.rows('cell').filter((c) => c.passable);
+  const seen = new Set(v.markets.map((m) => m.settlementId));
   const draft = state.edit();
-  for (const b of state.rows('balance')) if (b.actorId !== actorId) draft.put('balance', [b.actorId, b.resource], { ...b, qty: String(r(40)) });
+  for (const b of state.rows('balance')) {
+    if (b.actorId !== actorId && !seen.has(b.actorId)) draft.put('balance', [b.actorId, b.resource], { ...b, qty: String(r(40)) });
+  }
   for (const x of state.rows('vital')) if (x.actorId !== actorId) draft.put('vital', x.actorId, { ...x, hunger: String(r(4)), fatigue: String(r(4)) });
   for (const b of state.rows('body')) {
     if (b.actorId === actorId) continue;
@@ -261,10 +596,20 @@ function changeOutside(state: WorldState, env: G2Env, actorId: string, T: bigint
     draft.put('body', b.actorId, { ...b, x: c.x, y: c.y });
   }
   for (const n of state.rows('npc')) if (n.actorId !== actorId) draft.put('npc', n.actorId, { ...n, traits: { caution: String(r(10)), diligence: String(r(10)), thrift: String(r(10)) } });
-  for (const m of state.rows('mind')) if (m.actorId !== actorId) draft.put('mind', m.actorId, { ...m, thinkAt: String(r(50)) });
+  for (const m of state.rows('mind')) {
+    if (m.actorId === actorId) continue;
+    const intent = r(2) === 0 ? null : { resource: 'wood', from: 's/0', to: 's/1', untilTick: String(r(50)) };
+    draft.put('mind', m.actorId, { ...m, thinkAt: String(r(50)), intent, lastOrder: r(2) === 0 ? null : `m/${String(r(9))}/${m.actorId}` });
+  }
   for (const s of state.rows('site')) if (!inWindow.has(`${s.x},${s.y}`)) draft.put('site', `${s.x},${s.y}`, { ...s, stock: String(r(5)), asOfDay: '0' });
   for (const l of state.rows('ledger')) draft.put('ledger', l.resource, { ...l, genesis: String(r(1000)), sinks: { ...l.sinks, eat: String(r(1000)) } });
   for (const o of state.rows('order')) if (o.actorId !== actorId) draft.put('order', o.orderId, { ...o, budgetUsed: String(r(99)), expiresTick: String(r(99)) });
+  // phase1-rules-m3 §7.1, §10: other NPCs' beliefs and the markets outside the window
+  const price = (): { grain: string; ore: string; tools: string; wood: string } => ({ grain: String(1 + r(50)), ore: String(1 + r(50)), tools: String(1 + r(50)), wood: String(1 + r(50)) });
+  for (const b of state.rows('belief')) {
+    if (b.actorId !== actorId) draft.put('belief', [b.actorId, b.settlementId], { ...b, prices: price(), bidDepth: price(), askDepth: price(), seenAt: String(r(5)) });
+  }
+  for (const m of state.rows('market')) if (!seen.has(m.settlementId)) draft.put('market', m.settlementId, { ...m, prices: price() });
   return draft.build();
 }
 
@@ -272,7 +617,7 @@ function changeOutside(state: WorldState, env: G2Env, actorId: string, T: bigint
 function thoughtOf(state: WorldState, env: G2Env, actorId: string, T: bigint): string {
   const draft: StateDraft = state.edit();
   let seq = 1000n;
-  thinkPhase(draft, env, T, RULES_R4_DIGEST, () => (seq += 1n).toString());
+  thinkPhase(draft, env, T, RULES_R5_DIGEST, () => (seq += 1n).toString());
   const orderId = `m/${T.toString()}/${actorId}`;
   const job = draft.get('job', `${orderId}/0`);
   return indepC1({
@@ -285,6 +630,7 @@ function thoughtOf(state: WorldState, env: G2Env, actorId: string, T: bigint): s
 describe('§9 the perception boundary: rows outside the view cannot change what an NPC decides', () => {
   it('property: two states that differ only outside an NPC\'s view give the same view, the same decision and the same mind order', () => {
     let decisionsChangedByOwnRows = 0;
+    let decisionsChangedByOwnBeliefs = 0;
     fc.assert(
       fc.property(g2ScenarioArb, fc.nat(), (scenario, mutationSeed) => {
         const run = driveG2(scenario);
@@ -296,10 +642,27 @@ describe('§9 the perception boundary: rows outside the view cannot change what 
           expect(s2.stateRoot).not.toBe(s1.stateRoot); // something really changed
           const v1 = perceive(s1, env, actorId, T);
           expect(indepC1(perceive(s2, env, actorId, T))).toBe(indepC1(v1));
-          const k = mindConstants(env, RULES_R4_DIGEST);
+          const k = mindConstants(env, RULES_R5_DIGEST);
           expect(decide(perceive(s2, env, actorId, T), k)).toEqual(decide(v1, k));
           expect(thoughtOf(s2, env, actorId, T)).toBe(thoughtOf(s1, env, actorId, T));
-          // guard against a vacuous property: the NPC's own rows do matter
+          // guard against a vacuous property: the NPC's own rows do matter — its vital, and its beliefs
+          // (a remembered market outside the window where everything costs 1)
+          const remote = s1.rows('settlement').find((x) => !v1.markets.some((m) => m.settlementId === x.settlementId));
+          if (remote !== undefined) {
+            const believing = s1.edit();
+            const lots = { grain: '50', ore: '50', tools: '50', wood: '50' };
+            believing.put('belief', [actorId, remote.settlementId], {
+              actorId,
+              settlementId: remote.settlementId,
+              x: remote.x,
+              y: remote.y,
+              prices: { grain: '1', ore: '1', tools: '1', wood: '1' },
+              bidDepth: lots,
+              askDepth: lots,
+              seenAt: '0',
+            });
+            if (decide(perceive(believing.build(), env, actorId, T), k).key !== decide(v1, k).key) decisionsChangedByOwnBeliefs += 1;
+          }
           const fed = s1.edit();
           fed.put('vital', actorId, { ...s1.get('vital', actorId)!, hunger: '0', fatigue: '9' });
           if (decide(perceive(fed.build(), env, actorId, T), k).key !== decide(v1, k).key) decisionsChangedByOwnRows += 1;
@@ -308,6 +671,7 @@ describe('§9 the perception boundary: rows outside the view cannot change what 
       fcParams(40),
     );
     expect(decisionsChangedByOwnRows).toBeGreaterThan(0);
+    expect(decisionsChangedByOwnBeliefs).toBeGreaterThan(0);
   }, 240_000);
 
   it('on the G2 fixture after two days, for every internal NPC', () => {
@@ -334,7 +698,18 @@ describe('§9 the perception boundary: rows outside the view cannot change what 
     const all = state.rows('site').filter((s) => Math.max(Math.abs(Number(s.x) - px), Math.abs(Number(s.y) - py)) <= 6);
     expect(v.sites.map((s) => `${s.x},${s.y}`)).toEqual(all.sort((a, b) => Number(a.y) - Number(b.y) || Number(a.x) - Number(b.x)).map((s) => `${s.x},${s.y}`));
     expect(v.centres).toEqual([{ x: v.position.x, y: v.position.y }]);
-    expect(Object.keys(v).sort()).toEqual(['actorId', 'cells', 'centres', 'day', 'holdings', 'home', 'position', 'season', 'sites', 'tick', 'traits', 'vital']);
+    expect(Object.keys(v).sort()).toEqual(['actorId', 'beliefs', 'cells', 'centres', 'day', 'holdings', 'home', 'intent', 'lastFailure', 'map', 'markets', 'position', 'season', 'sites', 'tick', 'traits', 'vital']);
+    // phase1-rules-m3 §7.1: its home market (the centre is its position) with its published depth, its own beliefs,
+    // the whole map, no intent. Depth by hand (§4): coin 200; bids 2·900 div 1000 = 1, 5, 27, 3 → 200, 40, 7, 66;
+    // ask depth = the stock 40, 10, 4, 20.
+    const prices = { grain: '2', ore: '6', tools: '30', wood: '4' };
+    const bidDepth = { grain: '200', ore: '40', tools: '7', wood: '66' };
+    const askDepth = { grain: '40', ore: '10', tools: '4', wood: '20' };
+    expect(v.markets).toEqual([{ settlementId: 's/0', x: v.position.x, y: v.position.y, prices, bidDepth, askDepth }]);
+    expect(v.beliefs).toEqual([{ settlementId: 's/0', x: v.position.x, y: v.position.y, prices, bidDepth, askDepth, seenAt: '0' }]);
+    expect(v.intent).toBeNull();
+    expect(v.lastFailure).toBeNull();
+    expect([v.map.width, v.map.height, v.map.terrain.length, v.map.passable[0]!.length]).toEqual(['48', '32', 32, 48]);
   });
 });
 
@@ -356,7 +731,7 @@ describe('the think phase (§6.1) and mind orders (§5)', () => {
   const thinker = 'n/0/1';
 
   it('only the internal NPC has a mind row; it thinks at tick 1, after the jobs, in control rows only', () => {
-    expect(w.state.rows('mind')).toEqual([{ actorId: thinker, thinkAt: '1' }]);
+    expect(w.state.rows('mind')).toEqual([{ actorId: thinker, thinkAt: '1', intent: null, lastOrder: null }]);
     const [c] = w.tick();
     expect(c!.record.executed).toEqual([]);
     expect(c!.deltas).toEqual([]);
@@ -366,11 +741,15 @@ describe('the think phase (§6.1) and mind orders (§5)', () => {
     const order = w.state.get('order', `m/1/${thinker}`);
     if (order === undefined) {
       // it chose to rest
-      expect(tables.sort()).toEqual(['clock', 'mind']);
+      expect(tables.sort()).toEqual(['belief', 'clock', 'mind']);
       expect(mind.thinkAt).toBe('37');
+      expect(mind.lastOrder).toBeNull();
       return;
     }
-    expect(tables.sort()).toEqual(['clock', 'counters', 'job', 'mind', 'order']);
+    expect(mind.lastOrder).toBe(`m/1/${thinker}`); // phase1-rules-m3 §7.2
+    expect(tables.sort()).toEqual(['belief', 'clock', 'counters', 'job', 'mind', 'order']);
+    // it saw its home market at tick 1 (phase1-rules-m3 §7.2)
+    expect(w.state.get('belief', [thinker, 's/0'])?.seenAt).toBe('1');
     expect(mind.thinkAt).toBe('2');
     expect(order).toMatchObject({ orderId: `m/1/${thinker}`, issuer: ['sys/mind', thinker], actorId: thinker, pc: '0', status: 'pending', budgetUsed: '0', reason: null, resultTick: null, deltaSeqs: [] });
     expect(order.stageCount).toBe(String(order.plan!.length));
@@ -459,7 +838,7 @@ describe('plans are cut down to the structural limits of a command (§6.7 上限
 
   it('a plan cut down to no stage is a rest (thinkAt = T + restTicks), noting the candidate it came from', () => {
     // a single one-op stage costs 4: a tick budget of 3 admits no stage at all
-    expect(decide(v, { ...K, tickBudget: 3n })).toEqual({ kind: 'rest', key: 'rest', utility: 1090n, thinkAt: '46', truncatedFrom: 'harvest:4,2' });
+    expect(decide(v, { ...K, tickBudget: 3n })).toEqual({ kind: 'rest', key: 'rest', utility: 1090n, thinkAt: '46', truncatedFrom: 'harvest:4,2', intent: null });
     expect(decide(v, { ...K, rootBudget: 3n })).toMatchObject({ kind: 'rest', truncatedFrom: 'harvest:4,2' });
   });
 
@@ -490,6 +869,60 @@ describe('plans are cut down to the structural limits of a command (§6.7 上限
   });
 });
 
+describe('a sale planned on a stale belief about a market out of sight (phase1-rules-m3 §7.2 失敗からの学習, §11.1)', () => {
+  // The g2-belief world (one settlement, sight radius 1, n/0/1 internal, n/0/0 pA's) plus one sale by
+  // pA after tick 11 (the g2-market-learn scenario): n/0/0 sells 2 grain at s/0, leaving the market 42
+  // coin. n/0/1, two cells north of the centre since T = 7, last saw s/0 at T = 4 (ore bidDepth 8) and plans
+  // to walk back and sell 5 ore. Ore costs more by then (prices rise daily below target): the stage-0 dry run fails
+  // MARKET_EMPTY before any MOVE. Without learning the NPC never got close enough to refresh its belief
+  // and rebuilt the same plan every tick (the reference implementer saw T = 15 … 25); now it fails once.
+  const scenario = JSON.parse(readFileSync(new URL('../../../fixtures/scenarios/g2-belief.json', import.meta.url), 'utf8')) as { seed: string; params: G2Params };
+  const run = (extraSale: boolean): { w: G2World; commits: CommitBundle[] } => {
+    const w = new G2World(scenario.params, scenario.seed);
+    const commits: CommitBundle[] = [];
+    for (let T = 1; T <= 30; T++) {
+      if (T === 12 && extraSale) w.order('pA', 'n/0/0', sell('grain', 2));
+      commits.push(...w.tick());
+    }
+    return { w, commits };
+  };
+  const failuresOf = (w: G2World): { orderId: string; resultTick: string | null; last: unknown }[] =>
+    w.state
+      .rows('order')
+      .filter((o) => o.actorId === 'n/0/1' && o.reason === 'MARKET_EMPTY')
+      .map((o) => ({ orderId: o.orderId, resultTick: o.resultTick, last: o.plan!.at(-1)!.ops[0] }));
+
+  it('fails once with MARKET_EMPTY, learns bidDepth.ore = "0" (seenAt kept, lastOrder cleared), and does not repeat', () => {
+    const { w, commits } = run(true);
+    expect(w.state.head().tick).toBe('30');
+    const failures = failuresOf(w);
+    expect(failures).toEqual([{ orderId: 'm/14/n/0/1', resultTick: '15', last: { kind: 'SELL', resource: 'ore', qty: '5' } }]);
+    // planned out of sight: s/0's centre is two rows away, the sight radius 1
+    const centre = w.state.get('settlement', 's/0')!;
+    expect([centre.x, centre.y]).toEqual(['3', '3']);
+    expect(w.position('n/0/1')).toBe('3,1');
+    // the think at T = 15 learnt from the failure: only the ore bid depth changed, seenAt stays 4
+    const at15 = commits.find((c) => c.record.tickAfter === '15')!;
+    const learnt = at15.record.control.find((ch) => ch.table === 'belief' && indepC1(ch.key) === indepC1(['n/0/1', 's/0']))!;
+    const before = learnt.before as { bidDepth: Record<string, string>; seenAt: string };
+    expect(before.bidDepth['ore']).toBe('8');
+    expect(learnt.after).toEqual({ ...before, bidDepth: { ...before.bidDepth, ore: '0' } });
+    const mind = at15.record.control.find((ch) => ch.table === 'mind')!;
+    expect((mind.before as { lastOrder: string | null }).lastOrder).toBe('m/14/n/0/1');
+    expect((mind.after as { lastOrder: string | null }).lastOrder).toBeNull();
+    expect(w.state.get('belief', ['n/0/1', 's/0'])).toMatchObject({ seenAt: '4', bidDepth: { ore: '0' } });
+    // and no market order of n/0/1 failed again up to T = 30
+    expect(commits.flatMap((c) => c.record.executed).filter((e) => e.jobId.includes('/n/0/1/') && e.reason === 'MARKET_EMPTY')).toHaveLength(1);
+  });
+
+  it('without the extra sale the same plan reaches the market: the failure there is overwritten by what it sees (the g2-belief story)', () => {
+    const { w } = run(false);
+    const failures = failuresOf(w);
+    expect(failures).toHaveLength(1); // the sale planned at 5 ore fails on arrival (ore costs more)…
+    expect(w.state.rows('order').filter((o) => o.actorId === 'n/0/1' && o.status === 'completed' && (o.plan!.at(-1)!.ops[0] as { kind: string }).kind === 'SELL').length).toBeGreaterThan(0); // …then it sells what the market can pay
+  });
+});
+
 describe('reserved "sys/" principals (profile v2 §6, phase1-rules-m2 §11)', () => {
   it('a principals key starting with "sys/" is INVALID_PARAMS for g1 and g2', () => {
     expect(() => makeWorldEnv(G1_SEED, paramsWith({ principals: { 'sys/me': ['A'] } }))).toThrow(InvalidParamsError);
@@ -517,11 +950,11 @@ describe('switching rules in a world of busy NPCs (phase1-rules-m2 §11)', () =>
   it('live mind orders do not block the switch; it cancels them all in the same commit', () => {
     expect(live.length).toBeGreaterThan(3);
     expect(live.every((o) => o.issuer[0] === 'sys/mind')).toBe(true);
-    const result = w.switchRules(RULES_R4V2);
+    const result = w.switchRules(RULES_R5V2);
     expect(result.code).toBe('RULES_SWITCHED');
     if (result.code !== 'RULES_SWITCHED') return;
     const c = result.commit;
-    expect(c.record).toMatchObject({ kind: 'rules', tickBefore: '30', tickAfter: '30', executed: [], deltas: [], input: { rules: RULES_R4V2 } });
+    expect(c.record).toMatchObject({ kind: 'rules', tickBefore: '30', tickAfter: '30', executed: [], deltas: [], input: { rules: RULES_R5V2 } });
     expect(c.stateChanges).toEqual([]);
     for (const o of live) {
       expect(w.state.get('order', o.orderId)).toEqual({ ...o, status: 'cancelled', reason: 'RULES_SWITCHED', resultTick: '30' });
@@ -543,14 +976,14 @@ describe('switching rules in a world of busy NPCs (phase1-rules-m2 §11)', () =>
     w.tick(5);
     const deltas = w.commits.slice(-6).flatMap((x) => x.deltas);
     expect(deltas.length).toBeGreaterThan(0);
-    for (const d of deltas) expect(d.rules).toBe(RULES_R4V2);
+    for (const d of deltas) expect(d.rules).toBe(RULES_R5V2);
   });
 
   it('a principal order still blocks the switch (NOT_QUIESCENT)', () => {
     const x = new G2World(G2_PARAMS);
     x.tick(3);
     x.mustAccept('pA', g2Command('k', 'n/0/0', 99, g2Stage(0, work('0,0')), g2Stage(5, work('0,0'))));
-    expect(x.switchRules(RULES_R4V2).code).toBe('NOT_QUIESCENT');
+    expect(x.switchRules(RULES_R5V2).code).toBe('NOT_QUIESCENT');
   });
 });
 
@@ -602,10 +1035,16 @@ function ledgerBalanced(state: WorldState): boolean {
   return true;
 }
 
-describe('§9 determinism: a world-year of G2 without principals', () => {
+describe('§9 determinism: G2 without principals, a world-year sealed and simulated (phase1-rules-m3 §10)', () => {
+  // With the published depth (phase1-rules-m3 §4, §11) NPCs no longer retry sales to a market
+  // without coin every tick: a G2 world-year makes some 3,000 orders, and a sealed year takes about
+  // 20–30 s, a simulated one about 13 s. `MW_YEAR_DAYS` shortens both runs for quick local checks.
   const days = Number(process.env['MW_YEAR_DAYS'] ?? '360');
+  const every = days >= 30 ? 30 : days;
+  /** Roots of the simulated run of the first test, every `every` days. */
+  const simulatedRoots: string[] = [];
 
-  it(`the sealed path and an independent simulated run agree at every 30th day; the ledger balances at every day boundary (${String(days)} days)`, () => {
+  it(`the sealed path and an independent simulated run agree every ${String(every)} days; the ledger balances at every day boundary (${String(days)} days)`, () => {
     const params: G2Params = G2_PARAMS;
     expect(params.calendar.ticksPerDay).toBe('144');
     const env = makeWorldEnv(G2_SEED, JSON.parse(JSON.stringify(params)) as G2Params, testRegistry());
@@ -616,15 +1055,35 @@ describe('§9 determinism: a world-year of G2 without principals', () => {
     for (let day = 1; day <= days; day++) {
       for (let i = 0; i < 144; i++) sealed = tick(sealed, env).state;
       expect(ledgerBalanced(sealed), `ledger on day ${String(day)}`).toBe(true);
-      if (day % 30 === 0 || day === days) {
+      if (day % every === 0 || day === days) {
         simulated = simulate(simulated, envAgain, BigInt(144 * (day - simulatedDay)));
         simulatedDay = day;
         expect([simulated.stateRoot, simulated.controlRoot], `day ${String(day)}`).toEqual([sealed.stateRoot, sealed.controlRoot]);
+        simulatedRoots.push(`${simulated.stateRoot} ${simulated.controlRoot}`);
       }
     }
     expect(sealed.head().tick).toBe(String(144 * days));
     expect(BigInt(sealed.head().commitNo)).toBe(BigInt(144 * days));
     expect(sealed.size('order')).toBeGreaterThan(0);
     expect(sealed.size('inbox')).toBe(0); // no principal acted
-  }, 900_000);
+    // no retry loop: MARKET_EMPTY stays rare (in M3 it ended 99 % of some 690,000 orders)
+    const orders = sealed.rows('order');
+    const empty = orders.filter((o) => o.reason === 'MARKET_EMPTY').length;
+    expect(empty * 100 < orders.length).toBe(true);
+  }, 600_000);
+
+  it(`a second independent simulated run reaches the same roots every ${String(every)} days`, () => {
+    expect(simulatedRoots.length).toBeGreaterThan(0);
+    const env = makeWorldEnv(G2_SEED, JSON.parse(JSON.stringify(G2_PARAMS)) as G2Params, testRegistry());
+    let state = genesis(env).state;
+    const roots: string[] = [];
+    let at = 0;
+    for (let day = every; at < days; day = Math.min(day + every, days)) {
+      state = simulate(state, env, BigInt(144 * (day - at)));
+      at = day;
+      expect(ledgerBalanced(state)).toBe(true);
+      roots.push(`${state.stateRoot} ${state.controlRoot}`);
+    }
+    expect(roots).toEqual(simulatedRoots);
+  }, 600_000);
 });

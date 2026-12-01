@@ -1,31 +1,31 @@
 {
   "name": "g2-terrain-d",
   "genesis": {
-    "genDigest": "206478fedd6b7fe99589db115a172caa1a13e0b91f043fd91b1ada528a57be7d",
-    "rulesDigest": "0755f67266c2deea7665aa95692702238354e1532368589d201ac2c68a3ce39a",
-    "paramsDigest": "32cc18a32965ee8979a3db06148d6c77db03e21d55b0d51aad15eec98da9bd4c",
-    "stateRoot": "b3863b79571a47bc5b53e68e8fb126ac5d97c0c8f9ee0a00326bf91bdef0d97a",
-    "controlRoot": "b5229a40dcc2f1148715f8b95377cc6213a42d443c30994d30f0cdf316e3425d",
-    "logHead": "8dbc75a6ee2b2202d212454da4ced9c94ea74268bdda5bdedc286c08dd7bb32d",
+    "genDigest": "7ef6b676a04db0e811cd6c7358da741312b04606a2ee3b03dc1e7af432f2e228",
+    "rulesDigest": "6547040f4fec655cb63479fb23f0f2b8adb94ef16c7418b2816333c07ef621e2",
+    "paramsDigest": "7b06979fb1890e262643f8b3b146c5bb538460a9c09fc49a4e90e7cb18f210fa",
+    "stateRoot": "99b8285547c875c40c029f0cb14555dfa7991c0bd218fd25b0dd4b236963d575",
+    "controlRoot": "27237e7212db43e504cecec9165d84d6c808d06dec4272b27a0e8c076efa7780",
+    "logHead": "051f68e3782a541c5b3d0f79b7874bc6c7931676ce2e95f7822d4b35550815d0",
     "cells": [
-      "ffhmhfffwww",
-      "ffhmhfffwww",
-      "ffhmhhffpww",
-      "ffhmmhffpwp",
-      "ffhmhffppwp",
-      "ppphppppwww",
-      "ppphppwwwww",
-      "pphhppwwppp",
-      "hhmmppwpppp",
-      "mmmmhpwpphp"
+      "wwwwwwwwfff",
+      "wwwwwwwwfff",
+      "ffwwwwwwffp",
+      "ffwwwwwpffw",
+      "ffppwwwwpfw",
+      "hppppwwwwww",
+      "hhppppwwwww",
+      "hppppwwwwww",
+      "hffwwwwwwwp",
+      "hffwwwfwwwp"
     ],
     "settlements": [
       [
-        "1",
-        "7"
+        "5",
+        "6"
       ],
       [
-        "9",
+        "1",
         "7"
       ]
     ]
@@ -62,35 +62,35 @@
         "wood": "0"
       },
       "s/0": {
-        "coin": "0",
-        "grain": "0",
-        "ore": "0",
-        "tools": "0",
-        "wood": "0"
+        "coin": "200",
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
       },
       "s/1": {
-        "coin": "0",
-        "grain": "0",
-        "ore": "0",
-        "tools": "0",
-        "wood": "0"
+        "coin": "200",
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
       }
     },
     "bodies": {
       "n/0/0": [
-        "1",
-        "7"
+        "5",
+        "6"
       ],
       "n/0/1": [
-        "1",
-        "7"
+        "5",
+        "6"
       ],
       "n/1/0": [
-        "9",
+        "1",
         "7"
       ],
       "n/1/1": [
-        "9",
+        "1",
         "7"
       ]
     },
@@ -99,7 +99,7 @@
     "ledger": {
       "coin": {
         "resource": "coin",
-        "genesis": "40",
+        "genesis": "440",
         "sources": {
           "craft": "0",
           "harvest": "0"
@@ -112,7 +112,7 @@
       },
       "grain": {
         "resource": "grain",
-        "genesis": "20",
+        "genesis": "100",
         "sources": {
           "craft": "0",
           "harvest": "0"
@@ -125,7 +125,7 @@
       },
       "ore": {
         "resource": "ore",
-        "genesis": "0",
+        "genesis": "20",
         "sources": {
           "craft": "0",
           "harvest": "0"
@@ -138,7 +138,7 @@
       },
       "tools": {
         "resource": "tools",
-        "genesis": "2",
+        "genesis": "10",
         "sources": {
           "craft": "0",
           "harvest": "0"
@@ -151,7 +151,7 @@
       },
       "wood": {
         "resource": "wood",
-        "genesis": "0",
+        "genesis": "40",
         "sources": {
           "craft": "0",
           "harvest": "0"
@@ -191,17 +191,17 @@
         "home": "s/0",
         "controller": "external",
         "traits": {
-          "caution": "2",
-          "diligence": "1",
-          "thrift": "4"
+          "caution": "7",
+          "diligence": "2",
+          "thrift": "2"
         }
       },
       "n/0/1": {
         "home": "s/0",
         "controller": "internal",
         "traits": {
-          "caution": "1",
-          "diligence": "1",
+          "caution": "8",
+          "diligence": "0",
           "thrift": "2"
         }
       },
@@ -209,18 +209,18 @@
         "home": "s/1",
         "controller": "internal",
         "traits": {
-          "caution": "9",
-          "diligence": "4",
-          "thrift": "8"
+          "caution": "7",
+          "diligence": "5",
+          "thrift": "2"
         }
       },
       "n/1/1": {
         "home": "s/1",
         "controller": "internal",
         "traits": {
-          "caution": "3",
-          "diligence": "1",
-          "thrift": "9"
+          "caution": "5",
+          "diligence": "7",
+          "thrift": "1"
         }
       }
     },
@@ -238,15 +238,74 @@
     "settlements": {
       "s/0": {
         "settlementId": "s/0",
-        "x": "1",
-        "y": "7",
+        "x": "5",
+        "y": "6",
         "radius": "1"
       },
       "s/1": {
         "settlementId": "s/1",
-        "x": "9",
+        "x": "1",
         "y": "7",
         "radius": "1"
+      }
+    },
+    "markets": {
+      "s/0": {
+        "prices": {
+          "grain": "2",
+          "ore": "6",
+          "tools": "30",
+          "wood": "4"
+        }
+      },
+      "s/1": {
+        "prices": {
+          "grain": "2",
+          "ore": "6",
+          "tools": "30",
+          "wood": "4"
+        }
+      }
+    },
+    "beliefs": {
+      "n/0/1": {
+        "s/0": {
+          "prices": {
+            "grain": "2",
+            "ore": "6",
+            "tools": "30",
+            "wood": "4"
+          },
+          "seenAt": "0",
+          "x": "5",
+          "y": "6"
+        }
+      },
+      "n/1/0": {
+        "s/1": {
+          "prices": {
+            "grain": "2",
+            "ore": "6",
+            "tools": "30",
+            "wood": "4"
+          },
+          "seenAt": "0",
+          "x": "1",
+          "y": "7"
+        }
+      },
+      "n/1/1": {
+        "s/1": {
+          "prices": {
+            "grain": "2",
+            "ore": "6",
+            "tools": "30",
+            "wood": "4"
+          },
+          "seenAt": "0",
+          "x": "1",
+          "y": "7"
+        }
       }
     }
   }

@@ -1,14 +1,14 @@
-"""Muse World Phase 0 profile v2 + Phase 1 M1/M2 -- independent reference implementation.
+"""Muse World Phase 0 profile v2 + Phase 1 M1/M2/M3 -- independent reference implementation.
 
-Derived from docs/design/phase0-profile-v2.md, docs/design/phase1-rules-m1.md and
-docs/design/phase1-rules-m2.md only.  Python >= 3.10, stdlib only.  Clarity over
-speed: both hash roots are recomputed from scratch at every commit.
+Derived from docs/design/phase0-profile-v2.md and docs/design/phase1-rules-m1.md,
+-m2.md, -m3.md only.  Python >= 3.10, stdlib only.  Clarity over speed: both hash
+roots are recomputed from scratch at every commit.
 
-Section references (S1 .. S13) are to the profile; "M1 Sn" and "M2 Sn" are to the
-Phase 1 documents (generator g2 version 2, rule bundle r4).  There are no v1 code
-paths (profile S13.3) and no M1 code path (M2 preamble: g2 version 1 / r3 are
-replaced).  Generator g1 (version 2) with rules r2 is kept unchanged next to
-generator g2 (version 2) with rules r4; the generator selects the family.
+Section references (S1 .. S13) are to the profile; "M1 Sn", "M2 Sn" and "M3 Sn" are
+to the Phase 1 documents (generator g2 version 3, rule bundle r5).  There are no v1
+code paths (profile S13.3) and no code path for earlier g2 versions (g2 v1 / r3,
+g2 v2 / r4 are replaced).  Generator g1 (version 2) with rules r2 is kept unchanged
+next to generator g2 (version 3) with rules r5; the generator selects the family.
 """
 import hashlib
 import re
@@ -385,14 +385,14 @@ RULES_DIGEST = H("rules-v1", {"id": "r2", "version": "1"})
 # only in tests and in the reference implementation (so: in every scenario run).
 RULES_ALIAS_DIGEST = H("rules-v1", {"id": "r2", "version": "2"})
 DEFAULT_REGISTRY = (RULES_DIGEST, RULES_ALIAS_DIGEST)
-# M2 S1: generator g2 version 2 and rule bundle r4 version 1, plus the r4 test
+# M3 S1: generator g2 version 3 and rule bundle r5 version 1, plus the r5 test
 # alias (version 2, same semantics; registered only in tests and here).  The
-# registry is chosen by the generator: g1 -> r2 family, g2 version 2 -> r4 family.
-# g2 version 1 / r3 (M1) are replaced without a code path (M2 preamble).
-GEN2_DIGEST = H("gen-v1", {"id": "g2", "version": "2"})
-RULES4_DIGEST = H("rules-v1", {"id": "r4", "version": "1"})
-RULES4_ALIAS_DIGEST = H("rules-v1", {"id": "r4", "version": "2"})
-G2_REGISTRY = (RULES4_DIGEST, RULES4_ALIAS_DIGEST)
+# registry is chosen by the generator: g1 -> r2 family, g2 version 3 -> r5 family.
+# Earlier g2 versions and their rule bundles are replaced without a code path.
+GEN2_DIGEST = H("gen-v1", {"id": "g2", "version": "3"})
+RULES5_DIGEST = H("rules-v1", {"id": "r5", "version": "1"})
+RULES5_ALIAS_DIGEST = H("rules-v1", {"id": "r5", "version": "2"})
+G2_REGISTRY = (RULES5_DIGEST, RULES5_ALIAS_DIGEST)
 MIND_PRINCIPAL = "sys/mind"         # M2 S5: issuer[0] of every mind order
 RESERVED_PREFIX = "sys/"            # profile S6: principal ids reserved for system issuers
 
@@ -494,19 +494,23 @@ def validate_params(p):
 # M2 S2 Parameters g2-params-v2 (M1 S2 plus four laws)
 # --------------------------------------------------------------------------
 
-G2_PARAMS_SCHEMA = "g2-params-v2"
+G2_PARAMS_SCHEMA = "g2-params-v3"
 G2_KEYS = {"schema", "map", "calendar", "settlements", "npcsPerSettlement", "start",
-           "laws", "principals", "limits"}
+           "laws", "principals", "limits", "market", "keep"}
+TRADE_RESOURCES = ("grain", "ore", "tools", "wood")     # M3 S2 / S5: coin is not traded
+G2_MARKET_KEYS = {"coin", "stock", "target", "price", "priceMin", "priceMax", "bidPerMille",
+                  "maxTradeQty"}
 G2_MAP_KEYS = {"width", "height", "lattice"}
 G2_CALENDAR_KEYS = {"ticksPerDay", "daysPerYear", "daysPerSeason"}
 G2_SETTLEMENT_KEYS = {"count", "radius", "minSpacing"}
 G2_START_KEYS = {"grain", "coin", "toolsEvery"}
 G2_LAW_INT_KEYS = {"fieldCap", "fieldGrowth", "timberCap", "timberGrowth", "oreMin", "oreSpan",
                    "yieldField", "yieldWood", "yieldOre", "toolBonus", "toolLife", "hungerMax",
-                   "sightRadius", "ticksPerStep", "restTicks", "fatigueRecovery"}
+                   "sightRadius", "ticksPerStep", "restTicks", "fatigueRecovery", "stepCost"}
 G2_LAW_KEYS = G2_LAW_INT_KEYS | {"growingSeasons"}
 RESOURCES = ("coin", "grain", "ore", "tools", "wood")     # byte order
-PERSON_CAPABILITIES = ["craft", "move", "transfer", "work"]
+PERSON_CAPABILITIES = ["craft", "move", "trade", "transfer", "work"]     # M3 S3
+ORG_CAPABILITIES = ["trade", "transfer"]                                    # M3 S3
 BODY_END_G2 = "1000000000"                               # M1 S3.5
 TRAIT_NAMES = ("caution", "diligence", "thrift")         # M2 S3.2
 
@@ -535,8 +539,9 @@ def _ints(obj, keys, what):
 
 
 def validate_params_g2(p):
-    """M2 S2 (= M1 S2 and M1 S10, plus sightRadius, ticksPerStep, restTicks >= 1 and
-    fatigueRecovery >= 0).  Every violation raises GenesisError("params", ...).
+    """M3 S2 (= M2 S2 = M1 S2 and M1 S10, plus sightRadius, ticksPerStep, restTicks >= 1,
+    fatigueRecovery >= 0, and the market, keep and stepCost of M3).  Every violation
+    raises GenesisError("params", ...).
 
     Readings where the text is silent (listed in the README): daysPerYear >= 1
     (0 is a multiple of daysPerSeason but makes season() undefined); oreSpan >= 1
@@ -621,6 +626,34 @@ def validate_params_g2(p):
     for k in LIMIT_KEYS:
         if not is_int_string(lim[k]) or int(lim[k]) < 1:
             raise GenesisError("params", "limit %s must be an IntString >= 1" % k)
+    # M3 S2: market, keep, laws.stepCost (IntString >= 0 by the laws rule above)
+    mk = p["market"]
+    if not isinstance(mk, dict) or set(mk) != G2_MARKET_KEYS:
+        raise GenesisError("params", "market: field set mismatch")
+    for k in ("coin", "priceMin", "priceMax", "bidPerMille", "maxTradeQty"):
+        if not is_int_string(mk[k]):
+            raise GenesisError("params", "market.%s is not an IntString" % k)
+    stock = _ints(mk["stock"], TRADE_RESOURCES, "market.stock")
+    target = _ints(mk["target"], TRADE_RESOURCES, "market.target")
+    price = _ints(mk["price"], TRADE_RESOURCES, "market.price")
+    keep = _ints(p["keep"], TRADE_RESOURCES, "keep")
+    pmin, pmax = int(mk["priceMin"]), int(mk["priceMax"])
+    if any(target[r] < 1 for r in TRADE_RESOURCES):
+        raise GenesisError("params", "market.target >= 1 required")
+    if not (1 <= pmin and all(pmin <= price[r] <= pmax for r in TRADE_RESOURCES)):
+        raise GenesisError("params", "1 <= priceMin <= price <= priceMax required")
+    if not 1 <= int(mk["bidPerMille"]) <= 1000 or int(mk["maxTradeQty"]) < 1:
+        raise GenesisError("params", "1 <= bidPerMille <= 1000 and maxTradeQty >= 1 required")
+    del keep
+    # genesis total per resource, settlement stock and coin included, within IntString
+    count, npcs = st["count"], int(p["npcsPerSettlement"])
+    with_tool = sum(1 for i in range(npcs) if i % start["toolsEvery"] == 0)
+    totals = {"coin": n_persons * start["coin"] + count * int(mk["coin"]),
+              "grain": n_persons * start["grain"] + count * stock["grain"],
+              "ore": count * stock["ore"], "wood": count * stock["wood"],
+              "tools": count * (with_tool + stock["tools"])}
+    if any(v > INT64_MAX for v in totals.values()):
+        raise GenesisError("params", "a genesis total exceeds 2^63-1 (M3 S2)")
 
 
 # --------------------------------------------------------------------------
@@ -743,9 +776,10 @@ class Calendar:
 STATE_TABLES = ("actor", "balance", "body", "cell")
 CONTROL_TABLES = ("authority", "clock", "counters", "decision",
                   "inbox", "job", "order", "principal", "rules")
-# M2 S3.5: the table sets of generator g2 version 2
-STATE_TABLES_G2 = ("actor", "balance", "body", "cell", "ledger", "npc", "settlement", "site", "vital")
-CONTROL_TABLES_G2 = ("authority", "clock", "counters", "decision", "inbox", "job", "mind",
+# M2 S3.5 + M3 S3: the table sets of generator g2 version 3
+STATE_TABLES_G2 = ("actor", "balance", "body", "cell", "ledger", "market", "npc", "settlement", "site",
+                   "vital")
+CONTROL_TABLES_G2 = ("authority", "belief", "clock", "counters", "decision", "inbox", "job", "mind",
                      "order", "principal", "rules")
 
 
@@ -845,16 +879,23 @@ def _exact(obj, keys, what):
         raise DeclError("%s: field set mismatch" % what)
 
 
-def check_op(op, family="r2"):
+def check_op(op, family="r2", max_trade=None):
     """family is the rule-bundle family of the world: "r2" knows MOVE and TRANSFER,
-    "r4" adds WORK and CRAFT (M1 S6, unchanged by M2)."""
+    "r5" adds WORK and CRAFT (M1 S6) and SELL and BUY (M3 S5; max_trade is the
+    Parameters' market.maxTradeQty)."""
     if not isinstance(op, dict) or not isinstance(op.get("kind"), str):
         raise DeclError("op: not an object with kind")
-    if family == "r4" and op["kind"] == "WORK":
+    if family == "r5" and op["kind"] in ("SELL", "BUY"):
+        _exact(op, ("kind", "resource", "qty"), op["kind"])
+        if not (isinstance(op["resource"], str) and op["resource"] in TRADE_RESOURCES):
+            raise DeclError("%s: resource must be grain, ore, tools or wood" % op["kind"])
+        if not is_int_string(op["qty"]) or not 1 <= int(op["qty"]) <= max_trade:
+            raise DeclError("%s: qty must be an IntString in 1..maxTradeQty" % op["kind"])
+    elif family == "r5" and op["kind"] == "WORK":
         _exact(op, ("kind", "site"), "WORK")
         if not is_site_key(op["site"]):
             raise DeclError("WORK: site must be \"x,y\" with decimal IntStrings")
-    elif family == "r4" and op["kind"] == "CRAFT":
+    elif family == "r5" and op["kind"] == "CRAFT":
         _exact(op, ("kind", "recipe"), "CRAFT")
         if op["recipe"] != "tools":
             raise DeclError("CRAFT: unknown recipe")
@@ -872,7 +913,7 @@ def check_op(op, family="r2"):
         raise DeclError("op: unknown kind")
 
 
-def check_structure(payload, limits, family="r2"):
+def check_structure(payload, limits, family="r2", max_trade=None):
     """S6.4 step 1 after strict parsing.  Returns "command" or "cancel"."""
     if not isinstance(payload, dict) or not isinstance(payload.get("schema"), str):
         raise DeclError("payload is not an object with a schema")
@@ -915,7 +956,7 @@ def check_structure(payload, limits, family="r2"):
         if not 1 <= len(ops) <= int(limits["maxOpsPerStage"]):
             raise DeclError("stage: op count out of range")
         for op in ops:
-            check_op(op, family)
+            check_op(op, family, max_trade)
     if span > int(limits["maxSpanTicks"]):
         raise DeclError("command-v1: span exceeds maxSpanTicks")
     if root_cost(plan) > int(limits["rootBudget"]):
@@ -1043,7 +1084,7 @@ class World:
     def __init__(self, seed, params, cell_order=None, world_id=DEFAULT_WORLD_ID,
                  registry=None):
         """Create a world.  Parameters with a g2-params-* schema select generator g2
-        version 2 (M1 + M2, rules r4; only g2-params-v2 validates); anything else is
+        version 3 (M1 + M2 + M3, rules r5; only g2-params-v3 validates); anything else is
         generator g1 version 2 (rules r2).
         cell_order (optional) is only a test hook: a permutation of the (x, y)
         generation order; it must not change any digest.  world_id is outside both
@@ -1067,13 +1108,13 @@ class World:
         self.params = params
         self.limits = params["limits"]
         self.gen_id = "g2" if g2 else "g1"
-        self.family = "r4" if g2 else "r2"
+        self.family = "r5" if g2 else "r2"
         if registry is None:
             registry = G2_REGISTRY if g2 else DEFAULT_REGISTRY
         self.registry = tuple(registry)
         self.gen = GEN2_DIGEST if g2 else GEN_DIGEST
         # always equal to the rules row's "rules" field
-        self.rules = RULES4_DIGEST if g2 else RULES_DIGEST
+        self.rules = RULES5_DIGEST if g2 else RULES_DIGEST
         self._last_mind_order = {}   # actorId -> newest mind orderId (an index, not state)
         self.params_digest = params_digest(params)
         self.state = Tables(STATE_TABLES_G2 if g2 else STATE_TABLES)
@@ -1149,6 +1190,10 @@ class World:
         w, h = int(p["map"]["width"]), int(p["map"]["height"])
         self.calendar = Calendar(p)
         self.laws = {k: int(p["laws"][k]) for k in G2_LAW_INT_KEYS}
+        mk = p["market"]                                         # M3 S2
+        self.market = {k: int(mk[k]) for k in ("priceMin", "priceMax", "bidPerMille", "maxTradeQty")}
+        self.market["target"] = {r: int(mk["target"][r]) for r in TRADE_RESOURCES}
+        self.keep = {r: int(p["keep"][r]) for r in TRADE_RESOURCES}
         terrain = g2_terrain(self.seed, p)                       # S3.1
         centres = g2_settlements(self.seed, p, terrain)          # S3.3 (may raise)
         self.centres = [(x, y) for x, y in centres]
@@ -1189,9 +1234,15 @@ class World:
             self.state.put("settlement", org, {"settlementId": org, "x": istr(cx), "y": istr(cy),
                                                "radius": p["settlements"]["radius"]})   # M2 S3.1
             self.state.put("actor", org, {"actorId": org, "kind": "org", "status": "active",
-                                          "capabilities": ["transfer"]})
+                                          "capabilities": list(ORG_CAPABILITIES)})   # M3 S3
+            mk = p["market"]
+            org_held = dict(mk["stock"], coin=mk["coin"])                        # M3 S3
             for res in RESOURCES:
-                self.state.put("balance", [org, res], {"actorId": org, "resource": res, "qty": "0"})
+                self.state.put("balance", [org, res], {"actorId": org, "resource": res,
+                                                        "qty": org_held[res]})
+                totals[res] += int(org_held[res])
+            self.state.put("market", org, {"settlementId": org,                 # M3 S3
+                                           "prices": dict(mk["price"])})
             for i in range(npcs):
                 aid = "n/%d/%d" % (k, i)
                 self.state.put("actor", aid, {"actorId": aid, "kind": "person", "status": "active",
@@ -1211,8 +1262,17 @@ class World:
                     "actorId": aid, "home": org, "controller": controller,
                     "traits": {name: istr(g2_draw64(self.seed, "trait", aid + ":" + name) % 10)
                                for name in TRAIT_NAMES}})
-                if controller == "internal":                             # M2 S3.4
-                    self.control.put("mind", aid, {"actorId": aid, "thinkAt": "1"})
+                if controller == "internal":                             # M2 S3.4, M3 S7.5
+                    self.control.put("mind", aid, {"actorId": aid, "thinkAt": "1", "intent": None,
+                                                   "lastOrder": None})
+                    prices = {r: int(v) for r, v in mk["price"].items()}
+                    stock = {r: int(v) for r, v in mk["stock"].items()}
+                    self.control.put("belief", [aid, org], {                # M3 S3, S7.2: home belief
+                        "actorId": aid, "settlementId": org, "x": istr(cx), "y": istr(cy),
+                        "prices": dict(mk["price"]),
+                        "bidDepth": {r: istr(int(mk["coin"]) // self.bid_of(prices[r])) for r in TRADE_RESOURCES},
+                        "askDepth": {r: istr(stock[r]) for r in TRADE_RESOURCES},
+                        "seenAt": "0"})
         for res in RESOURCES:                                    # S3.6
             self.state.put("ledger", res, {
                 "resource": res, "genesis": istr(totals[res]),
@@ -1319,7 +1379,8 @@ class World:
             return {"code": INV, "detail": "raw input exceeds maxCommandBytes"}
         try:
             payload = strict_parse(data)
-            kind = check_structure(payload, lim, self.family)
+            kind = check_structure(payload, lim, self.family,
+                                   int(self.params["market"]["maxTradeQty"]) if self.family == "r5" else None)
         except (StrictError, DeclError) as e:
             return {"code": INV, "detail": str(e)}
         if not is_id(principal) or is_reserved_principal(principal):
@@ -1419,6 +1480,8 @@ class World:
             return self._apply_work(work, actor_id, actor, op, T)
         if op["kind"] == "CRAFT":
             return self._apply_craft(work, actor_id, actor)
+        if op["kind"] in ("SELL", "BUY"):
+            return self._apply_trade(work, actor_id, actor, op)
         if op["kind"] == "MOVE":
             if actor is None or "move" not in actor["capabilities"]:
                 return NA
@@ -1580,6 +1643,64 @@ class World:
         work.put("vital", actor_id, dict(vital, fatigue=istr(int(vital["fatigue"]) + 1)))  # M2 S4
         return None
 
+    # ---- M3 S4, S5 prices and trade -----------------------------------------
+
+    def bid_of(self, ask):
+        """M3 S4: bid = max(1, ask x bidPerMille div 1000)."""
+        return max(1, ask * self.market["bidPerMille"] // 1000)
+
+    def depth_of(self, work, sid, prices):
+        """M3 S4: the published depth of market sid at the given ask prices:
+        bidDepth = coin_s div bid, askDepth = r_s (a missing balance row counts 0)."""
+        coin = self._qty(work, sid, "coin")
+        return ({r: coin // self.bid_of(int(prices[r])) for r in TRADE_RESOURCES},
+                {r: self._qty(work, sid, r) for r in TRADE_RESOURCES})
+
+    @staticmethod
+    def _centre_at(work, x, y):
+        """The settlement whose centre is (x, y), or None (M3 S5)."""
+        for _, row in work.rows("settlement"):
+            if row["x"] == x and row["y"] == y:
+                return row["settlementId"]
+        return None
+
+    def _apply_trade(self, work, actor_id, actor, op):
+        """M3 S5 SELL / BUY with the market of the settlement whose centre the body is on;
+        checks in table order on the working copy.  Prices are the market row's."""
+        if actor is None or "trade" not in actor["capabilities"]:
+            return NA
+        body = work.get("body", actor_id)
+        if body is None:
+            return NA
+        s = self._centre_at(work, body["x"], body["y"])
+        if s is None:
+            return NA
+        r, qty = op["resource"], int(op["qty"])
+        ask = int(work.get("market", s)["prices"][r])
+        mine_r, mine_coin = self._qty(work, actor_id, r), self._qty(work, actor_id, "coin")
+        mkt_r, mkt_coin = self._qty(work, s, r), self._qty(work, s, "coin")
+        if op["kind"] == "SELL":
+            amount = self.bid_of(ask) * qty
+            if mine_r < qty:
+                return "INSUFFICIENT"
+            if mkt_coin < amount:
+                return "MARKET_EMPTY"
+            new = {(actor_id, r): mine_r - qty, (actor_id, "coin"): mine_coin + amount,
+                   (s, r): mkt_r + qty, (s, "coin"): mkt_coin - amount}
+        else:
+            amount = ask * qty
+            if mine_coin < amount:
+                return "INSUFFICIENT"
+            if mkt_r < qty:
+                return "MARKET_EMPTY"
+            new = {(actor_id, "coin"): mine_coin - amount, (actor_id, r): mine_r + qty,
+                   (s, r): mkt_r - qty, (s, "coin"): mkt_coin + amount}
+        if any(v > INT64_MAX for v in new.values()):              # range, after the others
+            return NA
+        for (a, res), q in new.items():
+            self._set_qty(work, a, res, q)
+        return None
+
     # ---- M1 S7 daily system job ------------------------------------------------
 
     def _run_daily(self, T, executed, delta_digests):
@@ -1607,6 +1728,20 @@ class World:
             # M2 S4: after the meal, fatigue recovers (same delta)
             fatigue = max(0, int(vital["fatigue"]) - self.laws["fatigueRecovery"])
             work.put("vital", aid, dict(vital, hunger=istr(hunger), fatigue=istr(fatigue)))
+        # M3 S6: price adjustment, settlements in byte order, resources grain, ore, tools, wood
+        pmin, pmax = self.market["priceMin"], self.market["priceMax"]
+        for sid in sorted((row["settlementId"] for _, row in work.rows("settlement")),
+                          key=lambda x: x.encode("utf-8")):
+            mrow = work.get("market", sid)
+            prices = dict(mrow["prices"])
+            for r in TRADE_RESOURCES:
+                I, G, p_ = self._qty(work, sid, r), self.market["target"][r], int(prices[r])
+                if I < G:
+                    p_ = min(pmax, p_ + max(1, p_ * (G - I) // (10 * G)))
+                elif I > G:
+                    p_ = max(pmin, p_ - max(1, p_ * (I - G) // (10 * G)))
+                prices[r] = istr(p_)
+            work.put("market", sid, dict(mrow, prices=prices))
         (delta_seq,) = self._bump("deltaSeq")
         delta = {
             "deltaSeq": delta_seq, "tick": istr(T), "execIndex": istr(len(executed)),
@@ -1620,57 +1755,81 @@ class World:
         self.state = work
         executed.append({"jobId": job_id, "outcome": "ok", "reason": None, "deltaSeq": delta_seq})
 
-    # ---- M2 S6 the Controller: perception, distance, desires, choice, order --------
+    # ---- M2 S6 / M3 S7 the Controller: perception, beliefs, distance, choice, order ---
 
-    def perceive(self, state, actor_id, T):
-        """M2 S6.2: the perception view, the only input of decide().  state is a
-        Tables of the state domain (the engine's, or a test's perturbed copy)."""
+    def perceive(self, state, actor_id, T, beliefs):
+        """M2 S6.2 + M3 S7.1: the perception view, the only input of decide().  state is a
+        Tables of the state domain (the engine's, or a test's perturbed copy); beliefs
+        are the actor's own belief rows {settlementId: row} (control domain).  The view
+        carries the beliefs already updated by M3 S7.2."""
         R = self.laws["sightRadius"]
         body = state.get("body", actor_id)
         px, py = int(body["x"]), int(body["y"])
         npc = state.get("npc", actor_id)
         vital = state.get("vital", actor_id)
-        cells, sites = {}, {}
-        for y in range(py - R, py + R + 1):
-            for x in range(px - R, px + R + 1):
-                if x < 0 or y < 0:
-                    continue
-                cell = state.get("cell", cell_key(x, y))
-                if cell is None:
-                    continue
+        inwin = lambda x, y: max(abs(x - px), abs(y - py)) <= R          # noqa: E731
+        cells, sites, world_map = {}, {}, {}
+        for _, cell in state.rows("cell"):                       # M3 S7.1: the whole map
+            x, y = int(cell["x"]), int(cell["y"])
+            world_map[x, y] = cell["passable"] is True
+            if inwin(x, y):
                 cells[x, y] = (cell["terrain"], cell["passable"] is True)
-                site = state.get("site", cell_key(x, y))
-                if site is not None:
-                    sites[x, y] = (site["kind"], self.site_avail(site, T))
-        centres = sorted((int(s["x"]), int(s["y"])) for _, s in state.rows("settlement")
-                         if max(abs(int(s["x"]) - px), abs(int(s["y"]) - py)) <= R)
+        for (x, y) in cells:
+            site = state.get("site", cell_key(x, y))
+            if site is not None:
+                sites[x, y] = (site["kind"], self.site_avail(site, T))
+        centres, markets = [], {}
+        for _, srow in state.rows("settlement"):
+            x, y = int(srow["x"]), int(srow["y"])
+            if inwin(x, y):
+                sid = srow["settlementId"]
+                centres.append((x, y))
+                prices = dict(state.get("market", sid)["prices"])
+                bid_depth, ask_depth = self.depth_of(state, sid, prices)        # M3 S4, S7.1
+                markets[sid] = (x, y, prices, bid_depth, ask_depth)
+        centres.sort()
+        # M3 S7.2: beliefs about the markets in the window are rewritten before deciding
+        new_beliefs = {sid: dict(row) for sid, row in beliefs.items()}
+        for sid, (x, y, prices, bid_depth, ask_depth) in markets.items():
+            new_beliefs[sid] = {"actorId": actor_id, "settlementId": sid, "x": istr(x), "y": istr(y),
+                                "prices": prices,
+                                "bidDepth": {r: istr(v) for r, v in bid_depth.items()},
+                                "askDepth": {r: istr(v) for r, v in ask_depth.items()},
+                                "seenAt": istr(T)}
         d = self.calendar.day(T)
         return {"pos": (px, py),
                 "own": {res: self._qty(state, actor_id, res) for res in RESOURCES},
                 "hunger": int(vital["hunger"]), "fatigue": int(vital["fatigue"]),
                 "toolWear": int(vital["toolWear"]),
                 "home": npc["home"], "traits": {k: int(v) for k, v in npc["traits"].items()},
-                "cells": cells, "sites": sites, "centres": centres,
+                "cells": cells, "sites": sites, "centres": centres, "map": world_map,
+                "markets": markets, "beliefs": new_beliefs,
                 "T": T, "day": d, "season": self.calendar.season(d)}
 
     @staticmethod
-    def bfs(view):
-        """M2 S6.3: 4-neighbour BFS over the passable cells of the window, neighbours
-        in the order (+1,0), (0,+1), (-1,0), (0,-1); the first discovery is the parent.
-        Returns (dist, parent) over the reachable cells."""
-        start = view["pos"]
+    def _bfs(start, passable):
+        """4-neighbour BFS in the order (+1,0), (0,+1), (-1,0), (0,-1); the first discovery
+        is the parent; the start cell is the root whatever it is (M2 S6.3, S11)."""
         dist, parent = {start: 0}, {start: None}
         queue = deque([start])
         while queue:
             cx, cy = queue.popleft()
             for dx, dy in ((1, 0), (0, 1), (-1, 0), (0, -1)):
                 n = (cx + dx, cy + dy)
-                if n in dist or n not in view["cells"] or not view["cells"][n][1]:
+                if n in dist or not passable(n):
                     continue
                 dist[n] = dist[cx, cy] + 1
                 parent[n] = (cx, cy)
                 queue.append(n)
         return dist, parent
+
+    def bfs(self, view):
+        """M2 S6.3: BFS over the passable cells of the window."""
+        return self._bfs(view["pos"], lambda n: n in view["cells"] and view["cells"][n][1])
+
+    def map_bfs(self, view, start):
+        """M3 S7.3: BFS over the passable cells of the whole map."""
+        return self._bfs(start, lambda n: view["map"].get(n, False))
 
     @staticmethod
     def desires(view):
@@ -1682,29 +1841,88 @@ class World:
         return F, H, W
 
     def candidates(self, view):
-        """M2 S6.5: [(key, U, goal cell or None)] with their utilities."""
+        """M2 S6.5 (with stepCost) + M3 S7.4: [(key, U, goal, route, action)]; route is
+        "window" or "map" (which BFS gives the path), action the op of the last stage."""
+        sc = self.laws["stepCost"]
         dist, _ = self.bfs(view)
         F, _, W = self.desires(view)
         own = view["own"]
-        d, c = view["traits"]["diligence"], view["traits"]["caution"]
+        d, c, t = view["traits"]["diligence"], view["traits"]["caution"], view["traits"]["thrift"]
         out = []
         for (x, y), (kind, avail) in sorted(view["sites"].items()):
             if (x, y) not in dist or avail < 1:
                 continue
             n = dist[x, y]
+            work = {"kind": "WORK", "site": cell_key(x, y)}
             if kind == "field":
-                out.append(("harvest:%d,%d" % (x, y), F + W // 2 + 10 * d - 15 * n, (x, y)))
+                out.append(("harvest:%d,%d" % (x, y), F + W // 2 + 10 * d - sc * n, (x, y), "window", work))
             elif kind == "woodlot":
                 Nw = 400 if own["tools"] == 0 and own["wood"] < 2 else 0
-                out.append(("chop:%d,%d" % (x, y), Nw + W // 2 + 10 * d - 15 * n, (x, y)))
+                out.append(("chop:%d,%d" % (x, y), Nw + W // 2 + 10 * d - sc * n, (x, y), "window", work))
             else:
                 No = 400 if own["tools"] == 0 and own["ore"] < 1 else 0
-                out.append(("mine:%d,%d" % (x, y), No + W // 2 + 10 * d - 15 * n - 10 * c, (x, y)))
+                out.append(("mine:%d,%d" % (x, y), No + W // 2 + 10 * d - sc * n - 10 * c, (x, y),
+                            "window", work))
         if own["tools"] == 0 and own["wood"] >= 2 and own["ore"] >= 1:
             for (x, y) in view["centres"]:
                 if (x, y) in dist:
-                    out.append(("craft:%d,%d" % (x, y), 900 - 15 * dist[x, y], (x, y)))
-        out.append(("rest", 100 + 25 * (9 - d) + 150 * view["fatigue"], None))
+                    out.append(("craft:%d,%d" % (x, y), 900 - sc * dist[x, y], (x, y), "window",
+                                {"kind": "CRAFT", "recipe": "tools"}))
+        out.append(("rest", 100 + 25 * (9 - d) + 150 * view["fatigue"], None, None, None))
+        # M3 S7.4: trade candidates over the believed markets, whole-map distances
+        travel, _ = self.map_bfs(view, view["pos"])
+        believed = {}
+        for sid, row in view["beliefs"].items():
+            centre = (int(row["x"]), int(row["y"]))
+            if centre in travel:
+                believed[sid] = (centre, {r: int(row["prices"][r]) for r in TRADE_RESOURCES},
+                                 {r: int(row["bidDepth"][r]) for r in TRADE_RESOURCES},
+                                 {r: int(row["askDepth"][r]) for r in TRADE_RESOURCES})
+        maxq = self.market["maxTradeQty"]
+        intent = view.get("intent")                      # M3 S7.5, already cleared if stale
+        held_for = intent["resource"] if intent is not None else None
+        for sid, (centre, ask, bdepth, adepth) in sorted(believed.items()):
+            n = travel[centre]
+            for r in TRADE_RESOURCES:
+                if r == held_for:                        # only sell:r:to, keep not withheld
+                    if sid != intent["to"]:
+                        continue
+                    q = min(own[r], maxq, bdepth[r])
+                elif own[r] > self.keep[r]:
+                    q = min(own[r] - self.keep[r], maxq, bdepth[r])
+                else:
+                    continue
+                if q >= 1:
+                    out.append(("sell:%s:%s" % (r, sid), 150 + (self.bid_of(ask[r]) * q) // 2 + 10 * t - sc * n,
+                                centre, "map", {"kind": "SELL", "resource": r, "qty": istr(q)}))
+            q = min(4, maxq, adepth["grain"], own["coin"] // ask["grain"])       # M3 S7.4, S11.1
+            if own["grain"] < 3 and q >= 1:
+                out.append(("buygrain:%s" % sid, F + 100 - sc * n, centre, "map",
+                            {"kind": "BUY", "resource": "grain", "qty": istr(q)}))
+            if own["tools"] == 0 and own["coin"] >= ask["tools"] and adepth["tools"] >= 1:
+                out.append(("buytools:%s" % sid, 700 - sc * n, centre, "map",
+                            {"kind": "BUY", "resource": "tools", "qty": "1"}))
+        between = {}
+        view["tripLength"] = {}
+        for sid, (centre, ask, _, adepth) in sorted(believed.items()):
+            if intent is not None:
+                break                                    # M3 S7.5: one cargo at a time
+            for uid, (ucentre, uask, ubdepth, _) in sorted(believed.items()):
+                if uid == sid:
+                    continue
+                if sid not in between:
+                    between[sid], _ = self.map_bfs(view, centre)
+                if ucentre not in between[sid]:
+                    continue                             # D(s,u) unreachable (M3 S11)
+                D = between[sid][ucentre]
+                for r in TRADE_RESOURCES:
+                    pi = self.bid_of(uask[r]) - ask[r]
+                    q = min(maxq, own["coin"] // ask[r], adepth[r], ubdepth[r])
+                    if pi >= 1 and q >= 1:
+                        view["tripLength"]["trade:%s:%s:%s" % (r, sid, uid)] = travel[centre] + D
+                        out.append(("trade:%s:%s:%s" % (r, sid, uid),
+                                    100 + 5 * pi * q + 20 * t - sc * (travel[centre] + D),
+                                    centre, "map", {"kind": "BUY", "resource": r, "qty": istr(q)}))
         return out
 
     def mind_draw(self, actor_id, T, key, rules):
@@ -1712,18 +1930,50 @@ class World:
         entity = c1([actor_id, istr(T), key]).decode("utf-8")
         return draw64(self.seed, rules, "mind", entity, istr(T), "0")
 
-    def think(self, state, actor_id, T, rules):
-        """M2 S6.2-S6.7 for one NPC: returns {"key", "U", "plan", "expiresTick",
-        "thinkAt"}; plan is None for rest.  Reads state only through perceive()."""
-        view = self.perceive(state, actor_id, T)
+    def learn_from_failure(self, state, actor_id, beliefs, last_order):
+        """M3 S7.2 "learning from failure": if the NPC's last mind order ended MARKET_EMPTY,
+        its last op (SELL r / BUY r) zeroes bidDepth[r] / askDepth[r] of the belief whose
+        centre is the plan's final position (the last MOVE's target, else where the body
+        stands: a plan without a MOVE never moved it); seenAt is kept.  The market is
+        identified through the NPC's own beliefs (M3 S11: an out-of-window centre is known
+        only through them)."""
+        beliefs = dict(beliefs)
+        if last_order is None or last_order["status"] in LIVE or last_order["reason"] != "MARKET_EMPTY":
+            return beliefs
+        ops = [op for st in last_order["plan"] for op in st["ops"]]
+        last = ops[-1]
+        if last["kind"] not in ("SELL", "BUY"):
+            return beliefs
+        moves = [op for op in ops if op["kind"] == "MOVE"]
+        body = state.get("body", actor_id)
+        final = (moves[-1]["toX"], moves[-1]["toY"]) if moves else (body["x"], body["y"])
+        field = "bidDepth" if last["kind"] == "SELL" else "askDepth"
+        for sid, row in sorted(beliefs.items()):
+            if (row["x"], row["y"]) == final:
+                beliefs[sid] = dict(row, **{field: dict(row[field], **{last["resource"]: "0"})})
+        return beliefs
+
+    def think(self, state, actor_id, T, rules, beliefs, intent=None, last_order=None):
+        """M2 S6.2-S6.7 + M3 S7 for one NPC: returns {"key", "U", "plan", "expiresTick",
+        "thinkAt", "beliefs", "intent"}; plan is None for a rest; beliefs are the actor's
+        updated belief rows, intent the mind row's new intent (M3 S7.5).  Reads state only
+        through perceive(); beliefs, intent and the row of the last mind order (mind.lastOrder)
+        are the actor's own memory.  The caller sets lastOrder to the new order or null."""
+        beliefs = self.learn_from_failure(state, actor_id, beliefs, last_order)   # M3 S7.2
+        view = self.perceive(state, actor_id, T, beliefs)
+        # M3 S7.5: after the belief update, before the candidates, a spent or late intent ends
+        if intent is not None and (view["own"][intent["resource"]] == 0 or T > int(intent["untilTick"])):
+            intent = None
+        view["intent"] = intent
         ranked = sorted(self.candidates(view),
                         key=lambda k: (-k[1], self.mind_draw(actor_id, T, k[0], rules),
                                        k[0].encode("utf-8")))
-        key, U, goal = ranked[0]
+        key, U, goal, route, action = ranked[0]
+        out = {"key": key, "U": U, "beliefs": view["beliefs"], "intent": intent}
         if goal is None:
-            return {"key": key, "U": U, "plan": None, "expiresTick": None,
-                    "thinkAt": T + self.laws["restTicks"]}
-        _, parent = self.bfs(view)
+            out.update(plan=None, expiresTick=None, thinkAt=T + self.laws["restTicks"])
+            return out
+        _, parent = self.bfs(view) if route == "window" else self.map_bfs(view, view["pos"])
         path = []
         cell = goal
         while cell != view["pos"]:
@@ -1733,10 +1983,7 @@ class World:
         S = int(self.limits["maxStages"])
         ops = [{"kind": "MOVE", "toX": istr(x), "toY": istr(y)} for x, y in path]
         if len(path) <= S - 1:
-            if key.startswith("craft:"):
-                ops.append({"kind": "CRAFT", "recipe": "tools"})
-            else:
-                ops.append({"kind": "WORK", "site": cell_key(*goal)})
+            ops.append(action)
         else:
             ops = ops[:S]                                # move only; think again on arrival
         step = istr(self.laws["ticksPerStep"])
@@ -1749,11 +1996,16 @@ class World:
                         or sum(int(st["after"]) for st in plan) > int(lim["maxSpanTicks"])):
             plan = plan[:-1]
         if not plan:
-            return {"key": key, "U": U, "plan": None, "expiresTick": None,
-                    "thinkAt": T + self.laws["restTicks"], "truncated": True}
+            out.update(plan=None, expiresTick=None, thinkAt=T + self.laws["restTicks"], truncated=True)
+            return out
         span = sum(int(st["after"]) for st in plan)
-        return {"key": key, "U": U, "plan": plan,
-                "expiresTick": T + 1 + span + self.calendar.ticks_per_day, "thinkAt": T + 1}
+        out.update(plan=plan, expiresTick=T + 1 + span + self.calendar.ticks_per_day, thinkAt=T + 1)
+        if key.startswith("trade:"):            # M3 S7.5: a trade that makes an order sets the intent
+            _, r, s, u = key.split(":")
+            out["intent"] = {"resource": r, "from": s, "to": u,
+                             "untilTick": istr(T + self.calendar.ticks_per_day
+                                               + self.laws["ticksPerStep"] * view["tripLength"][key])}
+        return out
 
     def _live_mind_order(self, actor_id):
         order_id = self._last_mind_order.get(actor_id)
@@ -1761,9 +2013,14 @@ class World:
             return False
         return self.control.get("order", order_id)["status"] in LIVE
 
+    def own_beliefs(self, control, actor_id):
+        """The actor's belief rows {settlementId: row} (M3 S3)."""
+        return {row["settlementId"]: row for (a, _), row in control.rows("belief") if a == actor_id}
+
     def _think_phase(self, T):
         """M2 S6.1: internal, active persons in actorId byte order whose thinkAt <= T
-        and who hold no live mind order think; only control rows change."""
+        and who hold no live mind order think; only control rows change (beliefs,
+        order, job, mind with its intent, counters)."""
         persons = sorted((row["actorId"] for _, row in self.state.rows("actor")
                           if row["kind"] == "person" and row["status"] == "active"),
                          key=lambda a: a.encode("utf-8"))
@@ -1774,7 +2031,12 @@ class World:
                 continue
             if int(mind["thinkAt"]) > T or self._live_mind_order(aid):
                 continue
-            d = self.think(self.state, aid, T, self.rules)
+            last_id = mind.get("lastOrder")
+            d = self.think(self.state, aid, T, self.rules, self.own_beliefs(self.control, aid),
+                           mind.get("intent"), self.control.get("order", last_id) if last_id else None)
+            new_last = None
+            for sid, row in d["beliefs"].items():                 # M3 S7.2
+                self.control.put("belief", [aid, sid], row)
             if d["plan"] is not None:
                 order_id = "m/%d/%s" % (T, aid)
                 issuer = [MIND_PRINCIPAL, aid]
@@ -1790,7 +2052,9 @@ class World:
                     "issuer": issuer, "dueTick": istr(T + 1), "enqueueSeq": enqueue_seq,
                     "status": "pending", "outcome": None})
                 self._last_mind_order[aid] = order_id
-            self.control.put("mind", aid, dict(mind, thinkAt=istr(d["thinkAt"])))
+                new_last = order_id
+            self.control.put("mind", aid, dict(mind, thinkAt=istr(d["thinkAt"]), intent=d["intent"],
+                                               lastOrder=new_last))
 
     # ---- S7 tick -----------------------------------------------------------
 
@@ -2121,9 +2385,15 @@ class World:
                for key, row in self.state.rows("npc")}
         mind = {key: {"thinkAt": row["thinkAt"]} for key, row in self.control.rows("mind")}
         settlements = {key: row for key, row in self.state.rows("settlement")}
+        markets = {key: {"prices": row["prices"]} for key, row in self.state.rows("market")}   # M3 S8
+        beliefs = {}
+        for (aid, sid), row in self.control.rows("belief"):
+            beliefs.setdefault(aid, {})[sid] = {"prices": row["prices"], "seenAt": row["seenAt"],
+                                                "x": row["x"], "y": row["y"]}
         return {"balances": balances, "bodies": common["bodies"], "orders": common["orders"],
                 "receipts": common["receipts"], "ledger": ledger, "sites": sites,
-                "vital": vital, "npc": npc, "mind": mind, "settlements": settlements}
+                "vital": vital, "npc": npc, "mind": mind, "settlements": settlements,
+                "markets": markets, "beliefs": beliefs}
 
     def _final_common(self):
         bodies = {}

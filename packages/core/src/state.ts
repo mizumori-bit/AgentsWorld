@@ -108,7 +108,7 @@ type TableData = {
 
 /**
  * Memo of bucket indexes (a pure function of table and key). Every row read
- * needs one, and the think phase of r4 reads the same cells and sites over and
+ * needs one, and the think phase of r5 reads the same cells and sites over and
  * over; the memo is bounded and simply emptied when full.
  */
 const bucketMemo = new Map<string, number>();
@@ -1090,6 +1090,15 @@ export class StateDraft implements RowReader {
   /** The table set of the state being edited. */
   get tableSet(): TableSet {
     return this.#base.tableSet;
+  }
+
+  /**
+   * The hash of a table this draft has not written to (it is still the base
+   * state's table, whose hash is current); undefined once the draft wrote to it.
+   * Lets readers memoize what they derive from a table that did not change.
+   */
+  cleanTableHash(table: TableName): string | undefined {
+    return this.#ownedTables.has(table) ? undefined : mustTable(this.#tables, table).hash;
   }
 
   get<T extends TableName>(table: T, key: Key): TableRows[T] | undefined {

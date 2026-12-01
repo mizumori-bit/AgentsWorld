@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CorruptHistoryError,
   G2_TABLES,
-  RULES_R4_DIGEST,
+  RULES_R5_DIGEST,
   R2_RULES,
   RuleRegistry,
   accept,
@@ -101,7 +101,7 @@ describe('verify and replay a g2 history', () => {
 
   it('a g2 snapshot restores with the g2 table set and must hold exactly those tables', () => {
     const snap = snapshotOf(states[dayStart]!);
-    expect(Object.keys(snap.state)).toEqual(['actor', 'balance', 'body', 'cell', 'ledger', 'npc', 'settlement', 'site', 'vital']);
+    expect(Object.keys(snap.state)).toEqual(['actor', 'balance', 'body', 'cell', 'ledger', 'market', 'npc', 'settlement', 'site', 'vital']);
     expect(Object.keys(snap.control)).toContain('mind');
     expect(restoreSnapshot(snap).tableSet).toBe(G2_TABLES);
     const missing = JSON.parse(JSON.stringify(snap)) as { state: Record<string, unknown> };
@@ -110,7 +110,7 @@ describe('verify and replay a g2 history', () => {
   });
 
   it('a registry without r4 cannot verify a g2 world: UNSUPPORTED_VERSION naming r4 version 1 at commit 0', () => {
-    expect(verify(historyOf(w), new RuleRegistry([R2_RULES]))).toMatchObject({ ok: false, code: 'UNSUPPORTED_VERSION', digest: RULES_R4_DIGEST, commitNo: '0' });
+    expect(verify(historyOf(w), new RuleRegistry([R2_RULES]))).toMatchObject({ ok: false, code: 'UNSUPPORTED_VERSION', digest: RULES_R5_DIGEST, commitNo: '0' });
   });
 });
 

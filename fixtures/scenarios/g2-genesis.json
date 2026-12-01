@@ -2,7 +2,7 @@
   "name": "g2-genesis",
   "seed": "0000000000000000000000000000000000000000000000000000000000000001",
   "params": {
-    "schema": "g2-params-v2",
+    "schema": "g2-params-v3",
     "map": {
       "width": "48",
       "height": "32",
@@ -45,7 +45,8 @@
       "sightRadius": "6",
       "ticksPerStep": "2",
       "restTicks": "36",
-      "fatigueRecovery": "6"
+      "fatigueRecovery": "6",
+      "stepCost": "15"
     },
     "principals": {
       "pA": [
@@ -64,6 +65,37 @@
       "tickBudget": "128",
       "maxLiveOrdersPerPrincipal": "16",
       "maxAdmissionsPerPrincipalPerTick": "4"
+    },
+    "market": {
+      "coin": "200",
+      "stock": {
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      },
+      "target": {
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      },
+      "price": {
+        "grain": "2",
+        "ore": "6",
+        "tools": "30",
+        "wood": "4"
+      },
+      "priceMin": "1",
+      "priceMax": "1000",
+      "bidPerMille": "900",
+      "maxTradeQty": "10"
+    },
+    "keep": {
+      "grain": "8",
+      "ore": "1",
+      "tools": "1",
+      "wood": "2"
     }
   },
   "steps": []

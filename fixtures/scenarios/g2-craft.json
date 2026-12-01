@@ -1,11 +1,11 @@
 {
   "name": "g2-craft",
-  "seed": "00000000000000000000000000000000000000000000000000000000000000fb",
+  "seed": "00000000000000000000000000000000000000000000000000000000000284f6",
   "params": {
-    "schema": "g2-params-v2",
+    "schema": "g2-params-v3",
     "map": {
-      "width": "10",
-      "height": "8",
+      "width": "12",
+      "height": "10",
       "lattice": "3"
     },
     "calendar": {
@@ -43,7 +43,8 @@
       "sightRadius": "6",
       "ticksPerStep": "2",
       "restTicks": "36",
-      "fatigueRecovery": "6"
+      "fatigueRecovery": "6",
+      "stepCost": "15"
     },
     "principals": {
       "pA": [
@@ -68,6 +69,37 @@
       "tickBudget": "128",
       "maxLiveOrdersPerPrincipal": "16",
       "maxAdmissionsPerPrincipalPerTick": "4"
+    },
+    "market": {
+      "coin": "0",
+      "stock": {
+        "grain": "0",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "target": {
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      },
+      "price": {
+        "grain": "1",
+        "ore": "1",
+        "tools": "1",
+        "wood": "1"
+      },
+      "priceMin": "1",
+      "priceMax": "1",
+      "bidPerMille": "900",
+      "maxTradeQty": "10"
+    },
+    "keep": {
+      "grain": "8",
+      "ore": "1",
+      "tools": "1",
+      "wood": "2"
     }
   },
   "steps": [
@@ -127,17 +159,17 @@
             "ops": [
               {
                 "kind": "MOVE",
-                "toX": "4",
+                "toX": "8",
                 "toY": "2"
               },
               {
                 "kind": "MOVE",
-                "toX": "4",
+                "toX": "8",
                 "toY": "3"
               },
               {
                 "kind": "WORK",
-                "site": "4,3"
+                "site": "8,3"
               }
             ]
           }
@@ -158,12 +190,12 @@
             "ops": [
               {
                 "kind": "MOVE",
-                "toX": "3",
+                "toX": "9",
                 "toY": "2"
               },
               {
                 "kind": "WORK",
-                "site": "3,2"
+                "site": "9,2"
               }
             ]
           }
@@ -239,7 +271,7 @@
             "ops": [
               {
                 "kind": "MOVE",
-                "toX": "2",
+                "toX": "10",
                 "toY": "2"
               },
               {
@@ -274,12 +306,12 @@
               },
               {
                 "kind": "MOVE",
-                "toX": "5",
+                "toX": "7",
                 "toY": "1"
               },
               {
                 "kind": "WORK",
-                "site": "5,1"
+                "site": "7,1"
               }
             ]
           }
@@ -325,7 +357,7 @@
             "ops": [
               {
                 "kind": "MOVE",
-                "toX": "5",
+                "toX": "7",
                 "toY": "2"
               },
               {
@@ -405,21 +437,21 @@
             "ops": [
               {
                 "kind": "MOVE",
-                "toX": "4",
+                "toX": "8",
                 "toY": "2"
               },
               {
                 "kind": "MOVE",
-                "toX": "3",
+                "toX": "9",
                 "toY": "2"
               },
               {
                 "kind": "WORK",
-                "site": "3,2"
+                "site": "9,2"
               },
               {
                 "kind": "MOVE",
-                "toX": "2",
+                "toX": "10",
                 "toY": "2"
               },
               {
@@ -445,7 +477,7 @@
             "ops": [
               {
                 "kind": "MOVE",
-                "toX": "2",
+                "toX": "10",
                 "toY": "2"
               },
               {
@@ -479,7 +511,7 @@
             "ops": [
               {
                 "kind": "MOVE",
-                "toX": "2",
+                "toX": "10",
                 "toY": "2"
               },
               {

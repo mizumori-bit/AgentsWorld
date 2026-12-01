@@ -114,7 +114,7 @@ export type TickDialect = {
   readonly stageAuthorized: (reader: RowReader, order: OrderRow, T: bigint) => boolean;
   /**
    * A phase after every job (budget cut-off included) and before the commit
-   * (r4: thinking, phase1-rules-m2 §6). It may change control rows only;
+   * (r4/r5: thinking, phase1-rules-m2 §6). It may change control rows only;
    * `nextEnqueueSeq` issues the next enqueue sequence number.
    */
   readonly afterJobs?: (draft: StateDraft, env: WorldEnv, T: bigint, nextEnqueueSeq: () => string) => void;
@@ -180,7 +180,7 @@ function runTick(dialect: TickDialect, draft: StateDraft, env: WorldEnv): TickRu
   const executed: ExecutedEntry[] = [];
   const deltas: DeltaRecord[] = [];
 
-  // System jobs (r3/r4: the daily job at the start of a day) run before every order job, outside the budget.
+  // System jobs (the g2 bundles: the daily job at the start of a day) run before every order job, outside the budget.
   for (const job of dialect.systemJobsAt(env, T)) {
     const view = new WorkingCopy(draft);
     job.run(view, draft);
@@ -309,7 +309,7 @@ function runTick(dialect: TickDialect, draft: StateDraft, env: WorldEnv): TickRu
     executed.push({ jobId: job.jobId, outcome: 'ok', reason: null, deltaSeq: deltaSeqStr });
   }
 
-  // after every job (r4: the think phase); control rows only, no delta, no executed entry
+  // after every job (the g2 bundles: the think phase); control rows only, no delta, no executed entry
   if (dialect.afterJobs !== undefined) {
     dialect.afterJobs(draft, env, T, () => {
       enqueueSeq += 1n;

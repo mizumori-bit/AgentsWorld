@@ -1,9 +1,9 @@
 // The scenario runner on g2 (phase1-rules-m1 §8): the genesis additions, the
 // two-level balances, ledger / sites / vital, and the genesis-failure form.
 import { describe, expect, it } from 'vitest';
-import { RULES_R4V2_DIGEST, runScenario } from '../src/index.ts';
+import { RULES_R5V2_DIGEST, runScenario } from '../src/index.ts';
 import type { G2ScenarioOutput, ScenarioGenesisFailure } from '../src/index.ts';
-import { G2World, G2_CENTRES, G2_PARAMS, G2_SEED, GEN_G2, RULES_R4, T_PARAMS, g2Command, g2Stage, g2With, indepLayout, movesAlong, nearestSite, work } from './g2-helpers.ts';
+import { G2World, G2_CENTRES, G2_PARAMS, G2_SEED, GEN_G2, RULES_R5, T_PARAMS, g2Command, g2Stage, g2With, indepLayout, movesAlong, nearestSite, work } from './g2-helpers.ts';
 import { G1_PARAMS, G1_SEED, indepH } from './helpers.ts';
 
 /** The field next to the centre of s/0 on the G2 map. */
@@ -17,12 +17,16 @@ describe('g2 golden format', () => {
     const layout = indepLayout(G2_SEED, G2_PARAMS);
     if (layout === 'settlements') throw new Error('G2 places its settlements');
     expect(Object.keys(out.genesis)).toEqual(['genDigest', 'rulesDigest', 'paramsDigest', 'stateRoot', 'controlRoot', 'logHead', 'cells', 'settlements']);
-    expect(out.genesis).toMatchObject({ genDigest: GEN_G2, rulesDigest: RULES_R4, paramsDigest: indepH('params-v1', G2_PARAMS) });
+    expect(out.genesis).toMatchObject({ genDigest: GEN_G2, rulesDigest: RULES_R5, paramsDigest: indepH('params-v1', G2_PARAMS) });
     expect(out.genesis.cells).toEqual(layout.rows);
     expect(out.genesis.settlements).toEqual(layout.centres.map(([x, y]) => [String(x), String(y)]));
     expect(out.steps).toEqual([]);
     // final: every actor with all five resources; full ledger rows; no site acted on; every person's vital
-    expect(Object.keys(out.final).sort()).toEqual(['balances', 'bodies', 'ledger', 'mind', 'npc', 'orders', 'receipts', 'settlements', 'sites', 'vital']);
+    expect(Object.keys(out.final).sort()).toEqual(['balances', 'beliefs', 'bodies', 'ledger', 'markets', 'mind', 'npc', 'orders', 'receipts', 'settlements', 'sites', 'vital']);
+    // phase1-rules-m3 §8: prices by settlement; beliefs by actor, then settlement (the home market of every internal NPC)
+    expect(out.final.markets['s/1']).toEqual({ prices: { grain: '2', ore: '6', tools: '30', wood: '4' } });
+    expect(Object.keys(out.final.beliefs)).toHaveLength(22);
+    expect(out.final.beliefs['n/2/3']).toEqual({ 's/2': { prices: { grain: '2', ore: '6', tools: '30', wood: '4' }, seenAt: '0', x: out.genesis.settlements[2]![0], y: out.genesis.settlements[2]![1] } });
     expect(Object.keys(out.final.npc)).toHaveLength(24);
     expect(out.final.npc['n/0/0']).toMatchObject({ home: 's/0', controller: 'external' });
     expect(out.final.npc['n/0/1']).toMatchObject({ home: 's/0', controller: 'internal' });
@@ -32,8 +36,8 @@ describe('g2 golden format', () => {
     expect(out.final.settlements).toEqual(Object.fromEntries(layout.centres.map(([x, y], k) => [`s/${String(k)}`, { settlementId: `s/${String(k)}`, x: String(x), y: String(y), radius: '5' }])));
     expect(Object.keys(out.final.balances)).toHaveLength(27);
     expect(out.final.balances['n/0/0']).toEqual({ coin: '10', grain: '6', ore: '0', tools: '1', wood: '0' });
-    expect(out.final.balances['s/2']).toEqual({ coin: '0', grain: '0', ore: '0', tools: '0', wood: '0' });
-    expect(out.final.ledger['grain']).toEqual({ resource: 'grain', genesis: '144', sources: { craft: '0', harvest: '0' }, sinks: { craft: '0', eat: '0', wear: '0' } });
+    expect(out.final.balances['s/2']).toEqual({ coin: '200', grain: '40', ore: '10', tools: '4', wood: '20' }); // stock = target (phase1-rules-m3 §11)
+    expect(out.final.ledger['grain']).toEqual({ resource: 'grain', genesis: '264', sources: { craft: '0', harvest: '0' }, sinks: { craft: '0', eat: '0', wear: '0' } });
     expect(out.final.sites).toEqual({});
     expect(Object.keys(out.final.vital)).toHaveLength(24);
     expect(out.final.vital['n/2/7']).toEqual({ fatigue: '0', hunger: '0', toolWear: '0' });
@@ -46,7 +50,7 @@ describe('g2 golden format', () => {
     const steps = [
       { op: 'accept', as: 'pA', payload: g2Command('k1', 'n/0/0', 9, g2Stage(0, ...movesAlong(FIELD.path), work(FIELD.key))) },
       { op: 'accept', as: 'pA', payload: g2Command('k2', 'n/0/0', 9, g2Stage(0, work('0,0'))) },
-      { op: 'switchRules', rules: RULES_R4V2_DIGEST },
+      { op: 'switchRules', rules: RULES_R5V2_DIGEST },
       { op: 'tick', count: '4' },
     ];
     const out = run({ name: 'g2-run', seed: G2_SEED, params: T_PARAMS, steps }) as G2ScenarioOutput;

@@ -1,26 +1,26 @@
 {
   "name": "g2-terrain-a",
   "genesis": {
-    "genDigest": "206478fedd6b7fe99589db115a172caa1a13e0b91f043fd91b1ada528a57be7d",
-    "rulesDigest": "0755f67266c2deea7665aa95692702238354e1532368589d201ac2c68a3ce39a",
-    "paramsDigest": "1314380775cea80b21fda5f4657ebada6a537f1ff1f4757de9f7a5a5de16b48c",
-    "stateRoot": "a8a1d42ae2a3af3674c1c690f6b7406d3b65b7a79ab940b4b661e7dbcd0740bc",
-    "controlRoot": "8073060c53b28440e9ca24c7ca2dd4da3c673f9bffc73bb43a17c08078c5643a",
-    "logHead": "7337ce53d882ee11f3eaea44725483091f2f4a1a5c3ee46a0dcd62ca71311873",
+    "genDigest": "7ef6b676a04db0e811cd6c7358da741312b04606a2ee3b03dc1e7af432f2e228",
+    "rulesDigest": "6547040f4fec655cb63479fb23f0f2b8adb94ef16c7418b2816333c07ef621e2",
+    "paramsDigest": "17122cbef805791b1fa9bab7669290be5eb76b523f35d056f19a0c20858e1e2f",
+    "stateRoot": "3bb94ea3b235ab53c3fda47230934da0130f2e0c0e14dd86adc8e9f838f63248",
+    "controlRoot": "d3e92829bf9bb1b45cc6966fa3988aa5b0e6db32f290f14b1619368559d931f7",
+    "logHead": "d18d9f5939a940f72157654cc1e02e88422a3942fcc6729a772a6884f2e110e3",
     "cells": [
-      "hmmmhhhp",
-      "mhffffpp",
-      "mfwwwwww",
-      "fffwwfff",
-      "wfffwfmp",
-      "ffffffpp",
-      "hhfhmfwp",
-      "hffffffp"
+      "pppphhhf",
+      "ppwpphmh",
+      "hpwwfhmm",
+      "pppfhhhp",
+      "ppphmhpp",
+      "pppphppp",
+      "mhppffph",
+      "pppffffp"
     ],
     "settlements": [
       [
-        "6",
-        "1"
+        "1",
+        "5"
       ]
     ]
   },
@@ -42,21 +42,21 @@
         "wood": "0"
       },
       "s/0": {
-        "coin": "0",
-        "grain": "0",
-        "ore": "0",
-        "tools": "0",
-        "wood": "0"
+        "coin": "200",
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
       }
     },
     "bodies": {
       "n/0/0": [
-        "6",
-        "1"
+        "1",
+        "5"
       ],
       "n/0/1": [
-        "6",
-        "1"
+        "1",
+        "5"
       ]
     },
     "orders": {},
@@ -64,7 +64,7 @@
     "ledger": {
       "coin": {
         "resource": "coin",
-        "genesis": "20",
+        "genesis": "220",
         "sources": {
           "craft": "0",
           "harvest": "0"
@@ -77,7 +77,7 @@
       },
       "grain": {
         "resource": "grain",
-        "genesis": "10",
+        "genesis": "50",
         "sources": {
           "craft": "0",
           "harvest": "0"
@@ -90,7 +90,7 @@
       },
       "ore": {
         "resource": "ore",
-        "genesis": "0",
+        "genesis": "10",
         "sources": {
           "craft": "0",
           "harvest": "0"
@@ -103,7 +103,7 @@
       },
       "tools": {
         "resource": "tools",
-        "genesis": "1",
+        "genesis": "5",
         "sources": {
           "craft": "0",
           "harvest": "0"
@@ -116,7 +116,7 @@
       },
       "wood": {
         "resource": "wood",
-        "genesis": "0",
+        "genesis": "20",
         "sources": {
           "craft": "0",
           "harvest": "0"
@@ -146,18 +146,18 @@
         "home": "s/0",
         "controller": "external",
         "traits": {
-          "caution": "9",
-          "diligence": "4",
-          "thrift": "4"
+          "caution": "5",
+          "diligence": "3",
+          "thrift": "3"
         }
       },
       "n/0/1": {
         "home": "s/0",
         "controller": "internal",
         "traits": {
-          "caution": "2",
-          "diligence": "6",
-          "thrift": "5"
+          "caution": "1",
+          "diligence": "0",
+          "thrift": "2"
         }
       }
     },
@@ -169,9 +169,34 @@
     "settlements": {
       "s/0": {
         "settlementId": "s/0",
-        "x": "6",
-        "y": "1",
+        "x": "1",
+        "y": "5",
         "radius": "1"
+      }
+    },
+    "markets": {
+      "s/0": {
+        "prices": {
+          "grain": "2",
+          "ore": "6",
+          "tools": "30",
+          "wood": "4"
+        }
+      }
+    },
+    "beliefs": {
+      "n/0/1": {
+        "s/0": {
+          "prices": {
+            "grain": "2",
+            "ore": "6",
+            "tools": "30",
+            "wood": "4"
+          },
+          "seenAt": "0",
+          "x": "1",
+          "y": "5"
+        }
       }
     }
   }

@@ -1,4 +1,4 @@
-import { INT64_MAX, toIntString } from '@mw/canon';
+import { INT64_MAX, divNonNeg, toIntString } from '@mw/canon';
 import { InvariantError } from '../errors.ts';
 import { g2Numbers } from '../g2/params.ts';
 import type { G2Numbers } from '../g2/params.ts';
@@ -8,9 +8,10 @@ import type { RowReader } from '../state.ts';
 import type { G2Env, LedgerRow, SiteRow, VitalRow } from '../types.ts';
 import { availableStock, dayOf } from './calendar.ts';
 
-// Ops of rule bundle r4 (phase1-rules-m1 §6, phase1-rules-m2 §4). MOVE and TRANSFER
-// are r2's; WORK and CRAFT are checked in the order of the M1 §6 table, on the
-// working copy. A successful WORK or CRAFT tires the actor (fatigue + 1).
+// Ops of rule bundle r5 (phase1-rules-m1 §6, phase1-rules-m2 §4, phase1-rules-m3 §5).
+// MOVE and TRANSFER are r2's; WORK, CRAFT, SELL and BUY are checked in the order of
+// their tables, on the working copy. A successful WORK or CRAFT tires the actor
+// (fatigue + 1); SELL and BUY do not.
 
 /** An actor's holding of a resource (0 without a balance row). */
 export function qtyOf(view: WorkingCopy, actorId: string, resource: string): bigint {
@@ -143,18 +144,112 @@ function craft(centres: () => ReadonlySet<string>, view: WorkingCopy, actorId: s
   return null;
 }
 
+type SettlementRows = { rows(table: 'settlement'): readonly { readonly settlementId: string; readonly x: string; readonly y: string }[] };
+
 /** The centres "x,y" of every row of the `settlement` table. */
-export function settlementCentres(reader: { rows(table: 'settlement'): readonly { readonly x: string; readonly y: string }[] }): Set<string> {
+export function settlementCentres(reader: SettlementRows): Set<string> {
   return new Set(reader.rows('settlement').map((s) => `${s.x},${s.y}`));
 }
 
-/** The op semantics of r4 during tick T; `reader` is the state of the tick (for the settlement table). */
-export function r4OpsAt(env: G2Env, T: bigint, reader: RowReader & { rows(table: 'settlement'): readonly { readonly x: string; readonly y: string }[] }): OpApplier {
+/** The settlement whose centre is each "x,y" (phase1-rules-m3 §5: the market an actor trades with). */
+export function settlementAt(reader: SettlementRows): Map<string, string> {
+  return new Map(reader.rows('settlement').map((s) => [`${s.x},${s.y}`, s.settlementId]));
+}
+
+/** bid = max(1, ask × bidPerMille div 1000) (phase1-rules-m3 §4). */
+export function bidOf(ask: bigint, bidPerMille: bigint): bigint {
+  const bid = divNonNeg(ask * bidPerMille, 1000n);
+  return bid > 1n ? bid : 1n;
+}
+
+type Amounts = { grain: string; ore: string; tools: string; wood: string };
+
+/**
+ * The depth a market publishes (phase1-rules-m3 §4): bidDepth(r) = coin div
+ * bid(r), how much of r it can buy now; askDepth(r) = its stock of r. Coin and
+ * stock are the settlement organisation's balances (0 without a row).
+ */
+export function marketDepth(
+  holding: (resource: string) => bigint,
+  prices: { readonly grain: string; readonly ore: string; readonly tools: string; readonly wood: string },
+  bidPerMille: bigint,
+): { readonly bidDepth: Amounts; readonly askDepth: Amounts } {
+  const coin = holding('coin');
+  const bidDepth: Amounts = { grain: '0', ore: '0', tools: '0', wood: '0' };
+  const askDepth: Amounts = { grain: '0', ore: '0', tools: '0', wood: '0' };
+  for (const r of ['grain', 'ore', 'tools', 'wood'] as const) {
+    bidDepth[r] = toIntString(divNonNeg(coin, bidOf(BigInt(prices[r]), bidPerMille)));
+    askDepth[r] = toIntString(holding(r));
+  }
+  return { bidDepth, askDepth };
+}
+
+/**
+ * SELL / BUY of `qty` units of `resource` with the market of the settlement
+ * whose centre the actor stands on (phase1-rules-m3 §5), at the price of the
+ * market row as it is (prices change only in the daily job):
+ *  - NOT_AVAILABLE: no "trade" capability / no body / not on a settlement centre;
+ *  - INSUFFICIENT: SELL, the actor holds less than qty; BUY, it has less coin than ask × qty;
+ *  - MARKET_EMPTY: SELL, the market has less coin than bid × qty; BUY, it holds less than qty;
+ *  - NOT_AVAILABLE: a holding would leave the IntString range.
+ * A transfer between the actor and the settlement's organisation: no ledger movement, no fatigue.
+ */
+function trade(
+  n: G2Numbers,
+  at: () => ReadonlyMap<string, string>,
+  view: WorkingCopy,
+  actorId: string,
+  side: 'SELL' | 'BUY',
+  resource: string,
+  qty: bigint,
+): OpFailure | null {
+  const actor = view.get('actor', actorId);
+  if (actor === undefined || !actor.capabilities.includes('trade')) return 'NOT_AVAILABLE';
+  const body = view.get('body', actorId);
+  if (body === undefined) return 'NOT_AVAILABLE';
+  const settlement = at().get(`${body.x},${body.y}`);
+  if (settlement === undefined) return 'NOT_AVAILABLE';
+  const market = view.get('market', settlement);
+  if (market === undefined) throw new InvariantError(`settlement ${settlement} has no market row`);
+  const prices = market.prices as Readonly<Record<string, string>>;
+  const priceText = prices[resource];
+  if (priceText === undefined) throw new InvariantError(`market ${settlement} has no price for ${resource}`);
+  const ask = BigInt(priceText);
+  const held = qtyOf(view, actorId, resource);
+  const coin = qtyOf(view, actorId, 'coin');
+  const stock = qtyOf(view, settlement, resource);
+  const till = qtyOf(view, settlement, 'coin');
+  if (side === 'SELL') {
+    const pay = bidOf(ask, n.bidPerMille) * qty;
+    if (held < qty) return 'INSUFFICIENT';
+    if (till < pay) return 'MARKET_EMPTY';
+    if (!fits(coin + pay) || !fits(stock + qty)) return 'NOT_AVAILABLE';
+    setQty(view, actorId, resource, held - qty);
+    setQty(view, actorId, 'coin', coin + pay);
+    setQty(view, settlement, resource, stock + qty);
+    setQty(view, settlement, 'coin', till - pay);
+    return null;
+  }
+  const cost = ask * qty;
+  if (coin < cost) return 'INSUFFICIENT';
+  if (stock < qty) return 'MARKET_EMPTY';
+  if (!fits(held + qty) || !fits(till + cost)) return 'NOT_AVAILABLE';
+  setQty(view, actorId, 'coin', coin - cost);
+  setQty(view, actorId, resource, held + qty);
+  setQty(view, settlement, resource, stock - qty);
+  setQty(view, settlement, 'coin', till + cost);
+  return null;
+}
+
+/** The op semantics of r5 during tick T; `reader` is the state of the tick (for the settlement table). */
+export function r5OpsAt(env: G2Env, T: bigint, reader: RowReader & SettlementRows): OpApplier {
   const n = g2Numbers(env.params);
   const day = dayOf(n, T);
-  let known: ReadonlySet<string> | null = null;
-  // settlement rows never change, so the centres are read once per tick, when the first CRAFT needs them
-  const centres = (): ReadonlySet<string> => (known ??= settlementCentres(reader));
+  // settlement rows never change, so the centres are read once per tick, when the first CRAFT / SELL / BUY needs them
+  let known: ReadonlyMap<string, string> | null = null;
+  const at = (): ReadonlyMap<string, string> => (known ??= settlementAt(reader));
+  let knownCentres: ReadonlySet<string> | null = null;
+  const centres = (): ReadonlySet<string> => (knownCentres ??= new Set(at().keys()));
   return (view, actorId, op) => {
     switch (op.kind) {
       case 'MOVE':
@@ -164,6 +259,9 @@ export function r4OpsAt(env: G2Env, T: bigint, reader: RowReader & { rows(table:
         return work(n, view, actorId, op.site, day);
       case 'CRAFT':
         return craft(centres, view, actorId);
+      case 'SELL':
+      case 'BUY':
+        return trade(n, at, view, actorId, op.kind, op.resource, BigInt(op.qty));
     }
   };
 }

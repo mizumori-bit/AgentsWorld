@@ -2,8 +2,8 @@ import { INT64_MAX, canonicalize, compareUtf8, toIntString } from '@mw/canon';
 import type { RowReader, StateDraft } from '../state.ts';
 import type { Key, Op, Row, RowChange, StateTable, TableName, TableRows } from '../types.ts';
 
-/** Terminal reasons an op can fail with: r2's two, plus r3's DEPLETED (phase1-rules-m1 §6). */
-export type OpFailure = 'NOT_AVAILABLE' | 'INSUFFICIENT' | 'DEPLETED';
+/** Terminal reasons an op can fail with: r2's two, DEPLETED (phase1-rules-m1 §6) and MARKET_EMPTY (phase1-rules-m3 §5). */
+export type OpFailure = 'NOT_AVAILABLE' | 'INSUFFICIENT' | 'DEPLETED' | 'MARKET_EMPTY';
 
 /** The op semantics of a rule bundle: check and apply one op on a working copy; null on success. */
 export type OpApplier = (view: WorkingCopy, actorId: string, op: Op) => OpFailure | null;

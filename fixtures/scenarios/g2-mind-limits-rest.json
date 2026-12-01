@@ -2,7 +2,7 @@
   "name": "g2-mind-limits-rest",
   "seed": "0000000000000000000000000000000000000000000000000000000000000056",
   "params": {
-    "schema": "g2-params-v2",
+    "schema": "g2-params-v3",
     "map": {
       "width": "8",
       "height": "8",
@@ -43,7 +43,8 @@
       "sightRadius": "2",
       "ticksPerStep": "1",
       "restTicks": "3",
-      "fatigueRecovery": "6"
+      "fatigueRecovery": "6",
+      "stepCost": "15"
     },
     "principals": {
       "pA": [
@@ -59,6 +60,37 @@
       "tickBudget": "3",
       "maxLiveOrdersPerPrincipal": "16",
       "maxAdmissionsPerPrincipalPerTick": "4"
+    },
+    "market": {
+      "coin": "200",
+      "stock": {
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      },
+      "target": {
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      },
+      "price": {
+        "grain": "2",
+        "ore": "6",
+        "tools": "30",
+        "wood": "4"
+      },
+      "priceMin": "1",
+      "priceMax": "1000",
+      "bidPerMille": "900",
+      "maxTradeQty": "10"
+    },
+    "keep": {
+      "grain": "8",
+      "ore": "1",
+      "tools": "1",
+      "wood": "2"
     }
   },
   "steps": [

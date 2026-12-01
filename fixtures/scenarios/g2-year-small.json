@@ -1,11 +1,11 @@
 {
   "name": "g2-year-small",
-  "seed": "00000000000000000000000000000000000000000000000000000000000000fb",
+  "seed": "00000000000000000000000000000000000000000000000000000000000284f6",
   "params": {
-    "schema": "g2-params-v2",
+    "schema": "g2-params-v3",
     "map": {
-      "width": "10",
-      "height": "8",
+      "width": "12",
+      "height": "10",
       "lattice": "3"
     },
     "calendar": {
@@ -21,18 +21,18 @@
     "npcsPerSettlement": "3",
     "start": {
       "grain": "4",
-      "coin": "0",
+      "coin": "40",
       "toolsEvery": "2"
     },
     "laws": {
-      "fieldCap": "8",
+      "fieldCap": "12",
       "fieldGrowth": "1",
-      "timberCap": "6",
+      "timberCap": "8",
       "timberGrowth": "1",
       "oreMin": "3",
       "oreSpan": "3",
-      "yieldField": "2",
-      "yieldWood": "2",
+      "yieldField": "4",
+      "yieldWood": "3",
       "yieldOre": "1",
       "toolBonus": "1",
       "toolLife": "4",
@@ -45,7 +45,8 @@
       "sightRadius": "3",
       "ticksPerStep": "1",
       "restTicks": "6",
-      "fatigueRecovery": "2"
+      "fatigueRecovery": "2",
+      "stepCost": "15"
     },
     "principals": {},
     "limits": {
@@ -57,6 +58,37 @@
       "tickBudget": "128",
       "maxLiveOrdersPerPrincipal": "16",
       "maxAdmissionsPerPrincipalPerTick": "4"
+    },
+    "market": {
+      "coin": "200",
+      "stock": {
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      },
+      "target": {
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      },
+      "price": {
+        "grain": "20",
+        "ore": "30",
+        "tools": "60",
+        "wood": "20"
+      },
+      "priceMin": "1",
+      "priceMax": "200",
+      "bidPerMille": "900",
+      "maxTradeQty": "10"
+    },
+    "keep": {
+      "grain": "4",
+      "ore": "0",
+      "tools": "1",
+      "wood": "0"
     }
   },
   "steps": [

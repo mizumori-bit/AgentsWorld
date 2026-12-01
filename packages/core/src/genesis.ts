@@ -1,5 +1,5 @@
 import { bit } from '@mw/canon';
-import { GEN_G2_DIGEST, RULES_R4_DIGEST } from './digests.ts';
+import { GEN_G2_DIGEST, RULES_R5_DIGEST } from './digests.ts';
 import { g2Rows } from './g2/generate.ts';
 import { CANON_VERSION, GEN_G1_DIGEST, RNG_VERSION, RULES_R2_DIGEST, isG2Params, paramsDigestOf, validateEnv } from './params.ts';
 import { commitHashOf } from './records.ts';
@@ -160,8 +160,8 @@ function sealGenesis(
 /**
  * Generate the world (commit 0). The generator is chosen by the Parameters:
  * `g1-params-v2` → generator g1 version 2 under rule bundle r2 version 1
- * (profile v2 §4); `g2-params-v2` → generator g2 version 2 under rule bundle
- * r4 version 1 (phase1-rules-m1 §3, phase1-rules-m2 §3). The registry must know that bundle for
+ * (profile v2 §4); `g2-params-v3` → generator g2 version 3 under rule bundle
+ * r5 version 1 (phase1-rules-m1 §3, phase1-rules-m2 §3, phase1-rules-m3 §3). The registry must know that bundle for
  * that generator (UnsupportedVersionError otherwise). Invalid seed or params,
  * and a g2 seed for which the settlements cannot be placed, throw
  * InvalidParamsError (its `stage` says which).
@@ -170,8 +170,8 @@ export function genesis(env: WorldEnv): { state: WorldState; commit: CommitBundl
   validateEnv(env);
   const params = env.params;
   if (isG2Params(params)) {
-    env.registry.getFor(GEN_G2_DIGEST, RULES_R4_DIGEST);
-    return sealGenesis(env, g2Rows(env.seed, params, paramsDigestOf(params)), G2_TABLES, GEN_G2_DIGEST, RULES_R4_DIGEST);
+    env.registry.getFor(GEN_G2_DIGEST, RULES_R5_DIGEST);
+    return sealGenesis(env, g2Rows(env.seed, params, paramsDigestOf(params)), G2_TABLES, GEN_G2_DIGEST, RULES_R5_DIGEST);
   }
   env.registry.getFor(GEN_G1_DIGEST, RULES_R2_DIGEST);
   return sealGenesis(env, g1Rows(env.seed, params), G1_TABLES, GEN_G1_DIGEST, RULES_R2_DIGEST);

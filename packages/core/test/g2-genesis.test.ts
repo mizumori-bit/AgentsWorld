@@ -10,11 +10,11 @@ import {
   GEN_G1_DIGEST,
   GEN_G2_DIGEST,
   InvalidParamsError,
-  RULES_R4V2_DIGEST,
-  RULES_R4_DIGEST,
+  RULES_R5V2_DIGEST,
+  RULES_R5_DIGEST,
   RuleRegistry,
   R2_RULES,
-  R4_RULES,
+  R5_RULES,
   UnsupportedVersionError,
   WorldState,
   defaultRegistry,
@@ -26,26 +26,32 @@ import {
   validateWorldParams,
 } from '../src/index.ts';
 import type { G2Params } from '../src/index.ts';
-import { G2_PARAMS, G2_SEED, GEN_G2, RULES_R4, RULES_R4V2, T_PARAMS, g2With, indepDraw64, indepLayout, indepSites } from './g2-helpers.ts';
+import { G2_PARAMS, G2_SEED, GEN_G2, RULES_R5, RULES_R5V2, T_PARAMS, g2With, indepDraw64, indepLayout, indepSites } from './g2-helpers.ts';
 import { G1_PARAMS, G1_SEED, expectRootsConsistent, indepC1, indepH } from './helpers.ts';
 
 const ZERO = '0'.repeat(64);
 
-describe('g2 version 2 digests (phase1-rules-m2 §1)', () => {
+describe('g2 version 3 digests (phase1-rules-m3 §1)', () => {
   it('genDigest and rulesDigest are the H values of §1, the test alias included', () => {
     expect(GEN_G2_DIGEST).toBe(GEN_G2);
-    expect(RULES_R4_DIGEST).toBe(RULES_R4);
-    expect(RULES_R4V2_DIGEST).toBe(RULES_R4V2);
-    expect(R4_RULES).toMatchObject({ id: 'r4', version: '1', digest: RULES_R4, gen: GEN_G2 });
+    expect(RULES_R5_DIGEST).toBe(RULES_R5);
+    expect(RULES_R5V2_DIGEST).toBe(RULES_R5V2);
+    expect(R5_RULES).toMatchObject({ id: 'r5', version: '1', digest: RULES_R5, gen: GEN_G2 });
     expect(GEN_G2).not.toBe(GEN_G1_DIGEST);
   });
 
-  it('g2 version 1 and r3 are gone: neither digest is known any more', () => {
-    const genV1 = indepH('gen-v1', { id: 'g2', version: '1' });
-    const r3 = indepH('rules-v1', { id: 'r3', version: '1' });
-    expect(GEN_G2_DIGEST).not.toBe(genV1);
-    expect(defaultRegistry().has(r3)).toBe(false);
-    expect(() => defaultRegistry().getFor(genV1, r3)).toThrow(UnsupportedVersionError);
+  it('g2 versions 1 and 2, r3 and r4 are gone: none of their digests is known any more', () => {
+    for (const [gen, rules] of [['1', 'r3'], ['2', 'r4']] as const) {
+      const g = indepH('gen-v1', { id: 'g2', version: gen });
+      const r = indepH('rules-v1', { id: rules, version: '1' });
+      expect(GEN_G2_DIGEST).not.toBe(g);
+      expect(defaultRegistry().has(r)).toBe(false);
+      expect(() => defaultRegistry().getFor(g, r)).toThrow(UnsupportedVersionError);
+    }
+    const v2 = { ...JSON.parse(JSON.stringify(G2_PARAMS)), schema: 'g2-params-v2' } as Record<string, any>;
+    delete v2['market'];
+    delete v2['keep'];
+    expect(() => makeWorldEnv(G2_SEED, v2)).toThrow(InvalidParamsError);
     const v1 = { ...JSON.parse(JSON.stringify(G2_PARAMS)), schema: 'g2-params-v1' } as Record<string, any>;
     const { sightRadius: _s, ticksPerStep: _t, restTicks: _r, fatigueRecovery: _f, ...lawsV1 } = v1['laws'] as Record<string, unknown>;
     v1['laws'] = lawsV1;
@@ -59,7 +65,24 @@ describe('g2-params-v2 (phase1-rules-m1 §2, phase1-rules-m2 §2)', () => {
   const cases: [string, Mut][] = [
     ['unknown top-level field', (p) => (p['extra'] = '1')],
     ['missing field', (p) => delete p['start']],
-    ['wrong schema', (p) => (p['schema'] = 'g2-params-v1')],
+    ['wrong schema', (p) => (p['schema'] = 'g2-params-v2')],
+    ['missing market', (p) => delete p['market']],
+    ['missing keep', (p) => delete p['keep']],
+    ['missing stepCost', (p) => delete p['laws']['stepCost']],
+    ['stepCost negative', (p) => (p['laws']['stepCost'] = '-1')],
+    ['market coin as a resource key', (p) => (p['market']['stock']['coin'] = '1')],
+    ['market stock without wood', (p) => delete p['market']['stock']['wood']],
+    ['target 0', (p) => (p['market']['target']['ore'] = '0')],
+    ['priceMin 0', (p) => (p['market']['priceMin'] = '0')],
+    ['price below priceMin', (p) => Object.assign(p['market'], { priceMin: '3' })],
+    ['price above priceMax', (p) => Object.assign(p['market'], { priceMax: '29' })],
+    ['bidPerMille 0', (p) => (p['market']['bidPerMille'] = '0')],
+    ['bidPerMille 1001', (p) => (p['market']['bidPerMille'] = '1001')],
+    ['maxTradeQty 0', (p) => (p['market']['maxTradeQty'] = '0')],
+    ['unknown market field', (p) => (p['market']['tax'] = '1')],
+    ['keep with coin', (p) => (p['keep']['coin'] = '1')],
+    ['keep negative', (p) => (p['keep']['grain'] = '-1')],
+    ['genesis coin total beyond int64', (p) => (p['market']['coin'] = '3074457345618258603')],
     ['sightRadius 0', (p) => (p['laws']['sightRadius'] = '0')],
     ['ticksPerStep 0', (p) => (p['laws']['ticksPerStep'] = '0')],
     ['restTicks 0', (p) => (p['laws']['restTicks'] = '0')],
@@ -119,7 +142,10 @@ describe('g2-params-v2 (phase1-rules-m1 §2, phase1-rules-m2 §2)', () => {
       (p) => (p['principals'] = { pA: ['n/2/7', 'n/0/0'] }),
       (p) => Object.assign(p, { npcsPerSettlement: '333' }),
       (p) => Object.assign(p['laws'], { fieldCap: '0', timberGrowth: '0', yieldOre: '0', toolBonus: '0', fatigueRecovery: '0' }),
-      (p) => Object.assign(p['laws'], { sightRadius: '1', ticksPerStep: '1', restTicks: '1' }),
+      (p) => Object.assign(p['laws'], { sightRadius: '1', ticksPerStep: '1', restTicks: '1', stepCost: '0' }),
+      (p) => Object.assign(p['market'], { priceMin: '2', priceMax: '30', bidPerMille: '1', maxTradeQty: '1', coin: '0' }),
+      (p) => Object.assign(p['market'], { bidPerMille: '1000' }),
+      (p) => (p['keep'] = { grain: '0', ore: '0', tools: '0', wood: '0' }),
     ];
     for (const mutate of ok) {
       const p = clone();
@@ -170,11 +196,11 @@ describe('generator g2 version 2 on the G2 fixture (phase1-rules-m1 §3, phase1-
   const layout = indepLayout(G2_SEED, G2_PARAMS);
   if (layout === 'settlements') throw new Error('G2 must place its settlements');
 
-  it('has the g2 version 2 table set (phase1-rules-m2 §3.5)', () => {
+  it('has the g2 version 3 table set (phase1-rules-m2 §3.5, phase1-rules-m3 §3)', () => {
     expect(state.tableSet).toBe(G2_TABLES);
-    expect([...G2_TABLES.state]).toEqual(['actor', 'balance', 'body', 'cell', 'ledger', 'npc', 'settlement', 'site', 'vital']);
-    expect([...G2_TABLES.control]).toEqual(['authority', 'clock', 'counters', 'decision', 'inbox', 'job', 'mind', 'order', 'principal', 'rules']);
-    expect(Object.keys(state.dump().state)).toEqual(['actor', 'balance', 'body', 'cell', 'ledger', 'npc', 'settlement', 'site', 'vital']);
+    expect([...G2_TABLES.state]).toEqual(['actor', 'balance', 'body', 'cell', 'ledger', 'market', 'npc', 'settlement', 'site', 'vital']);
+    expect([...G2_TABLES.control]).toEqual(['authority', 'belief', 'clock', 'counters', 'decision', 'inbox', 'job', 'mind', 'order', 'principal', 'rules']);
+    expect(Object.keys(state.dump().state)).toEqual(['actor', 'balance', 'body', 'cell', 'ledger', 'market', 'npc', 'settlement', 'site', 'vital']);
     expect(Object.keys(state.dump().control)).toEqual([...G2_TABLES.control]);
     expect(G1_TABLES.control).not.toContain('mind');
     expectRootsConsistent(state);
@@ -199,7 +225,7 @@ describe('generator g2 version 2 on the G2 fixture (phase1-rules-m1 §3, phase1-
           controller: external ? 'external' : 'internal',
           traits: { caution: trait('caution'), diligence: trait('diligence'), thrift: trait('thrift') },
         });
-        expect(state.get('mind', id)).toEqual(external ? undefined : { actorId: id, thinkAt: '1' });
+        expect(state.get('mind', id)).toEqual(external ? undefined : { actorId: id, thinkAt: '1', intent: null, lastOrder: null }); // phase1-rules-m3 §7.2, §7.5
       }
     }
     expect(state.size('mind')).toBe(22);
@@ -253,11 +279,14 @@ describe('generator g2 version 2 on the G2 fixture (phase1-rules-m1 §3, phase1-
     expect(state.size('balance')).toBe(27 * 5);
     expect(state.size('vital')).toBe(24);
     for (let k = 0; k < 3; k++) {
-      expect(state.get('actor', `s/${String(k)}`)).toEqual({ actorId: `s/${String(k)}`, kind: 'org', status: 'active', capabilities: ['transfer'] });
-      for (const r of ['coin', 'grain', 'ore', 'tools', 'wood']) expect(state.get('balance', [`s/${String(k)}`, r])?.qty).toBe('0');
+      expect(state.get('actor', `s/${String(k)}`)).toEqual({ actorId: `s/${String(k)}`, kind: 'org', status: 'active', capabilities: ['trade', 'transfer'] });
+      // the organisation holds the market's coin and stock (phase1-rules-m3 §3; the fixture's stock equals its target, §11)
+      const org = (r: string): string | undefined => state.get('balance', [`s/${String(k)}`, r])?.qty;
+      expect([org('coin'), org('grain'), org('ore'), org('tools'), org('wood')]).toEqual(['200', '40', '10', '4', '20']);
+      expect(state.get('market', `s/${String(k)}`)).toEqual({ settlementId: `s/${String(k)}`, prices: { grain: '2', ore: '6', tools: '30', wood: '4' } });
       for (let i = 0; i < 8; i++) {
         const id = `n/${String(k)}/${String(i)}`;
-        expect(state.get('actor', id)).toEqual({ actorId: id, kind: 'person', status: 'active', capabilities: ['craft', 'move', 'transfer', 'work'] });
+        expect(state.get('actor', id)).toEqual({ actorId: id, kind: 'person', status: 'active', capabilities: ['craft', 'move', 'trade', 'transfer', 'work'] });
         const q = (r: string): string | undefined => state.get('balance', [id, r])?.qty;
         expect([q('grain'), q('coin'), q('tools'), q('ore'), q('wood')]).toEqual(['6', '10', i % 2 === 0 ? '1' : '0', '0', '0']);
         expect(state.get('vital', id)).toEqual({ actorId: id, fatigue: '0', hunger: '0', toolWear: '0' });
@@ -268,7 +297,8 @@ describe('generator g2 version 2 on the G2 fixture (phase1-rules-m1 §3, phase1-
   it('ledger: one row per resource whose genesis is the sum of all holdings (§3.6)', () => {
     const sums: Record<string, bigint> = {};
     for (const b of state.rows('balance')) sums[b.resource] = (sums[b.resource] ?? 0n) + BigInt(b.qty);
-    expect(sums).toEqual({ coin: 240n, grain: 144n, ore: 0n, tools: 12n, wood: 0n });
+    // people: 24 × (10 coin, 6 grain) and 12 tools; markets: 3 × (200 coin, 40 grain, 10 ore, 4 tools, 20 wood)
+    expect(sums).toEqual({ coin: 840n, grain: 264n, ore: 30n, tools: 24n, wood: 60n });
     for (const r of ['coin', 'grain', 'ore', 'tools', 'wood']) {
       expect(state.get('ledger', r)).toEqual({
         resource: r,
@@ -279,11 +309,25 @@ describe('generator g2 version 2 on the G2 fixture (phase1-rules-m1 §3, phase1-
     }
   });
 
-  it('control rows as in profile v2 §4.2, with the g2 / r4 digests in the rules row', () => {
+  it('belief rows: every internal NPC knows its home market at genesis (phase1-rules-m3 §3)', () => {
+    expect(state.size('belief')).toBe(22);
+    // the genesis depth (phase1-rules-m3 §4, §7.2), by hand: coin 200; bids max(1, ask·900 div 1000) = 1, 5, 27, 3
+    // give 200, 40, 7, 66; the ask depth is the stock 40, 10, 4, 20
+    const bidDepth = { grain: '200', ore: '40', tools: '7', wood: '66' };
+    const askDepth = { grain: '40', ore: '10', tools: '4', wood: '20' };
+    for (const n of state.rows('npc')) {
+      const home = state.get('settlement', n.home)!;
+      const belief = state.get('belief', [n.actorId, n.home]);
+      if (n.controller === 'external') expect(belief).toBeUndefined();
+      else expect(belief).toEqual({ actorId: n.actorId, settlementId: n.home, x: home.x, y: home.y, prices: { grain: '2', ore: '6', tools: '30', wood: '4' }, bidDepth, askDepth, seenAt: '0' });
+    }
+  });
+
+  it('control rows as in profile v2 §4.2, with the g2 / r5 digests in the rules row', () => {
     expect(state.get('rules', 'rules')).toEqual({
       id: 'rules',
       gen: GEN_G2,
-      rules: RULES_R4,
+      rules: RULES_R5,
       params: indepH('params-v1', G2_PARAMS),
       canon: 'c1',
       rng: 'r1',
@@ -309,18 +353,19 @@ describe('generator g2 version 2 on the G2 fixture (phase1-rules-m1 §3, phase1-
       tickBefore: '0',
       tickAfter: '0',
       cutoff: '0',
-      input: { seed: G2_SEED, params: G2_PARAMS, gen: GEN_G2, rules: RULES_R4 },
+      input: { seed: G2_SEED, params: G2_PARAMS, gen: GEN_G2, rules: RULES_R5 },
       executed: [],
       deltas: [],
       control: [],
       stateRoot: state.stateRoot,
       controlRoot: state.controlRoot,
-      rules: RULES_R4,
+      rules: RULES_R5,
     };
     expect(indepC1(commit.record)).toBe(indepC1(record));
     expect(commit.hash).toBe(indepH('commit-v2', ZERO, record));
     expect(state.logHead).toBe(commit.hash);
-    expect(commit.stateChanges).toHaveLength(48 * 32 + state.size('site') + 27 + 24 + 135 + 24 + 5 + 24 + 3);
+    expect(commit.stateChanges).toHaveLength(48 * 32 + state.size('site') + 27 + 24 + 135 + 24 + 5 + 24 + 3 + 3);
+    expect(commit.controlChanges.filter((c) => c.table === 'belief')).toHaveLength(22);
     expect(commit.controlChanges.filter((c) => c.table === 'mind')).toHaveLength(22);
     expect(paramsDigestOf(G2_PARAMS)).toBe(indepH('params-v1', G2_PARAMS));
   });
@@ -412,7 +457,7 @@ describe('table sets are per generator; g1 is untouched', () => {
 
   it('genesis needs the generating bundle in the registry for that generator', () => {
     expect(() => genesis(makeWorldEnv(G2_SEED, T_PARAMS, new RuleRegistry([R2_RULES])))).toThrow(UnsupportedVersionError);
-    expect(() => genesis(makeWorldEnv(G1_SEED, G1_PARAMS, new RuleRegistry([R4_RULES])))).toThrow(UnsupportedVersionError);
-    expect(genesis(makeWorldEnv(G2_SEED, T_PARAMS, new RuleRegistry([R4_RULES]))).state.tableSet).toBe(G2_TABLES);
+    expect(() => genesis(makeWorldEnv(G1_SEED, G1_PARAMS, new RuleRegistry([R5_RULES])))).toThrow(UnsupportedVersionError);
+    expect(genesis(makeWorldEnv(G2_SEED, T_PARAMS, new RuleRegistry([R5_RULES]))).state.tableSet).toBe(G2_TABLES);
   });
 });

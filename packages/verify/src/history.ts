@@ -254,12 +254,12 @@ export class MemoryHistory implements HistorySource {
 }
 
 /** Human-readable list of the generators this build implements, for UNSUPPORTED_VERSION details. */
-export const IMPLEMENTED_GENERATORS = 'generator g1 version 2 and generator g2 version 2';
+export const IMPLEMENTED_GENERATORS = 'generator g1 version 2 and generator g2 version 3';
 
 /**
  * The generator digest a history names at its starting point when that is a
  * Hex64 other than the generators this build implements (g1 version 2, g2
- * version 2), else null: `record.input.gen` of commit 0, or the `gen` of the
+ * version 3), else null: `record.input.gen` of commit 0, or the `gen` of the
  * snapshot's rules row. Such a history (for example one made under profile v1)
  * cannot be regenerated or evaluated here: UNSUPPORTED_VERSION (profile
  * §13.3), not CORRUPT_HISTORY. Reads the raw source defensively; anything

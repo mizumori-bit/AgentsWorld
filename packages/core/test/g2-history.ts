@@ -8,7 +8,7 @@
 // Actions are resolved against the live world by the driver so that a useful
 // share of the WORK / CRAFT ops can succeed.
 import fc from 'fast-check';
-import { RULES_R2_DIGEST, RULES_R4V2_DIGEST, RULES_R4_DIGEST, accept, g2Layout, genesis, makeWorldEnv, switchRules, testRegistry, tick } from '../src/index.ts';
+import { RULES_R2_DIGEST, RULES_R5V2_DIGEST, RULES_R5_DIGEST, accept, g2Layout, genesis, makeWorldEnv, switchRules, testRegistry, tick } from '../src/index.ts';
 import type { CommitBundle, G2Params, WorldEnv, WorldState } from '../src/index.ts';
 import { g2With, movesAlong, pathTo } from './g2-helpers.ts';
 import type { G2CommandJson, G2OpJson, G2StageJson } from './g2-helpers.ts';
@@ -73,6 +73,13 @@ export const g2ParamsArb: fc.Arbitrary<G2Params> = fc
     tickBudget: fc.constantFrom('12', '20', '128', '128'),
     maxAdmissionsPerPrincipalPerTick: fc.constantFrom('2', '4'),
     maxLiveOrdersPerPrincipal: fc.constantFrom('3', '16'),
+    // phase1-rules-m3 §2
+    stepCost: fc.constantFrom('0', '15', '15', '40'),
+    marketCoin: fc.constantFrom('0', '20', '200', '200'),
+    pricing: fc.constantFrom('fixture' as const, 'fixture' as const, 'tight' as const),
+    bidPerMille: fc.constantFrom('500', '900', '1000'),
+    maxTradeQty: fc.constantFrom('1', '4', '10'),
+    keep: fc.record({ grain: small(0, 8), ore: small(0, 2), tools: small(0, 1), wood: small(0, 3) }),
   })
   .map((p) =>
     g2With(
@@ -96,6 +103,7 @@ export const g2ParamsArb: fc.Arbitrary<G2Params> = fc
           ticksPerStep: p.ticksPerStep,
           restTicks: p.restTicks,
           fatigueRecovery: p.fatigueRecovery,
+          stepCost: p.stepCost,
           growingSeasons: Array.from({ length: p.seasons }, (_, s) => s)
             .filter((s) => (p.growingMask >> s) & 1)
             .map(String),
@@ -105,6 +113,14 @@ export const g2ParamsArb: fc.Arbitrary<G2Params> = fc
           maxAdmissionsPerPrincipalPerTick: p.maxAdmissionsPerPrincipalPerTick,
           maxLiveOrdersPerPrincipal: p.maxLiveOrdersPerPrincipal,
         },
+        // "tight" pins prices into [2, 8] so that the daily moves hit both bounds
+        market: {
+          coin: p.marketCoin,
+          bidPerMille: p.bidPerMille,
+          maxTradeQty: p.maxTradeQty,
+          ...(p.pricing === 'tight' ? { priceMin: '2', priceMax: '8', price: { grain: '2', ore: '6', tools: '8', wood: '4' } } : {}),
+        },
+        keep: p.keep,
       },
       SMALL,
     ),
@@ -115,6 +131,8 @@ export type G2Action =
   | { readonly t: 'trip'; readonly as: number; readonly actor: number; readonly kind: string; readonly pick: number; readonly works: number; readonly home: boolean; readonly split: boolean }
   /** Woodlot (work twice), then mine (work once), then home and CRAFT: the materials of one tool. */
   | { readonly t: 'supply'; readonly as: number; readonly actor: number }
+  /** SELL or BUY (phase1-rules-m3 §5) where the actor stands, or after walking home first. */
+  | { readonly t: 'market'; readonly as: number; readonly actor: number; readonly side: 'SELL' | 'BUY'; readonly resource: number; readonly qty: number; readonly home: boolean }
   | { readonly t: 'here'; readonly as: number; readonly actor: number; readonly op: 'work' | 'craft' | 'wrong-site' }
   | { readonly t: 'transfer'; readonly as: number; readonly actor: number; readonly to: number; readonly resource: number; readonly qty: number }
   | { readonly t: 'cancel'; readonly pick: number }
@@ -139,6 +157,18 @@ const actionArb: fc.Arbitrary<G2Action> = fc.oneof(
   },
   { weight: 4, arbitrary: fc.record({ t: fc.constant('supply' as const), as: fc.nat({ max: 2 }), actor: fc.nat({ max: 1 }) }) },
   {
+    weight: 5,
+    arbitrary: fc.record({
+      t: fc.constant('market' as const),
+      as: fc.nat({ max: 2 }),
+      actor: fc.nat({ max: 1 }),
+      side: fc.constantFrom('SELL' as const, 'BUY' as const),
+      resource: fc.nat({ max: 4 }),
+      qty: fc.integer({ min: 1, max: 6 }),
+      home: fc.boolean(),
+    }),
+  },
+  {
     weight: 4,
     arbitrary: fc.record({ t: fc.constant('here' as const), as: fc.nat({ max: 3 }), actor: fc.nat({ max: 1 }), op: fc.constantFrom('work' as const, 'craft' as const, 'craft' as const, 'wrong-site' as const) }),
   },
@@ -153,7 +183,7 @@ const actionArb: fc.Arbitrary<G2Action> = fc.oneof(
       qty: fc.integer({ min: 1, max: 3 }),
     }),
   },
-  { weight: 2, arbitrary: fc.record({ t: fc.constant('cancel' as const), pick: fc.nat({ max: 1000 }) }) },
+  { weight: 4, arbitrary: fc.record({ t: fc.constant('cancel' as const), pick: fc.nat({ max: 1000 }) }) },
   {
     weight: 1,
     arbitrary: fc.record({
@@ -233,6 +263,17 @@ function resolve(action: Exclude<G2Action, { t: 'tick' | 'resend' | 'switch' }>,
     const op: G2OpJson = { kind: 'TRANSFER', to: ACTORS[action.to]!, resource: RESOURCES[action.resource]!, qty: String(action.qty) };
     return commandFor(state, as, actor, [{ after: '0', ops: [op] }]);
   }
+  if (action.t === 'market') {
+    const resource = ['grain', 'ore', 'tools', 'wood', 'grain'][action.resource] ?? 'grain';
+    const ops: G2OpJson[] = [];
+    if (action.home) {
+      const home = centres[Number(actor.split('/')[1])] ?? centres[0]!;
+      const path = at === home ? [] : pathTo(state, at, home);
+      if (path !== null) ops.push(...movesAlong(path.slice(0, 6)));
+    }
+    ops.push({ kind: action.side, resource, qty: String(action.qty) });
+    return commandFor(state, as, actor, stagesOf(ops, false));
+  }
   if (action.t === 'supply') {
     const nearest = (from: string, kind: string): { key: string; path: string[] } | null => {
       let best: { key: string; path: string[] } | null = null;
@@ -287,7 +328,7 @@ function resolve(action: Exclude<G2Action, { t: 'tick' | 'resend' | 'switch' }>,
   return commandFor(state, as, actor, stagesOf(ops, action.split));
 }
 
-const SWITCH_TARGET = { v1: RULES_R4_DIGEST, v2: RULES_R4V2_DIGEST, r2: RULES_R2_DIGEST } as const;
+const SWITCH_TARGET = { v1: RULES_R5_DIGEST, v2: RULES_R5V2_DIGEST, r2: RULES_R2_DIGEST } as const;
 
 /** Drive a g2 scenario through the pure transitions (testRegistry), reporting every step. */
 export function driveG2(

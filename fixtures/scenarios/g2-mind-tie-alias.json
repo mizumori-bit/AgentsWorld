@@ -1,8 +1,8 @@
 {
   "name": "g2-mind-tie-alias",
-  "seed": "000000000000000000000000000000000000000000000000000000000000020f",
+  "seed": "000000000000000000000000000000000000000000000000000000000000004f",
   "params": {
-    "schema": "g2-params-v2",
+    "schema": "g2-params-v3",
     "map": {
       "width": "8",
       "height": "8",
@@ -43,7 +43,8 @@
       "sightRadius": "1",
       "ticksPerStep": "1",
       "restTicks": "10",
-      "fatigueRecovery": "6"
+      "fatigueRecovery": "6",
+      "stepCost": "15"
     },
     "principals": {
       "pA": [
@@ -59,12 +60,43 @@
       "tickBudget": "128",
       "maxLiveOrdersPerPrincipal": "16",
       "maxAdmissionsPerPrincipalPerTick": "4"
+    },
+    "market": {
+      "coin": "200",
+      "stock": {
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      },
+      "target": {
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      },
+      "price": {
+        "grain": "2",
+        "ore": "6",
+        "tools": "30",
+        "wood": "4"
+      },
+      "priceMin": "1",
+      "priceMax": "1000",
+      "bidPerMille": "900",
+      "maxTradeQty": "10"
+    },
+    "keep": {
+      "grain": "8",
+      "ore": "1",
+      "tools": "1",
+      "wood": "2"
     }
   },
   "steps": [
     {
       "op": "switchRules",
-      "rules": "2114f85b8cb592d8823d534762123bd3fd11391aad3d461572e33e534b42a8b2"
+      "rules": "463d909dbba88c35283f3308b3e2e4bcf312e590941f99ba246b4d28d6604036"
     },
     {
       "op": "tick",

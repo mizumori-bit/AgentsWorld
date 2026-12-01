@@ -1,8 +1,8 @@
 {
   "name": "g2-mind-fail",
-  "seed": "0000000000000000000000000000000000000000000000000000000000000084",
+  "seed": "0000000000000000000000000000000000000000000000000000000000000001",
   "params": {
-    "schema": "g2-params-v2",
+    "schema": "g2-params-v3",
     "map": {
       "width": "8",
       "height": "8",
@@ -20,8 +20,8 @@
     },
     "npcsPerSettlement": "3",
     "start": {
-      "grain": "10",
-      "coin": "30",
+      "grain": "8",
+      "coin": "0",
       "toolsEvery": "3"
     },
     "laws": {
@@ -43,7 +43,8 @@
       "sightRadius": "1",
       "ticksPerStep": "1",
       "restTicks": "4",
-      "fatigueRecovery": "1"
+      "fatigueRecovery": "1",
+      "stepCost": "15"
     },
     "principals": {
       "pA": [
@@ -59,6 +60,37 @@
       "tickBudget": "14",
       "maxLiveOrdersPerPrincipal": "16",
       "maxAdmissionsPerPrincipalPerTick": "4"
+    },
+    "market": {
+      "coin": "200",
+      "stock": {
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      },
+      "target": {
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      },
+      "price": {
+        "grain": "2",
+        "ore": "6",
+        "tools": "30",
+        "wood": "4"
+      },
+      "priceMin": "1",
+      "priceMax": "1000",
+      "bidPerMille": "900",
+      "maxTradeQty": "10"
+    },
+    "keep": {
+      "grain": "8",
+      "ore": "1",
+      "tools": "1",
+      "wood": "2"
     }
   },
   "steps": [
@@ -75,40 +107,34 @@
             "after": "0",
             "ops": [
               {
-                "kind": "TRANSFER",
-                "to": "s/0",
-                "resource": "coin",
-                "qty": "1"
+                "kind": "MOVE",
+                "toX": "5",
+                "toY": "2"
               },
               {
-                "kind": "TRANSFER",
-                "to": "s/0",
-                "resource": "coin",
-                "qty": "1"
+                "kind": "MOVE",
+                "toX": "4",
+                "toY": "2"
               },
               {
-                "kind": "TRANSFER",
-                "to": "s/0",
-                "resource": "coin",
-                "qty": "1"
+                "kind": "MOVE",
+                "toX": "5",
+                "toY": "2"
               },
               {
-                "kind": "TRANSFER",
-                "to": "s/0",
-                "resource": "coin",
-                "qty": "1"
+                "kind": "MOVE",
+                "toX": "4",
+                "toY": "2"
               },
               {
-                "kind": "TRANSFER",
-                "to": "s/0",
-                "resource": "coin",
-                "qty": "1"
+                "kind": "MOVE",
+                "toX": "5",
+                "toY": "2"
               },
               {
-                "kind": "TRANSFER",
-                "to": "s/0",
-                "resource": "coin",
-                "qty": "1"
+                "kind": "MOVE",
+                "toX": "4",
+                "toY": "2"
               }
             ]
           }
@@ -128,40 +154,34 @@
             "after": "0",
             "ops": [
               {
-                "kind": "TRANSFER",
-                "to": "s/0",
-                "resource": "coin",
-                "qty": "1"
+                "kind": "MOVE",
+                "toX": "5",
+                "toY": "2"
               },
               {
-                "kind": "TRANSFER",
-                "to": "s/0",
-                "resource": "coin",
-                "qty": "1"
+                "kind": "MOVE",
+                "toX": "4",
+                "toY": "2"
               },
               {
-                "kind": "TRANSFER",
-                "to": "s/0",
-                "resource": "coin",
-                "qty": "1"
+                "kind": "MOVE",
+                "toX": "5",
+                "toY": "2"
               },
               {
-                "kind": "TRANSFER",
-                "to": "s/0",
-                "resource": "coin",
-                "qty": "1"
+                "kind": "MOVE",
+                "toX": "4",
+                "toY": "2"
               },
               {
-                "kind": "TRANSFER",
-                "to": "s/0",
-                "resource": "coin",
-                "qty": "1"
+                "kind": "MOVE",
+                "toX": "5",
+                "toY": "2"
               },
               {
-                "kind": "TRANSFER",
-                "to": "s/0",
-                "resource": "coin",
-                "qty": "1"
+                "kind": "MOVE",
+                "toX": "4",
+                "toY": "2"
               }
             ]
           }
@@ -181,40 +201,34 @@
             "after": "0",
             "ops": [
               {
-                "kind": "TRANSFER",
-                "to": "s/0",
-                "resource": "coin",
-                "qty": "1"
+                "kind": "MOVE",
+                "toX": "5",
+                "toY": "2"
               },
               {
-                "kind": "TRANSFER",
-                "to": "s/0",
-                "resource": "coin",
-                "qty": "1"
+                "kind": "MOVE",
+                "toX": "4",
+                "toY": "2"
               },
               {
-                "kind": "TRANSFER",
-                "to": "s/0",
-                "resource": "coin",
-                "qty": "1"
+                "kind": "MOVE",
+                "toX": "5",
+                "toY": "2"
               },
               {
-                "kind": "TRANSFER",
-                "to": "s/0",
-                "resource": "coin",
-                "qty": "1"
+                "kind": "MOVE",
+                "toX": "4",
+                "toY": "2"
               },
               {
-                "kind": "TRANSFER",
-                "to": "s/0",
-                "resource": "coin",
-                "qty": "1"
+                "kind": "MOVE",
+                "toX": "5",
+                "toY": "2"
               },
               {
-                "kind": "TRANSFER",
-                "to": "s/0",
-                "resource": "coin",
-                "qty": "1"
+                "kind": "MOVE",
+                "toX": "4",
+                "toY": "2"
               }
             ]
           }
@@ -234,40 +248,34 @@
             "after": "0",
             "ops": [
               {
-                "kind": "TRANSFER",
-                "to": "s/0",
-                "resource": "coin",
-                "qty": "1"
+                "kind": "MOVE",
+                "toX": "5",
+                "toY": "2"
               },
               {
-                "kind": "TRANSFER",
-                "to": "s/0",
-                "resource": "coin",
-                "qty": "1"
+                "kind": "MOVE",
+                "toX": "4",
+                "toY": "2"
               },
               {
-                "kind": "TRANSFER",
-                "to": "s/0",
-                "resource": "coin",
-                "qty": "1"
+                "kind": "MOVE",
+                "toX": "5",
+                "toY": "2"
               },
               {
-                "kind": "TRANSFER",
-                "to": "s/0",
-                "resource": "coin",
-                "qty": "1"
+                "kind": "MOVE",
+                "toX": "4",
+                "toY": "2"
               },
               {
-                "kind": "TRANSFER",
-                "to": "s/0",
-                "resource": "coin",
-                "qty": "1"
+                "kind": "MOVE",
+                "toX": "5",
+                "toY": "2"
               },
               {
-                "kind": "TRANSFER",
-                "to": "s/0",
-                "resource": "coin",
-                "qty": "1"
+                "kind": "MOVE",
+                "toX": "4",
+                "toY": "2"
               }
             ]
           }

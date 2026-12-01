@@ -15,22 +15,22 @@ export const RULES_R2_DIGEST: string = H('rules-v1', { id: 'r2', version: '1' })
 export const RULES_R2V2_DIGEST: string = H('rules-v1', { id: 'r2', version: '2' });
 
 /**
- * genDigest = H("gen-v1", {"id":"g2","version":"2"}) — generator g2 version 2
- * (phase1-rules-m2 §1). Generator g2 version 1 (M1) is not implemented any more.
+ * genDigest = H("gen-v1", {"id":"g2","version":"3"}) — generator g2 version 3
+ * (phase1-rules-m3 §1). Versions 1 and 2 of g2 are not implemented any more.
  */
-export const GEN_G2_DIGEST: string = H('gen-v1', { id: 'g2', version: '2' });
-/** rulesDigest = H("rules-v1", {"id":"r4","version":"1"}) — the bundle g2 worlds are generated under. */
-export const RULES_R4_DIGEST: string = H('rules-v1', { id: 'r4', version: '1' });
+export const GEN_G2_DIGEST: string = H('gen-v1', { id: 'g2', version: '3' });
+/** rulesDigest = H("rules-v1", {"id":"r5","version":"1"}) — the bundle g2 worlds are generated under. */
+export const RULES_R5_DIGEST: string = H('rules-v1', { id: 'r5', version: '1' });
 /**
- * Test-only alias bundle: H("rules-v1", {"id":"r4","version":"2"}) (phase1-rules-m2 §1).
- * Same meaning as r4 version 1; registered only by tests and reference tooling.
+ * Test-only alias bundle: H("rules-v1", {"id":"r5","version":"2"}) (phase1-rules-m3 §1).
+ * Same meaning as r5 version 1; registered only by tests and reference tooling.
  */
-export const RULES_R4V2_DIGEST: string = H('rules-v1', { id: 'r4', version: '2' });
+export const RULES_R5V2_DIGEST: string = H('rules-v1', { id: 'r5', version: '2' });
 
 /** The generators this build implements, each with the rule bundle its worlds are generated under. */
 export const GENERATORS: readonly { readonly name: 'g1' | 'g2'; readonly digest: string; readonly initialRules: string }[] = [
   { name: 'g1', digest: GEN_G1_DIGEST, initialRules: RULES_R2_DIGEST },
-  { name: 'g2', digest: GEN_G2_DIGEST, initialRules: RULES_R4_DIGEST },
+  { name: 'g2', digest: GEN_G2_DIGEST, initialRules: RULES_R5_DIGEST },
 ];
 
 /** The implemented generator a digest names, or undefined. */

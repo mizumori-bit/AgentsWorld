@@ -20,11 +20,12 @@ export const CONTROL_TABLES = [
   'principal',
   'rules',
 ] as const;
-/** State tables of generator g2 version 2 (phase1-rules-m2 §3.5), ascending byte order. */
-export const G2_STATE_TABLES = ['actor', 'balance', 'body', 'cell', 'ledger', 'npc', 'settlement', 'site', 'vital'] as const;
-/** Control tables of generator g2 version 2 (phase1-rules-m2 §3.5): g1's plus `mind`, ascending byte order. */
+/** State tables of generator g2 version 3 (phase1-rules-m2 §3.5, phase1-rules-m3 §3), ascending byte order. */
+export const G2_STATE_TABLES = ['actor', 'balance', 'body', 'cell', 'ledger', 'market', 'npc', 'settlement', 'site', 'vital'] as const;
+/** Control tables of generator g2 version 3: g1's plus `belief` and `mind` (phase1-rules-m3 §3), ascending byte order. */
 export const G2_CONTROL_TABLES = [
   'authority',
+  'belief',
   'clock',
   'counters',
   'decision',
@@ -116,11 +117,28 @@ export type G2Laws = {
   readonly restTicks: string;
   /** phase1-rules-m2 §2: fatigue recovered by the daily job (>= 0). */
   readonly fatigueRecovery: string;
+  /** phase1-rules-m3 §2: the distance weight of the utilities (>= 0). */
+  readonly stepCost: string;
 };
 
-/** Parameters `g2-params-v2` (phase1-rules-m1 §2 with the laws of phase1-rules-m2 §2). */
+/** The four traded resources (phase1-rules-m3 §2), each to an IntString. */
+export type TradedAmounts = { readonly grain: string; readonly ore: string; readonly tools: string; readonly wood: string };
+
+/** `market` of `g2-params-v3` (phase1-rules-m3 §2). */
+export type G2Market = {
+  readonly coin: string;
+  readonly stock: TradedAmounts;
+  readonly target: TradedAmounts;
+  readonly price: TradedAmounts;
+  readonly priceMin: string;
+  readonly priceMax: string;
+  readonly bidPerMille: string;
+  readonly maxTradeQty: string;
+};
+
+/** Parameters `g2-params-v3` (phase1-rules-m1 §2, phase1-rules-m2 §2, phase1-rules-m3 §2). */
 export type G2Params = {
-  readonly schema: 'g2-params-v2';
+  readonly schema: 'g2-params-v3';
   readonly map: { readonly width: string; readonly height: string; readonly lattice: string };
   readonly calendar: { readonly ticksPerDay: string; readonly daysPerYear: string; readonly daysPerSeason: string };
   readonly settlements: { readonly count: string; readonly radius: string; readonly minSpacing: string };
@@ -129,6 +147,8 @@ export type G2Params = {
   readonly laws: G2Laws;
   readonly principals: { readonly [principalId: string]: readonly string[] };
   readonly limits: G1Limits;
+  readonly market: G2Market;
+  readonly keep: TradedAmounts;
 };
 
 /** Environment of a g2 world. */
@@ -171,8 +191,29 @@ export type NpcRow = {
   readonly controller: 'internal' | 'external';
   readonly traits: Traits;
 };
-/** Row of the g2 `mind` control table (phase1-rules-m2 §3.4), key actorId (internal persons only). */
-export type MindRow = { readonly actorId: string; readonly thinkAt: string };
+/** Row of the g2 `market` table (phase1-rules-m3 §3), key settlementId: the ask prices. */
+export type MarketRow = { readonly settlementId: string; readonly prices: TradedAmounts };
+/** Row of the g2 `belief` control table (phase1-rules-m3 §3, §7.2), key [actorId, settlementId]. */
+export type BeliefRow = {
+  readonly actorId: string;
+  readonly settlementId: string;
+  readonly x: string;
+  readonly y: string;
+  readonly prices: TradedAmounts;
+  /** The market's published depth when seen (phase1-rules-m3 §4): how much it could buy / sell. */
+  readonly bidDepth: TradedAmounts;
+  readonly askDepth: TradedAmounts;
+  readonly seenAt: string;
+};
+/** A short trade intent (phase1-rules-m3 §7.5): sell `resource` at `to`, not elsewhere, until `untilTick`. */
+export type TradeIntent = { readonly resource: string; readonly from: string; readonly to: string; readonly untilTick: string };
+/**
+ * Row of the g2 `mind` control table (phase1-rules-m2 §3.4), key actorId
+ * (internal persons only). `intent` is the trade intent (phase1-rules-m3 §7.5);
+ * `lastOrder` the id of the mind order created at the NPC's last think, read
+ * and cleared at its next think (§7.2 "失敗からの学習").
+ */
+export type MindRow = { readonly actorId: string; readonly thinkAt: string; readonly intent: TradeIntent | null; readonly lastOrder: string | null };
 /** Row of the g2 `ledger` table (phase1-rules-m1 §3.6), key resource. */
 export type LedgerRow = {
   readonly resource: string;
@@ -231,8 +272,11 @@ export type TransferOp = {
 export type WorkOp = { readonly kind: 'WORK'; readonly site: string };
 /** r3 only (phase1-rules-m1 §6): make one tool at a settlement centre. */
 export type CraftOp = { readonly kind: 'CRAFT'; readonly recipe: 'tools' };
+/** r5 only (phase1-rules-m3 §5): sell to / buy from the market of the settlement the actor stands at. */
+export type SellOp = { readonly kind: 'SELL'; readonly resource: string; readonly qty: string };
+export type BuyOp = { readonly kind: 'BUY'; readonly resource: string; readonly qty: string };
 /** Ops of every bundle; r2 admits MOVE and TRANSFER only (anything else is INVALID_DECLARATION). */
-export type Op = MoveOp | TransferOp | WorkOp | CraftOp;
+export type Op = MoveOp | TransferOp | WorkOp | CraftOp | SellOp | BuyOp;
 export type Stage = { readonly after: string; readonly ops: readonly Op[] };
 
 export type CommandV1 = {
@@ -306,11 +350,13 @@ export type TableRows = {
   readonly body: BodyRow;
   readonly cell: CellRow;
   readonly ledger: LedgerRow;
+  readonly market: MarketRow;
   readonly npc: NpcRow;
   readonly settlement: SettlementRow;
   readonly site: SiteRow;
   readonly vital: VitalRow;
   readonly authority: AuthorityRow;
+  readonly belief: BeliefRow;
   readonly mind: MindRow;
   readonly clock: ClockRow;
   readonly counters: CountersRow;

@@ -1,8 +1,8 @@
 {
   "name": "g2-daily",
-  "seed": "000000000000000000000000000000000000000000000000000000000000029b",
+  "seed": "0000000000000000000000000000000000000000000000000000000000005266",
   "params": {
-    "schema": "g2-params-v2",
+    "schema": "g2-params-v3",
     "map": {
       "width": "10",
       "height": "10",
@@ -41,7 +41,8 @@
       "sightRadius": "6",
       "ticksPerStep": "2",
       "restTicks": "36",
-      "fatigueRecovery": "0"
+      "fatigueRecovery": "0",
+      "stepCost": "15"
     },
     "principals": {
       "pA": [
@@ -60,6 +61,37 @@
       "tickBudget": "4",
       "maxLiveOrdersPerPrincipal": "16",
       "maxAdmissionsPerPrincipalPerTick": "4"
+    },
+    "market": {
+      "coin": "0",
+      "stock": {
+        "grain": "0",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "target": {
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      },
+      "price": {
+        "grain": "1",
+        "ore": "1",
+        "tools": "1",
+        "wood": "1"
+      },
+      "priceMin": "1",
+      "priceMax": "1",
+      "bidPerMille": "900",
+      "maxTradeQty": "10"
+    },
+    "keep": {
+      "grain": "8",
+      "ore": "1",
+      "tools": "1",
+      "wood": "2"
     }
   },
   "steps": [
