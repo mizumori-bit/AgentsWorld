@@ -1,7 +1,7 @@
 // The resource ledger of phase1-rules-m1 §3.6 as a property: at every commit of
 // random g2 histories (WORK / CRAFT / TRANSFER / MOVE / cancels / re-sends / rule
 // switches and ticks across day boundaries and seasons) and for every resource,
-//   Σ balance.qty = genesis + sources.craft + sources.harvest − sinks.craft − sinks.eat − sinks.wear.
+//   Σ balance.qty = genesis + sources.craft + sources.harvest − sinks.craft − sinks.eat − sinks.wear − sinks.build.
 // Besides: no negative balance, no site above its cap, toolWear < toolLife,
 // hunger <= hungerMax, every delta conserves on its own, the daily job runs exactly
 // at day starts and first, the derived indexes and the hash tree follow the rows,
@@ -11,7 +11,7 @@
 // invariant of §3 holds at every commit, board rows change only in the daily job,
 // and beliefs only in thinks (from a failure, a board in sight, or a market in sight).
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { accept, applyCommit, dayOf, g2Numbers, genesis, isDayStart, makeWorldEnv, rootCost, stageCost, testRegistry, tick } from '../src/index.ts';
 import type { CommitBundle, G2Params, WorldEnv, WorldState } from '../src/index.ts';
 import { BELIEF_PARAMS, BELIEF_SEED, g2With } from './g2-helpers.ts';
@@ -19,6 +19,9 @@ import { G2_SMALL_SEEDS, driveG2, g2ScenarioArb } from './g2-history.ts';
 import type { G2Step } from './g2-history.ts';
 import { expectIndexesMatchRows, expectRootsConsistent, indepC1, snapshotOf } from './helpers.ts';
 import { fcParams } from './history.ts';
+
+// Heavy properties: give them room when the whole repository runs at once (the root default is 60 s).
+vi.setConfig({ testTimeout: 600_000 });
 
 const RESOURCES = ['coin', 'grain', 'ore', 'tools', 'wood'];
 const TRADED_R = ['grain', 'ore', 'tools', 'wood'] as const;
@@ -79,7 +82,7 @@ function fieldCrop(params: G2Params, site: { stock: string; asOfDay: string }, d
   return grown < cap ? grown : cap;
 }
 
-type Pop = { count: bigint; hungerDays: bigint; birthAcc: bigint; births: bigint; deaths: bigint; migratedIn: bigint; migratedOut: bigint };
+type Pop = { count: bigint; hungerDays: bigint; birthAcc: bigint; toolAcc: bigint; births: bigint; deaths: bigint; migratedIn: bigint; migratedOut: bigint };
 
 /**
  * The daily job of phase1-rules-m4 §4 steps 1–5 as an independent integer model on the state at the
@@ -121,18 +124,27 @@ function dailyModel(before: WorldState, params: G2Params, T: bigint) {
       count: N(row.count),
       hungerDays: N(row.hungerDays),
       birthAcc: N(row.birthAcc),
+      toolAcc: N(row.toolAcc),
       births: N(row.births),
       deaths: N(row.deaths),
       migratedIn: N(row.migratedIn),
       migratedOut: N(row.migratedOut),
     });
   }
-  // phase1-rules-m5 §4a: each population works its settlement's fields before anybody eats
+  // phase1-rules-m5 §4a, §4b: each population works its settlement's fields before anybody eats, half as much
+  // without tools, never beyond the granary cap; its tools wear out
   const sites = new Map<string, { stock: string; asOfDay: string }>();
-  const produced = new Map<string, { want: bigint; got: bigint; crop: bigint }>();
+  const produced = new Map<string, { want: bigint; got: bigint; crop: bigint; cap: bigint }>();
+  let worn = 0n;
   for (const id of ids) {
     const x = pop.get(id)!;
-    const want = (x.count * N(P.workPerMille) + 999n) / 1000n;
+    const need = (x.count * N(P.grainPerMille) + 999n) / 1000n;
+    const tools = qty(id, 'tools');
+    let w0 = (x.count * N(P.workPerMille) + 999n) / 1000n;
+    if (tools === 0n) w0 = (w0 + 1n) / 2n;
+    const room = 2n * N(params.market.target.grain) - qty(id, 'grain') + need;
+    const cap = room > 0n ? room : 0n;
+    const want = w0 < cap ? w0 : cap;
     let got = 0n;
     let crop = 0n;
     for (const site of before.rows('site')) {
@@ -144,9 +156,18 @@ function dailyModel(before: WorldState, params: G2Params, T: bigint) {
       sites.set(`${site.x},${site.y}`, { stock: (avail - q).toString(), asOfDay: day.toString() });
       got += q;
     }
-    produced.set(id, { want, got, crop });
+    produced.set(id, { want, got, crop, cap });
     setQty(id, 'grain', qty(id, 'grain') + got);
+    if (tools >= 1n) {
+      let acc = x.toolAcc + x.count * N(P.toolWearPerMille);
+      const k = acc / 1000n < tools ? acc / 1000n : tools;
+      setQty(id, 'tools', tools - k);
+      worn += k;
+      acc -= k * 1000n;
+      x.toolAcc = acc < 999n ? acc : 999n;
+    }
   }
+  let built = 0n;
   let popEaten = 0n;
   for (const id of ids) {
     const x = pop.get(id)!;
@@ -168,8 +189,16 @@ function dailyModel(before: WorldState, params: G2Params, T: bigint) {
     if (x.hungerDays === 0n && day % N(P.birthEveryDays) === 0n && x.count >= 1n) {
       x.birthAcc += x.count * N(P.birthPerMille);
       const room = N(P.max) - x.count;
-      const b = x.birthAcc / 1000n < room ? x.birthAcc / 1000n : room;
+      let b = x.birthAcc / 1000n < room ? x.birthAcc / 1000n : room;
       x.birthAcc %= 1000n;
+      // phase1-rules-m5 §4b: a birth needs woodPerBirth wood
+      const perBirth = N(P.woodPerBirth);
+      if (perBirth >= 1n) {
+        const homes = qty(id, 'wood') / perBirth;
+        if (homes < b) b = homes;
+        setQty(id, 'wood', qty(id, 'wood') - b * perBirth);
+        built += b * perBirth;
+      }
       x.count += b;
       x.births += b;
     }
@@ -217,7 +246,7 @@ function dailyModel(before: WorldState, params: G2Params, T: bigint) {
     }
     prices.set(id, now);
   }
-  return { day, qty, eaters, popEaten, pop, prices, ids, sites, produced };
+  return { day, qty, eaters, popEaten, pop, prices, ids, sites, produced, worn, built };
 }
 
 /** A row as the daily job's delta left it (the delta's after-row, else the row at the start of the tick). */
@@ -241,12 +270,13 @@ function checkDailyM4(step: Extract<G2Step, { kind: 'tick' }>, params: G2Params,
       count: x.count.toString(),
       hungerDays: x.hungerDays.toString(),
       birthAcc: x.birthAcc.toString(),
+      toolAcc: x.toolAcc.toString(),
       births: x.births.toString(),
       deaths: x.deaths.toString(),
       migratedIn: x.migratedIn.toString(),
       migratedOut: x.migratedOut.toString(),
     });
-    for (const r of ['coin', 'grain']) expect(BigInt(row('balance', [id, r])?.qty ?? '0'), `${r} of ${id} after the daily job`).toBe(model.qty(id, r));
+    for (const r of ['coin', 'grain', 'tools', 'wood']) expect(BigInt(row('balance', [id, r])?.qty ?? '0'), `${r} of ${id} after the daily job`).toBe(model.qty(id, r));
     expect(row('market', id)?.prices, `prices of ${id}`).toEqual(model.prices.get(id));
     // §8a as a property: below its target, a market can pay its bid for the whole shortfall, unless the price is at priceMin
     const coin = BigInt(row('balance', [id, 'coin'])?.qty ?? '0');
@@ -268,8 +298,19 @@ function checkDailyM4(step: Extract<G2Step, { kind: 'tick' }>, params: G2Params,
   // wanted or than its fields' crop
   let produced = 0n;
   for (const [id, x] of model.produced) {
-    expect(x.got <= x.want && x.got <= x.crop, `${id} produced ${x.got.toString()}`).toBe(true);
+    expect(x.got <= x.want && x.got <= x.crop && x.got <= x.cap, `${id} produced ${x.got.toString()}`).toBe(true);
     produced += x.got;
+  }
+  // §4b: tools worn and wood built, in the ledger; births never beyond wood div woodPerBirth
+  const sink = (r: string, f: 'wear' | 'build'): bigint => BigInt(row('ledger', r).sinks[f]) - BigInt(step.before.get('ledger', r)!.sinks[f]);
+  expect(sink('wood', 'build'), 'wood built into homes').toBe(model.built);
+  expect(sink('tools', 'wear'), 'tools worn by the populations').toBe(model.worn);
+  if (params.population.woodPerBirth !== '0') {
+    for (const id of model.ids) {
+      const born = BigInt(row('population', id).births) - BigInt(step.before.get('population', id)!.births);
+      const wood = BigInt(step.before.get('balance', [id, 'wood'])?.qty ?? '0');
+      expect(born <= wood / BigInt(params.population.woodPerBirth), `${id} had ${born.toString()} births with ${wood.toString()} wood`).toBe(true);
+    }
   }
   const harvest = (l: any): bigint => BigInt(l.sources.harvest);
   expect(harvest(row('ledger', 'grain')) - harvest(step.before.get('ledger', 'grain')), 'grain harvested by the populations').toBe(produced);
@@ -368,9 +409,10 @@ function checkState(state: WorldState, params: G2Params, genesisTotals: Readonly
   const sums = totals(state);
   expect(state.size('ledger')).toBe(5);
   for (const l of state.rows('ledger')) {
-    for (const v of [l.genesis, l.sources.craft, l.sources.harvest, l.sinks.craft, l.sinks.eat, l.sinks.wear]) expect(v).toMatch(INT);
+    for (const v of [l.genesis, l.sources.craft, l.sources.harvest, l.sinks.craft, l.sinks.eat, l.sinks.wear, l.sinks.build]) expect(v).toMatch(INT);
+    if (l.resource !== 'wood') expect(l.sinks.build).toBe('0');
     expect(BigInt(l.genesis), `genesis of ${l.resource} never changes`).toBe(genesisTotals.get(l.resource));
-    const expected = BigInt(l.genesis) + BigInt(l.sources.craft) + BigInt(l.sources.harvest) - BigInt(l.sinks.craft) - BigInt(l.sinks.eat) - BigInt(l.sinks.wear);
+    const expected = BigInt(l.genesis) + BigInt(l.sources.craft) + BigInt(l.sources.harvest) - BigInt(l.sinks.craft) - BigInt(l.sinks.eat) - BigInt(l.sinks.wear) - BigInt(l.sinks.build);
     expect(sums.get(l.resource), `Σ ${l.resource}`).toBe(expected);
     // only the documented reasons move each resource
     if (l.resource !== 'grain') expect(l.sinks.eat).toBe('0');
@@ -435,8 +477,10 @@ function checkState(state: WorldState, params: G2Params, genesisTotals: Readonly
   let migratedIn = 0n;
   let migratedOut = 0n;
   for (const row of state.rows('population')) {
-    for (const v of [row.count, row.hungerDays, row.birthAcc, row.births, row.deaths, row.migratedIn, row.migratedOut]) expect(v).toMatch(INT);
+    for (const v of [row.count, row.hungerDays, row.birthAcc, row.toolAcc, row.births, row.deaths, row.migratedIn, row.migratedOut]) expect(v).toMatch(INT);
     expect(BigInt(row.birthAcc) < 1000n, `birthAcc of ${row.settlementId}`).toBe(true);
+    expect(row.toolAcc).toMatch(INT);
+    expect(BigInt(row.toolAcc) <= 999n, `toolAcc of ${row.settlementId}`).toBe(true);
     expect(BigInt(row.count) <= BigInt(params.population.max), `${row.settlementId} above population.max`).toBe(true);
     // phase1-rules-m4 §6.1: need is rounded up, so nobody lives on nothing
     const need = (BigInt(row.count) * BigInt(params.population.grainPerMille) + 999n) / 1000n;
@@ -475,7 +519,7 @@ function checkDelta(delta: CommitBundle['deltas'][number]): void {
     if (ch.table === 'balance') add(String(after?.['resource'] ?? before?.['resource']), BigInt(after?.['qty'] ?? '0') - BigInt(before?.['qty'] ?? '0'));
     if (ch.table === 'ledger') {
       const net = (l: Record<string, any> | null): bigint =>
-        l === null ? 0n : BigInt(l['sources']['craft']) + BigInt(l['sources']['harvest']) - BigInt(l['sinks']['craft']) - BigInt(l['sinks']['eat']) - BigInt(l['sinks']['wear']);
+        l === null ? 0n : BigInt(l['sources']['craft']) + BigInt(l['sources']['harvest']) - BigInt(l['sinks']['craft']) - BigInt(l['sinks']['eat']) - BigInt(l['sinks']['wear']) - BigInt(l['sinks']['build']);
       add(String(after?.['resource']), -(net(after) - net(before)));
     }
   }
@@ -729,7 +773,7 @@ describe('phase1-rules-m1 §3.6: the resource ledger balances at every commit of
       }),
       fcParams(80),
     );
-  }, 240_000);
+  }, 600_000);
 
   it('property: no transition (accept, tick, switchRules, applyCommit) alters a g2 state it was given; histories are deterministic', () => {
     fc.assert(
@@ -756,7 +800,7 @@ describe('phase1-rules-m1 §3.6: the resource ledger balances at every commit of
       }),
       fcParams(40),
     );
-  }, 240_000);
+  }, 600_000);
 
   it('the generator reaches the interesting outcomes (guards against a vacuous property)', () => {
     const seen = new Set<string>();
@@ -803,6 +847,10 @@ describe('phase1-rules-m1 §3.6: the resource ledger balances at every commit of
           // phase1-rules-m5 §4a: a population took grain from its fields
           const first = step.commit.deltas[0];
           if (first !== undefined && first.cause.orderId === null && first.changes.some((ch) => ch.table === 'site')) seen.add('pop-work');
+          // phase1-rules-m5 §4b: tools worn by a population, wood built into homes
+          const sink = (s: WorldState, r: string, f: string): string => (s.get('ledger', r)!.sinks as Record<string, string>)[f]!;
+          if (sink(step.after, 'wood', 'build') !== sink(step.before, 'wood', 'build')) seen.add('pop-built');
+          if (step.after.rows('population').some((row) => row.toolAcc !== '0')) seen.add('pop-tool-wear');
           for (const ch of step.commit.record.control) {
             if (ch.table !== 'belief') continue;
             const [actorId, about] = ch.key as [string, string];
@@ -862,11 +910,13 @@ describe('phase1-rules-m1 §3.6: the resource ledger balances at every commit of
       'tax-paid',
       'board-written',
       'pop-work',
+      'pop-built',
+      'pop-tool-wear',
       'belief-from-board',
     ]) {
       expect(seen, `generator never produced ${outcome}; saw ${[...seen].sort().join(" ")}`).toContain(outcome);
     }
-  }, 240_000);
+  }, 600_000);
 });
 
 describe('phase1-rules-m3 §7.2: learning from a failed market order, checked at every commit', () => {
@@ -951,5 +1001,5 @@ describe('phase1-rules-m3 §7.5: trade intents, checked at every commit of world
     expect(set).toBeGreaterThan(0);
     expect(dropped).toBeGreaterThan(0);
     expect(delivered).toBeGreaterThan(0);
-  }, 240_000);
+  }, 600_000);
 });

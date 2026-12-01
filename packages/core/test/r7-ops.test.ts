@@ -40,7 +40,7 @@ function expectLedgerBalanced(w: G2World): void {
     let total = 0n;
     for (const b of w.state.rows('balance')) if (b.resource === l.resource) total += BigInt(b.qty);
     const expected =
-      BigInt(l.genesis) + BigInt(l.sources.craft) + BigInt(l.sources.harvest) - BigInt(l.sinks.craft) - BigInt(l.sinks.eat) - BigInt(l.sinks.wear);
+      BigInt(l.genesis) + BigInt(l.sources.craft) + BigInt(l.sources.harvest) - BigInt(l.sinks.craft) - BigInt(l.sinks.eat) - BigInt(l.sinks.wear) - BigInt(l.sinks.build);
     expect(total, `ledger of ${l.resource}`).toBe(expected);
   }
 }

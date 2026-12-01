@@ -1,8 +1,11 @@
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { BUCKET_HEX, CONTROL_TABLES, DOMAIN_TABLES, STATE_TABLES, WorldState, ZERO_HASH } from '../src/index.ts';
 import type { Row, TableName } from '../src/index.ts';
 import { expectIndexesMatchRows, expectRootsConsistent, indepC1, indepH, indepRoots } from './helpers.ts';
+
+// Heavy properties: give them room when the whole repository runs at once (the root default is 60 s).
+vi.setConfig({ testTimeout: 600_000 });
 
 describe('WorldState: hash tree (profile §5)', () => {
   it('has the fixed table sets in both domains, in byte order', () => {

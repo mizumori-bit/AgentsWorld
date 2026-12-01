@@ -27,10 +27,12 @@ python tools/refimpl/run_scenario.py fixtures/scenarios/s2-baseline.json --out f
 ```
 
 `selfcheck.py` exits 0 and prints `selfcheck: all N checks passed` on success.
-`selfcheck.py --quick` (about two thirds of the time of the full run, which takes about 12 minutes)
-keeps every scenario's golden comparison, the replay and the per-commit invariants, and skips two
-things for g2: the perception-boundary re-think of every think on perturbed copies (M2 §9, M3 §10,
-M4 §11) and the second run of each g2 scenario that checks determinism.
+`selfcheck.py --quick` keeps every scenario's golden comparison, the replay with its replayed roots
+and the per-commit invariants (on every scenario), and Verify; for g2 it skips the perception-boundary
+re-think of every think on perturbed copies (M2 §9, M3 §10, M4 §11) and the second run of each g2
+scenario that checks determinism.  The engine caches each table's hash until the table changes
+(`Tables._hashes`), so the full run takes minutes; the selfcheck still recomputes every replayed
+root from scratch.
 
 ## Regenerating golden files
 
@@ -142,7 +144,8 @@ world r7 v1 and the M5 test alias r7 v2 (`H("rules-v1", {"id":"r7","version":"2"
 
 What Phase 1 adds, in `mwref.py`: `validate_params_g2` (M1 §2, §10; M2 §2; M3 §2 market, keep,
 stepCost; M4 §2 population with `max`, rumour; M5 §2 tax `{head, wealthPerMille}` with
-`wealthPerMille ≤ 1000` and `population.workPerMille` (`count × max × workPerMille` in range); death and migration per mille ≤ 1000,
+`wealthPerMille ≤ 1000`, `population.workPerMille` (`count × max × workPerMille` in range),
+`toolWearPerMille` and `woodPerBirth`; death and migration per mille ≤ 1000,
 `start ≤ max`, `count × max × max(grainPerMille, birthPerMille, 1000)` in range, `cellsPerDay`
 0 switching rumours off),
 `g2_terrain` / `g2_settlements` (M1 §3.1, §3.3), `World._genesis_g2` (M1 §3.2–§3.7,
@@ -155,9 +158,12 @@ control table `board`, empty at genesis), `Calendar` (M1 §4),
 (M3 §5 SELL / BUY with the buy ceiling of M5 §4 after the coin check; `bid_of` and `depth_of`,
 M3 §4 with `bidDepth = min(coin div bid, max(0, 2 × target − stock))`), `_run_daily` (M4 §4 order:
 meals M1 §7, fatigue recovery M2 §4, the tax of M5 §3 `pay = min(c, head + c × wealthPerMille div
-1000)`, `_run_production` M5 §4a (the population takes `(count × workPerMille + 999) div 1000`
-grain from its settlement's fields in key byte order before its meals), `_run_population` M4 §6
-(need rounded up, births
+1000)`, `_run_production` M5 §4a/§4b (the population takes `want` grain from its settlement's
+fields in key byte order before its meals: `w0 = (count × workPerMille + 999) div 1000`, halved
+(rounded up) without tools, `want = min(w0, max(0, 2 × target[grain] − grain + need))`; with tools
+`toolAcc += count × toolWearPerMille` wears out `min(toolAcc div 1000, tools)` tools into
+`tools.sinks.wear`, `toolAcc ≤ 999`), `_run_population` M4 §6 (need rounded up, a birth needs
+`woodPerBirth` wood from the settlement into `wood.sinks.build`, births
 accumulated in `birthAcc` and capped at `max − count`, migration capped at `max − u.count`), price
 adjustment M3 §6 held at the affordable price of M4 §8a, `_run_rumours` M4 §7 with
 `centre_distance`), mind orders in `tick` / `_run_stage` (M2 §5) and the Controller `perceive` /
@@ -207,6 +213,10 @@ M5a (`phase1-rules-m5.md`) is implemented as written. Readings where it is silen
   fails `MARKET_EMPTY` at the ceiling, so the overflow check (`NOT_AVAILABLE`, last) is never
   reached for the market's stock of that resource.
 - **Tax with `head` 0 and `wealthPerMille` 0** moves nothing (no change items).
+- **Wear while nothing is produced.** §4b's wear needs only `tools ≥ 1` at the production step: it
+  accrues even when the granary cap makes `want` 0 (and adds 0 for an empty settlement).
+- **Wood for births** is checked after `birthAcc` and the `max` cap: whole births without wood are
+  dropped and `birthAcc` keeps only its fraction.
 - **The population's fields** are the `site` rows of kind `field` whose `settlement` is the
   settlement, ordered by the C1 bytes of their key (so `"10,7"` comes before `"4,6"`); a field the
   population takes from is rewritten with `asOfDay` of the day, like a WORK; the daily delta then
@@ -271,13 +281,14 @@ the text is still silent:
 | `g2-arbitrage` | two settlements 4 apart, sight 3, stepCost 25, market coin 300, a tired NPC (fatigueRecovery 0, restTicks 10) | at T=13 n/0/1 buys 10 wood at s/0 for 400 (U 455 > rest 450; intent: wood to s/1, untilTick 13 + 2 + 2 × 5 = 25); at T=15 rest (450) would beat the sale at s/1 (380), but committed (M4 §8b) the sale is its only candidate: it sells all 10 at s/1 at T=20 (bid 54). The selfcheck shows that under M3 §7.5 it rests at T=15, thinks next at T=25 after the old untilTick 20, and never delivers |
 | `g2-market-ceiling` | one settlement, grain stock 78 (target 40, ceiling 80), coin 200, grain bid 18 | pA's sale of 3 passes the holding and coin checks and fails `MARKET_EMPTY` at the ceiling (room 2; under M4 it was accepted and the stock would be 81); n/0/1 sees bidDepth 2 (the room, not 200 div 18 = 11) and sells 2, then has no sell candidate at room 0; pA's sale of 1 at room 0 fails |
 | `g2-pop-work` | the g2-craft map, population 6 each, want 3 (2.4 rounded up), need 6, migration of everyone on the first hungry day | s/0 takes 2 + 1 from two fields after n/0/0 emptied the first; s/1 (its market grain bought away) eats 3 of 6 and moves to s/0; empty s/1 works nothing; s/0 (12, want 5) spends its last field and, once its grain is gone and s/1 holds 10 given grain, resettles s/1, which takes 1 + 2 + 2 from three fields and then the last 2 |
+| `g2-pop-goods` | the g2-craft map, population 10 each, toolWearPerMille 250, woodPerBirth 5, markets with 78 grain, 4 tools, 7 wood | s/0 (its tools bought away) works half (3 of 5); s/1's granary cap holds it to 3, 1, 2, 2; s/1's tools wear 2, then 2 with 1000 capped to 999 carried on, then the given tool; 2 births need 10 wood, 7 allow 1 (5 into `wood.sinks.build`), then 2 wood allow none |
 | `g2-tax-wealth` | three external persons, tax head 2, wealthPerMille 100 | coin 0 pays nothing, coin 1 owes 2 and pays 1, coin 299 pays 2 + 29; then 2 + 10% of the rest each day |
 | `g2-price-cap` | one settlement, no wood (target 4) priced 100, market coin 80 | the affordable price 80 div 4 = 20 → 22 replaces the M3 rise to 110 (lowered at T=4, held at 22 after); an internal NPC sells 4 wood into it at T=14 (bidDepth 80 div 19 = 4). Under M3 §6 alone the bid (99, 108, …) exceeds the coin: bidDepth 0, no sale |
 | `g2-pop-basic` | two settlements, population 5 each (max 10), grainPerMille 100, births 150 per mille every 2nd day, deaths from the 2nd hungry day | 5 people need 1 grain a day (rounded up); s/0's grain is bought away: deaths of the minimum 1 a day down to the last 1 of 1 (T=12), then an empty settlement (hungerDays 0, no birth); s/1's births accumulate in `birthAcc` (750 → 0 born, then 1500 → 1, …) up to `max` 10, where a whole birth is lost. The selfcheck shows that the earlier floors (need 0, births 0) froze both at 5 |
 | `g2-pop-migrate` | three settlements, population 10 each, migration 200 per mille from the 2nd hungry day | s/0's grain is bought away: 2 migrate to s/1 on a tie at 80 grain (settlementId order) and do not eat there that day; then 1 a day to s/2 (more grain); from day 10 hungry s/1 and s/2 have no destination |
 | `g2-tax` | tax 1, three persons with 2 coin | a person with no coin pays nothing (no debt), the internal and the external person pay until their coin is gone; coin moves to the home org without a ledger change |
 | `g2-rumour` | three settlements, s/2 unreachable, cellsPerDay 3 (boards every 2nd day) | no board of a pair with s/2; s/0's coin is gone, so n/0/1 learns s/1 from s/0's board at T=8 (its window never held s/1), sets out at T=13 and sells 6 wood at s/1 at T=20, where s/1's board teaches it s/0 |
-| `g2-year-small` | 6 internal NPCs, no principal, 96 ticks, population 75 each, tax head 1 + 20 per mille, boards every day | an autonomous year with markets, population (working its fields), tax and rumours: 158 thinks (16 sales, 7 trade choices, 12 grain and 4 tool purchases); the populations grow (75 → 79 and 81), no death, no migration |
+| `g2-year-small` | 6 internal NPCs, no principal, 96 ticks, population 75 each, tax head 1 + 20 per mille, boards every day | an autonomous year with markets, population (working its fields with the markets' tools, born with their wood), tax and rumours: 174 thinks (19 sales, 7 trade choices, 15 grain and 2 tool purchases); 13 tools worn and 40 wood built by the populations; s/0 75 → 73 (6 deaths), s/1 75 → 79 |
 
 The M1 ports (`g2-work` … `g2-ledger`) use an inert market (no coin, no stock, every price
 1 = `priceMin` = `priceMax`), so their histories are those of M2. `g2-market-basic`,

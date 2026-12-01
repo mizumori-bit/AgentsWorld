@@ -104,13 +104,18 @@ export function dailyJob(env: G2Env, T: bigint): SystemJob {
 }
 
 /**
- * The background population's work (phase1-rules-m5 §4a), settlement by
- * settlement in settlementId byte order: it wants (count × workPerMille + 999)
- * div 1000 grain and takes it from its own settlement's fields, in key C1 byte
- * order, each settled to the day (phase1-rules-m1 §5), q = min(want − got,
- * avail) from each (a site is written only when q ≥ 1), until it has what it
- * wants or the fields are bare. The settlement's organisation gets the grain,
- * the ledger counts it as harvested.
+ * The background population's work (phase1-rules-m5 §4a, §4b), settlement by
+ * settlement in settlementId byte order. It works w0 = (count × workPerMille +
+ * 999) div 1000, halved (rounded up) when its market holds no tools, but never
+ * fills the granary beyond twice the grain target: want = min(w0, max(0, 2 ×
+ * target − grain + need)), need its meal of the day. It takes the grain from its
+ * own settlement's fields, in key C1 byte order, each settled to the day
+ * (phase1-rules-m1 §5), q = min(want − got, avail) from each (a site is written
+ * only when q ≥ 1), until it has what it wants or the fields are bare; the
+ * settlement's organisation gets the grain, the ledger counts it as harvested.
+ * Work with tools wears them: toolAcc += count × toolWearPerMille, k = min(toolAcc
+ * div 1000, tools) tools are worn out (ledger tools sinks.wear), toolAcc −= 1000k,
+ * then toolAcc is kept at most 999.
  */
 function populationWork(view: WorkingCopy, reader: StateDraft, n: G2Numbers, day: bigint): void {
   const fields = reader.rows('site').filter((site) => site.kind === 'field');
@@ -118,7 +123,14 @@ function populationWork(view: WorkingCopy, reader: StateDraft, n: G2Numbers, day
   for (const settlement of reader.rows('settlement')) {
     const P = view.get('population', settlement.settlementId);
     if (P === undefined) throw new InvariantError(`settlement ${settlement.settlementId} has no population row`);
-    const want = divNonNeg(BigInt(P.count) * n.workPerMille + 999n, 1000n); // rounded up; 0 for nobody
+    const count = BigInt(P.count);
+    const id = settlement.settlementId;
+    const tools = qtyOf(view, id, 'tools');
+    const need = divNonNeg(count * n.grainPerMille + 999n, 1000n);
+    let w0 = divNonNeg(count * n.workPerMille + 999n, 1000n); // rounded up; 0 for nobody
+    if (tools === 0n) w0 = divNonNeg(w0 + 1n, 2n); // without tools, half as much (rounded up)
+    const room = 2n * n.target.grain - qtyOf(view, id, 'grain') + need;
+    const want = min(w0, max(0n, room)); // the granary cap
     let got = 0n;
     for (const field of fields) {
       if (got >= want) break;
@@ -131,9 +143,22 @@ function populationWork(view: WorkingCopy, reader: StateDraft, n: G2Numbers, day
       view.put('site', key, { ...site, stock: toIntString(avail - q), asOfDay: toIntString(day) });
       got += q;
     }
-    if (got === 0n) continue;
-    setQty(view, settlement.settlementId, 'grain', qtyOf(view, settlement.settlementId, 'grain') + got);
-    harvested += got;
+    if (got > 0n) {
+      setQty(view, id, 'grain', qtyOf(view, id, 'grain') + got);
+      harvested += got;
+    }
+    // the tools of the work wear out (only if there were tools)
+    if (tools >= 1n) {
+      let toolAcc = BigInt(P.toolAcc) + count * n.toolWearPerMille;
+      const k = min(divNonNeg(toolAcc, 1000n), tools);
+      if (k > 0n) {
+        setQty(view, id, 'tools', tools - k);
+        const ledger = ledgerOf(view, 'tools');
+        view.put('ledger', 'tools', { ...ledger, sinks: { ...ledger.sinks, wear: toIntString(BigInt(ledger.sinks.wear) + k) } });
+      }
+      toolAcc = min(toolAcc - k * 1000n, 999n);
+      view.put('population', id, { ...P, toolAcc: toIntString(toolAcc) });
+    }
   }
   if (harvested > 0n) {
     const ledger = ledgerOf(view, 'grain');
@@ -182,8 +207,19 @@ function populationDay(view: WorkingCopy, reader: StateDraft, n: G2Numbers, day:
     if (hungerDays === 0n && day % n.birthEveryDays === 0n && count >= 1n) {
       // births per mille are carried over, so that a small population grows too; never beyond max
       birthAcc += count * n.birthPerMille;
-      const b = min(divNonNeg(birthAcc, 1000n), n.popMax - count);
+      let b = min(divNonNeg(birthAcc, 1000n), n.popMax - count);
       birthAcc %= 1000n;
+      // every birth needs woodPerBirth wood, built into homes (phase1-rules-m5 §4b); births without wood are lost
+      if (n.woodPerBirth >= 1n) {
+        const wood = qtyOf(view, id, 'wood');
+        b = min(b, divNonNeg(wood, n.woodPerBirth));
+        const used = b * n.woodPerBirth;
+        if (used > 0n) {
+          setQty(view, id, 'wood', wood - used);
+          const ledger = ledgerOf(view, 'wood');
+          view.put('ledger', 'wood', { ...ledger, sinks: { ...ledger.sinks, build: toIntString(BigInt(ledger.sinks.build) + used) } });
+        }
+      }
       count += b;
       births += b;
     }

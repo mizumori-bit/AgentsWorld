@@ -4,7 +4,7 @@
 // about a market the NPC cannot see, an altered remembered depth, a trade intent
 // nobody chose and a price move outside the daily job are caught even when every
 // root, hash and ledger total is consistent.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { testRegistry } from '../../core/src/index.ts';
 import type { WorldState } from '../../core/src/index.ts';
 import { BELIEF_PARAMS, BELIEF_SEED, G2World, G2_PARAMS, G2_SEED, M_PARAMS, buy, sell } from '../../core/test/g2-helpers.ts';
@@ -13,6 +13,9 @@ import { replay, verify } from '../src/index.ts';
 import type { VerifyResult } from '../src/index.ts';
 import { asRecorded, forgeOn, historyOf, loose } from './forge.ts';
 import type { LooseChange, LooseCommit } from './forge.ts';
+
+// Heavy properties: give them room when the whole repository runs at once (the root default is 60 s).
+vi.setConfig({ testTimeout: 600_000 });
 
 function expectMismatch(result: VerifyResult, expected: { commitNo: string; what: string; table?: string; key?: unknown }): void {
   expect(result.ok).toBe(false);

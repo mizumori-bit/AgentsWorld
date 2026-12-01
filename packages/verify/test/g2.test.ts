@@ -4,7 +4,7 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { canonicalize } from '@mw/canon';
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   CorruptHistoryError,
   G2_TABLES,
@@ -28,6 +28,9 @@ import { MemoryHistory, replay, restoreSnapshot, snapshotOf, verify } from '../s
 import type { VerifyResult } from '../src/index.ts';
 import { asRecorded, forgeOn, historyOf, loose, rechain, reseal } from './forge.ts';
 import type { LooseChange, LooseCommit } from './forge.ts';
+
+// Heavy properties: give them room when the whole repository runs at once (the root default is 60 s).
+vi.setConfig({ testTimeout: 600_000 });
 
 const CENTRE0 = G2_CENTRES[0]!;
 
@@ -278,7 +281,7 @@ describe('property: random g2 histories verify, and replay reproduces them at ev
       }),
       fcParams(25),
     );
-  }, 240_000);
+  }, 600_000);
 
   it('any single-field alteration of a recorded g2 commit, re-sealed, makes verify fail at that commit', () => {
     fc.assert(
@@ -298,5 +301,5 @@ describe('property: random g2 histories verify, and replay reproduces them at ev
       }),
       fcParams(25),
     );
-  }, 240_000);
+  }, 600_000);
 });

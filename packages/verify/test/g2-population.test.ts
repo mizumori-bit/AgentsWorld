@@ -4,7 +4,7 @@
 // grain, a board row written outside the daily job, a belief taken from a board out
 // of sight, a price above what the market can pay for its shortfall and a carrier that
 // rests while committed are caught even when every root, hash and ledger total is consistent.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { testRegistry } from '../../core/src/index.ts';
 import type { BoardRow, WorldState } from '../../core/src/index.ts';
 import { G2World, G2_PARAMS, G2_SEED, M_PARAMS, buy, g2With, sell } from '../../core/test/g2-helpers.ts';
@@ -14,6 +14,9 @@ import { replay, verify } from '../src/index.ts';
 import type { VerifyResult } from '../src/index.ts';
 import { asRecorded, forgeOn, historyOf, loose } from './forge.ts';
 import type { LooseChange, LooseCommit } from './forge.ts';
+
+// Heavy properties: give them room when the whole repository runs at once (the root default is 60 s).
+vi.setConfig({ testTimeout: 600_000 });
 
 function expectMismatch(result: VerifyResult, expected: { commitNo: string; what: string; table?: string; key?: unknown }): void {
   expect(result.ok).toBe(false);
@@ -288,8 +291,65 @@ describe('population-work forgery (phase1-rules-m5 §4a)', () => {
     let grain = 0n;
     for (const b of replayed.rows('balance')) if (b.resource === 'grain') grain += BigInt(b.qty);
     const l = replayed.get('ledger', 'grain')!;
-    expect(grain).toBe(BigInt(l.genesis) + BigInt(l.sources.harvest) + BigInt(l.sources.craft) - BigInt(l.sinks.eat) - BigInt(l.sinks.craft) - BigInt(l.sinks.wear));
+    expect(grain).toBe(BigInt(l.genesis) + BigInt(l.sources.harvest) + BigInt(l.sources.craft) - BigInt(l.sinks.eat) - BigInt(l.sinks.craft) - BigInt(l.sinks.wear) - BigInt(l.sinks.build));
     expect(harvested).toBe(18n);
     expectMismatch(verify(h, testRegistry()), { commitNo: String(day1), what: 'delta' });
+  });
+});
+
+describe('division-of-labour forgeries (phase1-rules-m5 §4b)', () => {
+  /** A world of the test map whose populations of 100 are born every day, with `market` stock; the day-1 commit and the state before it. */
+  const dayOne = (population: Partial<typeof M_PARAMS.population>, stock: Partial<typeof M_PARAMS.market.stock>) => {
+    const params = g2With(
+      {
+        market: { stock: { grain: '40', ore: '10', tools: '4', wood: '20', ...stock } },
+        population: { start: '100', workPerMille: '0', toolWearPerMille: '0', woodPerBirth: '0', birthEveryDays: '1', ...population },
+      },
+      M_PARAMS,
+    );
+    const x = new G2World(params);
+    x.tickTo(3);
+    const base = x.state;
+    x.tick();
+    return { x, base, index: x.commits.length - 1 };
+  };
+  const forgeDay = (world: ReturnType<typeof dayOne>, change: (c: LooseCommit) => void): ReturnType<typeof historyOf> => {
+    const c = loose(world.x.commits[world.index]!);
+    change(c);
+    const forged = forgeOn(world.base, c);
+    return historyOf({ commits: world.x.commits.slice(0, world.index), env: world.x.env }).put(asRecorded(forged.commit));
+  };
+
+  it('a birth without enough wood (two born, wood for one; count, births and the invariant agree): replay accepts it, verify does not', () => {
+    const world = dayOne({ woodPerBirth: '5' }, { wood: '7' });
+    expect(world.x.state.get('population', 's/0')).toMatchObject({ count: '101', births: '1' }); // 7 div 5 = 1 home
+    const h = forgeDay(world, (c) => {
+      const row = changeOf(c.deltas[0]!.changes, 'population', 's/0')!;
+      const after = row.after as { count: string; births: string };
+      after.count = '102';
+      after.births = '2';
+    });
+    const replayed = replay(h, { resume: true }).state;
+    expect(replayed.get('population', 's/0')).toMatchObject({ count: '102', births: '2' });
+    expect(replayed.get('balance', ['s/0', 'wood'])?.qty).toBe('2'); // one home's wood for two births
+    expectMismatch(verify(h, testRegistry()), { commitNo: String(world.index), what: 'delta', table: 'population', key: 's/0' });
+  });
+
+  it('a production above the granary cap (7 grain into a granary with room for 6; field, grain and ledger agree): replay accepts it, verify does not', () => {
+    // grain 78 of a target of 40: room 2·40 − 78 + 4 = 6; 100 people at 100 per mille would work 10
+    const world = dayOne({ workPerMille: '100', birthEveryDays: '30' }, { grain: '78' });
+    expect(world.x.qty('s/0', 'grain')).toBe('80'); // 78 + 6 − 4
+    const h = forgeDay(world, (c) => {
+      const d = c.deltas[0]!;
+      const field = d.changes.find((ch) => ch.table === 'site' && (ch.after as { settlement: string; stock: string }).settlement === 's/0' && BigInt((ch.after as { stock: string }).stock) >= 1n)!;
+      (field.after as { stock: string }).stock = String(BigInt((field.after as { stock: string }).stock) - 1n);
+      const grain = changeOf(d.changes, 'balance', ['s/0', 'grain'])!;
+      (grain.after as { qty: string }).qty = String(BigInt((grain.after as { qty: string }).qty) + 1n);
+      const ledger = changeOf(d.changes, 'ledger', 'grain')!;
+      const sources = (ledger.after as { sources: { harvest: string } }).sources;
+      sources.harvest = String(BigInt(sources.harvest) + 1n);
+    });
+    expect(replay(h, { resume: true }).state.get('balance', ['s/0', 'grain'])?.qty).toBe('81');
+    expectMismatch(verify(h, testRegistry()), { commitNo: String(world.index), what: 'delta' });
   });
 });

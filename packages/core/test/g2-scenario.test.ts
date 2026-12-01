@@ -24,7 +24,7 @@ describe('g2 golden format', () => {
     // final: every actor with all five resources; full ledger rows; no site acted on; every person's vital
     expect(Object.keys(out.final).sort()).toEqual(['balances', 'beliefs', 'boards', 'bodies', 'ledger', 'markets', 'mind', 'npc', 'orders', 'population', 'receipts', 'settlements', 'sites', 'vital']);
     // phase1-rules-m4 §9: every population row whole, by settlement; the boards (none before the first rumour)
-    expect(out.final.population['s/1']).toEqual({ settlementId: 's/1', count: '100', hungerDays: '0', birthAcc: '0', births: '0', deaths: '0', migratedIn: '0', migratedOut: '0' });
+    expect(out.final.population['s/1']).toEqual({ settlementId: 's/1', count: '100', hungerDays: '0', birthAcc: '0', toolAcc: '0', births: '0', deaths: '0', migratedIn: '0', migratedOut: '0' });
     expect(Object.keys(out.final.population)).toEqual(['s/0', 's/1', 's/2']);
     expect(out.final.boards).toEqual({});
     // phase1-rules-m3 §8: prices by settlement; beliefs by actor, then settlement (the home market of every internal NPC)
@@ -41,7 +41,7 @@ describe('g2 golden format', () => {
     expect(Object.keys(out.final.balances)).toHaveLength(27);
     expect(out.final.balances['n/0/0']).toEqual({ coin: '10', grain: '6', ore: '0', tools: '1', wood: '0' });
     expect(out.final.balances['s/2']).toEqual({ coin: '200', grain: '40', ore: '10', tools: '4', wood: '20' }); // stock = target (phase1-rules-m3 §11)
-    expect(out.final.ledger['grain']).toEqual({ resource: 'grain', genesis: '264', sources: { craft: '0', harvest: '0' }, sinks: { craft: '0', eat: '0', wear: '0' } });
+    expect(out.final.ledger['grain']).toEqual({ resource: 'grain', genesis: '264', sources: { craft: '0', harvest: '0' }, sinks: { craft: '0', eat: '0', wear: '0', build: '0' } });
     expect(out.final.sites).toEqual({});
     expect(Object.keys(out.final.vital)).toHaveLength(24);
     expect(out.final.vital['n/2/7']).toEqual({ fatigue: '0', hunger: '0', toolWear: '0' });
@@ -65,7 +65,7 @@ describe('g2 golden format', () => {
       'o/2': { status: 'failed', pc: '0', reason: 'NOT_AVAILABLE' },
     });
     expect(out.final.balances['n/0/0']).toMatchObject({ grain: '4' }); // 2 + 3 harvested − 1 eaten on day 1
-    expect(out.final.ledger['grain']).toMatchObject({ genesis: '48', sources: { craft: '0', harvest: '3' }, sinks: { craft: '0', eat: '24', wear: '0' } });
+    expect(out.final.ledger['grain']).toMatchObject({ genesis: '48', sources: { craft: '0', harvest: '3' }, sinks: { craft: '0', eat: '24', wear: '0', build: '0' } });
     expect(out.final.vital['n/0/0']).toEqual({ fatigue: '0', hunger: '0', toolWear: '1' }); // the WORK tired it, the day-1 job rested it
     expect(out.final.mind).toEqual({}); // T_PARAMS: every NPC is external
     expect(out.final.receipts['pA']!['k1']).toMatchObject({ status: 'completed', deltaCount: '1' });

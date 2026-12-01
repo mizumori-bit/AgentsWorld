@@ -545,7 +545,8 @@ G2_MARKET = {"coin": "200",
              "price": {"grain": "2", "ore": "6", "tools": "30", "wood": "4"},
              "priceMin": "1", "priceMax": "1000", "bidPerMille": "900", "maxTradeQty": "10"}
 G2_KEEP = {"grain": "8", "ore": "1", "tools": "1", "wood": "2"}
-G2_POPULATION = {"start": "100", "max": "100000", "grainPerMille": "40", "workPerMille": "60", "birthPerMille": "20",
+G2_POPULATION = {"start": "100", "max": "100000", "grainPerMille": "40", "workPerMille": "60",
+                 "toolWearPerMille": "5", "woodPerBirth": "5", "birthPerMille": "20",
                  "birthEveryDays": "30", "starveDays": "3", "deathPerMille": "50", "migrateDays": "5",
                  "migratePerMille": "100"}
 G2_PARAMS = {
@@ -1147,7 +1148,8 @@ scenario("g2-price-cap", [tick(16)], seed=seed_of("1963"), params=PRICE_CAP_PARA
 
 # ---- g2-pop-basic (M4 S6 meals, births, hunger days, deaths, an empty settlement) --------------
 # The g2-craft map (s/0 at (4,7), s/1 at (7,7)), one external person per settlement.  No
-# production (workPerMille 0: M5 S4a would feed s/0 from its fields).  Population 5 each, at most 10; grainPerMille 100: 5 people need (500 + 999) div 1000 = 1 grain a day (the
+# production, tool wear or wood for births (workPerMille, toolWearPerMille, woodPerBirth 0: M5 S4a
+# would feed s/0 from its fields).  Population 5 each, at most 10; grainPerMille 100: 5 people need (500 + 999) div 1000 = 1 grain a day (the
 # ceiling; 5 x 100 div 1000 would be 0).  Births 150 per mille every 2nd day accumulate in
 # birthAcc (750, then 1500 -> 1 birth); deaths 50 per mille from the 2nd hungry day (5 x 50 div
 # 1000 = 0: the minimum 1); no migration.  Each market holds 60 grain; at tick 0 pA's n/0/0 buys
@@ -1158,7 +1160,7 @@ POP_BASIC_PARAMS = g2("10", "10", "3", "2", "1", "3", npcs="1", calendar=("2", "
                       principals={"pA": [A0], "pB": [C0]},
                       market={"stock": {"grain": "60"}, "maxTradeQty": "60"},
                       population={"start": "5", "max": "10", "grainPerMille": "100", "workPerMille": "0",
-                                  "birthPerMille": "150",
+                                  "toolWearPerMille": "0", "woodPerBirth": "0", "birthPerMille": "150",
                                   "birthEveryDays": "2", "starveDays": "2", "deathPerMille": "50",
                                   "migrateDays": "100", "migratePerMille": "0"})
 scenario("g2-pop-basic", [
@@ -1168,7 +1170,7 @@ scenario("g2-pop-basic", [
 
 # ---- g2-pop-migrate (M4 S6.4) -------------------------------------------------------------------
 # The g2-terrain-c map (s/0 (4,1), s/1 (1,2), s/2 (5,5)), one external person per settlement; no
-# production (workPerMille 0).
+# production, tool wear or wood for births (workPerMille, toolWearPerMille, woodPerBirth 0).
 # Population 10 each, 1 grain a person a day, migration 200 per mille from the 2nd hungry day,
 # no birth or death in the run.  Each market holds 100 grain; pA's n/0/0 buys all of s/0's at
 # tick 0.  Day 2: s/0 sends 2 to s/1 (s/1 and s/2 tie at 80 grain: settlementId order); they did
@@ -1178,7 +1180,8 @@ POP_MIGRATE_PARAMS = g2("9", "12", "3", "3", "1", "3", npcs="1", calendar=("2", 
                         start=("0", "210", "1"),
                         principals={"pA": [A0], "pB": [C0], "pC": ["n/2/0"]},
                         market={"stock": {"grain": "100"}, "maxTradeQty": "100"},
-                        population={"start": "10", "grainPerMille": "1000", "workPerMille": "0", "birthPerMille": "0",
+                        population={"start": "10", "grainPerMille": "1000", "workPerMille": "0",
+                                    "toolWearPerMille": "0", "woodPerBirth": "0", "birthPerMille": "0",
                                     "birthEveryDays": "100", "starveDays": "100", "deathPerMille": "0",
                                     "migrateDays": "2", "migratePerMille": "200"})
 scenario("g2-pop-migrate", [
@@ -1214,6 +1217,34 @@ scenario("g2-pop-work", [
     acc("pB", one("b2", C0, TRR("s/1", "10", "grain"))),           # o/3 T=7: s/1 holds 10 grain
     tick(6),                                                       # T=7..12 (days 4-6)
 ], seed=seed_of("a3a6d"), params=POP_WORK_PARAMS)
+
+# ---- g2-pop-goods (M5 S4b: the population's tools and wood) ----------------------------------
+# The g2-craft map; fields hold fieldCap 20 div 2 = 10 and never regrow.  Population 10 each: need
+# (10 x 100 + 999) div 1000 = 1, w0 = (10 x 500 + 999) div 1000 = 5; toolWearPerMille 250 (2500 a
+# day for 10 people), woodPerBirth 5, births 200 per mille every 2nd day (2 for 10 people).  Each
+# market holds 78 grain (the granary cap 2 x 40 - 78 + 1 = 3 binds), 4 tools and 7 wood.  T=1: pA's
+# n/0/0 buys s/0's 4 tools and 10 grain: s/0 works with no tools: w0 (5 + 1) div 2 = 3, under its
+# cap 80 - 68 + 1 = 13.  s/1 keeps its tools: want min(5, 3) = 3 (the granary cap); toolAcc 2500 ->
+# 2 tools worn, 500 carried; day 2: 3000 -> 2 more (its last), 1000 capped to 999; from day 3 it is
+# halved too.  T=5: pB's n/1/0 gives s/1 a tool: day 3 999 + 2500 -> it wears out, 999 again.
+# Day 2: 2 births each, but 7 wood allow 1 (5 into wood.sinks.build); day 4: 2 wood: none.
+POP_GOODS_PARAMS = g2("10", "10", "3", "2", "1", "3", npcs="1", calendar=("2", "4", "1"),
+                      start=("10", "200", "1"),
+                      laws={"fieldCap": "20", "fieldGrowth": "0", "timberCap": "4", "timberGrowth": "0",
+                            "oreMin": "2", "oreSpan": "1", "yieldField": "1", "yieldWood": "2",
+                            "yieldOre": "1", "toolBonus": "1", "toolLife": "5", "hungerMax": "5"},
+                      principals={"pA": [A0], "pB": [C0]},
+                      market={"stock": {"grain": "78", "wood": "7"}},
+                      population={"start": "10", "max": "100", "grainPerMille": "100", "workPerMille": "500",
+                                  "toolWearPerMille": "250", "woodPerBirth": "5", "birthPerMille": "200",
+                                  "birthEveryDays": "2", "starveDays": "100", "deathPerMille": "0",
+                                  "migrateDays": "100", "migratePerMille": "0"})
+scenario("g2-pop-goods", [
+    acc("pA", one("a1", A0, BUY("tools", "4"), BUY("grain", "10"))),   # o/1 T=1: s/0 has no tools
+    tick(4),                                                       # T=1..4 (days 1, 2)
+    acc("pB", one("b1", C0, TRR("s/1", "1", "tools"))),            # o/2 T=5: one tool for s/1
+    tick(4),                                                       # T=5..8 (days 3, 4)
+], seed=seed_of("a3a6d"), params=POP_GOODS_PARAMS)
 
 # ---- g2-tax (M4 S5) -----------------------------------------------------------------------------
 # The g2-work map (centre (7,2)), three persons with 2 coin: n/0/0 (pA) gives its 2 coin to n/0/2

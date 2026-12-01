@@ -239,7 +239,7 @@ export function g2Rows(seed: string, params: G2Params, paramsDigest: string): G2
     rows.push({
       table: 'population',
       key: settlement,
-      row: { settlementId: settlement, count: toIntString(n.popStart), hungerDays: '0', birthAcc: '0', births: '0', deaths: '0', migratedIn: '0', migratedOut: '0' },
+      row: { settlementId: settlement, count: toIntString(n.popStart), hungerDays: '0', birthAcc: '0', toolAcc: '0', births: '0', deaths: '0', migratedIn: '0', migratedOut: '0' },
     });
     // its NPCs
     for (let i = 0n; i < n.npcs; i += 1n) {
@@ -292,7 +292,7 @@ export function g2Rows(seed: string, params: G2Params, paramsDigest: string): G2
         resource,
         genesis: toIntString(totals.get(resource) ?? 0n),
         sources: { craft: '0', harvest: '0' },
-        sinks: { craft: '0', eat: '0', wear: '0' },
+        sinks: { craft: '0', eat: '0', wear: '0', build: '0' },
       },
     });
   }

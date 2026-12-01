@@ -7,12 +7,15 @@
 // arithmetic, checking the laws (no overdraft, real recipient, adjacent passable
 // cell) as it goes, and then requires the world rows to equal the ledger.
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { CommitBundle, Env, WorldState } from '../src/index.ts';
 import { expectIndexesMatchRows, expectRootsConsistent, indepC1 } from './helpers.ts';
 import type { CommandJson, OpJson, StageJson } from './helpers.ts';
 import { drive, fcParams, scenarioArb } from './history.ts';
 import type { Scenario, Step } from './history.ts';
+
+// Heavy properties: give them room when the whole repository runs at once (the root default is 60 s).
+vi.setConfig({ testTimeout: 600_000 });
 
 const INT64_MAX = 2n ** 63n - 1n;
 

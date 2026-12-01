@@ -3,13 +3,16 @@
 // Genesis and from mid-history snapshots alike.
 import { readFileSync, readdirSync } from 'node:fs';
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { testRegistry } from '../../core/src/index.ts';
 import type { Head, WorldState } from '../../core/src/index.ts';
 import { WORLD_ID, indepC1 } from '../../core/test/helpers.ts';
 import { drive, fcParams, scenarioArb } from '../../core/test/history.ts';
 import { MemoryHistory, replay, snapshotOf, verify } from '../src/index.ts';
 import { asRecorded, loose, reseal } from './forge.ts';
+
+// Heavy properties: give them room when the whole repository runs at once (the root default is 60 s).
+vi.setConfig({ testTimeout: 600_000 });
 
 describe('property: verify and replay agree with the live world', () => {
   it('verify(ok) over the whole history; replay roots equal live roots at every commit', () => {

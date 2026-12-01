@@ -98,6 +98,9 @@ describe('g2-params-v5 (phase1-rules-m1 §2, phase1-rules-m2 §2, phase1-rules-m
     ['cellsPerDay negative', (p) => (p['rumour']['cellsPerDay'] = '-1')],
     ['missing population.max', (p) => delete p['population']['max']],
     ['missing workPerMille', (p) => delete p['population']['workPerMille']],
+    ['missing toolWearPerMille', (p) => delete p['population']['toolWearPerMille']],
+    ['woodPerBirth negative', (p) => (p['population']['woodPerBirth'] = '-1')],
+    ['woodPerBirth not an IntString', (p) => (p['population']['woodPerBirth'] = '05')],
     ['workPerMille negative', (p) => (p['population']['workPerMille'] = '-1')],
     // 3 x max x workPerMille > 2^63 - 1 although 3 x max x 1000 is not
     ['count x max x workPerMille beyond int64', (p) => Object.assign(p['population'], { max: '3074457345618258', workPerMille: '1001' })],
@@ -192,6 +195,8 @@ describe('g2-params-v5 (phase1-rules-m1 §2, phase1-rules-m2 §2, phase1-rules-m
       // phase1-rules-m4 §2: the rumour off, per milles at 1000, start = max, the product exactly at 2^63 - 1 or below
       (p) => (p['rumour']['cellsPerDay'] = '0'),
       (p) => (p['population']['workPerMille'] = '0'),
+      (p) => Object.assign(p['population'], { toolWearPerMille: '0', woodPerBirth: '0' }),
+      (p) => (p['population']['toolWearPerMille'] = '9223372036854775807'), // only toolAcc is stored, and it stays ≤ 999
       (p) => Object.assign(p['population'], { deathPerMille: '1000', migratePerMille: '1000', start: '100', max: '100' }),
       (p) => Object.assign(p['population'], { start: '0', max: '0' }),
       (p) => (p['population']['max'] = '3074457345618258'),
@@ -259,7 +264,7 @@ describe('generator g2 version 5 on the G2 fixture (phase1-rules-m1 §3, phase1-
 
   it('population rows: one per settlement, count = population.start, every counter 0; no board row (phase1-rules-m4 §3)', () => {
     expect(state.rows('population')).toEqual(
-      ['s/0', 's/1', 's/2'].map((settlementId) => ({ settlementId, count: '100', hungerDays: '0', birthAcc: '0', births: '0', deaths: '0', migratedIn: '0', migratedOut: '0' })),
+      ['s/0', 's/1', 's/2'].map((settlementId) => ({ settlementId, count: '100', hungerDays: '0', birthAcc: '0', toolAcc: '0', births: '0', deaths: '0', migratedIn: '0', migratedOut: '0' })),
     );
     expect(state.size('board')).toBe(0);
   });
@@ -362,7 +367,7 @@ describe('generator g2 version 5 on the G2 fixture (phase1-rules-m1 §3, phase1-
         resource: r,
         genesis: sums[r]!.toString(),
         sources: { craft: '0', harvest: '0' },
-        sinks: { craft: '0', eat: '0', wear: '0' },
+        sinks: { craft: '0', eat: '0', wear: '0', build: '0' },
       });
     }
   });

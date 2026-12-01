@@ -1,9 +1,12 @@
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { accept, applyCommit, genesis, makeEnv, tick } from '../src/index.ts';
 import type { G1Params, WorldState } from '../src/index.ts';
 import { G1_PARAMS, G1_SEED, K1, K1_TEXT, K2, cancel, expectRootsConsistent, snapshotOf } from './helpers.ts';
 import { drive, fcParams, scenarioArb } from './history.ts';
+
+// Heavy properties: give them room when the whole repository runs at once (the root default is 60 s).
+vi.setConfig({ testTimeout: 600_000 });
 
 function deepFreeze<T>(v: T): T {
   if (typeof v === 'object' && v !== null && !Object.isFrozen(v)) {

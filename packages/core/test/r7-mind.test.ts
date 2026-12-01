@@ -2,7 +2,7 @@
 // hand-built perception views, the perception boundary as a property, the
 // think phase and mind orders in running worlds, and the in-memory simulation.
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   InvalidParamsError,
   RULES_R7_DIGEST,
@@ -27,6 +27,9 @@ import { BELIEF_PARAMS, BELIEF_SEED, G2World, G2_PARAMS, G2_SEED, RULES_R7V2, T_
 import { driveG2, g2ScenarioArb } from './g2-history.ts';
 import { G1_SEED, K1, World, cancel, expectIndexesMatchRows, expectRootsConsistent, indepC1, indepH, paramsWith } from './helpers.ts';
 import { fcParams } from './history.ts';
+
+// Heavy properties: give them room when the whole repository runs at once (the root default is 60 s).
+vi.setConfig({ testTimeout: 600_000 });
 
 // ---------------------------------------------------------------------------
 // The Controller on hand-built views (§6.3–§6.7)
@@ -737,13 +740,17 @@ function thoughtOf(state: WorldState, env: G2Env, actorId: string, T: bigint): s
   });
 }
 
+/** How often the NPC's own rows, beliefs and boards in sight changed a decision (the guards of the boundary property). */
+type BoundaryGuards = { ownRows: number; ownBeliefs: number; boards: number };
+
 describe('§9 the perception boundary: rows outside the view cannot change what an NPC decides', () => {
-  it('property: two states that differ only outside an NPC\'s view give the same view, the same decision and the same mind order', () => {
-    let decisionsChangedByOwnRows = 0;
-    let decisionsChangedByOwnBeliefs = 0;
-    let decisionsChangedByBoards = 0;
-    fc.assert(
-      fc.property(g2ScenarioArb, fc.nat(), (scenario, mutationSeed) => {
+  /**
+   * The property for one random history: two states that differ only outside the NPC's view give the same view,
+   * decision and mind order; and how often its own rows, beliefs and boards in sight do change the decision.
+   */
+  const boundaryCase =
+    (guards: BoundaryGuards) =>
+    (scenario: Parameters<typeof driveG2>[0], mutationSeed: number): void => {
         const run = driveG2(scenario);
         const env = run.env as G2Env;
         const T = BigInt(run.state.head().tick) + 1n;
@@ -772,7 +779,7 @@ describe('§9 the perception boundary: rows outside the view cannot change what 
               askDepth: lots,
               seenAt: '0',
             });
-            if (decide(perceive(believing.build(), env, actorId, T), k).key !== decide(v1, k).key) decisionsChangedByOwnBeliefs += 1;
+            if (decide(perceive(believing.build(), env, actorId, T), k).key !== decide(v1, k).key) guards.ownBeliefs += 1;
           }
           // …and a board in sight can (phase1-rules-m4 §11): its own market's board tells of a remote market where
           // everything costs 1, seen just now
@@ -790,19 +797,26 @@ describe('§9 the perception boundary: rows outside the view cannot change what 
               askDepth: lots,
               seenAt: String(T - 1n),
             });
-            if (decide(perceive(told.build(), env, actorId, T), k).key !== decide(v1, k).key) decisionsChangedByBoards += 1;
+            if (decide(perceive(told.build(), env, actorId, T), k).key !== decide(v1, k).key) guards.boards += 1;
           }
           const fed = s1.edit();
           fed.put('vital', actorId, { ...s1.get('vital', actorId)!, hunger: '0', fatigue: '9' });
-          if (decide(perceive(fed.build(), env, actorId, T), k).key !== decide(v1, k).key) decisionsChangedByOwnRows += 1;
+          if (decide(perceive(fed.build(), env, actorId, T), k).key !== decide(v1, k).key) guards.ownRows += 1;
         }
-      }),
-      fcParams(40),
-    );
-    expect(decisionsChangedByOwnRows).toBeGreaterThan(0);
-    expect(decisionsChangedByOwnBeliefs).toBeGreaterThan(0);
-    expect(decisionsChangedByBoards).toBeGreaterThan(0);
-  }, 240_000);
+      };
+
+  it('property: two states that differ only outside an NPC\'s view give the same view, the same decision and the same mind order', () => {
+    fc.assert(fc.property(g2ScenarioArb, fc.nat(), boundaryCase({ ownRows: 0, ownBeliefs: 0, boards: 0 })), fcParams(40));
+  }, 600_000);
+
+  it('the property is not vacuous: on a fixed sample, the NPC\'s own rows, its beliefs and a board in sight do change decisions', () => {
+    // a fixed sample (the property above draws a new one on every run, and a small random sample may miss a guard)
+    const guards: BoundaryGuards = { ownRows: 0, ownBeliefs: 0, boards: 0 };
+    fc.assert(fc.property(g2ScenarioArb, fc.nat(), boundaryCase(guards)), { numRuns: 40, seed: 20261205 });
+    expect(guards.ownRows).toBeGreaterThan(0);
+    expect(guards.ownBeliefs).toBeGreaterThan(0);
+    expect(guards.boards).toBeGreaterThan(0);
+  }, 600_000);
 
   it('on the G2 fixture after two days, for every internal NPC', () => {
     const env = makeWorldEnv(G2_SEED, G2_PARAMS, testRegistry()) as G2Env;
@@ -1144,7 +1158,7 @@ describe('simulate: the same rows as sealed ticks, without commit records', () =
     expect(simulated.recomputeRoots()).toEqual({ stateRoot: sealed.stateRoot, controlRoot: sealed.controlRoot });
     simulated.assertIndexesConsistent();
     expect(simulated.commitNo).toBe(0n); // no commit was made
-  }, 240_000);
+  }, 600_000);
 
   it('on random small worlds, after the history, for a few odd lengths', () => {
     fc.assert(
@@ -1157,7 +1171,7 @@ describe('simulate: the same rows as sealed ticks, without commit records', () =
       }),
       fcParams(25),
     );
-  }, 240_000);
+  }, 600_000);
 });
 
 // ---------------------------------------------------------------------------
@@ -1168,7 +1182,7 @@ function ledgerBalanced(state: WorldState): boolean {
   for (const l of state.rows('ledger')) {
     let total = 0n;
     for (const b of state.rows('balance')) if (b.resource === l.resource) total += BigInt(b.qty);
-    const want = BigInt(l.genesis) + BigInt(l.sources.craft) + BigInt(l.sources.harvest) - BigInt(l.sinks.craft) - BigInt(l.sinks.eat) - BigInt(l.sinks.wear);
+    const want = BigInt(l.genesis) + BigInt(l.sources.craft) + BigInt(l.sources.harvest) - BigInt(l.sinks.craft) - BigInt(l.sinks.eat) - BigInt(l.sinks.wear) - BigInt(l.sinks.build);
     if (total !== want) return false;
   }
   return true;

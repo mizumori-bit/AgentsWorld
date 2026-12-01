@@ -14,7 +14,7 @@ export const TRADED = ['grain', 'ore', 'tools', 'wood'] as const;
 export type Traded = (typeof TRADED)[number];
 const MARKET_FIELDS = ['coin', 'stock', 'target', 'price', 'priceMin', 'priceMax', 'bidPerMille', 'maxTradeQty'];
 
-const POPULATION_FIELDS = ['start', 'max', 'grainPerMille', 'workPerMille', 'birthPerMille', 'birthEveryDays', 'starveDays', 'deathPerMille', 'migrateDays', 'migratePerMille'] as const;
+const POPULATION_FIELDS = ['start', 'max', 'grainPerMille', 'workPerMille', 'toolWearPerMille', 'woodPerBirth', 'birthPerMille', 'birthEveryDays', 'starveDays', 'deathPerMille', 'migrateDays', 'migratePerMille'] as const;
 
 const FIELDS = [
   'schema',
@@ -219,6 +219,8 @@ export function validateG2Params(v: unknown): G2Params {
   if (popStart > popMax) return bad('population.start must not exceed population.max');
   const grainPerMille = int(population, 'population', 'grainPerMille');
   const workPerMille = int(population, 'population', 'workPerMille');
+  int(population, 'population', 'toolWearPerMille'); // intermediates are unbounded; toolAcc keeps ≤ 999
+  int(population, 'population', 'woodPerBirth');
   const birthPerMille = int(population, 'population', 'birthPerMille');
   int(population, 'population', 'birthEveryDays', 1n);
   int(population, 'population', 'starveDays', 1n);
@@ -290,6 +292,9 @@ export type G2Numbers = {
   readonly grainPerMille: bigint;
   /** phase1-rules-m5 §2, §4a. */
   readonly workPerMille: bigint;
+  /** phase1-rules-m5 §4b. */
+  readonly toolWearPerMille: bigint;
+  readonly woodPerBirth: bigint;
   readonly birthPerMille: bigint;
   readonly birthEveryDays: bigint;
   readonly starveDays: bigint;
@@ -361,6 +366,8 @@ export function g2Numbers(params: G2Params): G2Numbers {
       popMax: BigInt(params.population.max),
       grainPerMille: BigInt(params.population.grainPerMille),
       workPerMille: BigInt(params.population.workPerMille),
+      toolWearPerMille: BigInt(params.population.toolWearPerMille),
+      woodPerBirth: BigInt(params.population.woodPerBirth),
       birthPerMille: BigInt(params.population.birthPerMille),
       birthEveryDays: BigInt(params.population.birthEveryDays),
       starveDays: BigInt(params.population.starveDays),

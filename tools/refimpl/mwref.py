@@ -2,7 +2,8 @@
 
 Derived from docs/design/phase0-profile-v2.md and docs/design/phase1-rules-m1.md,
 -m2.md, -m3.md, -m4.md, -m5.md only.  Python >= 3.10, stdlib only.  Clarity over speed: both
-hash roots are recomputed from scratch at every commit.
+hash roots are recomputed at every commit (from per-table hashes, each cached until its table
+changes).
 
 Section references (S1 .. S13) are to the profile; "M1 Sn" .. "M5 Sn" are to the
 Phase 1 documents (generator g2 version 5, rule bundle r7).  There are no v1 code
@@ -497,7 +498,7 @@ def validate_params(p):
 G2_PARAMS_SCHEMA = "g2-params-v5"
 G2_KEYS = {"schema", "map", "calendar", "settlements", "npcsPerSettlement", "start",
            "laws", "principals", "limits", "market", "keep", "population", "tax", "rumour"}
-G2_POPULATION_KEYS = ("start", "max", "grainPerMille", "workPerMille", "birthPerMille", "birthEveryDays", "starveDays",
+G2_POPULATION_KEYS = ("start", "max", "grainPerMille", "workPerMille", "toolWearPerMille", "woodPerBirth", "birthPerMille", "birthEveryDays", "starveDays",
                       "deathPerMille", "migrateDays", "migratePerMille")      # M4 S2
 G2_RUMOUR_KEYS = ("cellsPerDay",)
 G2_TAX_KEYS = ("head", "wealthPerMille")
@@ -809,11 +810,14 @@ CONTROL_TABLES_G2 = ("authority", "belief", "board", "clock", "counters", "decis
 class Tables:
     """One hash domain: {table: {C1(key) bytes: (key, row)}}.
 
-    Rows are treated as immutable values: every update stores a new dict.
+    Rows are treated as immutable values: every update stores a new dict.  The hash of
+    each table (S5) is cached until the table's next put (a cache only: domain_root gives
+    the same root with or without it; the selfcheck recomputes every root from scratch).
     """
 
     def __init__(self, names):
         self.t = {n: {} for n in names}
+        self._hashes = {}
 
     def get(self, table, key):
         e = self.t[table].get(c1(key))
@@ -822,6 +826,7 @@ class Tables:
     def put(self, table, key, row):
         c1(row)  # domain check before storing
         self.t[table][c1(key)] = (key, row)
+        self._hashes.pop(table, None)
 
     def rows(self, table):
         """(key, row) pairs in C1(key) byte order."""
@@ -830,6 +835,7 @@ class Tables:
     def copy(self):
         other = Tables(())
         other.t = {n: dict(rows) for n, rows in self.t.items()}
+        other._hashes = dict(self._hashes)
         return other
 
 
@@ -853,8 +859,16 @@ def table_hash(table, rows):
 
 
 def domain_root(domain, tables):
-    return H("root-v1", domain,
-             [[name, table_hash(name, tables.t[name])] for name in sorted(tables.t)])
+    cache = getattr(tables, "_hashes", None)
+    pairs = []
+    for name in sorted(tables.t):
+        h = cache.get(name) if cache is not None else None
+        if h is None:
+            h = table_hash(name, tables.t[name])
+            if cache is not None:
+                cache[name] = h
+        pairs.append([name, h])
+    return H("root-v1", domain, pairs)
 
 
 def change_items(before, after):
@@ -1273,6 +1287,7 @@ class World:
                                            "prices": dict(mk["price"])})
             self.state.put("population", org, {                                 # M4 S3
                 "settlementId": org, "count": p["population"]["start"], "hungerDays": "0", "birthAcc": "0",
+                "toolAcc": "0",
                 "births": "0", "deaths": "0", "migratedIn": "0", "migratedOut": "0"})
             for i in range(npcs):
                 aid = "n/%d/%d" % (k, i)
@@ -1310,7 +1325,7 @@ class World:
             self.state.put("ledger", res, {
                 "resource": res, "genesis": istr(totals[res]),
                 "sources": {"craft": "0", "harvest": "0"},
-                "sinks": {"craft": "0", "eat": "0", "wear": "0"}})
+                "sinks": {"build": "0", "craft": "0", "eat": "0", "wear": "0"}})       # M5 S4b: build
         self._genesis_control_and_commit()                       # S3.7
 
     def genesis_view_g2(self):
@@ -1813,12 +1828,16 @@ class World:
         executed.append({"jobId": job_id, "outcome": "ok", "reason": None, "deltaSeq": delta_seq})
 
     def _run_production(self, work, T):
-        """M5 S4a: before the population's meals, settlements in settlementId byte order take
-        want = (count x workPerMille + 999) div 1000 grain from their own field sites in key
-        (C1 byte) order: each site is settled (M1 S5), gives q = min(want - got, avail) and is
-        rewritten only when q >= 1.  The total goes to the settlement actor's grain and to
-        grain.sources.harvest."""
+        """M5 S4a with S4b: before the population's meals, settlements in settlementId byte
+        order work their own field sites.  w0 = (count x workPerMille + 999) div 1000, halved
+        (rounded up) when the settlement holds no tools; the granary cap want = min(w0, max(0,
+        2 target[grain] - grain + need)).  Fields in key (C1 byte) order: each site is settled
+        (M1 S5), gives q = min(want - got, avail) and is rewritten only when q >= 1; the total
+        goes to the settlement actor's grain and grain.sources.harvest.  If the settlement held
+        tools, toolAcc += count x toolWearPerMille and k = min(toolAcc div 1000, tools) tools wear
+        out (tools.sinks.wear), toolAcc -= 1000 k, then toolAcc = min(toolAcc, 999)."""
         d = self.calendar.day(T)
+        pp = self.population
         sids = sorted((row["settlementId"] for _, row in work.rows("settlement")),
                       key=lambda x: x.encode("utf-8"))
         fields = {}
@@ -1826,8 +1845,15 @@ class World:
             if row["kind"] == "field":
                 fields.setdefault(row["settlement"], []).append(key)
         for sid in sids:
-            count = int(work.get("population", sid)["count"])
-            want = (count * self.population["workPerMille"] + 999) // 1000
+            prow = work.get("population", sid)
+            count = int(prow["count"])
+            need = (count * pp["grainPerMille"] + 999) // 1000
+            w0 = (count * pp["workPerMille"] + 999) // 1000
+            tools = self._qty(work, sid, "tools")
+            if tools == 0:
+                w0 = (w0 + 1) // 2
+            grain = self._qty(work, sid, "grain")
+            want = min(w0, max(0, 2 * self.market["target"]["grain"] - grain + need))
             got = 0
             for key in sorted(fields.get(sid, []), key=lambda k: c1(k)):
                 if got == want:
@@ -1843,7 +1869,18 @@ class World:
                 if harvested is None:
                     raise OverflowError("grain.sources.harvest leaves the IntString range")
                 work.put("ledger", "grain", harvested)
-                self._set_qty(work, sid, "grain", self._qty(work, sid, "grain") + got)
+                self._set_qty(work, sid, "grain", grain + got)
+            if tools >= 1:                                       # M5 S4b: tool wear
+                acc = int(prow["toolAcc"]) + count * pp["toolWearPerMille"]
+                k = min(acc // 1000, tools)
+                if k > 0:
+                    worn = self._ledger_add(work, "tools", "sinks", "wear", k)
+                    if worn is None:
+                        raise OverflowError("tools.sinks.wear leaves the IntString range")
+                    work.put("ledger", "tools", worn)
+                    self._set_qty(work, sid, "tools", tools - k)
+                acc = min(acc - k * 1000, 999)
+                work.put("population", sid, dict(prow, toolAcc=istr(acc)))
 
     def _run_population(self, work, d):
         """M4 S6: every settlement's meal first (settlementId byte order; the need rounded
@@ -1878,6 +1915,15 @@ class World:
                 acc = int(row["birthAcc"]) + count * pp["birthPerMille"]
                 b = min(acc // 1000, pp["max"] - count)
                 row["birthAcc"] = istr(acc % 1000)
+                if pp["woodPerBirth"] >= 1:                       # M5 S4b: a birth needs wood
+                    wood = self._qty(work, sid, "wood")
+                    b = min(b, wood // pp["woodPerBirth"])
+                    if b > 0:
+                        built = self._ledger_add(work, "wood", "sinks", "build", b * pp["woodPerBirth"])
+                        if built is None:
+                            raise OverflowError("wood.sinks.build leaves the IntString range")
+                        work.put("ledger", "wood", built)
+                        self._set_qty(work, sid, "wood", wood - b * pp["woodPerBirth"])
                 count += b
                 row["births"] = istr(int(row["births"]) + b)
             row["count"] = istr(count)

@@ -85,6 +85,8 @@ export const g2ParamsArb: fc.Arbitrary<G2Params> = fc
       start: fc.constantFrom('0', '5', '30', '100'),
       grainPerMille: fc.constantFrom('0', '40', '500', '1000'),
       workPerMille: fc.constantFrom('0', '60', '500', '1000'),
+      toolWearPerMille: fc.constantFrom('0', '5', '200'),
+      woodPerBirth: fc.constantFrom('0', '1', '5'),
       birthPerMille: fc.constantFrom('0', '100', '500'),
       birthEveryDays: fc.constantFrom('1', '2', '30'),
       starveDays: fc.constantFrom('1', '2', '3'),

@@ -2181,7 +2181,7 @@ G2_PARAMS_CANON = (
     b'"npcsPerSettlement":"8",'
     b'"population":{"birthEveryDays":"30","birthPerMille":"20","deathPerMille":"50","grainPerMille":"40",'
     b'"max":"100000","migrateDays":"5","migratePerMille":"100","start":"100","starveDays":"3",'
-    b'"workPerMille":"60"},'
+    b'"toolWearPerMille":"5","woodPerBirth":"5","workPerMille":"60"},'
     b'"principals":{"pA":["n/0/0"],"pB":["n/1/0"]},"rumour":{"cellsPerDay":"10"},"schema":"g2-params-v5",'
     b'"settlements":{"count":"3","minSpacing":"11","radius":"5"},'
     b'"start":{"coin":"10","grain":"6","toolsEvery":"2"},"tax":{"head":"1","wealthPerMille":"20"}}')
@@ -2690,7 +2690,8 @@ def daily_indep(p, T, bal, persons, homes, pops, prices, boards, centres, world_
     settlement}; pops {settlement: population row}; prices {settlement: {r: int}}; boards {(host,
     about): row}; centres {settlement: (x, y)}; world_map {(x, y): passable}; sites {"x,y": site
     row}.  Returns (balances, persons that ate, population grain eaten, population rows, prices,
-    boards, site rows, population grain produced) after the day."""
+    boards, site rows, population grain produced, tools worn by the population, wood built) after
+    the day."""
     bal, pops, boards = dict(bal), json.loads(json.dumps(pops)), dict(boards)
     sites = json.loads(json.dumps(sites or {}))
     tpd, d = int(p["calendar"]["ticksPerDay"]), T // int(p["calendar"]["ticksPerDay"])
@@ -2707,9 +2708,16 @@ def daily_indep(p, T, bal, persons, homes, pops, prices, boards, centres, world_
         bal[homes[a], "coin"] += pay
     pp = {k: int(v) for k, v in p["population"].items()}
     orgs = sorted(pops, key=lambda x: x.encode())
-    produced = 0
-    for s in orgs:                                       # 4a. production (M5 S4a)
-        want = (int(pops[s]["count"]) * pp["workPerMille"] + 999) // 1000
+    produced, worn, built = 0, 0, 0
+    tgt = {r: int(v) for r, v in p["market"]["target"].items()}
+    for s in orgs:                                       # 4a. production (M5 S4a, S4b)
+        cnt = int(pops[s]["count"])
+        need = (cnt * pp["grainPerMille"] + 999) // 1000
+        w0 = (cnt * pp["workPerMille"] + 999) // 1000
+        tools = bal[s, "tools"]
+        if tools == 0:
+            w0 = (w0 + 1) // 2                           # no tools: half, rounded up
+        want = min(w0, max(0, 2 * tgt["grain"] - bal[s, "grain"] + need))   # the granary cap
         got = 0
         for key in sorted((k for k, r in sites.items() if r["settlement"] == s and r["kind"] == "field"),
                           key=lambda k: jcs(k)):
@@ -2722,6 +2730,12 @@ def daily_indep(p, T, bal, persons, homes, pops, prices, boards, centres, world_
                 got += q
         bal[s, "grain"] += got
         produced += got
+        if tools >= 1:                                   # tool wear (M5 S4b)
+            acc = int(pops[s]["toolAcc"]) + cnt * pp["toolWearPerMille"]
+            k = min(acc // 1000, tools)
+            bal[s, "tools"] -= k
+            worn += k
+            pops[s]["toolAcc"] = str(min(acc - 1000 * k, 999))
     pop_eat = 0
     for s in orgs:                                       # 4.1 every settlement's meal first
         row = pops[s]
@@ -2741,6 +2755,10 @@ def daily_indep(p, T, bal, persons, homes, pops, prices, boards, centres, world_
             acc = int(row["birthAcc"]) + count * pp["birthPerMille"]
             b = min(acc // 1000, pp["max"] - count)
             row["birthAcc"] = str(acc % 1000)
+            if pp["woodPerBirth"] >= 1:                  # a birth needs wood (M5 S4b)
+                b = min(b, bal[s, "wood"] // pp["woodPerBirth"])
+                bal[s, "wood"] -= b * pp["woodPerBirth"]
+                built += b * pp["woodPerBirth"]
             count += b
             row["births"] = str(int(row["births"]) + b)
         row["count"] = str(count)
@@ -2771,7 +2789,7 @@ def daily_indep(p, T, bal, persons, homes, pops, prices, boards, centres, world_
                             "prices": {r: str(v) for r, v in prices[u].items()},
                             "bidDepth": {r: str(v) for r, v in bd.items()},
                             "askDepth": {r: str(v) for r, v in ad.items()}, "seenAt": str(T)}
-    return bal, eaten, pop_eat, pops, prices, boards, sites, produced
+    return bal, eaten, pop_eat, pops, prices, boards, sites, produced, worn, built
 
 
 class ThinkLog:
@@ -2819,7 +2837,7 @@ def g2_genesis_rows(name, scn, world, im):
             totals[res] += org_held[res]
         markets[org] = {"settlementId": org, "prices": dict(mk["price"])}
         pops[org] = {"settlementId": org, "count": p["population"]["start"], "hungerDays": "0", "birthAcc": "0",
-                     "births": "0", "deaths": "0", "migratedIn": "0", "migratedOut": "0"}
+                     "toolAcc": "0", "births": "0", "deaths": "0", "migratedIn": "0", "migratedOut": "0"}
         for i in range(npcs):
             a = "n/%d/%d" % (k, i)
             actors[a] = {"actorId": a, "kind": "person", "status": "active",
@@ -2859,7 +2877,7 @@ def g2_genesis_rows(name, scn, world, im):
        name + ": belief rows: one per internal NPC, its home, with the genesis depth (M3 S3, S7.2)")
     eq({k: r for k, r in world.state.rows("ledger")},
        {res: {"resource": res, "genesis": str(totals[res]), "sources": {"craft": "0", "harvest": "0"},
-              "sinks": {"craft": "0", "eat": "0", "wear": "0"}} for res in RES5},
+              "sinks": {"build": "0", "craft": "0", "eat": "0", "wear": "0"}} for res in RES5},
        name + ": ledger rows (M1 S3.6; the markets' holdings included)")
     eq(sorted(world.state.t), ["actor", "balance", "body", "cell", "ledger", "market", "npc", "population",
                                "settlement", "site", "vital"], name + ": state tables (M4 S3)")
@@ -2880,6 +2898,10 @@ def g2_genesis_rows(name, scn, world, im):
        ("genesis", {"seed": scn["seed"], "params": p, "gen": GEN2, "rules": RULES7}, [], [], [], RULES7),
        name + ": genesis commit (v2 S4.3 form; mind and belief rows are genesis rows, not listed)")
     return totals
+
+
+COUNTERFACTUALS = {"pre": {"g2-market-depth"}, "nolearn": {"g2-market-learn"}, "noboard": {"g2-rumour"},
+                   "nocommit": {"g2-arbitrage"}}
 
 
 def g2_commit_hook(name, scn, world, log):
@@ -2934,7 +2956,7 @@ def g2_commit_hook(name, scn, world, log):
         for _, (res, row) in st.t["ledger"].items():
             s, k = row["sources"], row["sinks"]
             want = (int(row["genesis"]) + int(s["craft"]) + int(s["harvest"])
-                    - int(k["craft"]) - int(k["eat"]) - int(k["wear"]))
+                    - int(k["craft"]) - int(k["eat"]) - int(k["wear"]) - int(k["build"]))
             eq(held[res], want, "%s: ledger invariant for %s (M1 S3.6, M3 S10)" % (label, res))
         T = int(rec["tickAfter"])
         over = [key for _, (key, row) in st.t["site"].items()
@@ -2957,8 +2979,8 @@ def g2_commit_hook(name, scn, world, log):
         counts = {s: {k: int(v) for k, v in row.items()} for s, row in pops.items()}
         eq([s for s, c in counts.items() if min(c.values()) < 0], [], label + ": population fields >= 0")
         pp_ = {k: int(v) for k, v in p["population"].items()}
-        eq([s for s, c in counts.items() if c["birthAcc"] >= 1000 or c["count"] > pp_["max"]], [],
-           label + ": birthAcc < 1000 and count <= max (M4 S3, S6)")
+        eq([s for s, c in counts.items() if c["birthAcc"] >= 1000 or c["count"] > pp_["max"] or c["toolAcc"] > 999], [],
+           label + ": birthAcc < 1000, toolAcc <= 999 and count <= max (M4 S3, S6; M5 S4b)")
         if pp_["grainPerMille"] >= 1:
             eq([s for s, c in counts.items() if c["count"] >= 1 and (c["count"] * pp_["grainPerMille"] + 999) // 1000 == 0],
                [], label + ": no population of 1 or more needs 0 grain (M4 S6.1, rounded up)")
@@ -2972,7 +2994,7 @@ def g2_commit_hook(name, scn, world, log):
         if rec["kind"] == "tick" and T % tpd == 0:
             # the daily job (M4 S4) recomputed from the previous commit's rows
             # (the site rows before the daily delta: the previous commit's, M5 S4a)
-            want_bal, eaten, pop_eat, want_pops, want_prices, want_boards, want_sites, produced = daily_indep(
+            want_bal, eaten, pop_eat, want_pops, want_prices, want_boards, want_sites, produced, worn, built = daily_indep(
                 p, T, prev["bal"], persons, homes, prev["pop"], prev["prices"], prev["boards"], centre_of, world_map,
                 prev["sites"])
             eq(prices, want_prices, label + ": the day start adjusts every price from the stock after "
@@ -2995,7 +3017,7 @@ def g2_commit_hook(name, scn, world, log):
                     if I < G and prices[s][r] != pmin_:
                         check(bid_indep(p, prices[s][r]) * (G - I) <= after[s, "coin"],
                               "%s: %s's %s bid x shortfall <= coin after the daily delta (M4 S8a)" % (label, s, r))
-            led = [c for c in daily["changes"] if c["table"] == "ledger"]
+            led = [c for c in daily["changes"] if c["table"] == "ledger" and c["key"] == "grain"]
             eq([int(c["after"]["sinks"]["eat"]) - int(c["before"]["sinks"]["eat"]) for c in led],
                [eaten + pop_eat] if eaten + pop_eat or produced else [],
                label + ": grain.sinks.eat grows by the persons' and the population's meals (M4 S6.1)")
@@ -3007,6 +3029,14 @@ def g2_commit_hook(name, scn, world, log):
                 if c["table"] == "site":
                     sites_after[c["key"]] = c["after"]
             eq(sites_after, want_sites, label + ": the fields after the population's work (M5 S4a)")
+            delta_led = {c["key"]: c for c in led}
+            led_all = {c["key"]: c for c in daily["changes"] if c["table"] == "ledger"}
+            dw = led_all.get("tools")
+            eq(int(dw["after"]["sinks"]["wear"]) - int(dw["before"]["sinks"]["wear"]) if dw else 0, worn,
+               label + ": tools.sinks.wear grows by the population's worn tools (M5 S4b)")
+            db = led_all.get("wood")
+            eq(int(db["after"]["sinks"]["build"]) - int(db["before"]["sinks"]["build"]) if db else 0, built,
+               label + ": wood.sinks.build grows by the wood of the births (M5 S4b)")
         else:
             eq(prices, prev["prices"], label + ": prices change only at a day start (M3 S5, S6)")
             eq(pops, prev["pop"], label + ": population rows change only at a day start (M4 S4)")
@@ -3219,16 +3249,19 @@ def g2_commit_hook(name, scn, world, log):
             log.boards.append((T, a, board_out))
             recorded["intent"] = int_after
             log.thinks.append((T, a, ind))
-            log.pre[T, a] = indep_think(p, scn["seed"], rules_box[0], st, own_before, a, T, None, "pre",
-                                        None, boards)
-            log.nointent[T, a] = indep_think(p, scn["seed"], rules_box[0], st, own_before, a, T, None, "nointent",
-                                             last_row, boards)
-            log.nolearn[T, a] = indep_think(p, scn["seed"], rules_box[0], st, own_before, a, T, int_before,
-                                            "nolearn", None, boards)
-            log.noboard[T, a] = indep_think(p, scn["seed"], rules_box[0], st, own_before, a, T, int_before,
-                                            "m3", last_row, {})
-            log.nocommit[T, a] = indep_think(p, scn["seed"], rules_box[0], st, own_before, a, T, int_before,
-                                             "nocommit", last_row, boards)
+            # the counterfactual Controllers, computed for the scenarios whose checks read them
+            if name in COUNTERFACTUALS["pre"]:
+                log.pre[T, a] = indep_think(p, scn["seed"], rules_box[0], st, own_before, a, T, None, "pre",
+                                            None, boards)
+            if name in COUNTERFACTUALS["nolearn"]:
+                log.nolearn[T, a] = indep_think(p, scn["seed"], rules_box[0], st, own_before, a, T, int_before,
+                                                "nolearn", None, boards)
+            if name in COUNTERFACTUALS["noboard"]:
+                log.noboard[T, a] = indep_think(p, scn["seed"], rules_box[0], st, own_before, a, T, int_before,
+                                                "m3", last_row, {})
+            if name in COUNTERFACTUALS["nocommit"]:
+                log.nocommit[T, a] = indep_think(p, scn["seed"], rules_box[0], st, own_before, a, T, int_before,
+                                                 "nocommit", last_row, boards)
             eq({"plan": ind["plan"], "expiresTick": ind["expiresTick"], "thinkAt": ind["thinkAt"],
                 "beliefs": ind["beliefs"], "intent": ind["intent"]}, dict(recorded, beliefs=own_after),
                "%s: %s's think equals the independent Controller" % (label, a))
@@ -3293,6 +3326,10 @@ def g2_commit_hook(name, scn, world, log):
     return hook
 
 
+def orgs_of(scn):
+    return ["s/%d" % k for k in range(int(scn["params"]["settlements"]["count"]))]
+
+
 def g2_record_checks(name, scn, world):
     """M1 S7 and S9 on the records: the daily system job runs first on exactly the
     day-start ticks, with one delta (cause orderId/stage null, ops [], execIndex 0); it
@@ -3326,10 +3363,14 @@ def g2_record_checks(name, scn, world):
                    "fields only")
                 eq(sorted({c["after"]["kind"] for c in d["changes"] if c["table"] == "site"} - {"field"}), [],
                    label + ": the population works fields only (M5 S4a)")
-                eq(sorted({c["key"][1] for c in d["changes"] if c["table"] == "balance"} - {"coin", "grain"}), [],
-                   label + ": the daily delta moves grain (meals) and coin (head tax) only")
-                eq(sorted({c["key"] for c in d["changes"] if c["table"] == "ledger"}) or ["grain"], ["grain"],
-                   label + ": the daily delta's ledger item is grain's (meals)")
+                eq(sorted({c["key"][1] for c in d["changes"] if c["table"] == "balance"}
+                          - {"coin", "grain", "tools", "wood"}), [],
+                   label + ": the daily delta moves grain, coin (tax), tools (wear) and wood (births) only")
+                eq(sorted({c["key"][0] for c in d["changes"] if c["table"] == "balance"
+                           and c["key"][1] in ("tools", "wood")} - set(orgs_of(scn))), [],
+                   label + ": tools and wood move in the daily job only at the settlements (M5 S4b)")
+                eq(sorted({c["key"] for c in d["changes"] if c["table"] == "ledger"} - {"grain", "tools", "wood"}), [],
+                   label + ": the daily delta's ledger items are grain's, tools' (wear) and wood's (build)")
                 for c in d["changes"]:
                     if c["table"] == "market":
                         eq((sorted(c["before"]), c["before"]["settlementId"], c["after"]["settlementId"]),
@@ -3383,7 +3424,8 @@ def run_g2(name):
         led = {}
         for res, row in s.rows("ledger"):
             led[res] = (int(row["genesis"]), int(row["sources"]["craft"]), int(row["sources"]["harvest"]),
-                        int(row["sinks"]["craft"]), int(row["sinks"]["eat"]), int(row["sinks"]["wear"]))
+                        int(row["sinks"]["craft"]), int(row["sinks"]["eat"]), int(row["sinks"]["wear"]),
+                        int(row["sinks"]["build"]))
         entry = {"kind": kind, "code": result["code"], "head": world.head(), "result": result,
                  "bal": bal, "led": led,
                  "pos": {k: (int(r["x"]), int(r["y"])) for k, r in s.rows("body")},
@@ -3549,14 +3591,14 @@ def PR(grain, ore, tools, wood):
     return {"grain": grain, "ore": ore, "tools": tools, "wood": wood}
 
 
-def LED(genesis, src_craft=0, harvest=0, sink_craft=0, eat=0, wear=0):
-    return (genesis, src_craft, harvest, sink_craft, eat, wear)
+def LED(genesis, src_craft=0, harvest=0, sink_craft=0, eat=0, wear=0, build=0):
+    return (genesis, src_craft, harvest, sink_craft, eat, wear, build)
 
 
 def led_rows(led):
     return {res: {"resource": res, "genesis": str(v[0]),
                   "sources": {"craft": str(v[1]), "harvest": str(v[2])},
-                  "sinks": {"craft": str(v[3]), "eat": str(v[4]), "wear": str(v[5])}}
+                  "sinks": {"build": str(v[6]), "craft": str(v[3]), "eat": str(v[4]), "wear": str(v[5])}}
             for res, v in led.items()}
 
 
@@ -3759,6 +3801,8 @@ def unit_checks_g2():
             ("cellsPerDay 0 (rumours off, M4 S2)", mod(rumour__cellsPerDay="0")),
             ("tax head larger than any coin", mod(tax__head=BIG)),
             ("workPerMille 0", mod(population__workPerMille="0")),
+            ("toolWearPerMille 0, woodPerBirth 0", mod(population__toolWearPerMille="0", population__woodPerBirth="0")),
+            ("toolWearPerMille 5000 (no bound)", mod(population__toolWearPerMille="5000")),
             ("count x max x workPerMille <= 2^63-1", mod(population__max=str(m.INT64_MAX // 6000),
                                                          population__workPerMille="2000")),
             ("wealthPerMille 1000 (the bound)", mod(tax__wealthPerMille="1000")),
@@ -3795,6 +3839,8 @@ def unit_checks_g2():
             ("migrateDays 0", mod(population__migrateDays="0")),
             ("deathPerMille 1001", mod(population__deathPerMille="1001")),
             ("no workPerMille", mod(population__workPerMille=DROP)), ("workPerMille -1", mod(population__workPerMille="-1")),
+            ("no toolWearPerMille", mod(population__toolWearPerMille=DROP)), ("no woodPerBirth", mod(population__woodPerBirth=DROP)),
+            ("woodPerBirth -1", mod(population__woodPerBirth="-1")),
             ("count x max x workPerMille exceeds 2^63-1", mod(population__max=str(m.INT64_MAX // 6000 + 1),
                                                               population__workPerMille="2000")),
             ("migratePerMille 1001", mod(population__migratePerMille="1001")),
@@ -3917,20 +3963,21 @@ def unit_daily_g2(base, mod):
     (so the second model of the daily job is itself pinned to hand numbers)."""
     p = mod(population__grainPerMille="1000", population__starveDays="2", population__deathPerMille="50",
             population__birthPerMille="200", population__birthEveryDays="2", population__migrateDays="2",
-            population__migratePerMille="500", tax={"head": "1", "wealthPerMille": "0"}, rumour__cellsPerDay="3")
+            population__migratePerMille="500", population__toolWearPerMille="0", population__woodPerBirth="0",
+            tax={"head": "1", "wealthPerMille": "0"}, rumour__cellsPerDay="3")
     T = 2 * 144                                   # day 2 of G2's calendar
     bal = {}
     for a, row in (("n/0/0", (0, 1, 0, 0, 0)), ("n/1/0", (5, 0, 0, 0, 0)),
                    ("s/0", (10, 3, 10, 4, 20)), ("s/1", (9, 0, 10, 4, 20)), ("s/2", (0, 20, 10, 4, 20))):
         bal.update({(a, r): q for r, q in zip(RES5, row)})
-    zero = {"birthAcc": "0", "births": "0", "deaths": "0", "migratedIn": "0", "migratedOut": "0"}
+    zero = {"birthAcc": "0", "toolAcc": "0", "births": "0", "deaths": "0", "migratedIn": "0", "migratedOut": "0"}
     pops = {"s/0": dict(zero, count="5", hungerDays="1"), "s/1": dict(zero, count="1", hungerDays="1"),
             "s/2": dict(zero, count="10", hungerDays="0")}
     prices = {s: {"grain": 2, "ore": 6, "tools": 30, "wood": 4} for s in pops}
     centres = {"s/0": (0, 0), "s/1": (3, 0), "s/2": (0, 9)}
     world_map = {(x, 0): True for x in range(4)}
     world_map.update({(0, y): True for y in range(10)})
-    out_bal, eaten, pop_eat, out_pops, out_prices, boards, _, _ = daily_indep(
+    out_bal, eaten, pop_eat, out_pops, out_prices, boards, _, _, _, _ = daily_indep(
         p, T, bal, ["n/0/0", "n/1/0"], {"n/0/0": "s/0", "n/1/0": "s/1"}, pops, prices, {}, centres, world_map)
     # 1 meals: n/0/0 eats its 1 grain, n/1/0 has none.  3 tax: n/0/0 holds 0 coin (no debt),
     #   n/1/0 pays 1 to s/1 (9 -> 10).
@@ -3969,7 +4016,7 @@ def unit_daily_g2(base, mod):
     #   200 (whole births beyond max are not kept); no board at all.
     p2 = json.loads(json.dumps(p))
     p2["population"]["max"], p2["rumour"]["cellsPerDay"] = "11", "0"
-    _, _, _, pops2, _, boards2, _, _ = daily_indep(
+    _, _, _, pops2, _, boards2, _, _, _, _ = daily_indep(
         p2, T, bal, ["n/0/0", "n/1/0"], {"n/0/0": "s/0", "n/1/0": "s/1"}, pops, prices, {}, centres, world_map)
     eq(({s: tuple(r[f] for f in fields) for s, r in pops2.items()}, boards2),
        ({"s/0": ("3", "2", "0", "0", "1", "0", "1"), "s/1": ("0", "2", "0", "0", "1", "0", "0"),
@@ -4049,7 +4096,7 @@ def check_g2_genesis():
     eq((len(world.control.t["mind"]), len(world.control.t["belief"]), len(world.control.t["board"])), (22, 22, 0),
        name + ": 22 internal persons (n/0/0, n/1/0 are external), one belief row each, no board")
     eq((golden["final"]["population"], golden["final"]["boards"]),
-       ({s: {"settlementId": s, "count": "100", "hungerDays": "0", "birthAcc": "0", "births": "0",
+       ({s: {"settlementId": s, "count": "100", "hungerDays": "0", "birthAcc": "0", "toolAcc": "0", "births": "0",
              "deaths": "0", "migratedIn": "0", "migratedOut": "0"} for s in ("s/0", "s/1", "s/2")}, {}),
        name + ": population 100 per settlement (M4 S3); no board at genesis")
     eq((golden["final"]["npc"]["n/0/1"], golden["final"]["npc"]["n/2/7"], golden["final"]["npc"]["n/0/0"]["controller"]),
@@ -4731,7 +4778,8 @@ def check_expected(name, scn, golden, world, trace, log):
     eq({a: {r: int(q) for r, q in b.items()} for a, b in fin["balances"].items()}, f["balances"],
        name + ": final balances")
     eq({r: (int(x["genesis"]), int(x["sources"]["craft"]), int(x["sources"]["harvest"]), int(x["sinks"]["craft"]),
-            int(x["sinks"]["eat"]), int(x["sinks"]["wear"])) for r, x in fin["ledger"].items()}, f["ledger"],
+            int(x["sinks"]["eat"]), int(x["sinks"]["wear"]), int(x["sinks"]["build"])) for r, x in fin["ledger"].items()},
+       f["ledger"],
        name + ": final ledger")
     eq({a: (int(v["hunger"]), int(v["toolWear"]), int(v["fatigue"])) for a, v in fin["vital"].items()}, f["vital"],
        name + ": final vitals (hunger, toolWear, fatigue)")
@@ -4747,7 +4795,7 @@ def check_expected(name, scn, golden, world, trace, log):
         depth.setdefault(a, {})[s_] = ({k: int(v) for k, v in r["bidDepth"].items()},
                                        {k: int(v) for k, v in r["askDepth"].items()})
     eq(depth, f["depth"], name + ": final believed depth")
-    eq({s_: {"acc": int(r["birthAcc"]), "births": int(r["births"]), "count": int(r["count"]), "deaths": int(r["deaths"]),
+    eq({s_: {"acc": int(r["birthAcc"]), "tacc": int(r["toolAcc"]), "births": int(r["births"]), "count": int(r["count"]), "deaths": int(r["deaths"]),
              "hungerDays": int(r["hungerDays"]), "in": int(r["migratedIn"]), "out": int(r["migratedOut"])}
         for s_, r in fin["population"].items()}, f["population"], name + ": final population")
     eq({(h, u): ({r: int(v) for r, v in b["prices"].items()}, int(b["seenAt"]))
@@ -5169,9 +5217,9 @@ def check_g2_pop_basic():
        [750, 500, 400, 450, 650, 0, 500], name + ": s/1's birthAcc after each birth day")
     eq(trace[30]["bal"]["s/1"]["grain"], 45, name + ": s/1's population ate 1 a day for 15 days")
     eq(golden["final"]["population"],
-       {"s/0": {"settlementId": "s/0", "count": "0", "hungerDays": "0", "birthAcc": "0", "births": "0",
+       {"s/0": {"settlementId": "s/0", "count": "0", "hungerDays": "0", "birthAcc": "0", "toolAcc": "0", "births": "0",
                 "deaths": "5", "migratedIn": "0", "migratedOut": "0"},
-        "s/1": {"settlementId": "s/1", "count": "10", "hungerDays": "0", "birthAcc": "500", "births": "5",
+        "s/1": {"settlementId": "s/1", "count": "10", "hungerDays": "0", "birthAcc": "500", "toolAcc": "0", "births": "5",
                 "deaths": "0", "migratedIn": "0", "migratedOut": "0"}}, name + ": final population by hand")
     eq(golden["final"]["ledger"]["grain"]["sinks"]["eat"], "30",
        name + ": the ledger's eat holds n/0/0's 15 meals and the population's 15 (M4 S6.1)")
@@ -5218,14 +5266,59 @@ def check_g2_pop_work():
     eq([(d["tick"], [c["key"] for c in d["changes"] if c["table"] == "site"]) for d in world.deltas
         if d["cause"]["jobId"] == "j/1/0"], [("1", ["4,6"])], name + ": n/0/0 took field 4,6 before the population")
     eq(golden["final"]["population"],
-       {"s/0": {"settlementId": "s/0", "count": "0", "hungerDays": "0", "birthAcc": "0", "births": "0",
-                "deaths": "0", "migratedIn": "6", "migratedOut": "12"},
-        "s/1": {"settlementId": "s/1", "count": "12", "hungerDays": "1", "birthAcc": "0", "births": "0",
-                "deaths": "0", "migratedIn": "12", "migratedOut": "6"}}, name + ": final population by hand")
+       {"s/0": {"settlementId": "s/0", "count": "0", "hungerDays": "0", "birthAcc": "0", "toolAcc": "210",
+                "births": "0", "deaths": "0", "migratedIn": "6", "migratedOut": "12"},
+        "s/1": {"settlementId": "s/1", "count": "12", "hungerDays": "1", "birthAcc": "0", "toolAcc": "150",
+                "births": "0", "deaths": "0", "migratedIn": "12", "migratedOut": "6"}},
+       name + ": final population by hand (toolAcc: 5 per person a day with tools: s/0 6 + 12 + 12 + 12, s/1 6 + "
+       "12 + 12; no tool wears out)")
     g = golden["final"]["ledger"]["grain"]
     eq((g["sources"]["harvest"], g["sinks"]["eat"]), ("16", "56"),
        name + ": harvest 2 (n/0/0) + 3 + 3 + 1 + 5 + 2 (the population); eat 12 (persons) + 9 + 12 + 6 + 0 + "
        "12 + 5 (the population)")
+
+
+def check_g2_pop_goods():
+    name = "g2-pop-goods"
+    scn, golden, world, trace, im, log = run_mind(name)
+    eq(im.centres, [(4, 7), (7, 7)], name + ": the g2-craft map")
+    # By hand (M5 S4b): population 10 each, need (10 x 100 + 999) div 1000 = 1 (11 people: 2), w0
+    # (10 x 500 + 999) div 1000 = 5 (11: 6); granary cap 2 x 40 - grain + need; toolAcc += 250 a person
+    # while the settlement holds tools; a birth needs 5 wood.  Markets: grain 78, tools 4, wood 7.
+    # T=1: pA's n/0/0 buys s/0's 4 tools (120) and 10 grain (20): s/0 grain 68, tools 0.
+    # s/0 (no tools): day 1 w0 (5 + 1) div 2 = 3, cap 80 - 68 + 1 = 13: 3 from 4,6; eats 1 (70).
+    #   Day 2: 3 (73 - 1 = 72); births 10 x 200 = 2000 -> 2, wood 7 div 5 = 1: 1 born, 5 wood built,
+    #   wood 2, birthAcc 0.  Day 3 (11): w0 (6 + 1) div 2 = 3, cap 80 - 72 + 2 = 10: 3 (75 - 2 = 73).
+    #   Day 4: cap 9: 3 = 4,6's last 1 + 2 of 5,7 (76 - 2 = 74); births 2200 -> 2, wood 2: none,
+    #   birthAcc 200 (the whole births are dropped).
+    # s/1 (tools 4): day 1 w0 5, cap 80 - 78 + 1 = 3: 3 from 6,8 (81 - 1 = 80); toolAcc 2500: 2 tools
+    #   worn, 500 carried.  Day 2: cap 1: 1 (81 - 1 = 80); toolAcc 500 + 2500 = 3000: min(3, 2) = 2 worn
+    #   (tools 0), 1000 capped to 999; 1 birth (wood 7 -> 2).  T=5: pB gives s/1 a tool.  Day 3 (11,
+    #   tools 1): w0 6, cap 2: 2 (82 - 2 = 80); toolAcc 999 + 2750 = 3749: min(3, 1) = 1 worn, 2749 ->
+    #   999.  Day 4 (no tools): w0 3, cap 2: 2 (82 - 2 = 80); no wear; no birth (wood 2).
+    at = lambda T: trace[T] if T <= 4 else trace[T + 1]       # noqa: E731 (one accept before T=1, one after T=4)
+    eq([(at(T)["bal"]["s/0"]["grain"], at(T)["bal"]["s/1"]["grain"], at(T)["bal"]["s/1"]["tools"],
+         at(T)["population"]["s/1"]["toolAcc"]) for T in (2, 4, 6, 8)],
+       [(70, 80, 2, 500), (72, 80, 0, 999), (73, 80, 0, 999), (74, 80, 0, 999)],
+       name + ": grain, s/1's tools and toolAcc day by day (carried 500, capped at 999)")
+    work = {}
+    for d in world.deltas:
+        if d["cause"]["jobId"].startswith("sys/day/"):
+            work[d["tick"]] = [(c["key"], c["before"]["stock"], c["after"]["stock"]) for c in d["changes"]
+                               if c["table"] == "site"]
+    eq(work, {"2": [("4,6", "10", "7"), ("6,8", "10", "7")], "4": [("4,6", "7", "4"), ("6,8", "7", "6")],
+              "6": [("4,6", "4", "1"), ("6,8", "6", "4")], "8": [("4,6", "1", "0"), ("5,7", "10", "8"), ("6,8", "4", "2")]},
+       name + ": s/0 halved (3 a day), s/1 under the granary cap (3, 1, 2, 2)")
+    eq([(c["after"]["count"], c["after"]["births"], c["after"]["birthAcc"]) for d in world.deltas
+        if d["cause"]["jobId"] in ("sys/day/2", "sys/day/4") for c in d["changes"]
+        if c["table"] == "population" and c["key"] == "s/0"],
+       [("11", "1", "0"), ("11", "1", "200")], name + ": 2 births, 1 for the wood; then none for 2 wood")
+    led = golden["final"]["ledger"]
+    eq((led["tools"]["sinks"]["wear"], led["wood"]["sinks"]["build"], led["grain"]["sources"]["harvest"]),
+       ("5", "10", "20"), name + ": 2 + 2 + 1 tools worn, 2 x 5 wood built, 12 + 8 grain produced")
+    eq(golden["final"]["population"]["s/1"],
+       {"settlementId": "s/1", "count": "11", "hungerDays": "0", "birthAcc": "200", "toolAcc": "999", "births": "1",
+        "deaths": "0", "migratedIn": "0", "migratedOut": "0"}, name + ": s/1's final row by hand")
 
 
 def check_g2_pop_migrate():
@@ -5329,7 +5422,7 @@ def check_g2_tax_wealth():
        name + ": day 1's delta: coin moves person -> home org, no ledger change")
     eq(golden["final"]["ledger"]["coin"], {"resource": "coin", "genesis": "500",
                                            "sources": {"craft": "0", "harvest": "0"},
-                                           "sinks": {"craft": "0", "eat": "0", "wear": "0"}},
+                                           "sinks": {"build": "0", "craft": "0", "eat": "0", "wear": "0"}},
        name + ": the tax is a transfer: the coin ledger never moves")
 
 
@@ -5353,11 +5446,13 @@ def check_g2_year_small():
           "migrants %d; coin of the markets %s; markets known per NPC %s" % (
               name, len(log.thinks), dict(sorted(kinds.items())), len(world.deltas), len(trades), pop, moved,
               {s_: golden["final"]["balances"][s_]["coin"] for s_ in ("s/0", "s/1")}, sorted(known.values())))
-    eq(dict(sorted(kinds.items())), {"buygrain": 12, "buytools": 4, "chop": 27, "craft": 6, "harvest": 16, "mine": 6,
-                                     "rest": 64, "sell": 16, "trade": 7}, name + ": the kinds of the 158 thinks (second model)")
+    eq(dict(sorted(kinds.items())), {"buygrain": 15, "buytools": 2, "chop": 24, "craft": 7, "harvest": 38, "mine": 7,
+                                     "rest": 55, "sell": 19, "trade": 7}, name + ": the kinds of the 174 thinks (second model)")
     eq(world.control.t["inbox"], {}, name + ": no input from outside")
-    check(all(int(r["births"]) > 0 for r in golden["final"]["population"].values()),
-          name + ": the working populations (M5 S4a) grow in both settlements")
+    check(all(int(r["births"]) > 0 for r in golden["final"]["population"].values())
+          and int(golden["final"]["ledger"]["wood"]["sinks"]["build"]) > 0
+          and int(golden["final"]["ledger"]["tools"]["sinks"]["wear"]) > 0,
+          name + ": the populations are born (with wood) and wear tools (M5 S4a, S4b)")
     if not QUICK:
         golden2, _ = run_scenario(load_scenario(scenario_path(name)))
         eq([s_["stateRoot"] + s_["controlRoot"] for s_ in golden2["steps"]],
@@ -5622,6 +5717,7 @@ def main():
     check_g2_market_ceiling()
     check_g2_pop_basic()
     check_g2_pop_work()
+    check_g2_pop_goods()
     check_g2_pop_migrate()
     check_g2_tax()
     check_g2_tax_wealth()

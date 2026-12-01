@@ -148,6 +148,10 @@ export type G2Population = {
   readonly grainPerMille: string;
   /** phase1-rules-m5 §4a: grain the population harvests from its settlement's fields, per mille of its count a day. */
   readonly workPerMille: string;
+  /** phase1-rules-m5 §4b: tools worn out by the population's work, per mille of its count a day. */
+  readonly toolWearPerMille: string;
+  /** phase1-rules-m5 §4b: wood a birth needs (0: births need none). */
+  readonly woodPerBirth: string;
   readonly birthPerMille: string;
   readonly birthEveryDays: string;
   readonly starveDays: string;
@@ -241,6 +245,8 @@ export type PopulationRow = {
   readonly hungerDays: string;
   /** Births carried over, per mille (always < 1000 after a birth day). */
   readonly birthAcc: string;
+  /** Tool wear carried over, per mille (≤ 999, phase1-rules-m5 §4b). */
+  readonly toolAcc: string;
   readonly births: string;
   readonly deaths: string;
   readonly migratedIn: string;
@@ -274,7 +280,8 @@ export type LedgerRow = {
   readonly resource: string;
   readonly genesis: string;
   readonly sources: { readonly craft: string; readonly harvest: string };
-  readonly sinks: { readonly craft: string; readonly eat: string; readonly wear: string };
+  /** `build`: wood the background population builds homes with (phase1-rules-m5 §4b); 0 for every other resource. */
+  readonly sinks: { readonly craft: string; readonly eat: string; readonly wear: string; readonly build: string };
 };
 export type ActorRow = {
   readonly actorId: string;

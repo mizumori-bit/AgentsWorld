@@ -95,6 +95,8 @@
       "max": "100000",
       "grainPerMille": "40",
       "workPerMille": "60",
+      "toolWearPerMille": "5",
+      "woodPerBirth": "5",
       "birthPerMille": "20",
       "birthEveryDays": "6",
       "starveDays": "3",

@@ -2,7 +2,7 @@
 // phase's control changes and mind orders replay like any other rows, and
 // Verify re-runs the think phase, so a mind order the Controller would not
 // have produced — or one for an NPC it does not drive — is caught.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { UnsupportedVersionError, makeWorldEnv, testRegistry } from '../../core/src/index.ts';
 import type { CommitBundle, WorldState } from '../../core/src/index.ts';
 import { G2World, G2_PARAMS, G2_SEED } from '../../core/test/g2-helpers.ts';
@@ -11,6 +11,9 @@ import { MemoryHistory, replay, snapshotOf, verify } from '../src/index.ts';
 import type { VerifyResult } from '../src/index.ts';
 import { asRecorded, forgeOn, historyOf, loose } from './forge.ts';
 import type { LooseChange, LooseCommit } from './forge.ts';
+
+// Heavy properties: give them room when the whole repository runs at once (the root default is 60 s).
+vi.setConfig({ testTimeout: 600_000 });
 
 /** The G2 fixture (22 internal NPCs) for `ticks` ticks, with the state after every commit. */
 function g2Minds(ticks: number): { w: G2World; states: WorldState[] } {

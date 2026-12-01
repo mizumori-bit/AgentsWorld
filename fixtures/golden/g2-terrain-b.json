@@ -3,10 +3,10 @@
   "genesis": {
     "genDigest": "90d1d992d95ef55f2062b0d900510f4766c2c76806c9b5f5d64391acd0d4baf4",
     "rulesDigest": "27f1d7fd3bde2d135c79682232424622a1653cc444bd9e2a6ab9c2b0be67c061",
-    "paramsDigest": "2f99bc0d677502490f5627362c6ca902c18f7ffe3ab5c7229c8f6b4a36a343a0",
-    "stateRoot": "ca6c44206deae00818f9c5d0872fb2ecb6e77dd0a6f9f3656452b2ace0e5665c",
-    "controlRoot": "1099a847ce7a6a470f297998546c80d1db7fd9046467daa68a597d46c4fc3f94",
-    "logHead": "ce98c86c1c248f5d6eb724995e38feff9a5aef97baf91c9a20a93c6f565e2f22",
+    "paramsDigest": "a406b311744dc6f6b72d22c471fcb43943c7e7e3f22d9a5252dab7ec0cdf6f39",
+    "stateRoot": "570a9aacff95e9690b4ebe0e567263a07c41589a151a32c9a86c0f809aa48daa",
+    "controlRoot": "9f11b136c0450e4cbaaa929249610c41a668f76fe409521e9d779b9f77fcf72e",
+    "logHead": "9b88d2b934ff7bd6545c7f7c4d49ad6800c3772e2ededf9d0a4ee2fcb5e95854",
     "cells": [
       "wppppppfffff",
       "pppppppfffff",
@@ -104,6 +104,7 @@
           "harvest": "0"
         },
         "sinks": {
+          "build": "0",
           "craft": "0",
           "eat": "0",
           "wear": "0"
@@ -117,6 +118,7 @@
           "harvest": "0"
         },
         "sinks": {
+          "build": "0",
           "craft": "0",
           "eat": "0",
           "wear": "0"
@@ -130,6 +132,7 @@
           "harvest": "0"
         },
         "sinks": {
+          "build": "0",
           "craft": "0",
           "eat": "0",
           "wear": "0"
@@ -143,6 +146,7 @@
           "harvest": "0"
         },
         "sinks": {
+          "build": "0",
           "craft": "0",
           "eat": "0",
           "wear": "0"
@@ -156,6 +160,7 @@
           "harvest": "0"
         },
         "sinks": {
+          "build": "0",
           "craft": "0",
           "eat": "0",
           "wear": "0"
@@ -313,6 +318,7 @@
         "count": "0",
         "hungerDays": "0",
         "birthAcc": "0",
+        "toolAcc": "0",
         "births": "0",
         "deaths": "0",
         "migratedIn": "0",
@@ -323,6 +329,7 @@
         "count": "0",
         "hungerDays": "0",
         "birthAcc": "0",
+        "toolAcc": "0",
         "births": "0",
         "deaths": "0",
         "migratedIn": "0",

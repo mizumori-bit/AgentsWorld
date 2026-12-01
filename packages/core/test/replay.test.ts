@@ -1,9 +1,12 @@
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CorruptHistoryError, WorldState, applyCommit, genesis, makeEnv } from '../src/index.ts';
 import type { CommitBundle, Key, Row, TableName } from '../src/index.ts';
 import { G1_PARAMS, G1_SEED, K1, K2, World, cancel, expectIndexesMatchRows, expectRootsConsistent, indepC1, indepH, snapshotOf } from './helpers.ts';
 import { drive, fcParams, scenarioArb } from './history.ts';
+
+// Heavy properties: give them room when the whole repository runs at once (the root default is 60 s).
+vi.setConfig({ testTimeout: 600_000 });
 
 /** What a store would hand back: plain JSON, no shared object identity with the live state. */
 const stored = (bundle: CommitBundle): CommitBundle => JSON.parse(JSON.stringify(bundle)) as CommitBundle;

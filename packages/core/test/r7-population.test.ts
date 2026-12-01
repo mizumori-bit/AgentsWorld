@@ -2,10 +2,13 @@
 // on worlds of the G2 map: the daily job's new steps in their order, the population rules
 // with their tie-breaks, the rumour's distance-proportional intervals, and what NPCs learn
 // from the boards.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { G2Params, WorldState } from '../src/index.ts';
 import { G2World, G2_CENTRES, G2_PARAMS, M_PARAMS, T_PARAMS, centreOf, g2With, movesAlong, nearestSite, pathTo, work } from './g2-helpers.ts';
 import { indepC1, transfer } from './helpers.ts';
+
+// Heavy properties: give them room when the whole repository runs at once (the root default is 60 s).
+vi.setConfig({ testTimeout: 600_000 });
 
 /** A one-off edit of a world's state (test setup only). */
 function edit(w: G2World, change: (draft: ReturnType<WorldState['edit']>) => void): void {
@@ -52,13 +55,13 @@ describe('the tax (phase1-rules-m5 §3): every active person pays min(coin, head
 });
 
 /** M_PARAMS (no NPC acts, short days) with a background population of `start` and the given rules. */
-function popWorld(population: Partial<G2Params['population']>, grain = '40'): G2World {
+function popWorld(population: Partial<G2Params['population']>, grain = '40', market: { stock?: Partial<G2Params['market']['stock']>; target?: Partial<G2Params['market']['target']> } = {}): G2World {
   return new G2World(
     g2With(
       {
-        market: { stock: { grain, ore: '10', tools: '4', wood: '20' } },
+        market: { stock: { grain, ore: '10', tools: '4', wood: '20', ...market.stock }, target: { ...market.target } },
         // no work (phase1-rules-m5 §4a) unless a test asks for it: the numbers of the M4 rules
-        population: { start: '100', grainPerMille: '40', workPerMille: '0', birthPerMille: '20', birthEveryDays: '2', starveDays: '3', deathPerMille: '50', migrateDays: '5', migratePerMille: '100', ...population },
+        population: { start: '100', grainPerMille: '40', workPerMille: '0', toolWearPerMille: '0', woodPerBirth: '0', birthPerMille: '20', birthEveryDays: '2', starveDays: '3', deathPerMille: '50', migrateDays: '5', migratePerMille: '100', ...population },
       },
       M_PARAMS,
     ),
@@ -87,7 +90,7 @@ describe('the background population (§6): meals, births, hunger, deaths', () =>
     w.tickTo(3);
     const [c] = w.tick(); // day 1: need 100·40 div 1000 = 4 of the 40 in stock
     expect(w.qty('s/0', 'grain')).toBe('36');
-    expect(pop(w, 's/0')).toEqual({ count: '100', hungerDays: '0', birthAcc: '0', births: '0', deaths: '0', migratedIn: '0', migratedOut: '0' });
+    expect(pop(w, 's/0')).toEqual({ count: '100', hungerDays: '0', birthAcc: '0', toolAcc: '0', births: '0', deaths: '0', migratedIn: '0', migratedOut: '0' });
     // the stock the price sees is 36 < 40 (without the meal it would be 40: no move): 2 + max(1, 2·4 div 400) = 3
     expect(w.state.get('market', 's/0')?.prices.grain).toBe('3');
     // 24 persons ate one grain each, 3 populations 4 each
@@ -117,7 +120,7 @@ describe('the background population (§6): meals, births, hunger, deaths', () =>
     one.tickTo(8);
     expect(pop(one, 's/0')).toMatchObject({ count: '0', hungerDays: '2', deaths: '2' });
     one.tickTo(12); // need 0: eat 0 is not less than need, so hungerDays is 0; nobody is left to die or be born
-    expect(pop(one, 's/0')).toEqual({ count: '0', hungerDays: '0', birthAcc: '0', births: '0', deaths: '2', migratedIn: '0', migratedOut: '0' });
+    expect(pop(one, 's/0')).toEqual({ count: '0', hungerDays: '0', birthAcc: '0', toolAcc: '0', births: '0', deaths: '2', migratedIn: '0', migratedOut: '0' });
     const all = popWorld({ start: '3', grainPerMille: '1000', starveDays: '1', deathPerMille: '1000' }, '0');
     all.tickTo(4); // min(3, max(1, 3)) = 3: the rest all die
     expect(pop(all, 's/0')).toMatchObject({ count: '0', deaths: '3' });
@@ -191,7 +194,8 @@ describe('the background population works its fields (phase1-rules-m5 §4a)', ()
   });
 
   it('a population that wants more than its fields hold takes every crop of its own settlement, and no other', () => {
-    const w = popWorld({ workPerMille: '100000' }); // wants 10,000
+    // a grain target of 100,000 keeps the granary cap of §4b out of the way
+    const w = popWorld({ workPerMille: '100000' }, '40', { target: { grain: '100000' } }); // wants 10,000
     const own = w.state.rows('site').filter((x) => x.kind === 'field' && x.settlement === 's/0');
     w.tickTo(4);
     for (const f of own) expect(w.site(`${f.x},${f.y}`)).toEqual({ stock: '0', asOfDay: '1' });
@@ -200,7 +204,7 @@ describe('the background population works its fields (phase1-rules-m5 §4a)', ()
   });
 
   it('it shares the crop with the NPCs: what an NPC harvested before is gone for the population', () => {
-    const w = popWorld({ workPerMille: '100000' });
+    const w = popWorld({ workPerMille: '100000' }, '40', { target: { grain: '100000' } });
     const field = nearestSite(w.state, G2_CENTRES[0]!, 's/0', 'field');
     const k = w.order('pA', 'n/0/0', ...movesAlong(field.path), work(field.key));
     w.tickTo(3);
@@ -210,6 +214,57 @@ describe('the background population works its fields (phase1-rules-m5 §4a)', ()
     w.tickTo(4);
     // the NPC's field had 3 − taken at day 0 and grows by 2 on day 1
     expect(w.qty('s/0', 'grain')).toBe(String(40n + 5n * BigInt(own.length - 1) + left + 2n - 4n));
+  });
+});
+
+describe('the division of labour (phase1-rules-m5 §4b): tools, the granary, wood for homes', () => {
+  it('without tools in its market a population works half as much, rounded up: 6 becomes 3', () => {
+    const w = popWorld({ workPerMille: '60' }, '40', { stock: { tools: '0' } });
+    w.tickTo(4);
+    expect(w.qty('s/0', 'grain')).toBe('39'); // 40 + 3 − 4
+    const odd = popWorld({ start: '50', workPerMille: '100' }, '40', { stock: { tools: '0' } }); // w0 = 5 → 3
+    odd.tickTo(4);
+    expect(odd.qty('s/0', 'grain')).toBe('41'); // 40 + 3 − 2
+  });
+
+  it('the granary cap: want = min(w0, max(0, 2·target − grain + need)) with target 40 and need 4', () => {
+    const at = (grain: string): string => {
+      const w = popWorld({ workPerMille: '60' }, grain);
+      w.tickTo(4);
+      return w.qty('s/0', 'grain');
+    };
+    expect(at('78')).toBe('80'); // room 80 − 78 + 4 = 6 = w0: 78 + 6 − 4
+    expect(at('79')).toBe('80'); // room 5: 79 + 5 − 4
+    expect(at('90')).toBe('86'); // room −6: nothing produced, 90 − 4
+  });
+
+  it('tool wear accumulates per mille, wears out at most the tools there are, and keeps toolAcc ≤ 999', () => {
+    const w = popWorld({ toolWearPerMille: '5' }); // 100 people: 500 per mille a day
+    const worn = (): string => w.state.get('ledger', 'tools')!.sinks.wear;
+    w.tickTo(4);
+    expect([pop(w, 's/0').toolAcc, w.qty('s/0', 'tools'), worn()]).toEqual(['500', '4', '0']);
+    w.tickTo(8); // 1000: one tool worn out
+    expect([pop(w, 's/0').toolAcc, w.qty('s/0', 'tools'), worn()]).toEqual(['0', '3', '3']); // three settlements
+    const fast = popWorld({ toolWearPerMille: '2500', workPerMille: '60' }, '40', { stock: { tools: '1' } });
+    fast.tickTo(4); // 250,000: min(250, 1) = 1 worn, 249,000 left, kept at 999
+    expect([pop(fast, 's/0').toolAcc, fast.qty('s/0', 'tools')]).toEqual(['999', '0']);
+    fast.tickTo(8); // no tools: nothing wears, toolAcc stays, and the work is halved (6 → 3)
+    expect(pop(fast, 's/0').toolAcc).toBe('999');
+    expect(fast.qty('s/0', 'grain')).toBe(String(40 + 6 - 4 + 3 - 4));
+  });
+
+  it('a birth needs woodPerBirth wood, built into homes (ledger wood sinks.build); births without wood are lost', () => {
+    const w = popWorld({ birthEveryDays: '1', woodPerBirth: '5' }, '40', { stock: { wood: '7' } });
+    w.tickTo(4); // 100·20 = 2000 per mille: 2 births due, wood 7 div 5 = 1 home
+    expect(pop(w, 's/0')).toMatchObject({ count: '101', births: '1', birthAcc: '0' });
+    expect(w.qty('s/0', 'wood')).toBe('2');
+    expect(w.state.get('ledger', 'wood')!.sinks.build).toBe('15'); // 5 at each of the three settlements
+    w.tickTo(8); // 2 wood: no home, no birth; the per mille is not carried beyond its remainder
+    expect(pop(w, 's/0')).toMatchObject({ count: '101', births: '1', birthAcc: '20' });
+    // woodPerBirth 0: births need no wood
+    const free = popWorld({ birthEveryDays: '1', woodPerBirth: '0' }, '40', { stock: { wood: '0' } });
+    free.tickTo(4);
+    expect(pop(free, 's/0')).toMatchObject({ count: '102', births: '2' });
   });
 });
 
@@ -229,6 +284,8 @@ describe('migration (§6.4): to the settlement with the most grain, ties in sett
             start: '100',
             grainPerMille: '1000',
             workPerMille: '0',
+            toolWearPerMille: '0',
+            woodPerBirth: '0',
             birthPerMille: '20',
             birthEveryDays: '1',
             starveDays: '9',
@@ -263,10 +320,10 @@ describe('migration (§6.4): to the settlement with the most grain, ties in sett
     expect(w.qty('s/2', 'grain')).toBe('360');
     w.tick(); // day 1: s/0, s/1 eat their 40 (hungry); s/2 eats 100 for its 100 people (the migrants are not fed today)
     expect(w.qty('s/2', 'grain')).toBe('260');
-    expect(pop(w, 's/0')).toEqual({ count: '90', hungerDays: '1', birthAcc: '0', births: '0', deaths: '0', migratedIn: '0', migratedOut: '10' });
-    expect(pop(w, 's/1')).toEqual({ count: '90', hungerDays: '1', birthAcc: '0', births: '0', deaths: '0', migratedIn: '0', migratedOut: '10' });
+    expect(pop(w, 's/0')).toEqual({ count: '90', hungerDays: '1', birthAcc: '0', toolAcc: '0', births: '0', deaths: '0', migratedIn: '0', migratedOut: '10' });
+    expect(pop(w, 's/1')).toEqual({ count: '90', hungerDays: '1', birthAcc: '0', toolAcc: '0', births: '0', deaths: '0', migratedIn: '0', migratedOut: '10' });
     // s/2, fed, has its births after the arrivals (it comes after s/0 and s/1): 120·20 = 2400 per mille, 2 born, 400 carried
-    expect(pop(w, 's/2')).toEqual({ count: '122', hungerDays: '0', birthAcc: '400', births: '2', deaths: '0', migratedIn: '20', migratedOut: '0' });
+    expect(pop(w, 's/2')).toEqual({ count: '122', hungerDays: '0', birthAcc: '400', toolAcc: '0', births: '2', deaths: '0', migratedIn: '20', migratedOut: '0' });
     // the next day s/2 feeds 122
     w.tickTo(8);
     expect(w.qty('s/2', 'grain')).toBe('138');

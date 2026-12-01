@@ -3,10 +3,10 @@
   "genesis": {
     "genDigest": "90d1d992d95ef55f2062b0d900510f4766c2c76806c9b5f5d64391acd0d4baf4",
     "rulesDigest": "27f1d7fd3bde2d135c79682232424622a1653cc444bd9e2a6ab9c2b0be67c061",
-    "paramsDigest": "fd791c7a6774490e93500d48240c2dbc9e8bc82cb50f220e20cad318bc304054",
-    "stateRoot": "f67b3c95c78313b79245beef055d59f39dcaa7a7108506be912c95943e532b4c",
-    "controlRoot": "83c0f2d3c637cff2bc2f1b6853539dc9e17974828efa577f0174616aa0dea837",
-    "logHead": "946804c3f914172d4a5c78c04098604a4380cf2fedfd0b5cba4cee79ffb02efc",
+    "paramsDigest": "3aef0ddcaf241d673b80e2530a03dd0cc789ee3d02864a5de549fa926c10d95d",
+    "stateRoot": "bb287c5a49965743b864639419151d135f4fc4333ece63a20010950199e2addd",
+    "controlRoot": "490978a1e267737a08d2e21b2f45807482533cd87e425b3025ee0afb0923eef2",
+    "logHead": "a8ac570da73695907da41dbf60056a6e6e8b3494291493f6db54442d4cd66928",
     "cells": [
       "wfppwfhh",
       "fpppwpfh",
@@ -70,6 +70,7 @@
           "harvest": "0"
         },
         "sinks": {
+          "build": "0",
           "craft": "0",
           "eat": "0",
           "wear": "0"
@@ -83,6 +84,7 @@
           "harvest": "0"
         },
         "sinks": {
+          "build": "0",
           "craft": "0",
           "eat": "0",
           "wear": "0"
@@ -96,6 +98,7 @@
           "harvest": "0"
         },
         "sinks": {
+          "build": "0",
           "craft": "0",
           "eat": "0",
           "wear": "0"
@@ -109,6 +112,7 @@
           "harvest": "0"
         },
         "sinks": {
+          "build": "0",
           "craft": "0",
           "eat": "0",
           "wear": "0"
@@ -122,6 +126,7 @@
           "harvest": "0"
         },
         "sinks": {
+          "build": "0",
           "craft": "0",
           "eat": "0",
           "wear": "0"
@@ -205,6 +210,7 @@
         "count": "0",
         "hungerDays": "0",
         "birthAcc": "0",
+        "toolAcc": "0",
         "births": "0",
         "deaths": "0",
         "migratedIn": "0",
