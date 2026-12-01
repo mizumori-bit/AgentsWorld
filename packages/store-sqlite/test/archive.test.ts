@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { H, canonicalize } from '@mw/canon';
@@ -22,7 +23,24 @@ import {
   writeSnapshot,
 } from '../src/index.ts';
 import { rebuildStaging } from '../src/archive.ts';
-import { archiveFiles, copyArchive, flipByte, readCommitLines, readManifestJson, reseal, writeCommitLines, writeManifestJson } from './archive-tools.ts';
+import {
+  COMMITS,
+  SNAPSHOT,
+  archiveFiles,
+  copyArchive,
+  fileEntry,
+  flipByte,
+  readArchiveFile,
+  readCommitLines,
+  readManifestJson,
+  readSnapshotJson,
+  reseal,
+  toArchiveV11,
+  writeArchiveFile,
+  writeCommitLines,
+  writeManifestJson,
+  writeSnapshotJson,
+} from './archive-tools.ts';
 import { BASELINE_STEPS, G1_PARAMS, G1_SEED, K1_TEXT, V1_GEN_DIGEST, V1_RULES_DIGEST, controlRun, manifestFor, onCleanup, tempDir, v1ManifestOf } from './helpers.ts';
 import type { Control } from './helpers.ts';
 
@@ -142,7 +160,7 @@ describe('snapshot file', () => {
   });
 });
 
-describe('archive (arch-v1.1)', () => {
+describe('archive (arch-v1.2: compressed history and snapshot)', () => {
   it('writes the documented layout, publishes the manifest last, and leaves the source untouched', () => {
     const dir = worldAt(6);
     const before = readFileSync(join(dir, DB_FILE));
@@ -152,12 +170,12 @@ describe('archive (arch-v1.1)', () => {
     const interpreter = (paths: string[]): string[] => paths.filter((p) => p.startsWith('rules/interpreter/'));
     expect(interpreter(archiveFiles(out)).length).toBeGreaterThan(20); // the interpreter set (interpreter.test.ts)
     expect(archiveFiles(out).filter((p) => !p.startsWith('rules/interpreter/'))).toEqual([
-      'history/commits.jsonl',
+      'history/commits.jsonl.gz',
       'manifest.json',
       'manifest.sha256',
       'rules/bundle.json',
       'rules/package-lock.json',
-      'snapshots/6.json',
+      'snapshots/6.json.gz',
     ]);
     const manifestBytes = readFileSync(join(out, 'manifest.json'));
     expect(result.manifestDigest).toBe(sha256(manifestBytes));
@@ -167,7 +185,7 @@ describe('archive (arch-v1.1)', () => {
     expect(manifest).toEqual(result.manifest);
     const h = control.heads[6]!;
     expect(manifest).toMatchObject({
-      schema: 'arch-v1.1',
+      schema: 'arch-v1.2',
       world: manifestFor(control.commits[0]!, control.env),
       genesisHash: control.commits[0]!.hash,
       firstCommitNo: '0',
@@ -179,20 +197,20 @@ describe('archive (arch-v1.1)', () => {
       logHead: h.logHead,
       rulesDependencies: [RULES_R2_DIGEST],
     });
-    for (const f of manifest['files'] as { path: string; bytes: string; sha256: string }[]) {
-      const bytes = readFileSync(join(out, f.path));
-      expect([f.path, f.bytes, f.sha256]).toEqual([f.path, String(bytes.length), sha256(bytes)]);
-    }
+    // every entry: length and SHA-256 of the file on disk; a compressed file also the length and SHA-256 of its content
+    for (const f of manifest['files'] as { path: string }[]) expect(f).toEqual(fileEntry(out, f.path));
+    expect(manifest['files'].filter((f: { content?: unknown }) => f.content !== undefined).map((f: { path: string }) => f.path)).toEqual([COMMITS, SNAPSHOT(6)]);
     expect((manifest['files'] as { path: string }[]).map((f) => f.path)).toEqual([
-      'history/commits.jsonl',
+      'history/commits.jsonl.gz',
       'rules/bundle.json',
       ...interpreter(archiveFiles(out)),
       'rules/package-lock.json',
-      'snapshots/6.json',
+      'snapshots/6.json.gz',
     ]);
 
-    // one C1 line per commit, LF-terminated, no gaps, exactly the hashed material
-    const text = readFileSync(join(out, 'history/commits.jsonl'), 'utf8');
+    // one C1 line per commit, LF-terminated, no gaps, exactly the hashed material — read back with the standard gunzip
+    const text = gunzipSync(readFileSync(join(out, COMMITS))).toString('utf8');
+    expect(readFileSync(join(out, COMMITS)).length).toBeLessThan(Buffer.byteLength(text) / 3);
     expect(text.endsWith('\n')).toBe(true);
     expect(text.includes('\r')).toBe(false);
     const lines = text.slice(0, -1).split('\n');
@@ -207,11 +225,14 @@ describe('archive (arch-v1.1)', () => {
       rules: [{ id: 'r2', version: '1', digest: RULES_R2_DIGEST }],
       canon: 'c1',
       rng: 'r1',
-      engine: { abi: '1', storeSchema: 'mw-store-v1', archiveFormat: 'arch-v1.1', node: process.version, driver: 'better-sqlite3' },
+      engine: { abi: '1', storeSchema: 'mw-store-v1', archiveFormat: 'arch-v1.2', node: process.version, driver: 'better-sqlite3' },
       packageLock: { path: 'rules/package-lock.json' },
     });
     expect(readFileSync(join(out, 'rules/package-lock.json')).equals(readFileSync(new URL('../../../package-lock.json', import.meta.url)))).toBe(true);
-    expect(readSnapshotFile(join(out, 'snapshots/6.json'))).toMatchObject({ worldId: 'w-test', commitNo: '6', head: h });
+    const snapshotText = gunzipSync(readFileSync(join(out, SNAPSHOT(6))));
+    const snapshotCopy = join(tempDir(), 's6.json');
+    writeFileSync(snapshotCopy, snapshotText);
+    expect(readSnapshotFile(snapshotCopy)).toMatchObject({ worldId: 'w-test', commitNo: '6', head: h });
 
     // the source world was only read
     expect(readFileSync(join(dir, DB_FILE)).equals(before)).toBe(true);
@@ -260,6 +281,9 @@ describe('archive (arch-v1.1)', () => {
     expect(verify(archive.history, defaultRegistry())).toMatchObject({ ok: true, verifiedCommits: '9', head: control.heads[8] });
   });
 });
+
+/** The file-level check that fails when a file is replaced: its length, or else its digest (compressed sizes may or may not differ). */
+const FILE_CHECK = expect.stringMatching(/^(length|digest)$/) as unknown as string;
 
 describe('restore', () => {
   it('rebuilds the same world (same ids, same head, same rows) and the history continues identically', () => {
@@ -350,18 +374,18 @@ describe('restore', () => {
           writeManifestJson(d, m);
         },
       },
-      { name: 'the snapshot of another world put in place (same rows, same hashes)', check: 'digest', damage: (d) => writeFileSync(join(d, 'snapshots/6.json'), readFileSync(join(otherWorld, 'snapshots/6.json'))) },
+      { name: 'the snapshot of another world put in place (same rows, same hashes)', check: FILE_CHECK, damage: (d) => writeFileSync(join(d, SNAPSHOT(6)), readFileSync(join(otherWorld, SNAPSHOT(6)))) },
       {
         name: 'the snapshot of another world, file digests recomputed',
         check: 'world',
         damage: (d) => {
-          writeFileSync(join(d, 'snapshots/6.json'), readFileSync(join(otherWorld, 'snapshots/6.json')));
+          writeFileSync(join(d, SNAPSHOT(6)), readFileSync(join(otherWorld, SNAPSHOT(6))));
           reseal(d);
         },
       },
-      { name: 'commits.jsonl truncated', check: 'length', damage: (d) => writeFileSync(join(d, 'history/commits.jsonl'), readFileSync(join(d, 'history/commits.jsonl')).subarray(0, 900)) },
-      { name: 'one byte of commits.jsonl changed', check: 'digest', damage: (d) => flipByte(join(d, 'history/commits.jsonl'), 700) },
-      { name: 'one byte of the snapshot changed', check: 'digest', damage: (d) => flipByte(join(d, 'snapshots/6.json'), 300) },
+      { name: 'commits.jsonl truncated', check: 'length', damage: (d) => writeFileSync(join(d, COMMITS), readFileSync(join(d, COMMITS)).subarray(0, 900)) },
+      { name: 'one byte of commits.jsonl.gz changed', check: 'digest', damage: (d) => flipByte(join(d, COMMITS), 700) },
+      { name: 'one byte of the snapshot changed', check: 'digest', damage: (d) => flipByte(join(d, SNAPSHOT(6)), 300) },
       { name: 'one byte of rules/bundle.json changed', check: 'digest', damage: (d) => flipByte(join(d, 'rules/bundle.json'), 30) },
       { name: 'one byte of the lockfile copy changed', check: 'digest', damage: (d) => flipByte(join(d, 'rules/package-lock.json'), 100) },
       {
@@ -451,7 +475,7 @@ describe('restore', () => {
         name: 'commit lines not in canonical form, digests recomputed',
         check: 'commits',
         damage: (d) => {
-          writeFileSync(join(d, 'history/commits.jsonl'), readFileSync(join(d, 'history/commits.jsonl'), 'utf8').replace('{"deltas":', '{ "deltas":'));
+          writeArchiveFile(d, COMMITS, readArchiveFile(d, COMMITS).toString('utf8').replace('{"deltas":', '{ "deltas":'));
           reseal(d);
         },
       },
@@ -544,10 +568,9 @@ describe('restore', () => {
     }
     const logHead = commits.at(-1)!['hash'] as string;
     writeCommitLines(archiveDir, commits);
-    const snapshotPath = join(archiveDir, 'snapshots/6.json');
-    const snapshot = JSON.parse(readFileSync(snapshotPath, 'utf8'));
-    snapshot.head.logHead = logHead;
-    writeFileSync(snapshotPath, `${canonicalize(snapshot)}\n`);
+    const snapshot = readSnapshotJson(archiveDir, 6);
+    snapshot['head'].logHead = logHead;
+    writeSnapshotJson(archiveDir, 6, snapshot);
     reseal(archiveDir, (m) => {
       m['logHead'] = logHead;
     });
@@ -566,7 +589,7 @@ describe('restore', () => {
     expect(() => replay(openArchive(archiveDir).history, { resume: true })).toThrow(expect.objectContaining({ code: 'CORRUPT_HISTORY', commitNo: '3' }));
   });
 
-  it('the rebuild itself checks every commit as replay does (both roots, table domains), not only beforeHashes and the chain', () => {
+  it('the rebuild itself checks every commit as replay does (both roots, table domains), not only before-images and the chain', () => {
     // the rebuild step on its own, without the Verify that precedes it in restoreArchive
     const rebuild = (archiveDir: string): unknown => {
       const opened = openArchive(archiveDir);
@@ -584,17 +607,16 @@ describe('restore', () => {
     const archiveDir = join(tempDir(), 'gen');
     writeArchive(worldAt(6), archiveDir);
     const commits = readCommitLines(archiveDir);
-    commits[3]!['deltas'][0].changes.push({ table: 'clock', key: 'clock', beforeHash: H('row', 'clock', 'clock', { id: 'clock', tick: '1' }), after: { id: 'clock', tick: '1', x: 'y' } });
+    commits[3]!['deltas'][0].changes.push({ table: 'clock', key: 'clock', before: { id: 'clock', tick: '1' }, after: { id: 'clock', tick: '1', x: 'y' } });
     commits[3]!['record'].deltas = [H('delta-v2', commits[3]!['deltas'][0])];
     for (let n = 3; n < commits.length; n++) {
       commits[n]!['prevHash'] = commits[n - 1]!['hash'];
       commits[n]!['hash'] = H('commit-v2', commits[n]!['prevHash'], commits[n]!['record']);
     }
     writeCommitLines(archiveDir, commits);
-    const snapshotPath = join(archiveDir, 'snapshots/6.json');
-    const snapshot = JSON.parse(readFileSync(snapshotPath, 'utf8'));
-    snapshot.head.logHead = commits.at(-1)!['hash'];
-    writeFileSync(snapshotPath, `${canonicalize(snapshot)}\n`);
+    const snapshot = readSnapshotJson(archiveDir, 6);
+    snapshot['head'].logHead = commits.at(-1)!['hash'];
+    writeSnapshotJson(archiveDir, 6, snapshot);
     reseal(archiveDir, (m) => {
       m['logHead'] = commits.at(-1)!['hash'];
     });
@@ -648,5 +670,121 @@ describe('restore', () => {
       code: 'UNSUPPORTED_VERSION',
       digest: RULES_R2V2_DIGEST,
     });
+  });
+});
+
+describe('compressed files (arch-v1.2) and the uncompressed arch-v1.1', () => {
+  const entryOf = (m: Record<string, any>, path: string): Record<string, any> => m['files'].find((f: { path: string }) => f.path === path);
+
+  it('a compressed file is checked twice: its own bytes, then what it decompresses to', () => {
+    const good = join(tempDir(), 'gen');
+    writeArchive(worldAt(6), good);
+    const cases: { name: string; check: string; damage: (d: string) => void }[] = [
+      {
+        name: 'the content digest of the history does not match (file digest right)',
+        check: 'content-digest',
+        damage: (d) => reseal(d, (m) => {
+          entryOf(m, COMMITS)['content'].sha256 = '0'.repeat(64);
+        }),
+      },
+      {
+        name: 'the content length of the snapshot does not match',
+        check: 'content-length',
+        damage: (d) => reseal(d, (m) => {
+          entryOf(m, SNAPSHOT(6))['content'].bytes = '1';
+        }),
+      },
+      {
+        // the same content compressed by an ordinary gzip (one member, no block lengths): not the blocked form
+        name: 'the history recompressed as plain gzip, all digests recomputed',
+        check: 'gzip',
+        damage: (d) => {
+          writeFileSync(join(d, COMMITS), gzipSync(readArchiveFile(d, COMMITS), { level: 9 }));
+          reseal(d);
+        },
+      },
+      {
+        // a member whose CRC32 does not match its data; the file digest is recomputed, the content digest kept
+        name: 'a damaged gzip member with a recomputed file digest',
+        check: 'gzip',
+        damage: (d) => {
+          const content = entryOf(readManifestJson(d), COMMITS)['content'];
+          const bytes = readFileSync(join(d, COMMITS));
+          bytes[bytes.length - 6] = bytes[bytes.length - 6]! ^ 0x01;
+          writeFileSync(join(d, COMMITS), bytes);
+          const manifest = readManifestJson(d);
+          manifest['files'] = manifest['files'].map((f: { path: string }) => (f.path === COMMITS ? { path: COMMITS, bytes: String(bytes.length), sha256: sha256(bytes), content } : f));
+          writeManifestJson(d, manifest);
+        },
+      },
+      {
+        name: 'a compressed file listed without its content digest',
+        check: 'manifest',
+        damage: (d) => reseal(d, (m) => {
+          delete entryOf(m, COMMITS)['content'];
+        }),
+      },
+      {
+        name: 'an uncompressed history in an arch-v1.2 archive',
+        check: 'manifest',
+        damage: (d) => {
+          writeFileSync(join(d, 'history/commits.jsonl'), readArchiveFile(d, COMMITS));
+          rmSync(join(d, COMMITS));
+          reseal(d);
+        },
+      },
+    ];
+    for (const c of cases) {
+      const damaged = copyArchive(good, join(tempDir(), 'gen'));
+      c.damage(damaged);
+      const parent = tempDir();
+      expect(archiveError(() => openArchive(damaged)), c.name).toMatchObject({ code: 'CORRUPT_HISTORY', check: c.check });
+      expect(archiveError(() => restoreArchive(damaged, join(parent, 'restored'))), c.name).toMatchObject({ code: 'CORRUPT_HISTORY', check: c.check });
+      expect(readdirSync(parent), c.name).toEqual([]); // neither a world nor a staging directory
+    }
+  });
+
+  it('arch-v1.1 archives are still read: open, verify, replay, restore; and damage is still found', () => {
+    const v12 = join(tempDir(), 'gen');
+    writeArchive(worldAt(8), v12);
+    const v11 = copyArchive(v12, join(tempDir(), 'gen'));
+    toArchiveV11(v11);
+    expect(archiveFiles(v11).filter((p) => !p.startsWith('rules/interpreter/'))).toEqual([
+      'history/commits.jsonl',
+      'manifest.json',
+      'manifest.sha256',
+      'rules/bundle.json',
+      'rules/package-lock.json',
+      'snapshots/8.json',
+    ]);
+    expect(readManifestJson(v11)['files'].some((f: { content?: unknown }) => f.content !== undefined)).toBe(false);
+    const opened = openArchive(v11);
+    expect(opened.manifest.schema).toBe('arch-v1.1');
+    expect(verify(opened.history, defaultRegistry())).toMatchObject({ ok: true, verifiedCommits: '9', head: control.heads[8] });
+    expect(replay(opened.history, { atTick: 4n }).head).toEqual(control.heads[6]);
+    expect(restoreArchive(v11, join(tempDir(), 'restored')).head).toEqual(control.heads[8]);
+    // the same generation in either format: the same content
+    expect(readFileSync(join(v11, 'history/commits.jsonl')).equals(gunzipSync(readFileSync(join(v12, COMMITS))))).toBe(true);
+    // damage of an uncompressed archive is still found by the digests
+    const flipped = copyArchive(v11, join(tempDir(), 'gen'));
+    flipByte(join(flipped, 'history/commits.jsonl'), 700);
+    expect(archiveError(() => openArchive(flipped))).toMatchObject({ code: 'CORRUPT_HISTORY', check: 'digest' });
+    // a v1.1 archive with a compressed file in it is malformed
+    const mixed = copyArchive(v11, join(tempDir(), 'gen'));
+    writeArchiveFile(mixed, 'snapshots/8.json.gz', readFileSync(join(mixed, 'snapshots/8.json')));
+    rmSync(join(mixed, 'snapshots/8.json'));
+    reseal(mixed);
+    expect(archiveError(() => openArchive(mixed))).toMatchObject({ code: 'CORRUPT_HISTORY', check: 'manifest' });
+  });
+
+  it('the identity of an archive is its content: the manifest names each content digest, and any gzip tool reads the files', () => {
+    const out = join(tempDir(), 'gen');
+    writeArchive(worldAt(6), out);
+    const manifest = readManifestJson(out);
+    for (const path of [COMMITS, SNAPSHOT(6)]) {
+      const content = gunzipSync(readFileSync(join(out, path))); // the standard multi-member gunzip
+      expect(entryOf(manifest, path)['content']).toEqual({ bytes: String(content.length), sha256: sha256(content) });
+    }
+    expect(readSnapshotJson(out, 6)).toMatchObject({ schema: 'mw-snapshot-v1', commitNo: '6', head: control.heads[6] });
   });
 });

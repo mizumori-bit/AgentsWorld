@@ -1,4 +1,5 @@
-// Snapshot files, archives (arch-v1.1, directory form) and restore (architecture §4.4, §11, spec §10).
+// Snapshot files, archives (arch-v1.2, directory form; arch-v1.1 still read) and restore
+// (architecture §4.4, §11, spec §10).
 //
 //   <C>/manifest.json            published last (written under a temporary name, checked, renamed)
 //   <C>/manifest.sha256          SHA-256 of manifest.json: the independent check value of the generation
@@ -6,18 +7,26 @@
 //                                the interpreter set (every file with length and SHA-256; git commit id if known)
 //   <C>/rules/package-lock.json  byte copy of the lockfile the engine was installed from (when available)
 //   <C>/rules/interpreter/<pkg>/src/...  the source files of @mw/canon, @mw/core and @mw/verify
-//   <C>/history/commits.jsonl    one commit per line: {"hash","prevHash","record","deltas"} in C1, LF-terminated
-//   <C>/snapshots/<commitNo>.json  restore point at the last commit
+//   <C>/history/commits.jsonl.gz one commit per line: {"hash","prevHash","record","deltas"} in C1, LF-terminated,
+//                                gzip-compressed in independent blocks (gzip-blocks.ts)
+//   <C>/snapshots/<commitNo>.json.gz  restore point at the last commit, compressed the same way
+//
+// arch-v1.1 is the same layout with history/commits.jsonl and snapshots/<commitNo>.json
+// uncompressed. In arch-v1.2 the manifest lists, for each compressed file, the length and
+// SHA-256 of the file and, under `content`, of what it decompresses to. The compressed digest
+// is checked first; the content is then decompressed block by block and its digest checked.
+// rules/ and the manifest are never compressed.
 //
 // An archive directory without manifest.json is unpublished and is never read.
 // World attribution lives in the manifest (spec §13.3); a snapshot file also
 // names its world, because two worlds generated from the same inputs have the
 // same rows, roots and commit hashes and could otherwise not be told apart.
 //
-// Nothing here holds the whole history in memory or in one string: commits.jsonl
-// is written line by line with an incremental SHA-256, read with a line scanner,
-// and served to replay / verify / restore one commit at a time from an index of
-// line offsets (8 bytes per commit).
+// Nothing here holds the whole history in memory or in one string: the history
+// is written line by line (and block by block) with incremental SHA-256s, read with
+// a line scanner over the (decompressed) content, and served to replay / verify /
+// restore one commit at a time from an index of line offsets (8 bytes per commit)
+// plus, when compressed, an index of blocks (16 bytes per block).
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import {
@@ -61,6 +70,8 @@ import { betterSqlite3Driver } from './better-sqlite3-driver.ts';
 import type { SqlDriver } from './driver.ts';
 import { ArchiveError, StoreError, fsCodeOf, messageOf } from './errors.ts';
 import type { FaultHook } from './fault.ts';
+import { GZIP_BLOCK_BYTES, GzipBlockError, GzipBlockWriter, gunzipBlocks, readGzipContent, scanGzipBlocks } from './gzip-blocks.ts';
+import type { BlockIndex, BlockedDigest } from './gzip-blocks.ts';
 import { LOCK_FILE, WriterLock } from './lock.ts';
 import { ARCHIVE_FORMAT, ENGINE_ABI, validateManifest } from './manifest.ts';
 import type { WorldManifest } from './manifest.ts';
@@ -72,7 +83,12 @@ export const SNAPSHOT_SCHEMA = 'mw-snapshot-v1';
 export const RULES_BUNDLE_SCHEMA = 'rules-bundle-v1';
 export const ARCHIVE_MANIFEST = 'manifest.json';
 export const ARCHIVE_MANIFEST_DIGEST = 'manifest.sha256';
-export const ARCHIVE_COMMITS = 'history/commits.jsonl';
+/** The history of an arch-v1.2 archive (blocked gzip of the commit lines). */
+export const ARCHIVE_COMMITS = 'history/commits.jsonl.gz';
+/** The history of an arch-v1.1 archive (the commit lines, uncompressed). */
+export const ARCHIVE_COMMITS_V11 = 'history/commits.jsonl';
+/** The archive format that is still read but no longer written. */
+export const ARCHIVE_FORMAT_V11 = 'arch-v1.1';
 export const ARCHIVE_BUNDLE = 'rules/bundle.json';
 export const ARCHIVE_LOCKFILE = 'rules/package-lock.json';
 export const ARCHIVE_INTERPRETER = 'rules/interpreter';
@@ -92,10 +108,20 @@ export type SnapshotFile = Snapshot & {
   readonly genesisHash: string;
 };
 
-export type ArchiveFileEntry = { readonly path: string; readonly bytes: string; readonly sha256: string };
+/**
+ * One file of an archive: its length and SHA-256 as stored. A compressed file (`.gz`, arch-v1.2)
+ * also names the length and SHA-256 of its content; the identity of an archive is its content
+ * (the compressed bytes may differ between zlib builds).
+ */
+export type ArchiveFileEntry = {
+  readonly path: string;
+  readonly bytes: string;
+  readonly sha256: string;
+  readonly content?: { readonly bytes: string; readonly sha256: string };
+};
 
 export type ArchiveManifest = {
-  readonly schema: typeof ARCHIVE_FORMAT;
+  readonly schema: typeof ARCHIVE_FORMAT | typeof ARCHIVE_FORMAT_V11;
   readonly world: WorldManifest;
   readonly genesisHash: string;
   readonly firstCommitNo: string;
@@ -148,10 +174,23 @@ export type RestoreResult = {
   readonly head: Head;
 };
 
-/** Buffer sizes of archive I/O: the scan chunk and the read window of commits.jsonl. */
-export type ArchiveIo = { readonly chunkBytes: number; readonly windowBytes: number };
+/**
+ * Buffer sizes of archive I/O: the scan chunk of uncompressed files, the read window of the
+ * history, and (writing only) the uncompressed size of one gzip block.
+ */
+export type ArchiveIo = { readonly chunkBytes: number; readonly windowBytes: number; readonly blockBytes: number };
 
-const DEFAULT_IO: ArchiveIo = { chunkBytes: 1024 * 1024, windowBytes: 4 * 1024 * 1024 };
+const DEFAULT_IO: ArchiveIo = { chunkBytes: 1024 * 1024, windowBytes: 4 * 1024 * 1024, blockBytes: GZIP_BLOCK_BYTES };
+
+/** Path of the restore point at `commitNo` in an archive of `format`. */
+function snapshotPathFor(format: string, commitNo: string): string {
+  return format === ARCHIVE_FORMAT_V11 ? `snapshots/${commitNo}.json` : `snapshots/${commitNo}.json.gz`;
+}
+
+/** Path of the history in an archive of `format`. */
+function commitsPathFor(format: string): string {
+  return format === ARCHIVE_FORMAT_V11 ? ARCHIVE_COMMITS_V11 : ARCHIVE_COMMITS;
+}
 
 /** The longest commit line that can be read (V8's maximum string length). */
 const MAX_LINE_BYTES = 0x1fffffe8;
@@ -247,70 +286,113 @@ export type ScanResult = {
   readonly end: number;
 };
 
+type LineOptions = { readonly maxLine?: number; readonly onTooLong?: (lineNo: number) => void };
+
+/**
+ * Splits a byte stream given chunk by chunk into LF-terminated lines (without their LF), handed
+ * to `onLine` with their offset in the stream. `onLine` returning false stops the splitting.
+ * A line longer than `maxLine` bytes is not assembled: `onTooLong` is called with its 1-based
+ * number and the splitting stops. Chunks may be reused by the caller after `push` returns;
+ * the line buffer handed to `onLine` is only valid during the call.
+ */
+class LineSplitter {
+  readonly #onLine: ((line: Buffer, offset: number) => boolean) | null;
+  readonly #maxLine: number;
+  readonly #onTooLong: ((lineNo: number) => void) | undefined;
+  #pos = 0; // stream offset of the next chunk
+  #lineStart = 0; // stream offset of the line being assembled
+  #lineNo = 1;
+  #parts: Buffer[] = [];
+  #partsLength = 0;
+  #splitting: boolean;
+
+  constructor(onLine: ((line: Buffer, offset: number) => boolean) | null, options: LineOptions = {}) {
+    this.#onLine = onLine;
+    this.#maxLine = options.maxLine ?? MAX_LINE_BYTES;
+    this.#onTooLong = options.onTooLong;
+    this.#splitting = onLine !== null;
+  }
+
+  push(chunk: Buffer): void {
+    const n = chunk.length;
+    let from = 0;
+    while (this.#splitting && this.#onLine !== null) {
+      const nl = chunk.indexOf(0x0a, from);
+      if (nl === -1) break;
+      const piece = chunk.subarray(from, nl);
+      const line = this.#partsLength === 0 ? piece : Buffer.concat([...this.#parts, piece], this.#partsLength + piece.length);
+      this.#parts = [];
+      this.#partsLength = 0;
+      if (line.length > this.#maxLine) {
+        this.#onTooLong?.(this.#lineNo);
+        this.#splitting = false;
+        break;
+      }
+      if (!this.#onLine(line, this.#lineStart)) this.#splitting = false;
+      from = nl + 1;
+      this.#lineStart = this.#pos + from;
+      this.#lineNo += 1;
+    }
+    if (this.#splitting && from < n) {
+      if (this.#partsLength + (n - from) > this.#maxLine) {
+        this.#onTooLong?.(this.#lineNo);
+        this.#splitting = false;
+        this.#parts = [];
+        this.#partsLength = 0;
+      } else {
+        this.#parts.push(Buffer.from(chunk.subarray(from))); // copied: the chunk may be reused
+        this.#partsLength += n - from;
+      }
+    }
+    this.#pos += n;
+  }
+
+  /** Bytes pushed so far, and the end of the last complete line. */
+  result(): ScanResult {
+    return { bytes: this.#pos, end: this.#lineStart };
+  }
+}
+
 /**
  * @internal Read a file front to back in chunks of `chunkBytes`. Every chunk is given to
  * `onBytes`; every LF-terminated line (without its LF) to `onLine` together with its byte
- * offset. `onLine` returning false stops the line splitting (the rest of the file is still
- * read and given to `onBytes`). A line longer than `maxLine` bytes is not assembled: `onTooLong`
- * is called with its 1-based number and the splitting stops. The line buffer handed to
- * `onLine` is only valid during the call.
+ * offset (see LineSplitter). The rest of the file is read and given to `onBytes` also after
+ * the splitting stopped.
  */
 export function scanLines(
   path: string,
   onLine: ((line: Buffer, offset: number) => boolean) | null,
-  options: { readonly chunkBytes?: number; readonly onBytes?: (chunk: Buffer) => void; readonly maxLine?: number; readonly onTooLong?: (lineNo: number) => void } = {},
+  options: LineOptions & { readonly chunkBytes?: number; readonly onBytes?: (chunk: Buffer) => void } = {},
 ): ScanResult {
   const chunkBytes = options.chunkBytes ?? DEFAULT_IO.chunkBytes;
-  const maxLine = options.maxLine ?? MAX_LINE_BYTES;
+  const splitter = new LineSplitter(onLine, options);
   const fd = openSync(path, 'r');
   try {
     const buf = Buffer.allocUnsafe(chunkBytes);
-    let pos = 0; // file offset of buf[0]
-    let lineStart = 0; // file offset of the line being assembled
-    let lineNo = 1;
-    let parts: Buffer[] = [];
-    let partsLength = 0;
-    let splitting = onLine !== null;
     for (;;) {
       const n = readSync(fd, buf, 0, chunkBytes, null);
       if (n === 0) break;
       const chunk = buf.subarray(0, n);
       options.onBytes?.(chunk);
-      let from = 0;
-      while (splitting && onLine !== null) {
-        const nl = chunk.indexOf(0x0a, from);
-        if (nl === -1) break;
-        const piece = chunk.subarray(from, nl);
-        const line = partsLength === 0 ? piece : Buffer.concat([...parts, piece], partsLength + piece.length);
-        parts = [];
-        partsLength = 0;
-        if (line.length > maxLine) {
-          options.onTooLong?.(lineNo);
-          splitting = false;
-          break;
-        }
-        if (!onLine(line, lineStart)) splitting = false;
-        from = nl + 1;
-        lineStart = pos + from;
-        lineNo += 1;
-      }
-      if (splitting && from < n) {
-        if (partsLength + (n - from) > maxLine) {
-          options.onTooLong?.(lineNo);
-          splitting = false;
-          parts = [];
-          partsLength = 0;
-        } else {
-          parts.push(Buffer.from(chunk.subarray(from))); // copied: the read buffer is reused
-          partsLength += n - from;
-        }
-      }
-      pos += n;
+      splitter.push(chunk);
     }
-    return { bytes: pos, end: lineStart };
+    return splitter.result();
   } finally {
     closeSync(fd);
   }
+}
+
+/**
+ * @internal The same line splitting over the content of a blocked gzip file (arch-v1.2), block
+ * by block. Returns the content length and digest, the end of the last complete line, and the
+ * block index for later random access. Throws GzipBlockError for a malformed file.
+ */
+export function scanGzipLines(path: string, onLine: (line: Buffer, offset: number) => boolean, options: LineOptions = {}): ScanResult & { content: { bytes: number; sha256: string }; index: BlockIndex } {
+  const splitter = new LineSplitter(onLine, options);
+  const { content, index } = scanGzipBlocks(path, (block) => {
+    splitter.push(block);
+  });
+  return { ...splitter.result(), content, index };
 }
 
 /** A growable list of non-negative integers below 2^53 (line offsets), 8 bytes each. */
@@ -339,19 +421,45 @@ class OffsetIndex {
   }
 }
 
+/** Where the content of a checked history file is read from: the file itself, or its gzip blocks. */
+type ContentSource =
+  | { readonly kind: 'plain'; readonly path: string }
+  | { readonly kind: 'gzip'; readonly path: string; readonly index: BlockIndex; readonly length: number };
+
+/** Up to `size` content bytes from `start` (fewer at the end of the content). */
+function readContent(source: ContentSource, start: number, size: number): Buffer {
+  if (source.kind === 'gzip') return readGzipContent(source.path, source.index, source.length, start, Math.min(source.length, start + size));
+  const buf = Buffer.allocUnsafe(size);
+  const fd = openSync(source.path, 'r');
+  let got = 0;
+  try {
+    while (got < size) {
+      const read = readSync(fd, buf, got, size - got, start + got);
+      if (read === 0) break;
+      got += read;
+    }
+  } finally {
+    closeSync(fd);
+  }
+  return buf.subarray(0, got);
+}
+
 /**
- * @internal The lines of a checked commits.jsonl, read on demand through a window of
- * `windowBytes` (or one line, when a line is longer). Line n is [offset n, offset n+1 - 1).
+ * @internal The lines of a checked history (commits.jsonl, or the content of commits.jsonl.gz),
+ * read on demand through a window of `windowBytes` (or one line, when a line is longer).
+ * Line n is [offset n, offset n+1 - 1) of the content.
  */
 export class CommitLines {
   readonly path: string;
+  readonly #source: ContentSource;
   readonly #offsets: OffsetIndex;
   readonly #windowBytes: number;
   #window: { readonly start: number; readonly bytes: Buffer } | null = null;
 
   /** @param offsets the start of every line, followed by the end of the last line (count + 1 entries). */
-  constructor(path: string, offsets: OffsetIndex, windowBytes: number) {
-    this.path = path;
+  constructor(source: ContentSource, offsets: OffsetIndex, windowBytes: number) {
+    this.path = source.path;
+    this.#source = source;
     this.#offsets = offsets;
     this.#windowBytes = windowBytes;
   }
@@ -366,23 +474,19 @@ export class CommitLines {
     const end = this.#offsets.at(n + 1) - 1;
     let w = this.#window;
     if (w === null || start < w.start || end > w.start + w.bytes.length) {
-      const size = Math.max(this.#windowBytes, end - start);
-      const buf = Buffer.allocUnsafe(size);
-      const fd = openSync(this.path, 'r');
-      let got = 0;
+      let bytes: Buffer;
       try {
-        while (got < size) {
-          const read = readSync(fd, buf, got, size - got, start + got);
-          if (read === 0) break;
-          got += read;
+        bytes = readContent(this.#source, start, Math.max(this.#windowBytes, end - start));
+      } catch (e) {
+        if (e instanceof GzipBlockError || e instanceof RangeError) {
+          throw new CorruptHistoryError(`commit ${String(n)}: ${this.path} changed after it was checked (${e.message})`, { commitNo: String(n) });
         }
-      } finally {
-        closeSync(fd);
+        throw e;
       }
-      if (got < end - start) {
-        throw new CorruptHistoryError(`commit ${String(n)}: ${ARCHIVE_COMMITS} is shorter than when it was checked`, { commitNo: String(n) });
+      if (bytes.length < end - start) {
+        throw new CorruptHistoryError(`commit ${String(n)}: ${this.path} is shorter than when it was checked`, { commitNo: String(n) });
       }
-      w = { start, bytes: buf.subarray(0, got) };
+      w = { start, bytes };
       this.#window = w;
     }
     return w.bytes.subarray(start - w.start, end - w.start);
@@ -524,9 +628,18 @@ const MANIFEST_KEYS = [
   'rulesDependencies',
 ];
 const SAFE_SEGMENT = '[A-Za-z0-9_-][A-Za-z0-9._-]*'; // no "." or ".." segments, no separators
-const FILE_PATH_RE = new RegExp(
-  `^(history/commits\\.jsonl|rules/bundle\\.json|rules/package-lock\\.json|snapshots/(0|[1-9][0-9]*)\\.json|rules/interpreter/(canon|core|verify)/src/(${SAFE_SEGMENT}/)*${SAFE_SEGMENT})$`,
-);
+const RULES_PATHS = `rules/bundle\\.json|rules/package-lock\\.json|rules/interpreter/(canon|core|verify)/src/(${SAFE_SEGMENT}/)*${SAFE_SEGMENT}`;
+/** File names of each archive format: compressed (with a content digest) and plain. */
+const FILE_PATHS: { readonly [format: string]: { readonly compressed: RegExp; readonly plain: RegExp } } = {
+  [ARCHIVE_FORMAT]: {
+    compressed: /^(history\/commits\.jsonl\.gz|snapshots\/(0|[1-9][0-9]*)\.json\.gz)$/,
+    plain: new RegExp(`^(${RULES_PATHS})$`),
+  },
+  [ARCHIVE_FORMAT_V11]: {
+    compressed: /^$/,
+    plain: new RegExp(`^(history/commits\\.jsonl|snapshots/(0|[1-9][0-9]*)\\.json|${RULES_PATHS})$`),
+  },
+};
 const GIT_COMMIT_RE = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
 
 function asArchiveManifest(value: CValue): ArchiveManifest {
@@ -534,8 +647,10 @@ function asArchiveManifest(value: CValue): ArchiveManifest {
     throw new ArchiveError('CORRUPT_HISTORY', 'manifest', msg);
   };
   if (!isRecord(value)) return bad('manifest.json is not an object');
-  if (value['schema'] !== ARCHIVE_FORMAT) {
-    throw new ArchiveError('UNSUPPORTED_VERSION', 'manifest', `archive format ${show(value['schema'])} is not ${ARCHIVE_FORMAT}`);
+  const format = value['schema'];
+  const paths = typeof format === 'string' && Object.hasOwn(FILE_PATHS, format) ? FILE_PATHS[format] : undefined;
+  if (paths === undefined) {
+    throw new ArchiveError('UNSUPPORTED_VERSION', 'manifest', `archive format ${show(format)} is neither ${ARCHIVE_FORMAT} nor ${ARCHIVE_FORMAT_V11}`);
   }
   if (!hasExactKeys(value, MANIFEST_KEYS)) return bad('manifest.json has unknown or missing fields');
   try {
@@ -551,12 +666,22 @@ function asArchiveManifest(value: CValue): ArchiveManifest {
   if (!Array.isArray(files)) return bad('files must be an array');
   const seen = new Set<string>();
   for (const entry of files as readonly unknown[]) {
-    if (!isRecord(entry) || !hasExactKeys(entry, ['path', 'bytes', 'sha256'])) return bad('malformed file entry');
+    if (!isRecord(entry)) return bad('malformed file entry');
     const path = entry['path'];
-    if (typeof path !== 'string' || !FILE_PATH_RE.test(path)) return bad(`unexpected file name ${show(path)}`);
+    if (typeof path !== 'string') return bad(`unexpected file name ${show(path)}`);
+    const compressed = paths.compressed.test(path);
+    if (!compressed && !paths.plain.test(path)) return bad(`unexpected file name ${show(path)}`);
+    // a compressed file names its content too; a plain file is its own content
+    if (!hasExactKeys(entry, compressed ? ['path', 'bytes', 'sha256', 'content'] : ['path', 'bytes', 'sha256'])) return bad(`malformed file entry for ${path}`);
     if (seen.has(path)) return bad(`file ${path} is listed twice`);
     seen.add(path);
     if (!isIntString(entry['bytes']) || !isHex64(entry['sha256'])) return bad(`file ${path} has a malformed length or digest`);
+    if (compressed) {
+      const content = entry['content'];
+      if (!isRecord(content) || !hasExactKeys(content, ['bytes', 'sha256']) || !isIntString(content['bytes']) || !isHex64(content['sha256'])) {
+        return bad(`file ${path} has a malformed content length or digest`);
+      }
+    }
   }
   const deps = value['rulesDependencies'];
   if (!Array.isArray(deps) || !deps.every((d) => isHex64(d))) return bad('rulesDependencies must be an array of Hex64');
@@ -580,10 +705,10 @@ function commitOfLine(line: Buffer, commitNo: number): RecordedCommit {
   try {
     commit = asRecordedCommit(parseStrict(line), commitNo + 1);
   } catch (e) {
-    throw new CorruptHistoryError(`commit ${no}: ${ARCHIVE_COMMITS} changed after it was checked (${messageOf(e)})`, { commitNo: no });
+    throw new CorruptHistoryError(`commit ${no}: the history file changed after it was checked (${messageOf(e)})`, { commitNo: no });
   }
   if (commit.record.commitNo !== no) {
-    throw new CorruptHistoryError(`commit ${no}: ${ARCHIVE_COMMITS} changed after it was checked (line holds another commit)`, { commitNo: no });
+    throw new CorruptHistoryError(`commit ${no}: the history file changed after it was checked (line holds another commit)`, { commitNo: no });
   }
   return commit;
 }
@@ -650,6 +775,7 @@ export type OpenedArchive = {
 };
 
 type CommitScan = {
+  /** Length and SHA-256 of the history content (for arch-v1.1, of the file itself). */
   readonly length: number;
   readonly sha256: string;
   readonly lines: CommitLines;
@@ -663,12 +789,14 @@ type CommitScan = {
 };
 
 /**
- * One pass over commits.jsonl: length and SHA-256 of the bytes, and for every line the
- * format, continuity, hash, chain linkage and delta digests. Only the first and the last
- * commit and the offset of each line are kept.
+ * One pass over the history content: for every line the format, continuity, hash, chain
+ * linkage and delta digests. Only the first and the last commit and the offset of each line
+ * are kept. arch-v1.1: the file itself, read in chunks, its length and SHA-256 computed in the
+ * same pass. arch-v1.2: the content of the blocked gzip file (whose own digest has been checked
+ * before), its content length and SHA-256 computed in the same pass; a malformed gzip file is
+ * reported as the error of check `gzip`.
  */
-function scanCommits(path: string, io: ArchiveIo): CommitScan {
-  const hash = createHash('sha256');
+function scanCommits(path: string, io: ArchiveIo, compressed: boolean): CommitScan {
   const offsets = new OffsetIndex();
   const rules = new Set<string>();
   let error: ArchiveError | null = null;
@@ -720,17 +848,36 @@ function scanCommits(path: string, io: ArchiveIo): CommitScan {
     i += 1;
     return true;
   };
-  const scanned = scanLines(path, onLine, {
-    chunkBytes: io.chunkBytes,
-    onBytes: (chunk) => hash.update(chunk),
-    onTooLong: (lineNo) => fail('commits', `line ${String(lineNo)} is longer than ${String(MAX_LINE_BYTES)} bytes`),
-  });
+  const onTooLong = (lineNo: number): void => {
+    fail('commits', `line ${String(lineNo)} is longer than ${String(MAX_LINE_BYTES)} bytes`);
+  };
+  let scanned: ScanResult;
+  let digest: string;
+  let source: ContentSource;
+  if (compressed) {
+    let gz: ReturnType<typeof scanGzipLines>;
+    try {
+      gz = scanGzipLines(path, onLine, { onTooLong });
+    } catch (e) {
+      if (!(e instanceof GzipBlockError)) throw e;
+      const failed = new ArchiveError('CORRUPT_HISTORY', 'gzip', e.message, e);
+      return { length: 0, sha256: '', lines: new CommitLines({ kind: 'plain', path }, offsets, io.windowBytes), first, last, rules, tail: 0, error: failed };
+    }
+    scanned = gz;
+    digest = gz.content.sha256;
+    source = { kind: 'gzip', path, index: gz.index, length: gz.content.bytes };
+  } else {
+    const hash = createHash('sha256');
+    scanned = scanLines(path, onLine, { chunkBytes: io.chunkBytes, onBytes: (chunk) => hash.update(chunk), onTooLong });
+    digest = hash.digest('hex');
+    source = { kind: 'plain', path };
+  }
   const end = i === 0 ? 0 : scanned.end;
   offsets.push(end);
   return {
     length: scanned.bytes,
-    sha256: hash.digest('hex'),
-    lines: new CommitLines(path, offsets, io.windowBytes),
+    sha256: digest,
+    lines: new CommitLines(source, offsets, io.windowBytes),
     first,
     last,
     rules,
@@ -800,7 +947,9 @@ function readArchive(archiveDir: string, manifestName: string, registry: RuleReg
     throw new ArchiveError('NOT_AVAILABLE', 'world', 'the archive belongs to another world');
   }
 
-  // --- file names, lengths, digests (commits.jsonl is checked line by line in the same pass) ---
+  // --- file names, lengths, digests; for a compressed file then its content length and digest ---
+  // (arch-v1.1 commits.jsonl is checked line by line in the same pass as its digest; arch-v1.2
+  // commits.jsonl.gz is decompressed and checked line by line only after its file digest matched)
   const expected = [...manifest.files.map((f) => f.path), ARCHIVE_MANIFEST_DIGEST, manifestName].sort(compareUtf8);
   const present = listFiles(root);
   if (canonicalize(present) !== canonicalize(expected)) {
@@ -808,23 +957,44 @@ function readArchive(archiveDir: string, manifestName: string, registry: RuleReg
     const missing = expected.filter((p) => !present.includes(p));
     return fail('files', `the archive does not hold exactly the listed files (missing: ${missing.join(', ') || '-'}; unexpected: ${extra.join(', ') || '-'})`);
   }
-  const snapshotPath = `snapshots/${manifest.lastCommitNo}.json`;
-  const contents = new Map<string, Uint8Array>(); // only the small files that are read below
+  const commitsPath = commitsPathFor(manifest.schema);
+  const snapshotPath = snapshotPathFor(manifest.schema, manifest.lastCommitNo);
+  const contents = new Map<string, Uint8Array>(); // only the small files that are read below, as content
   let scan: CommitScan | null = null;
+  const checkContent = (entry: ArchiveFileEntry, bytes: number, digest: string): void => {
+    if (entry.content === undefined) return;
+    if (String(bytes) !== entry.content.bytes) fail('content-length', `${entry.path} decompresses to ${String(bytes)} bytes, the manifest says ${entry.content.bytes}`);
+    if (digest !== entry.content.sha256) fail('content-digest', `the content of ${entry.path} does not match its SHA-256 in the manifest`);
+  };
   for (const entry of manifest.files) {
     const path = join(root, entry.path);
-    if (entry.path === ARCHIVE_COMMITS) {
-      scan = scanCommits(path, io);
+    if (entry.path === commitsPath && entry.content === undefined) {
+      scan = scanCommits(path, io, false);
       if (String(scan.length) !== entry.bytes) return fail('length', `${entry.path} is ${String(scan.length)} bytes, the manifest says ${entry.bytes}`);
       if (scan.sha256 !== entry.sha256) return fail('digest', `${entry.path} does not match its SHA-256 in the manifest`);
       continue;
     }
     const size = statSync(path).size;
     if (String(size) !== entry.bytes) return fail('length', `${entry.path} is ${String(size)} bytes, the manifest says ${entry.bytes}`);
-    if (entry.path === ARCHIVE_BUNDLE || entry.path === snapshotPath) {
+    if (entry.path === commitsPath) {
+      if (hashFile(path, io.chunkBytes).sha256 !== entry.sha256) return fail('digest', `${entry.path} does not match its SHA-256 in the manifest`);
+      scan = scanCommits(path, io, true);
+      if (scan.error?.check === 'gzip') throw scan.error;
+      checkContent(entry, scan.length, scan.sha256);
+    } else if (entry.path === ARCHIVE_BUNDLE || entry.path === snapshotPath) {
       const bytes = readFileSync(path);
       if (sha256(bytes) !== entry.sha256) return fail('digest', `${entry.path} does not match its SHA-256 in the manifest`);
-      contents.set(entry.path, bytes);
+      let content: Uint8Array = bytes;
+      if (entry.content !== undefined) {
+        try {
+          content = gunzipBlocks(bytes, entry.path);
+        } catch (e) {
+          if (e instanceof GzipBlockError) return fail('gzip', e.message, e);
+          throw e;
+        }
+        checkContent(entry, content.length, sha256(content));
+      }
+      contents.set(entry.path, content);
     } else if (hashFile(path, io.chunkBytes).sha256 !== entry.sha256) {
       return fail('digest', `${entry.path} does not match its SHA-256 in the manifest`);
     }
@@ -832,9 +1002,9 @@ function readArchive(archiveDir: string, manifestName: string, registry: RuleReg
   const need = (path: string): Uint8Array => contents.get(path) ?? fail('files', `${path} is not part of the archive`);
 
   // --- commits: format, continuity, hash, linkage (found during the scan) ---
-  if (scan === null) return fail('files', `${ARCHIVE_COMMITS} is not part of the archive`);
+  if (scan === null) return fail('files', `${commitsPath} is not part of the archive`);
   if (scan.error !== null) throw scan.error;
-  if (scan.tail !== 0) return fail('commits', `${ARCHIVE_COMMITS} does not end with a line feed (truncated?)`);
+  if (scan.tail !== 0) return fail('commits', `${commitsPath} does not end with a line feed (truncated?)`);
   const { first, last } = scan;
   const count = scan.lines.count;
   if (first === undefined || last === undefined) return fail('continuity', 'the archive holds no commit');
@@ -971,41 +1141,46 @@ function checkoutCommit(): string | null {
   return gitHeadCache.id;
 }
 
-/** Write commits.jsonl from a stream of commits, line by line, hashing what is written. */
-function writeCommitLog(path: string, commits: Iterable<CommitBundle>, onCommit: (commit: CommitBundle) => void): { bytes: number; sha256: string; count: number } {
+/**
+ * Write commits.jsonl.gz from a stream of commits, line by line, compressed block by block;
+ * both the file and its content are hashed as they are written.
+ */
+function writeCommitLog(path: string, commits: Iterable<CommitBundle>, onCommit: (commit: CommitBundle) => void, blockBytes: number): BlockedDigest & { count: number } {
   mkdirSync(dirname(path), { recursive: true });
-  const hash = createHash('sha256');
   const fd = openSync(path, 'wx');
-  let bytes = 0;
   let count = 0;
-  let pending: Buffer[] = [];
-  let pendingBytes = 0;
-  const flush = (): void => {
-    if (pendingBytes === 0) return;
-    writeAll(fd, pending.length === 1 && pending[0] !== undefined ? pending[0] : Buffer.concat(pending, pendingBytes));
-    pending = [];
-    pendingBytes = 0;
-  };
+  let digest: BlockedDigest;
   try {
+    const gz = new GzipBlockWriter(fd, blockBytes);
     for (const c of commits) {
       if (c.record.commitNo !== String(count)) {
         throw new CorruptHistoryError(`commit ${String(count)}: missing from the source (the history has a gap)`, { commitNo: String(count) });
       }
       onCommit(c);
-      const line = Buffer.from(`${canonicalize({ hash: c.hash, prevHash: c.prevHash, record: c.record, deltas: c.deltas })}\n`, 'utf8');
-      hash.update(line);
-      pending.push(line);
-      pendingBytes += line.length;
-      bytes += line.length;
+      gz.write(Buffer.from(`${canonicalize({ hash: c.hash, prevHash: c.prevHash, record: c.record, deltas: c.deltas })}\n`, 'utf8'));
       count += 1;
-      if (pendingBytes >= DEFAULT_IO.chunkBytes) flush();
     }
-    flush();
+    digest = gz.finish();
     fsyncSync(fd);
   } finally {
     closeSync(fd);
   }
-  return { bytes, sha256: hash.digest('hex'), count };
+  return { ...digest, count };
+}
+
+/** Write a new file holding `data` as a blocked gzip file, and force it to disk. Fails if the file exists. */
+function writeNewGzip(path: string, data: Uint8Array, blockBytes: number): BlockedDigest {
+  mkdirSync(dirname(path), { recursive: true });
+  const fd = openSync(path, 'wx');
+  try {
+    const gz = new GzipBlockWriter(fd, blockBytes);
+    gz.write(data);
+    const digest = gz.finish();
+    fsyncSync(fd);
+    return digest;
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /**
@@ -1025,6 +1200,12 @@ function writeCommitLog(path: string, commits: Iterable<CommitBundle>, onCommit:
  * created it, and emptied if it existed; nothing usable is left.
  */
 export function writeArchive(dir: string, outDir: string, options: ArchiveOptions = {}): ArchiveResult {
+  return writeArchiveWith(dir, outDir, options, DEFAULT_IO);
+}
+
+/** @internal writeArchive with explicit buffer and block sizes (tests). */
+export function writeArchiveWith(dir: string, outDir: string, options: ArchiveOptions, ioPatch: Partial<ArchiveIo>): ArchiveResult {
+  const io: ArchiveIo = { ...DEFAULT_IO, ...ioPatch };
   const out = resolve(outDir);
   if (targetState(out) === 'not-empty') {
     throw new StoreError('TARGET_NOT_EMPTY', `${out} exists and is not empty; a completed archive is never overwritten`);
@@ -1052,7 +1233,7 @@ export function writeArchive(dir: string, outDir: string, options: ArchiveOption
       const state = view.loadState(); // rows verified against the head, in this same transaction
       const head = state.head();
       const rules = new Set<string>();
-      const log = writeCommitLog(commitsPath, view.iterateCommits(0n, BigInt(head.commitNo)), (c) => rules.add(c.record.rules));
+      const log = writeCommitLog(commitsPath, view.iterateCommits(0n, BigInt(head.commitNo)), (c) => rules.add(c.record.rules), io.blockBytes);
       if (String(log.count - 1) !== head.commitNo) {
         throw new CorruptHistoryError(`the log holds ${String(log.count)} commits, the head is commit ${head.commitNo}`, { commitNo: head.commitNo });
       }
@@ -1060,8 +1241,8 @@ export function writeArchive(dir: string, outDir: string, options: ArchiveOption
     });
     const { world, head } = taken;
 
-    const snapshotPath = `snapshots/${head.commitNo}.json`;
-    writeNew(join(out, snapshotPath), `${canonicalize(taken.snapshot)}\n`);
+    const snapshotPath = snapshotPathFor(ARCHIVE_FORMAT, head.commitNo);
+    writeNewGzip(join(out, snapshotPath), Buffer.from(`${canonicalize(taken.snapshot)}\n`, 'utf8'), io.blockBytes);
 
     const lockfile = options.lockfilePath ?? DEFAULT_LOCKFILE;
     let packageLock: { path: string; bytes: string; sha256: string } | null = null;
@@ -1100,6 +1281,7 @@ export function writeArchive(dir: string, outDir: string, options: ArchiveOption
         storeSchema: STORE_SCHEMA,
         archiveFormat: ARCHIVE_FORMAT,
         node: process.version,
+        zlib: process.versions.zlib,
         sqlite: reader.sqliteVersion,
         driver: reader.driver.name,
         unicode: runtimeUnicodeVersion(),
@@ -1112,10 +1294,16 @@ export function writeArchive(dir: string, outDir: string, options: ArchiveOption
 
     const files: ArchiveFileEntry[] = listFiles(out)
       .filter((path) => path !== tmpManifest)
-      .map((path) => {
-        if (path === ARCHIVE_COMMITS) return { path, bytes: String(taken.log.bytes), sha256: taken.log.sha256 }; // hashed while written
+      .map((path): ArchiveFileEntry => {
+        const log = taken.log;
+        if (path === ARCHIVE_COMMITS) {
+          // hashed while written, file and content
+          return { path, bytes: String(log.bytes), sha256: log.sha256, content: { bytes: String(log.content.bytes), sha256: log.content.sha256 } };
+        }
         const bytes = readFileSync(join(out, path)); // what is actually on disk
-        return { path, bytes: String(bytes.length), sha256: sha256(bytes) };
+        if (path !== snapshotPath) return { path, bytes: String(bytes.length), sha256: sha256(bytes) };
+        const content = gunzipBlocks(bytes, path);
+        return { path, bytes: String(bytes.length), sha256: sha256(bytes), content: { bytes: String(content.length), sha256: sha256(content) } };
       });
     const manifest: ArchiveManifest = {
       schema: ARCHIVE_FORMAT,
@@ -1138,7 +1326,7 @@ export function writeArchive(dir: string, outDir: string, options: ArchiveOption
 
     // check the finished generation as a reader would (every byte read back from disk), then prove it
     // reproduces the head it was taken at
-    const reread = readArchive(out, tmpManifest, registry, undefined, DEFAULT_IO);
+    const reread = readArchive(out, tmpManifest, registry, undefined, io);
     const replayed = replay(reread.history, { resume: true });
     if (!sameHead(replayed.head, head)) {
       throw new ArchiveError('CORRUPT_HISTORY', 'verify', 'replaying the written history does not reproduce the head of the world');
@@ -1211,8 +1399,8 @@ function verifyArchive(archive: OpenedArchive, registry: RuleRegistry): void {
 /**
  * @internal Build the database of a restore as `dbDir/world.db.restoring`: Genesis regenerated
  * from the manifest inputs, then every commit of `history` applied in lockstep to an
- * in-memory state with replay's per-commit checks (chain, digests, beforeHashes, table
- * domains, both roots, tick, rules) and to the rows on disk (beforeHashes checked against
+ * in-memory state with replay's per-commit checks (chain, digests, before-images, table
+ * domains, both roots, tick, rules) and to the rows on disk (before-images checked against
  * the stored rows, one transaction per commit, no fsync per commit). Ends with the database
  * settled on disk, its head recomputed from its rows and equal to the replayed state, and
  * a clean integrity check. Returns that head.

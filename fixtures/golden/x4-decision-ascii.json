@@ -79,7 +79,7 @@
       "tick": "0",
       "stateRoot": "81c703a2930b6292fd7735e464e2c8621062310eff90eec55ff45a18e73190ae",
       "controlRoot": "51cd4294de47195a9e901b9350cd029dfc8899b37b0b19e9764b1f12d3c78d65",
-      "logHead": "ed9041feb90ff11603d7eada7d096125b172c5f8805a2bdea43a2837cc4a6554"
+      "logHead": "cbce4e5e0e6eba05f5165f17a2be6f6489e228d4edf8a0d2d651bd109fc35abb"
     },
     {
       "code": "INVALID_DECLARATION",
@@ -87,7 +87,7 @@
       "tick": "0",
       "stateRoot": "81c703a2930b6292fd7735e464e2c8621062310eff90eec55ff45a18e73190ae",
       "controlRoot": "51cd4294de47195a9e901b9350cd029dfc8899b37b0b19e9764b1f12d3c78d65",
-      "logHead": "ed9041feb90ff11603d7eada7d096125b172c5f8805a2bdea43a2837cc4a6554"
+      "logHead": "cbce4e5e0e6eba05f5165f17a2be6f6489e228d4edf8a0d2d651bd109fc35abb"
     },
     {
       "code": "TICKED",
@@ -95,7 +95,7 @@
       "tick": "1",
       "stateRoot": "81c703a2930b6292fd7735e464e2c8621062310eff90eec55ff45a18e73190ae",
       "controlRoot": "2b0b7fa68d2d02307da376cd7c96eeda92b25ef36e5f23e5c555c2236c6e3580",
-      "logHead": "fe37811a5dbd9890cbeb823a1841784e85c0ccbbe3f9f7541bf9e15bc0da4b50"
+      "logHead": "ef5c17e86b15aa24d8de199ec21ced303dc38e2546c3cbd6026ec57a957a99e0"
     }
   ],
   "final": {

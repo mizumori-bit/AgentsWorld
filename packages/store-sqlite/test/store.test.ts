@@ -15,7 +15,6 @@ import {
   createWorld,
   openReader,
   openWriter,
-  storedRowHash,
 } from '../src/index.ts';
 import type { SqlConnection, WorldWriter } from '../src/index.ts';
 import { BASELINE_STEPS, K1_TEXT, K2_TEXT, V1_GEN_DIGEST, controlRun, createG1, manifestFor, onCleanup, tempDir, v1ManifestOf } from './helpers.ts';
@@ -481,20 +480,20 @@ describe('commit and load', () => {
     expect(w.readHead()).toEqual(control.heads[2]);
   });
 
-  it('change items carry beforeHash (rowHash of the stored row), never the before-row (profile v2 §8.0)', () => {
+  it('change items carry the whole before-row, which is the row as stored before the commit (profile v2 §8.0)', () => {
     const dir = createG1(control);
     const w = writerOf(dir);
     commitAll(w, control, 1, 2);
     const tickCommit = control.commits[3]!;
     for (const c of [...tickCommit.stateChanges, ...tickCommit.controlChanges, ...tickCommit.record.control, ...tickCommit.deltas.flatMap((d) => d.changes)]) {
-      expect(Object.keys(c).sort()).toEqual(['after', 'beforeHash', 'key', 'table']);
+      expect(Object.keys(c).sort()).toEqual(['after', 'before', 'key', 'table']);
     }
-    // every non-null beforeHash is the hash of the row as stored before the commit, computed from its stored texts
+    // every non-null before-row is, byte for byte in C1, the row as stored before the commit
     const conn = raw(dir);
     for (const c of [...tickCommit.stateChanges, ...tickCommit.controlChanges]) {
       const stored = conn.prepare('SELECT v FROM "row" WHERE tbl = ? AND k = ?').get(c.table, canonicalize(c.key));
-      if (c.beforeHash === null) expect(stored).toBeUndefined();
-      else expect(storedRowHash(c.table, canonicalize(c.key), String(stored?.['v']))).toBe(c.beforeHash);
+      if (c.before === null) expect(stored).toBeUndefined();
+      else expect(stored?.['v']).toBe(canonicalize(c.before));
     }
     w.commit(tickCommit);
     expect(w.loadState().head()).toEqual(control.heads[3]);
@@ -511,11 +510,11 @@ describe('commit and load', () => {
     }
   });
 
-  it('a row that must be absent (beforeHash null) but exists stops the commit as CORRUPT_HISTORY', () => {
+  it('a row that must be absent (before null) but exists stops the commit as CORRUPT_HISTORY', () => {
     const dir = createG1(control);
     const w = writerOf(dir);
-    const accept = control.commits[1]!; // creates inbox/order/job rows with beforeHash null
-    const created = accept.controlChanges.find((c) => c.beforeHash === null && c.table === 'order');
+    const accept = control.commits[1]!; // creates inbox/order/job rows with before null
+    const created = accept.controlChanges.find((c) => c.before === null && c.table === 'order');
     expect(created).toBeDefined();
     const conn = raw(dir, false);
     conn.prepare('INSERT INTO "row"(domain, tbl, k, v) VALUES (?, ?, ?, ?)').run('control', 'order', canonicalize(created!.key), '{"planted":"row"}');
@@ -524,18 +523,18 @@ describe('commit and load', () => {
     expect(w.readHead()).toEqual(control.heads[0]);
   });
 
-  it('a stored row with the same value in non-canonical bytes does not hash to beforeHash: CORRUPT_HISTORY', () => {
+  it('a stored row with the same value in non-canonical bytes is not the before-image: CORRUPT_HISTORY', () => {
     const dir = createG1(control);
     const w = writerOf(dir);
     commitAll(w, control, 1, 2);
     const conn = raw(dir, false);
-    // same JSON value, different bytes: the rowHash is defined on C1, so this is not the row the commit stands on
+    // same JSON value, different bytes: before-images are compared as C1 bytes, so this is not the row the commit stands on
     conn.prepare('UPDATE "row" SET v = ? WHERE tbl = ? AND k = ?').run('{"id":"clock", "tick":"0"}', 'clock', '"clock"');
     expect(() => w.commit(control.commits[3]!)).toThrow(expect.objectContaining({ code: 'CORRUPT_HISTORY', table: 'clock' }));
     expect(w.readHead()).toEqual(control.heads[2]);
   });
 
-  it('a stored row whose rowHash is not the beforeHash stops the commit as CORRUPT_HISTORY; nothing is repaired', () => {
+  it('a stored row that differs from the before-image stops the commit as CORRUPT_HISTORY; nothing is repaired', () => {
     const dir = createG1(control);
     const w = writerOf(dir);
     commitAll(w, control, 1, 2);

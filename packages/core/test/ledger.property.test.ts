@@ -9,7 +9,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { CommitBundle, Env, WorldState } from '../src/index.ts';
-import { expectIndexesMatchRows, expectRootsConsistent, indepC1, indepRowHash } from './helpers.ts';
+import { expectIndexesMatchRows, expectRootsConsistent, indepC1 } from './helpers.ts';
 import type { CommandJson, OpJson, StageJson } from './helpers.ts';
 import { drive, fcParams, scenarioArb } from './history.ts';
 import type { Scenario, Step } from './history.ts';
@@ -296,12 +296,12 @@ function checkStep(step: Step, env: Env, ledger: Ledger): void {
           .map((a) => ({
             table: 'balance',
             key: [a, resource],
-            beforeHash: indepRowHash('balance', [a, resource], { actorId: a, resource, qty: before.balances[a] }),
+            before: { actorId: a, resource, qty: before.balances[a] },
             after: { actorId: a, resource, qty: after.balances[a] },
           })),
         ...['A', 'B']
           .filter((a) => before.positions[a] !== after.positions[a])
-          .map((a) => ({ table: 'body', key: a, beforeHash: indepRowHash('body', a, bodyRow(a, before.positions[a]!)), after: bodyRow(a, after.positions[a]!) })),
+          .map((a) => ({ table: 'body', key: a, before: bodyRow(a, before.positions[a]!), after: bodyRow(a, after.positions[a]!) })),
       ];
       expect(delta.changes).toEqual(expectedChanges);
     });

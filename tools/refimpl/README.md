@@ -61,8 +61,10 @@ row, as principal → key.
   (r2 v2), `paramsDigest` of G1, the genesis commit, the first accept commit and the first
   delta of `s2-baseline` (domains `commit-v2` and `delta-v2`).
 - Replay (§8.0): from the genesis rows, every delta's `changes` and every commit's `control`
-  items are applied in order; each `beforeHash` must be null for a new row and the
-  `rowHash` of the current row otherwise, and both roots must match after every commit.
+  items `{table, key, before, after}` are applied in order; each `before` must be null for a
+  new row and otherwise equal the current replayed row by C1 bytes (for a delta: the state
+  just before that delta; for `control`: the state at the start of the commit), and both
+  roots must match after every commit.
 - Verify (§8.2): every commit is re-executed from its record alone; an accept is re-run from
   the body in its new inbox row's after-image, whose `H("request-v1", body)` must equal
   `input.payloadDigest` (the accept `input` is exactly `{principalId, payloadDigest}`).

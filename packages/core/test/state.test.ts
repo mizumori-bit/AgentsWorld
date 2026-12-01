@@ -134,7 +134,7 @@ describe('StateDraft: copy-on-write editing', () => {
     expect(() => d.put('decision', 'z', { requestId: 'z' })).toThrow(/already built/);
   });
 
-  it('reports net changes as change items: hash of the first before, final after, unchanged rows omitted, ordered by table then C1(key)', () => {
+  it('reports net changes as change items: first before, final after, unchanged rows omitted, ordered by table then C1(key)', () => {
     const d = base.edit();
     d.put('decision', 'c', { requestId: 'c', v: '1' });
     d.put('decision', 'c', { requestId: 'c', v: '2' });
@@ -149,18 +149,18 @@ describe('StateDraft: copy-on-write editing', () => {
       {
         table: 'counters',
         key: 'counters',
-        beforeHash: null,
+        before: null,
         after: { id: 'counters', acceptSeq: '1', enqueueSeq: '1', deltaSeq: '0' },
       },
-      { table: 'decision', key: 'a', beforeHash: indepH('row', 'decision', 'a', { requestId: 'a', v: '1' }), after: null },
-      { table: 'decision', key: 'c', beforeHash: null, after: { requestId: 'c', v: '2' } },
+      { table: 'decision', key: 'a', before: { requestId: 'a', v: '1' }, after: null },
+      { table: 'decision', key: 'c', before: null, after: { requestId: 'c', v: '2' } },
     ]);
-    // a changed (not created) row: the hash of the row as it was before the draft, not of an intermediate value
+    // a changed (not created) row: the row as it was before the draft, not an intermediate value
     const e = base.edit();
     e.put('decision', 'b', { requestId: 'b', v: '7' });
     e.put('decision', 'b', { requestId: 'b', v: '8' });
     expect(e.changes('control')).toEqual([
-      { table: 'decision', key: 'b', beforeHash: indepH('row', 'decision', 'b', { requestId: 'b', v: '2' }), after: { requestId: 'b', v: '8' } },
+      { table: 'decision', key: 'b', before: { requestId: 'b', v: '2' }, after: { requestId: 'b', v: '8' } },
     ]);
     expect(base.rowHashOf('decision', 'b')).toBe(indepH('row', 'decision', 'b', { requestId: 'b', v: '2' }));
     expect(e.rowHashOf('decision', 'b')).toBe(indepH('row', 'decision', 'b', { requestId: 'b', v: '8' }));

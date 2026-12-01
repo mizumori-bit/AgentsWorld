@@ -2,7 +2,7 @@
 import { cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { GOLDEN, commandFiles, goldenHead, k1, k2, mw, ok, reseal, tempDir } from './helpers.ts';
+import { COMMITS, GOLDEN, SNAPSHOT, commandFiles, goldenHead, k1, k2, mw, ok, reseal, tempDir } from './helpers.ts';
 
 const NOT_AVAILABLE = { code: 'NOT_AVAILABLE', retryable: false };
 
@@ -93,7 +93,7 @@ describe('AC-20: two independent worlds built from the same fixture', () => {
     // Y's snapshot placed inside X's archive (file digests recomputed): refused by the world binding
     const mixedSnapshot = join(base, 'x-with-y-snapshot');
     cpSync(archX, mixedSnapshot, { recursive: true });
-    writeFileSync(join(mixedSnapshot, 'snapshots/5.json'), readFileSync(join(archY, 'snapshots/5.json')));
+    writeFileSync(join(mixedSnapshot, SNAPSHOT(5)), readFileSync(join(archY, SNAPSHOT(5))));
     reseal(mixedSnapshot);
     const r1 = await mw('restore', '--archive', mixedSnapshot, '--into', join(base, 'r1'));
     expect({ exit: r1.exit, check: r1.out['check'] }).toEqual({ exit: 4, check: 'world' });
@@ -103,7 +103,7 @@ describe('AC-20: two independent worlds built from the same fixture', () => {
     await ok('archive', '--dir', Y, '--out', archY2);
     const mixedCommits = join(base, 'x-with-y-commits');
     cpSync(archX, mixedCommits, { recursive: true });
-    writeFileSync(join(mixedCommits, 'history/commits.jsonl'), readFileSync(join(archY2, 'history/commits.jsonl')));
+    writeFileSync(join(mixedCommits, COMMITS), readFileSync(join(archY2, COMMITS)));
     const r2 = await mw('restore', '--archive', mixedCommits, '--into', join(base, 'r2'));
     expect({ exit: r2.exit, code: r2.out['code'] }).toEqual({ exit: 4, code: 'CORRUPT_HISTORY' });
     reseal(mixedCommits); // even with matching file digests the history does not end where X's manifest says
@@ -113,7 +113,7 @@ describe('AC-20: two independent worlds built from the same fixture', () => {
     // FINDING: commit lines carry no world id (world identity is outside the hash domain, spec §6/§13.3).
     // While two worlds have byte-identical histories, their commits.jsonl files are the same bytes and
     // exchanging them changes nothing that could be detected or that matters; the binding is the manifest.
-    expect(readFileSync(join(archX, 'history/commits.jsonl')).equals(readFileSync(join(archY, 'history/commits.jsonl')))).toBe(true);
+    expect(readFileSync(join(archX, COMMITS)).equals(readFileSync(join(archY, COMMITS)))).toBe(true); // compressed: the same bytes too
   });
 });
 

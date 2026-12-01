@@ -210,7 +210,8 @@ def unit_checks():
     # no v1 code paths are kept (S13.3)
     for old in ("cancel-v1\"", "g1-params-v1", "maxLiveOrdersWorld", "maxAdmissionsPerTick\"",
                 "\"delta-v1\"", "\"commit-v1\"", "\"r1\", \"version\"",
-                "maxLiveUnits", "live_units"):     # the superseded v2 draft rule as well
+                "maxLiveUnits", "live_units",      # the superseded v2 draft rule as well
+                "beforeHash"):                     # ... and the superseded hash change item
         check(old not in source.replace("cancel-v1 included", ""),
               "mwref.py has no v1 code path: " + old)
 
@@ -336,24 +337,26 @@ def run(name):
 
 
 def apply_items(name, label, store, items, tables):
-    """Replay one list of S8.0 change items, checking beforeHash against the current row."""
+    """Replay one list of S8.0 change items: `before` must equal the current (replayed)
+    row by C1 bytes, or be null when there is no row; then `after` is applied."""
     eq(items, sorted(items, key=lambda it: (it["table"].encode(), jcs(it["key"]))),
        label + ": change items sorted by (table, C1(key))")
     eq(len({(it["table"], jcs(it["key"])) for it in items}), len(items),
        label + ": one change item per row")
     for it in items:
-        eq(set(it), {"table", "key", "beforeHash", "after"}, label + ": change item fields")
+        eq(set(it), {"table", "key", "before", "after"}, label + ": change item fields")
         check(it["table"] in tables, label + ": change item table belongs to the domain")
         if it["table"] not in tables:
             continue
         cur = store.t[it["table"]].get(jcs(it["key"]))
         if cur is None:
-            eq(it["beforeHash"], None, label + ": beforeHash is null for a new row")
+            eq(it["before"], None, label + ": before is null for a new row")
         else:
-            eq(it["beforeHash"], h2("row", it["table"], it["key"], cur[1]),
-               label + ": beforeHash is the rowHash of the previous row")
-            check(it["after"] is None or jcs(it["after"]) != jcs(cur[1]),
-                  label + ": unchanged rows are not listed")
+            check(it["before"] is not None and m.c1(it["before"]) == jcs(cur[1]),
+                  label + ": before equals the previous row by C1 bytes")
+        check(it["before"] is not None or it["after"] is not None, label + ": no empty item")
+        check(it["before"] is None or it["after"] is None
+              or jcs(it["after"]) != jcs(it["before"]), label + ": unchanged rows are not listed")
         if it["after"] is None:
             store.t[it["table"]].pop(jcs(it["key"]), None)
         else:
@@ -384,7 +387,7 @@ def cancel_invariants(label, ct, max_admissions):
 
 def replay_checks(name, scn, world):
     """S8.0 Replay: from the genesis rows, apply every delta's changes and every
-    commit's control items, checking beforeHash, and compare both roots after
+    commit's control items, checking each before-row, and compare both roots after
     every commit.  Then S8.2 Verify: re-execute every commit from its record
     alone (the accept body is taken from the new inbox row's after-image)."""
     g0 = world.commits[0]["input"]
@@ -405,7 +408,7 @@ def replay_checks(name, scn, world):
             inp = rec["input"]
             eq(set(inp), {"principalId", "payloadDigest"}, label + ": accept input is {principalId, payloadDigest}")
             new_inbox = [it for it in rec["control"] if it["table"] == "inbox"]
-            eq([(it["beforeHash"], it["key"][0]) for it in new_inbox], [(None, inp["principalId"])],
+            eq([(it["before"], it["key"][0]) for it in new_inbox], [(None, inp["principalId"])],
                label + ": exactly one new inbox row, of the input's principal")
             row = new_inbox[0]["after"]
             eq(sha(b'["request-v1",' + jcs(row["body"]) + b']'), inp["payloadDigest"],
@@ -747,27 +750,25 @@ def check_s2():
     eq((a["kind"], a["tickBefore"], a["tickAfter"], a["cutoff"], a["executed"], a["deltas"]),
        ("accept", "0", "0", "1", [], []), name + ": accept commit fields")
     eq(a["input"], {"principalId": "pA", "payloadDigest": K1_DIGEST}, name + ": accept input")
-    eq([(c["table"], c["key"], c["beforeHash"] is None) for c in a["control"]],
+    eq([(c["table"], c["key"], c["before"] is None) for c in a["control"]],
        [("counters", "counters", False), ("inbox", ["pA", "k1"], True), ("job", "j/1/0", True),
         ("order", "o/1", True), ("principal", "pA", False)], name + ": accept commit items, sorted")
-    counters0 = sha(b'["row","counters","counters",{"acceptSeq":"0","deltaSeq":"0",'
-                    b'"enqueueSeq":"0","id":"counters"}]')
-    principal0 = sha(b'["row","principal","pA",{"principalId":"pA","seq":"0"}]')
     abytes = (
         b'{"commitNo":"1","control":['
         b'{"after":{"acceptSeq":"1","deltaSeq":"0","enqueueSeq":"1","id":"counters"},'
-        b'"beforeHash":"' + counters0.encode() + b'","key":"counters","table":"counters"},'
+        b'"before":{"acceptSeq":"0","deltaSeq":"0","enqueueSeq":"0","id":"counters"},'
+        b'"key":"counters","table":"counters"},'
         b'{"after":{"acceptSeq":"1","body":' + K1_CANON + b',"eligibleTick":"1","key":"k1",'
         b'"kind":"command","payloadDigest":"' + K1_DIGEST.encode() + b'","principalId":"pA",'
-        b'"principalSeq":"1"},"beforeHash":null,"key":["pA","k1"],"table":"inbox"},'
+        b'"principalSeq":"1"},"before":null,"key":["pA","k1"],"table":"inbox"},'
         b'{"after":{"dueTick":"1","enqueueSeq":"1","issuer":["pA","k1"],"jobId":"j/1/0",'
         b'"kind":"stage","orderId":"o/1","outcome":null,"stage":"0","status":"pending"},'
-        b'"beforeHash":null,"key":"j/1/0","table":"job"},'
+        b'"before":null,"key":"j/1/0","table":"job"},'
         b'{"after":{"actorId":"A","budgetUsed":"0","deltaSeqs":[],"expiresTick":"9",'
         b'"issuer":["pA","k1"],"orderId":"o/1","pc":"0","reason":null,"resultTick":null,'
-        b'"stageCount":"2","status":"pending"},"beforeHash":null,"key":"o/1","table":"order"},'
-        b'{"after":{"principalId":"pA","seq":"1"},"beforeHash":"' + principal0.encode()
-        + b'","key":"pA","table":"principal"}],'
+        b'"stageCount":"2","status":"pending"},"before":null,"key":"o/1","table":"order"},'
+        b'{"after":{"principalId":"pA","seq":"1"},"before":{"principalId":"pA","seq":"0"},'
+        b'"key":"pA","table":"principal"}],'
         b'"controlRoot":"' + a["controlRoot"].encode() + b'","cutoff":"1","deltas":[],'
         b'"executed":[],"input":{"payloadDigest":"' + K1_DIGEST.encode() + b'","principalId":"pA"},'
         b'"kind":"accept","rules":"' + RULES.encode() + b'","stateRoot":"'
@@ -780,24 +781,26 @@ def check_s2():
     t1 = world.commits[3]
     eq((t1["kind"], t1["tickBefore"], t1["tickAfter"], t1["cutoff"], t1["input"]),
        ("tick", "0", "1", "2", None), name + ": tick commit fields")
-    eq([(c["table"], c["key"], c["beforeHash"] is None) for c in t1["control"]],
+    eq([(c["table"], c["key"], c["before"] is None) for c in t1["control"]],
        [("clock", "clock", False), ("counters", "counters", False), ("job", "j/1/0", False),
         ("job", "j/1/1", True), ("job", "j/2/0", False), ("order", "o/1", False),
         ("order", "o/2", False)], name + ": tick commit items (only j/1/1 is new)")
-    eq(t1["control"][0], {"table": "clock", "key": "clock",
-                          "beforeHash": sha(b'["row","clock","clock",{"id":"clock","tick":"0"}]'),
-                          "after": {"id": "clock", "tick": "1"}}, name + ": clock item by hand")
+    eq(m.c1(t1["control"][0]),
+       b'{"after":{"id":"clock","tick":"1"},"before":{"id":"clock","tick":"0"},'
+       b'"key":"clock","table":"clock"}', name + ": clock item bytes by hand")
+    eq((t1["control"][2]["before"]["status"], t1["control"][2]["after"]["status"]),
+       ("pending", "done"), name + ": j/1/0 item: before is the commit-start row")
     eq([(c["table"], c["key"]) for c in world.commits[4]["control"]], [("clock", "clock")],
        name + ": empty tick changes only the clock")
     # delta 1, typed by hand
-    bA = sha(b'["row","balance",["A","grain"],{"actorId":"A","qty":"10","resource":"grain"}]')
-    bB = sha(b'["row","balance",["B","grain"],{"actorId":"B","qty":"0","resource":"grain"}]')
     dbytes = (
         b'{"cause":{"jobId":"j/1/0","orderId":"o/1","stage":"0"},"changes":['
-        b'{"after":{"actorId":"A","qty":"7","resource":"grain"},"beforeHash":"' + bA.encode()
-        + b'","key":["A","grain"],"table":"balance"},'
-        b'{"after":{"actorId":"B","qty":"3","resource":"grain"},"beforeHash":"' + bB.encode()
-        + b'","key":["B","grain"],"table":"balance"}],'
+        b'{"after":{"actorId":"A","qty":"7","resource":"grain"},'
+        b'"before":{"actorId":"A","qty":"10","resource":"grain"},'
+        b'"key":["A","grain"],"table":"balance"},'
+        b'{"after":{"actorId":"B","qty":"3","resource":"grain"},'
+        b'"before":{"actorId":"B","qty":"0","resource":"grain"},'
+        b'"key":["B","grain"],"table":"balance"}],'
         b'"class":"V","deltaSeq":"1","execIndex":"0",'
         b'"ops":[{"kind":"TRANSFER","qty":"3","resource":"grain","to":"B"}],'
         b'"rng":[],"rules":"' + RULES.encode() + b'","tick":"1"}')
@@ -870,10 +873,9 @@ def check_s4():
     eq(len(world.deltas), 1, name + ": one delta in total")
 
     def bh(actor, qty):
-        return h2("row", "balance", [actor, "grain"],
-                  {"actorId": actor, "resource": "grain", "qty": qty})
+        return {"actorId": actor, "resource": "grain", "qty": qty}
 
-    eq([(c["key"], c["beforeHash"], c["after"]["qty"]) for c in world.deltas[0]["changes"]],
+    eq([(c["key"], c["before"], c["after"]["qty"]) for c in world.deltas[0]["changes"]],
        [(["A", "grain"], bh("A", "10"), "0"), (["B", "grain"], bh("B", "0"), "6"),
         (["G", "grain"], bh("G", "0"), "4")],
        name + ": kc delta has one item per row (first before, final after)")
@@ -1121,8 +1123,7 @@ def check_s7():
     eq(len(world.deltas), 4, name + ": four deltas")
     eq(world.deltas[2]["changes"],
        [{"table": "body", "key": "B",
-         "beforeHash": h2("row", "body", "B", {"actorId": "B", "x": "1", "y": "0", "born": "0",
-                                               "end": "5"}),
+         "before": {"actorId": "B", "x": "1", "y": "0", "born": "0", "end": "5"},
          "after": {"actorId": "B", "x": "0", "y": "1", "born": "0", "end": "5"}}],
        name + ": two moves in one stage give one change item")
     eq(world.deltas[3]["changes"], [], name + ": round trip gives a delta with no changes")
@@ -1591,7 +1592,7 @@ def check_x3(s1_genesis):
         c["rules"]), ("decision", "0", "0", "0", [], [], v1), name + ": decision commit fields")
     eq(c["input"], {"principalId": "sys/router", "payload": scn["steps"][0]["payload"]},
        name + ": decision commit input")
-    eq([(x["table"], x["key"], x["beforeHash"]) for x in c["control"]], [("decision", "d1", None)],
+    eq([(x["table"], x["key"], x["before"]) for x in c["control"]], [("decision", "d1", None)],
        name + ": decision commit changes one row")
     eq(c["stateRoot"], golden["genesis"]["stateRoot"], name + ": adoption leaves state alone")
     eq(world.commits[2]["cutoff"], "1", name + ": adoption issued no acceptSeq")
@@ -1605,7 +1606,7 @@ def check_x3(s1_genesis):
     row0 = {"id": "rules", "gen": golden["genesis"]["genDigest"], "rules": v1,
             "params": golden["genesis"]["paramsDigest"], "canon": "c1", "rng": "r1",
             "effectiveTick": "0"}
-    eq(r["control"], [{"table": "rules", "key": "rules", "beforeHash": h2("row", "rules", "rules", row0),
+    eq(r["control"], [{"table": "rules", "key": "rules", "before": row0,
                        "after": dict(row0, rules=v2, effectiveTick="7")}],
        name + ": rules commit changes the rules row only")
     eq(r["stateRoot"], world.commits[9]["stateRoot"], name + ": switching leaves state alone")
@@ -1614,7 +1615,7 @@ def check_x3(s1_genesis):
     eq([d["rules"] for d in world.deltas], [v1, v1, v2], name + ": delta 3 carries the new digest")
     eq(world.commits[14]["control"],
        [{"table": "rules", "key": "rules",
-         "beforeHash": h2("row", "rules", "rules", dict(row0, rules=v2, effectiveTick="7")),
+         "before": dict(row0, rules=v2, effectiveTick="7"),
          "after": dict(row0, rules=v1, effectiveTick="8")}], name + ": switching back")
     eq(world.control.get("rules", "rules"), dict(row0, rules=v1, effectiveTick="8"),
        name + ": final rules row")
@@ -1756,7 +1757,7 @@ def check_x4(s1_genesis):
     eq((c["kind"], c["tickBefore"], c["tickAfter"], c["cutoff"], c["executed"], c["deltas"],
         c["rules"]), ("decision", "0", "0", "0", [], [], RULES), name + ": decision commit fields")
     eq(c["input"], {"principalId": "sys/router", "payload": good}, name + ": decision commit input")
-    eq([(x["table"], x["key"], x["beforeHash"]) for x in c["control"]], [("decision", "d1", None)],
+    eq([(x["table"], x["key"], x["before"]) for x in c["control"]], [("decision", "d1", None)],
        name + ": decision commit changes one row")
     eq(c["stateRoot"], golden["genesis"]["stateRoot"], name + ": adoption leaves state alone")
     t = world.commits[2]
@@ -1889,7 +1890,7 @@ def adhoc_checks():
                                              "untilTick": None, "revision": "0"})
     eq(w.accept("pZ", two("k1"))["receipt"]["principalSeq"], "1", "principalSeq of a new principal")
     item = [it for it in w.commits[-1]["control"] if it["table"] == "principal"]
-    eq(item, [{"table": "principal", "key": "pZ", "beforeHash": None,
+    eq(item, [{"table": "principal", "key": "pZ", "before": None,
                "after": {"principalId": "pZ", "seq": "1"}}], "the new principal row is created")
 
     # per-principal limits are independent of other principals

@@ -162,6 +162,10 @@ npm run --silent mw -- help
   ロックと要求口を解放して終了します（`UNAVAILABLE` なら終了値 3、`CORRUPT_HISTORY`／`UNSUPPORTED_VERSION` なら 4）。再起動は監視側で行ってください。
 - `tick` と `step` には冪等キーがありません。応答を失ったら再試行せず、`step` の結果にある `tickBefore`／`tickAfter` や `observe` で現在位置を読み直してください。
 - 要求口は開発用で認証を持ちません。`run` は単一利用者の開発機に限って使ってください。
+- `archive` が書くアーカイブ（`arch-v1.2`）は、履歴 `history/commits.jsonl.gz` と末尾の Snapshot `snapshots/<commitNo>.json.gz` を gzip で圧縮します
+  （独立したブロックを並べた通常の gzip なので、`gzip -d` などでもそのまま展開できます）。`manifest.json` は各圧縮ファイルの長さと SHA-256 に加えて、
+  展開後の長さと SHA-256（`content`）を持ちます。`restore`・`verify --archive`・`replay --archive` は圧縮後の digest を確かめてから逐次展開し、展開後の digest も照合します。
+  `rules/` と `manifest.json` は圧縮しません。以前の非圧縮のアーカイブ（`arch-v1.1`）もそのまま読めます。
 - `tmp/` は `.gitignore` 済みです。試し終わったら `rm -rf tmp/demo` で消せます。
 
 計測ハーネス（短時間のソーク。24 時間稼働の代わりではありません）：

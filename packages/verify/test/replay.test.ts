@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CorruptHistoryError, RULES_R2V2_DIGEST, tick } from '../../core/src/index.ts';
 import type { WorldState } from '../../core/src/index.ts';
-import { G1_PARAMS, G1_SEED, K1, K2, WORLD_ID, World, adoption, cancel, command, indepC1, indepRowHash, paramsWith, stage, transfer } from '../../core/test/helpers.ts';
+import { G1_PARAMS, G1_SEED, K1, K2, WORLD_ID, World, adoption, cancel, command, indepC1, paramsWith, stage, transfer } from '../../core/test/helpers.ts';
 import { HistoryRangeError, MemoryHistory, replay, restoreSnapshot, snapshotOf } from '../src/index.ts';
 import type { Snapshot } from '../src/index.ts';
 import { MANIFEST, Recorder, asRecorded, forgeOn, historyOf, loose, rechain, reseal } from './forge.ts';
@@ -232,10 +232,10 @@ describe('AC-10 (1): altered history is detected by replay', () => {
     expectCorrupt(() => replay(h, { resume: true }), /stateRoot mismatch/, { commitNo: '3' });
   });
 
-  it('one altered beforeHash (the hash of another plausible row), resealed: mismatch at the local key', () => {
+  it('one altered `before` row, resealed: mismatch at the local key', () => {
     const h = historyOf(w);
     const c = loose(h.commit(3n)!);
-    c.deltas[0]!.changes[1]!.beforeHash = indepRowHash('balance', ['B', 'grain'], { actorId: 'B', resource: 'grain', qty: '1' });
+    c.deltas[0]!.changes[1]!.before!['qty'] = '1';
     h.put(asRecorded(reseal(c)));
     expectCorrupt(() => replay(h, { resume: true }), /before-image mismatch/, { commitNo: '3', table: 'balance', key: ['B', 'grain'] });
   });
@@ -243,7 +243,7 @@ describe('AC-10 (1): altered history is detected by replay', () => {
   it('an altered control row, resealed: mismatch at the local key or the control root', () => {
     const before = historyOf(w);
     const c1 = loose(before.commit(3n)!);
-    c1.record.control.find((ch) => ch.table === 'order' && ch.key === 'o/2')!.beforeHash = indepRowHash('order', 'o/2', { ...states[2]!.get('order', 'o/2')!, budgetUsed: '3' });
+    c1.record.control.find((ch) => ch.table === 'order' && ch.key === 'o/2')!.before!['budgetUsed'] = '3';
     before.put(asRecorded(reseal(c1)));
     expectCorrupt(() => replay(before, { resume: true }), /before-image mismatch/, { commitNo: '3', table: 'order', key: 'o/2' });
     const after = historyOf(w);

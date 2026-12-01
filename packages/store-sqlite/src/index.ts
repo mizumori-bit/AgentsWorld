@@ -27,11 +27,13 @@ export {
   assertSqliteVersion,
   compareVersions,
 } from './schema.ts';
-export { ReadView, WorldReader, WorldWriter, createWorld, openReader, openWriter, runtimeUnicodeVersion, storedRowHash } from './store.ts';
+export { ReadView, WorldReader, WorldWriter, createWorld, openReader, openWriter, runtimeUnicodeVersion } from './store.ts';
 export { SqliteHistory } from './history.ts';
 export {
   ARCHIVE_BUNDLE,
   ARCHIVE_COMMITS,
+  ARCHIVE_COMMITS_V11,
+  ARCHIVE_FORMAT_V11,
   ARCHIVE_INTERPRETER,
   ARCHIVE_LOCKFILE,
   ARCHIVE_MANIFEST,

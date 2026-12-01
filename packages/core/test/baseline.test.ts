@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RULES_R2_DIGEST, publicReceiptOf as receiptOf, rootCost, stageCost } from '../src/index.ts';
 import type { Stage } from '../src/index.ts';
-import { K1, K1_TEXT, K2, World, expectRootsConsistent, indepH, indepRoots, indepRowHash } from './helpers.ts';
+import { K1, K1_TEXT, K2, World, expectRootsConsistent, indepH, indepRoots } from './helpers.ts';
 
 const K1_DIGEST = '5d251be1ff2c11f2c2865d2a230fb10334f82f6e6e48275cd108dc3187f496a9';
 
@@ -56,25 +56,25 @@ describe('spec §7 baseline history, in memory', () => {
       {
         table: 'counters',
         key: 'counters',
-        beforeHash: indepRowHash('counters', 'counters', { id: 'counters', acceptSeq: '0', enqueueSeq: '0', deltaSeq: '0' }),
+        before: { id: 'counters', acceptSeq: '0', enqueueSeq: '0', deltaSeq: '0' },
         after: { id: 'counters', acceptSeq: '1', enqueueSeq: '1', deltaSeq: '0' },
       },
       {
         table: 'inbox',
         key: issuer,
-        beforeHash: null,
+        before: null,
         after: { principalId: 'pA', key: 'k1', kind: 'command', payloadDigest: K1_DIGEST, principalSeq: '1', acceptSeq: '1', eligibleTick: '1', body: payload },
       },
       {
         table: 'job',
         key: 'j/1/0',
-        beforeHash: null,
+        before: null,
         after: { jobId: 'j/1/0', kind: 'stage', orderId: 'o/1', stage: '0', issuer, dueTick: '1', enqueueSeq: '1', status: 'pending', outcome: null },
       },
       {
         table: 'order',
         key: 'o/1',
-        beforeHash: null,
+        before: null,
         after: {
           orderId: 'o/1',
           issuer,
@@ -92,7 +92,7 @@ describe('spec §7 baseline history, in memory', () => {
       {
         table: 'principal',
         key: 'pA',
-        beforeHash: indepRowHash('principal', 'pA', { principalId: 'pA', seq: '0' }),
+        before: { principalId: 'pA', seq: '0' },
         after: { principalId: 'pA', seq: '1' },
       },
     ];
@@ -172,13 +172,13 @@ describe('spec §7 baseline history, in memory', () => {
         {
           table: 'balance',
           key: ['A', 'grain'],
-          beforeHash: indepRowHash('balance', ['A', 'grain'], { actorId: 'A', resource: 'grain', qty: '10' }),
+          before: { actorId: 'A', resource: 'grain', qty: '10' },
           after: { actorId: 'A', resource: 'grain', qty: '7' },
         },
         {
           table: 'balance',
           key: ['B', 'grain'],
-          beforeHash: indepRowHash('balance', ['B', 'grain'], { actorId: 'B', resource: 'grain', qty: '0' }),
+          before: { actorId: 'B', resource: 'grain', qty: '0' },
           after: { actorId: 'B', resource: 'grain', qty: '3' },
         },
       ],
@@ -201,7 +201,7 @@ describe('spec §7 baseline history, in memory', () => {
     expect(c.record.control[1]).toEqual({
       table: 'counters',
       key: 'counters',
-      beforeHash: indepRowHash('counters', 'counters', { id: 'counters', acceptSeq: '2', enqueueSeq: '2', deltaSeq: '0' }),
+      before: { id: 'counters', acceptSeq: '2', enqueueSeq: '2', deltaSeq: '0' },
       after: { id: 'counters', acceptSeq: '2', enqueueSeq: '3', deltaSeq: '1' },
     });
     expect(c.record.stateRoot).toBe(w.state.stateRoot);
@@ -343,7 +343,7 @@ describe('AC-04: both acceptance orders of k1 and k2', () => {
       w.mustAccept('pA', first);
       w.mustAccept('pA', second);
       w.tick(6);
-      // the before-rows are not recorded: follow the balance rows from Genesis and check each beforeHash against them
+      // follow the balance rows from Genesis: each recorded before-row is the row as it stood before that delta
       const rows = new Map(w.genesisState.entries('balance').map((e) => [JSON.stringify(e.key), e.row as { qty: string }]));
       for (const c of w.commits) {
         for (const d of c.deltas) {
@@ -351,7 +351,7 @@ describe('AC-04: both acceptance orders of k1 and k2', () => {
           for (const ch of d.changes) {
             expect(ch.table).toBe('balance');
             const before = rows.get(JSON.stringify(ch.key))!;
-            expect(ch.beforeHash).toBe(indepRowHash('balance', ch.key, before));
+            expect(ch.before).toEqual(before);
             net += BigInt((ch.after as { qty: string }).qty) - BigInt(before.qty);
             rows.set(JSON.stringify(ch.key), ch.after as { qty: string });
           }

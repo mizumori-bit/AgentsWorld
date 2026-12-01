@@ -1057,7 +1057,7 @@ export class StateDraft implements RowReader {
 
   /**
    * Net changes made through this draft in one domain, as change items of
-   * profile §8.0: one element per row (rowHash of the first before-row, final
+   * profile §8.0: one element per row (the first before-row, the final
    * after-row), unchanged rows omitted, ordered by (table byte order, C1(key)
    * byte order).
    */
@@ -1073,7 +1073,7 @@ export class StateDraft implements RowReader {
         if (first === undefined) continue;
         const now = findEntry(t, keyC1) ?? null;
         if ((first.before?.rowC1 ?? null) === (now?.rowC1 ?? null)) continue;
-        out.push({ table, key: first.key, beforeHash: first.before?.rowHash ?? null, after: now?.row ?? null });
+        out.push({ table, key: first.key, before: first.before?.row ?? null, after: now?.row ?? null });
       }
     }
     return out;

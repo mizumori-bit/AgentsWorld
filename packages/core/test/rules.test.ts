@@ -9,7 +9,6 @@ import {
   command,
   expectRootsConsistent,
   indepC1,
-  indepRowHash,
   move,
   paramsWith,
   stage,
@@ -60,7 +59,7 @@ describe('AC-02: MOVE', () => {
         {
           table: 'body',
           key: 'A',
-          beforeHash: indepRowHash('body', 'A', { actorId: 'A', x: '0', y: '0', born: '0', end: '1000' }),
+          before: { actorId: 'A', x: '0', y: '0', born: '0', end: '1000' },
           after: { actorId: 'A', x: '1', y: '0', born: '0', end: '1000' },
         },
       ],
@@ -79,7 +78,7 @@ describe('AC-02: MOVE', () => {
     expect(c!.record.executed.map((e) => e.outcome)).toEqual(['ok', 'ok']);
     expect(c!.deltas).toHaveLength(2);
     expect(c!.deltas[0]!.changes).toHaveLength(1); // one element per row: first before, final after
-    expect(c!.deltas[0]!.changes[0]).toMatchObject({ beforeHash: indepRowHash('body', 'A', { actorId: 'A', x: '0', y: '0', born: '0', end: '1000' }), after: { x: '2', y: '0' } });
+    expect(c!.deltas[0]!.changes[0]).toMatchObject({ before: { actorId: 'A', x: '0', y: '0', born: '0', end: '1000' }, after: { x: '2', y: '0' } });
     expect(c!.deltas[1]!.changes).toEqual([]); // B went out and back: before == after is not listed
     expect(c!.deltas[1]!.ops).toHaveLength(2);
     expect(w.state.head().lastDelta).toBe('2');

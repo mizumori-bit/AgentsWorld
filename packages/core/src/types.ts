@@ -199,14 +199,15 @@ export type TableRows = {
 // ---------------------------------------------------------------------------
 
 /**
- * One change item (profile §8.0): `beforeHash` is rowHash(table, key, row) of
- * the row before the change (null when the row did not exist), `after` the
- * row after it (null when it was deleted). The before-row itself is not recorded.
+ * One change item (profile §8.0): `before` is the row before the change (null
+ * when the row did not exist), `after` the row after it (null when it was
+ * deleted). The reference point of `before` is the state just before the delta
+ * (delta `changes`) or at the start of the commit (`control`, `stateChanges`).
  */
 export type RowChange = {
   readonly table: TableName;
   readonly key: Key;
-  readonly beforeHash: string | null;
+  readonly before: Row | null;
   readonly after: Row | null;
 };
 
@@ -250,10 +251,10 @@ export type CommitRecord = {
  * One committed unit. `record`, `hash`, `prevHash` and `deltas` are the hashed
  * history. `stateChanges` / `controlChanges` are the net row changes of the
  * whole commit for the storage layer, in the change-item form of profile §8.0
- * (`beforeHash` of the row before the commit, final `after`; unchanged rows
- * omitted; table then C1(key) byte order). `controlChanges` equals
- * `record.control`; `stateChanges` is the net of all delta changes. For a
- * genesis commit they list every generated row with `beforeHash: null`, even
+ * (`before`: the row at the start of the commit, `after`: the final row;
+ * unchanged rows omitted; table then C1(key) byte order). `controlChanges`
+ * equals `record.control`; `stateChanges` is the net of all delta changes. For
+ * a genesis commit they list every generated row with `before: null`, even
  * though `record.control` is empty by rule (profile §4.3).
  */
 export type CommitBundle = {

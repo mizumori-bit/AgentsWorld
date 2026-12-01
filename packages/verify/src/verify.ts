@@ -98,13 +98,13 @@ function isRecordObject(v: unknown): v is { readonly [k: string]: unknown } {
 
 /**
  * The change items of an accept commit's control diff that create an inbox
- * row (`beforeHash: null`, an after-image): profile §8.2 says the accepted
+ * row (`before: null`, an after-image): profile §8.2 says the accepted
  * body travels in exactly one of them. Null when the diff is not a list.
  */
 function newInboxRows(control: unknown): RowChange[] | null {
   if (!Array.isArray(control)) return null;
   return (control as readonly unknown[]).filter(
-    (c): c is RowChange => isRecordObject(c) && c['table'] === 'inbox' && c['beforeHash'] === null && c['after'] !== null && c['after'] !== undefined,
+    (c): c is RowChange => isRecordObject(c) && c['table'] === 'inbox' && c['before'] === null && c['after'] !== null && c['after'] !== undefined,
   );
 }
 
@@ -313,7 +313,7 @@ function scopeOf(basis: VerifyBasis, boundary: string | null): string {
  * `input.payloadDigest` (profile §8.2); tick → `core.tick`; rules →
  * `switchRules`; decision → `adoptDecision` — and the commit this produces
  * (hash, record, deltas) is compared with the recorded one. A history whose
- * beforeHashes, after-images, roots and hashes are all mutually consistent but
+ * before- and after-images, roots and hashes are all mutually consistent but
  * which the rules would not have produced is reported at its first such commit.
  *
  * A history made by another generator version (profile §13.3: a v1 world) is

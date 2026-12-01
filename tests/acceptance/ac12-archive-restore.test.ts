@@ -9,6 +9,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  COMMITS,
+  SNAPSHOT,
   abg,
   archiveFiles,
   commandFiles,
@@ -19,8 +21,10 @@ import {
   mwSpawn,
   ok,
   readCommitLines,
+  readManifestJson,
   reseal,
   tempDir,
+  toArchiveV11,
   writeCommitLines,
 } from './helpers.ts';
 
@@ -72,6 +76,16 @@ describe('AC-12: restore from a copy of the archive (same machine, another direc
     expect((await ok('inspect', '--dir', W))['head']).toMatchObject({ tick: '4', commitNo: '6' });
   });
 
+  it('an uncompressed arch-v1.1 copy of the same generation still restores and verifies', async () => {
+    const copy = copyOfArchive();
+    toArchiveV11(copy);
+    expect(archiveFiles(copy)).toContain('history/commits.jsonl');
+    expect(await ok('verify', '--archive', copy)).toMatchObject({ code: 'VERIFIED', verifiedCommits: '7' });
+    const R = join(tempDir(), 'restored');
+    expect(await ok('restore', '--archive', copy, '--into', R)).toMatchObject({ worldId, commits: '7', head: { tick: '4', commitNo: '6' } });
+    expect(await ok('verify', '--dir', R)).toMatchObject({ code: 'VERIFIED', storedState: 'matches' });
+  });
+
   it('restore only writes into an empty directory (exit 2), and leaves what is there alone', async () => {
     const busy = tempDir();
     writeFileSync(join(busy, 'keep.txt'), 'mine');
@@ -88,8 +102,8 @@ describe('AC-12: restore from a copy of the archive (same machine, another direc
 describe('AC-12: a damaged generation is refused (exit 4) and leaves no world', () => {
   type Damage = { name: string; check: string; apply: (dir: string) => void };
   const modifiedByte: Damage[] = [
-    ['history/commits.jsonl', 'digest'],
-    ['snapshots/6.json', 'digest'],
+    [COMMITS, 'digest'],
+    [SNAPSHOT(6), 'digest'],
     ['rules/bundle.json', 'digest'],
     ['rules/package-lock.json', 'digest'],
     ['manifest.json', 'manifest-digest'],
@@ -101,10 +115,10 @@ describe('AC-12: a damaged generation is refused (exit 4) and leaves no world', 
   }));
   const cases: Damage[] = [
     {
-      name: 'commits.jsonl truncated (the tail of the history is missing)',
+      name: 'commits.jsonl.gz truncated (the tail of the history is missing)',
       check: 'length',
       apply: (dir) => {
-        const path = join(dir, 'history/commits.jsonl');
+        const path = join(dir, COMMITS);
         const bytes = readFileSync(path);
         writeFileSync(path, bytes.subarray(0, bytes.length - 500));
       },
@@ -115,7 +129,7 @@ describe('AC-12: a damaged generation is refused (exit 4) and leaves no world', 
       name: 'a wrong length in the manifest',
       check: 'length',
       apply: (dir) => reseal(dir, (m) => {
-        const f = m['files'].find((x: { path: string }) => x.path === 'history/commits.jsonl');
+        const f = m['files'].find((x: { path: string }) => x.path === COMMITS);
         f.bytes = String(Number(f.bytes) - 1);
       }),
     },
@@ -123,7 +137,7 @@ describe('AC-12: a damaged generation is refused (exit 4) and leaves no world', 
       name: 'a wrong digest in the manifest',
       check: 'digest',
       apply: (dir) => reseal(dir, (m) => {
-        m['files'].find((x: { path: string }) => x.path === 'snapshots/6.json').sha256 = '0'.repeat(64);
+        m['files'].find((x: { path: string }) => x.path === SNAPSHOT(6)).sha256 = '0'.repeat(64);
       }),
     },
     {
@@ -135,6 +149,13 @@ describe('AC-12: a damaged generation is refused (exit 4) and leaves no world', 
         writeCommitLines(dir, commits);
         reseal(dir);
       },
+    },
+    {
+      name: 'a wrong content digest of the compressed history in the manifest (the file digest right)',
+      check: 'content-digest',
+      apply: (dir) => reseal(dir, (m) => {
+        m['files'].find((x: { path: string }) => x.path === COMMITS).content.sha256 = '0'.repeat(64);
+      }),
     },
     {
       name: 'the last commit removed, with every file digest recomputed to match',
@@ -167,13 +188,14 @@ describe('AC-12: a damaged generation is refused (exit 4) and leaves no world', 
   it('the files of a sound archive are exactly the documented ones', () => {
     const files = archiveFiles(ARCHIVE);
     expect(files.filter((f) => !f.startsWith('rules/interpreter/'))).toEqual([
-      'history/commits.jsonl',
+      'history/commits.jsonl.gz',
       'manifest.json',
       'manifest.sha256',
       'rules/bundle.json',
       'rules/package-lock.json',
-      'snapshots/6.json',
+      'snapshots/6.json.gz',
     ]);
+    expect(readManifestJson(ARCHIVE)).toMatchObject({ schema: 'arch-v1.2' });
     // the interpreter's sources (architecture §11): the packages that generate, run and verify the rules
     for (const pkg of ['canon', 'core', 'verify']) expect(files).toContain(`rules/interpreter/${pkg}/src/index.ts`);
     expect(files.filter((f) => f.startsWith('rules/interpreter/')).every((f) => /^rules\/interpreter\/(canon|core|verify)\/src\/[\w/.-]+\.ts$/.test(f))).toBe(true);

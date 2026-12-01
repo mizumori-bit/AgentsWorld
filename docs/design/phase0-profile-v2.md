@@ -278,14 +278,15 @@ cancel の費用 = 1
 Δ の `changes` と commit の `control` は、同じ形の変更項目の配列である：
 
 ```
-{"table","key","beforeHash":Hex64|null,"after":row|null}
+{"table","key","before":row|null,"after":row|null}
 ```
 
-`beforeHash` は変更前の行の `rowHash(table,key,row)`（行がなかったら null）、`after` は変更後の行（削除なら null）。
+`before` は変更前の行（行がなかったら null）、`after` は変更後の行（削除なら null）。
 変更前の基準は、Δ の `changes` ではその Δ の直前の状態（同じ tick の先行 Δ を反映済み）、commit の `control` では commit 開始時の状態。
 保存層が state 行へ適用する commit 全体の正味の差分（実装上の `stateChanges`。ハッシュ対象の記録には含まれない）も、commit 開始時の状態を基準にする。
 `(table のバイト昇順, C1(key) のバイト順)` で整列、同じ行は 1 要素（最初の変更前と最終の変更後）、変更前と変更後が等しい行は載せない。
-変更前の行そのものは記録しない。Replay は現在の行の `rowHash` を `beforeHash` と照合してから `after` を適用する。
+Replay は現在の行が `before` と C1 バイト列で一致することを確かめてから `after` を適用する。
+（v2 の作業中に変更前の行を `rowHash` に置き換える案を試したが、圧縮後の履歴が約 51% 増えたため採らない。§13.1）
 
 ### 8.1 deltaRecord
 
@@ -313,7 +314,7 @@ cancel の費用 = 1
 ```
 
 - `accept`：`input = {"principalId","payloadDigest"}`、`tickBefore` = `tickAfter` = 現 tick、`cutoff` = 受理後の `acceptSeq`、`executed:[]`、`deltas:[]`。
-  受理本文は `control` の中の新しい inbox 行（`beforeHash:null`）の `after.body` が運ぶ。本文を `input` に重ねて記録しない。
+  受理本文は `control` の中の新しい inbox 行（`before:null`）の `after.body` が運ぶ。本文を `input` に重ねて記録しない。
   Verify はこの inbox 行を取り出し、`H("request-v1", body) == input.payloadDigest` を確かめてから `C1(body)` で受理を再実行する。
 - `tick`：`input = null`、`cutoff` = tick 開始時の `acceptSeq`。`executed` は処理した job の順。延期した job は載せない。
   `executed` の各要素は、`ok` なら `reason:null` と `deltaSeq`、`failed` なら理由コードと `deltaSeq:null`、`expired` なら `reason:"EXPIRED"`、
@@ -509,7 +510,7 @@ v1 の相互照合（TypeScript／Python の独立実装が全シナリオ・全
 | 延期と観測 | tick 予算は世界で共有する処理能力であり、他者の活動で自分の job が延期されること、その結果として自分の取消が `BUSY` になることは観測できてよい（混雑は秘密ではない）。AC-14 が守るのは秘密の法則・非公開資産・外部 ID・内部識別子 |
 
 **仕様 §3〜§5 からの意図的な簡略化**（同値または導出可能）：
-order 行に `plan`・`rootBudget` を持たず `inbox.body` と受理時検査で代替／Δ に局所 hash・前提参照を持たず `beforeHash`・`after` と `cause` から導出／
+order 行に `plan`・`rootBudget` を持たず `inbox.body` と受理時検査で代替／Δ に局所 hash・前提参照を持たず `before`・`after` と `cause` から導出／
 受理時に job 化するため「期日の来た job」と「受理済み inbox」の二本立てにしない（単一 writer では同値）／同時予約枠は「order ごとに pending の stage job は高々 1 件」で実現し、解放の記帳を持たない。
 
 ## 13. v1 → v2 の変更
@@ -521,8 +522,8 @@ order 行に `plan`・`rootBudget` を持たず `inbox.body` と受理時検査�
 | 入場上限 | 世界共通：非終端 order 256 件、tick あたり入場 16 件。取消は非終端上限の対象外 | 主体ごと：非終端 order 16、tick あたり入場 4（取消も数える）。世界共通の上限はない。取消は進行中で取消が出ていない自分の order にだけ受理する | 1 主体が毎 tick 16 件の取消を送るだけで他者を締め出せた（再現済み）。世界共通の上限で `BUSY` になると他者の負荷が見えた |
 | 取消 | `cancel-v1 {key, orderId}`。actor への取消権限があれば他者の order も取消せた | `cancel-v2 {key, targetKey}`。自分が受理させた command だけを指す | 内部の `orderId` を公開せずに取消を指定するため |
 | 公開 receipt | `acceptSeq`・`orderId`・`deltaSeqs` を含む | 主体ごとの `principalSeq`、`deltaCount`、`targetKey`。世界共通の連番を含まない | 他者の受理が先にあると `acceptSeq`・`orderId` が変わり、他者の活動量が見えた（再現済み、AC-14） |
-| 変更項目 | 変更前の行全体と変更後の行 | 変更前の行の `rowHash` と変更後の行 | 記録量。変更前の行は直前の状態から復元でき、Replay は hash で照合できる |
-| 受理の記録 | `input.payload` と inbox 行の `body` の二重記録 | `input` は `payloadDigest` だけ。本文は inbox 行の変更後の行が運ぶ | 記録量 |
+| 変更項目 | 変更前の行全体と変更後の行 | 変更なし（変更前の行全体と変更後の行） | `rowHash` に置き換える案を実測した結果、生の記録量は 2〜4% しか減らず、gzip 圧縮後の履歴は約 51% 増えた（変更前の行は直前の変更後の行の繰り返しで圧縮がよく効くが、hash は圧縮できない）。長期に残る Cold 層で不利なので採らない |
+| 受理の記録 | `input.payload` と inbox 行の `body` の二重記録 | `input` は `payloadDigest` だけ。本文は inbox 行の変更後の行が運ぶ | 記録量。小さな本文では約 84 B/件と効果は小さいが、大きな本文では履歴がほぼ半分になる |
 | ダイジェスト | `gen` g1 v1、`rules` r1 v1、`delta-v1`、`commit-v1`、`g1-params-v1` | `gen` g1 v2、`rules` r2 v1、`delta-v2`、`commit-v2`、`g1-params-v2`、control 表に `principal` を追加 | 記録形式と意味の変更を版で区別するため |
 
 ### 13.2 実装仕様 v0.1.1 との相違（本書が優先）

@@ -2,13 +2,13 @@
 //
 // There is no legacy `arch-v1` reader: v0.1.0 was never implemented, so no
 // arch-v1 archive exists to read. What is exercised is the part that applies to
-// arch-v1.1: several generations of the same world, a swapped world manifest,
+// arch-v1.2 (and arch-v1.1, which is still read): several generations of the same world, a swapped world manifest,
 // and that archiving leaves the source world untouched.
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { commandFiles, k1, mw, ok, readManifestJson, tempDir, writeManifestJson } from './helpers.ts';
+import { COMMITS, commandFiles, k1, mw, ok, readArchiveFile, readManifestJson, tempDir, writeManifestJson } from './helpers.ts';
 
 const sha256 = (path: string): string => createHash('sha256').update(readFileSync(path)).digest('hex');
 
@@ -52,8 +52,8 @@ describe('AC-21 (partial): archive generations of one world', () => {
     await ok('step', '--dir', R1, '--count', '2');
     expect((await ok('inspect', '--dir', R1))['head']).toEqual((await ok('inspect', '--dir', R2))['head']);
     // the original records inside the archives are byte-identical where they overlap
-    const lines1 = readFileSync(join(gen1, 'history/commits.jsonl'), 'utf8');
-    const lines2 = readFileSync(join(gen2, 'history/commits.jsonl'), 'utf8');
+    const lines1 = readArchiveFile(gen1, COMMITS).toString('utf8');
+    const lines2 = readArchiveFile(gen2, COMMITS).toString('utf8');
     expect(lines2.startsWith(lines1)).toBe(true);
   });
 

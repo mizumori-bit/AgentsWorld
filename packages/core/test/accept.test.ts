@@ -10,7 +10,6 @@ import {
   command,
   expectRootsConsistent,
   indepH,
-  indepRowHash,
   move,
   paramsWith,
   snapshotOf,
@@ -488,13 +487,13 @@ describe('acceptance step 6: ACCEPTED', () => {
       {
         table: 'counters',
         key: 'counters',
-        beforeHash: indepRowHash('counters', 'counters', { id: 'counters', acceptSeq: '1', enqueueSeq: '1', deltaSeq: '0' }),
+        before: { id: 'counters', acceptSeq: '1', enqueueSeq: '1', deltaSeq: '0' },
         after: { id: 'counters', acceptSeq: '2', enqueueSeq: '2', deltaSeq: '0' },
       },
       {
         table: 'inbox',
         key: ['pA', 'c1'],
-        beforeHash: null,
+        before: null,
         after: {
           principalId: 'pA',
           key: 'c1',
@@ -509,13 +508,13 @@ describe('acceptance step 6: ACCEPTED', () => {
       {
         table: 'job',
         key: 'c/2',
-        beforeHash: null,
+        before: null,
         after: { jobId: 'c/2', kind: 'cancel', orderId: 'o/1', stage: null, issuer: ['pA', 'c1'], dueTick: '1', enqueueSeq: '2', status: 'pending', outcome: null },
       },
       {
         table: 'principal',
         key: 'pA',
-        beforeHash: indepRowHash('principal', 'pA', { principalId: 'pA', seq: '1' }),
+        before: { principalId: 'pA', seq: '1' },
         after: { principalId: 'pA', seq: '2' },
       },
     ]);
@@ -555,7 +554,7 @@ describe('acceptance step 6: ACCEPTED', () => {
     expect(result.commit.record.control.find((c) => c.table === 'principal')).toEqual({
       table: 'principal',
       key: 'pZ',
-      beforeHash: null,
+      before: null,
       after: { principalId: 'pZ', seq: '1' },
     });
   });

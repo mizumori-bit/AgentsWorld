@@ -507,11 +507,11 @@ def domain_root(domain, tables):
 
 
 def change_items(before, after):
-    """S8.0 change items {table, key, beforeHash, after} between two snapshots of
-    one domain: sorted by (table bytes, C1(key) bytes), one item per row (the
-    first before and the final after), rows whose before and after are equal
-    (as C1 bytes, absent == absent) omitted.  beforeHash is the rowHash of the
-    row before the change, or null when there was no row."""
+    """S8.0 change items {table, key, before, after} between two snapshots of one
+    domain: sorted by (table bytes, C1(key) bytes), one item per row (the first
+    before and the final after), rows whose before and after are equal (as C1
+    bytes, absent == absent) omitted.  before is the full row before the change,
+    or null when there was no row; after is the row after it, or null."""
     out = []
     for name in sorted(after.t):
         b_rows = before.t[name]
@@ -526,9 +526,7 @@ def change_items(before, after):
             if b_row is not None and a_row is not None and c1(b_row) == c1(a_row):
                 continue
             key = (a if a is not None else b)[0]
-            out.append({"table": name, "key": key,
-                        "beforeHash": row_hash(name, key, b_row) if b_row is not None else None,
-                        "after": a_row})
+            out.append({"table": name, "key": key, "before": b_row, "after": a_row})
     return out
 
 

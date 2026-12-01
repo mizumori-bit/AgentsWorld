@@ -8,7 +8,7 @@
 // fixtures), and every phase runs in its own child process that reports its peak
 // RSS. Streaming means the peak does not follow the history: it may grow by a
 // small fraction of the history growth, never by a multiple of it.
-import { statSync, writeFileSync } from 'node:fs';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { genesis, makeEnv, tick } from '@mw/core';
@@ -49,14 +49,17 @@ async function runPhase(args: string[]): Promise<Phase> {
   return JSON.parse(line) as Phase;
 }
 
-async function measure(ticks: number): Promise<{ ticks: number; historyMB: number; phases: Phase[] }> {
+async function measure(ticks: number): Promise<{ ticks: number; historyMB: number; compressedMB: number; phases: Phase[] }> {
   const world = buildWorld(ticks);
   const archive = join(tempDir('mw-large-'), 'gen');
   const into = join(tempDir('mw-large-'), 'restored');
   const phases = [await runPhase(['verify-db', world]), await runPhase(['archive', world, archive])];
-  const historyMB = statSync(join(archive, 'history/commits.jsonl')).size / MB;
+  // the size of the history itself (the decompressed content of history/commits.jsonl.gz); the file on disk is far smaller
+  const entry = (JSON.parse(readFileSync(join(archive, 'manifest.json'), 'utf8')) as { files: { path: string; bytes: string; content: { bytes: string } }[] }).files.find((f) => f.path === 'history/commits.jsonl.gz');
+  const historyMB = Number(entry?.content.bytes ?? '0') / MB;
+  const compressedMB = statSync(join(archive, 'history/commits.jsonl.gz')).size / MB;
   phases.push(await runPhase(['verify', archive]), await runPhase(['restore', archive, into]));
-  return { ticks, historyMB, phases };
+  return { ticks, historyMB, compressedMB, phases };
 }
 
 describe.runIf(LARGE)('large histories stream (MW_LARGE=1)', () => {
@@ -67,7 +70,7 @@ describe.runIf(LARGE)('large histories stream (MW_LARGE=1)', () => {
       const big = await measure(Number(process.env['MW_LARGE_BIG'] ?? '150000'));
       const report = [small, big].map(
         (run) =>
-          `[large-history] ${String(run.ticks)} ticks, commits.jsonl ${run.historyMB.toFixed(1)} MB: ` +
+          `[large-history] ${String(run.ticks)} ticks, commits.jsonl ${run.historyMB.toFixed(1)} MB (${run.compressedMB.toFixed(1)} MB compressed): ` +
           run.phases.map((p) => `${p.phase} ${String(p.maxRssMB)} MB peak RSS, ${(p.ms / 1000).toFixed(1)} s${p.ok ? '' : ` FAILED ${p.detail}`}`).join('; '),
       );
       for (const line of report) console.log(line);

@@ -12,7 +12,7 @@ import {
   tick,
 } from '../../core/src/index.ts';
 import type { WorldState } from '../../core/src/index.ts';
-import { G1_PARAMS, G1_SEED, K1, K2, WORLD_ID, World, cancel, command, indepC1, indepH, indepRowHash, paramsWith, stage, transfer } from '../../core/test/helpers.ts';
+import { G1_PARAMS, G1_SEED, K1, K2, WORLD_ID, World, cancel, command, indepC1, indepH, paramsWith, stage, transfer } from '../../core/test/helpers.ts';
 // Test-only use of the decision package: @mw/verify itself must not depend on it (see structure.test.ts).
 import { ProviderRegistry, adoptionBody, buildRequest, decide, ruleStub, swapStub, unavailableStub } from '../../decision/src/index.ts';
 import { HistoryRangeError, MemoryHistory, replay, snapshotOf, verify } from '../src/index.ts';
@@ -232,13 +232,13 @@ describe('AC-10 (2): internally consistent forgeries pass replay and fail verify
         {
           table: 'balance',
           key: ['A', 'grain'],
-          beforeHash: indepRowHash('balance', ['A', 'grain'], { actorId: 'A', resource: 'grain', qty: '7' }),
+          before: { actorId: 'A', resource: 'grain', qty: '7' },
           after: { actorId: 'A', resource: 'grain', qty: '-1' },
         },
         {
           table: 'balance',
           key: ['B', 'grain'],
-          beforeHash: indepRowHash('balance', ['B', 'grain'], { actorId: 'B', resource: 'grain', qty: '3' }),
+          before: { actorId: 'B', resource: 'grain', qty: '3' },
           after: { actorId: 'B', resource: 'grain', qty: '11' },
         },
       ],
@@ -371,7 +371,7 @@ describe('AC-10 (2): internally consistent forgeries pass replay and fail verify
     expectMismatch(r0, { commitNo: '1', what: 'reexecution', field: 'control', table: 'inbox', key: null });
     // an inbox row that is modified rather than created does not count as the carrier
     const modified = loose(honest.commit);
-    modified.record.control.find((ch) => ch.table === 'inbox')!.beforeHash = 'cd'.repeat(32);
+    modified.record.control.find((ch) => ch.table === 'inbox')!.before = { ...modified.record.control.find((ch) => ch.table === 'inbox')!.after! };
     expectMismatch(verify(new MemoryHistory(MANIFEST, [w.commits[0]!, asRecorded(forgeOn(w.genesisState, modified).commit)]), defaultRegistry()), {
       commitNo: '1',
       what: 'reexecution',

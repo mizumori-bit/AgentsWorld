@@ -13,24 +13,22 @@ function applyChange(draft: StateDraft, change: RowChange, domain: Domain, commi
   }
   const where = { commitNo, table: change.table, key: change.key };
   const at = `${change.table} ${canonicalize(change.key)}`;
-  const beforeHash: unknown = change.beforeHash;
-  if (beforeHash !== null && !isHex64(beforeHash)) {
-    throw new CorruptHistoryError(`commit ${commitNo}: malformed record (beforeHash at ${at} is neither null nor a Hex64)`, where);
-  }
-  // profile §8.0: the current row must hash to beforeHash; null stands for "no row"
-  const have = draft.rowHashOf(change.table, change.key) ?? null;
-  if (have !== beforeHash) {
-    throw new CorruptHistoryError(`commit ${commitNo}: before-image mismatch at ${at} (the current row does not hash to beforeHash)`, where);
-  }
+  const before: unknown = change.before;
+  if (before === undefined) throw new CorruptHistoryError(`commit ${commitNo}: malformed record (the change at ${at} has no before)`, where);
+  // profile §8.0: the current row must equal the before-row by C1 bytes; null stands for "no row"
+  const current = draft.get(change.table, change.key);
+  const have = current === undefined ? 'null' : canonicalize(current);
+  const want = before === null ? 'null' : canonicalize(before);
+  if (have !== want) throw new CorruptHistoryError(`commit ${commitNo}: before-image mismatch at ${at}`, where);
   if (change.after === null) draft.delete(change.table, change.key);
   else draft.put(change.table, cloneC1(change.key), cloneC1(change.after)); // never freeze or alias the caller's bundle
 }
 
 /**
  * Replay application of one recorded commit (architecture §3, §5): verifies the
- * chain position and hashes, checks every `beforeHash` against the rowHash of
- * the current row (null for an absent row, profile §8.0), applies every
- * `after`, and checks both roots. No rule is evaluated.
+ * chain position and hashes, checks every `before` against the current row by
+ * C1 bytes (null for an absent row, profile §8.0), applies every `after`, and
+ * checks both roots. No rule is evaluated.
  *
  * Only hashed material is trusted: state changes are taken from `bundle.deltas`
  * (each checked against its digest in the record) and control changes from

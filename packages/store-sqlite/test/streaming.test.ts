@@ -12,8 +12,8 @@ import type { G1Params } from '@mw/core';
 import { replay, verify } from '@mw/verify';
 import { SqliteHistory, betterSqlite3Driver, createWorld, openArchive, openReader, openWriter, restoreArchive, writeArchive } from '../src/index.ts';
 import type { SqlConnection, SqlDriver, SqlRow, SqlStatement, SqlValue } from '../src/index.ts';
-import { openArchiveWith } from '../src/archive.ts';
-import { readCommitLines, reseal } from './archive-tools.ts';
+import { openArchiveWith, writeArchiveWith } from '../src/archive.ts';
+import { COMMITS, copyArchive, readArchiveFile, readCommitLines, reseal, toArchiveV11, writeArchiveFile } from './archive-tools.ts';
 import { BASELINE_STEPS, G1_PARAMS, G1_SEED, controlRun, manifestFor, onCleanup, tempDir } from './helpers.ts';
 import type { Control, ControlStep } from './helpers.ts';
 
@@ -119,32 +119,56 @@ describe('commits are read from a database in pages bounded by size, not only by
   });
 });
 
-describe('archives are read line by line, whatever the buffer sizes', () => {
+describe('archives are read line by line, whatever the buffer and block sizes', () => {
   const control = controlRun(BASELINE_STEPS);
 
-  it('tiny scan chunks and read windows give exactly the commits of the file, in any access order', () => {
-    const out = join(tempDir(), 'gen');
-    writeArchive(worldOf(control), out);
-    const lines = readCommitLines(out);
-    for (const io of [
-      { chunkBytes: 7, windowBytes: 13 }, // lines span many chunks; every window is smaller than a line
-      { chunkBytes: 1 << 20, windowBytes: 1 << 20 }, // the whole file in one chunk and one window
-      { chunkBytes: 1000, windowBytes: 3000 },
-    ]) {
-      const opened = openArchiveWith(out, {}, io);
-      const h = opened.history;
-      expect(h.lastCommitNo()).toBe(8n);
-      for (const n of [8, 0, 3, 4, 4, 2, 7, 1, 5, 6]) expect(canonicalize(h.commit(BigInt(n))), `${JSON.stringify(io)} commit ${String(n)}`).toBe(canonicalize(lines[n]));
-      expect(h.commit(9n)).toBeUndefined();
-      expect(replay(h, { resume: true }).head).toEqual(control.heads[8]);
-      expect(verify(h, defaultRegistry())).toMatchObject({ ok: true, verifiedCommits: '9' });
-      expect(opened.commits.map((c) => c.hash)).toEqual(control.commits.map((c) => c.hash)); // the compatibility array view still works
+  /** The baseline archive in each layout: arch-v1.2 in 1 MiB blocks, arch-v1.2 in 97-byte blocks (lines span many blocks), arch-v1.1. */
+  function archives(): { name: string; dir: string }[] {
+    const world = worldOf(control);
+    const big = join(tempDir(), 'gen');
+    writeArchive(world, big);
+    const tiny = join(tempDir(), 'gen');
+    writeArchiveWith(world, tiny, {}, { blockBytes: 97 });
+    const v11 = copyArchive(big, join(tempDir(), 'gen'));
+    toArchiveV11(v11);
+    return [
+      { name: 'v1.2', dir: big },
+      { name: 'v1.2 tiny blocks', dir: tiny },
+      { name: 'v1.1', dir: v11 },
+    ];
+  }
+
+  it('tiny scan chunks, read windows and gzip blocks give exactly the commits of the file, in any access order', () => {
+    const all = archives();
+    // the same content in every layout; only the block size changes the compressed bytes
+    const content = readArchiveFile(all[0]!.dir, COMMITS);
+    expect(readArchiveFile(all[1]!.dir, COMMITS).equals(content)).toBe(true);
+    expect(readArchiveFile(all[2]!.dir, 'history/commits.jsonl').equals(content)).toBe(true);
+    expect(readFileSync(join(all[1]!.dir, COMMITS)).length).toBeGreaterThan(readFileSync(join(all[0]!.dir, COMMITS)).length);
+    for (const { name, dir } of all) {
+      const lines = readCommitLines(dir);
+      for (const io of [
+        { chunkBytes: 7, windowBytes: 13 }, // lines span many chunks; every window is smaller than a line
+        { chunkBytes: 1 << 20, windowBytes: 1 << 20 }, // the whole file in one chunk and one window
+        { chunkBytes: 1000, windowBytes: 3000 },
+      ]) {
+        const opened = openArchiveWith(dir, {}, io);
+        const h = opened.history;
+        expect(h.lastCommitNo()).toBe(8n);
+        for (const n of [8, 0, 3, 4, 4, 2, 7, 1, 5, 6]) expect(canonicalize(h.commit(BigInt(n))), `${name} ${JSON.stringify(io)} commit ${String(n)}`).toBe(canonicalize(lines[n]));
+        expect(h.commit(9n)).toBeUndefined();
+        expect(replay(h, { resume: true }).head).toEqual(control.heads[8]);
+        expect(verify(h, defaultRegistry())).toMatchObject({ ok: true, verifiedCommits: '9' });
+        expect(opened.commits.map((c) => c.hash)).toEqual(control.commits.map((c) => c.hash)); // the compatibility array view still works
+      }
+      expect(restoreArchive(dir, join(tempDir(), 'restored')).head, name).toEqual(control.heads[8]);
     }
   });
 
-  it('damage is still found and named with tiny chunks', () => {
+  it('damage is still found and named with tiny chunks (arch-v1.1)', () => {
     const out = join(tempDir(), 'gen');
     writeArchive(worldOf(control), out);
+    toArchiveV11(out);
     const path = join(out, 'history/commits.jsonl');
     const good = readFileSync(path);
     // the last line feed missing, digests recomputed
@@ -164,5 +188,26 @@ describe('archives are read line by line, whatever the buffer sizes', () => {
     flipped[20] = flipped[20]! ^ 1;
     writeFileSync(path, flipped);
     expect(() => openArchiveWith(out, {}, { chunkBytes: 5, windowBytes: 11 })).toThrow(expect.objectContaining({ code: 'CORRUPT_HISTORY', check: 'digest' }));
+  });
+
+  it('damage of the content of a compressed history is found after its file digest, block by block (arch-v1.2)', () => {
+    const out = join(tempDir(), 'gen');
+    writeArchiveWith(worldOf(control), out, {}, { blockBytes: 97 });
+    const good = readArchiveFile(out, COMMITS);
+    // the last line feed missing; file and content digests recomputed
+    writeArchiveFile(out, COMMITS, good.subarray(0, good.length - 1));
+    reseal(out);
+    expect(() => openArchiveWith(out, {}, { windowBytes: 11 })).toThrow(expect.objectContaining({ code: 'CORRUPT_HISTORY', check: 'commits' }));
+    // one byte changed in the middle of a line that spans blocks
+    const flipped = Buffer.from(good);
+    flipped[1500] = flipped[1500]! ^ 1;
+    writeArchiveFile(out, COMMITS, flipped);
+    reseal(out);
+    expect(() => openArchiveWith(out, {}, { windowBytes: 11 })).toThrow(expect.objectContaining({ code: 'CORRUPT_HISTORY' }));
+    // the file's own length and digest come first when the manifest was not re-sealed (the compressed length may change too)
+    writeArchiveFile(out, COMMITS, good);
+    reseal(out);
+    writeArchiveFile(out, COMMITS, flipped);
+    expect(() => openArchiveWith(out, {}, {})).toThrow(expect.objectContaining({ code: 'CORRUPT_HISTORY', check: expect.stringMatching(/^(length|digest)$/) }));
   });
 });

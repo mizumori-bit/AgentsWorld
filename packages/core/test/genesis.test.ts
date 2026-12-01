@@ -151,8 +151,8 @@ describe('genesis of G1 (profile §4, AC-01)', () => {
       Object.values(part).reduce((n, rows) => n + rows.length, 0);
     expect(commit.stateChanges).toHaveLength(count(dump.state));
     expect(commit.controlChanges).toHaveLength(count(dump.control));
-    expect([...commit.stateChanges, ...commit.controlChanges].every((c) => c.beforeHash === null && c.after !== null)).toBe(true);
-    expect(Object.keys(commit.controlChanges[0]!).sort()).toEqual(['after', 'beforeHash', 'key', 'table']);
+    expect([...commit.stateChanges, ...commit.controlChanges].every((c) => c.before === null && c.after !== null)).toBe(true);
+    expect(Object.keys(commit.controlChanges[0]!).sort()).toEqual(['after', 'before', 'key', 'table']);
     const rebuilt = WorldState.fromRows(
       [...commit.stateChanges, ...commit.controlChanges].map((c) => ({ table: c.table, key: c.key, row: c.after! })),
     );

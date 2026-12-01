@@ -147,7 +147,7 @@ function nextCommit(source: HistorySource, commitNo: bigint): RecordedCommit {
 /**
  * Replay (architecture §5): start from regenerated Genesis or a checked
  * snapshot and fold `applyCommit` over the recorded commits up to the target.
- * Every beforeHash (against the rowHash of the current row), both roots and
+ * Every before-image (against the current row by C1 bytes), both roots and
  * the commit chain are checked; no rule is evaluated and no decision provider
  * exists on this path.
  *

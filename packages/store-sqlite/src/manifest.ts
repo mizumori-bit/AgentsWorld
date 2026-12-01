@@ -6,7 +6,8 @@ import { StoreError, messageOf } from './errors.ts';
 
 export const MANIFEST_SCHEMA = 'world-manifest-v1';
 export const ENGINE_ABI = '1';
-export const ARCHIVE_FORMAT = 'arch-v1.1';
+/** The archive format written (architecture §4.4); arch-v1.1 is still read. */
+export const ARCHIVE_FORMAT = 'arch-v1.2';
 
 export type WorldSeason = {
   readonly basis: 'utc';

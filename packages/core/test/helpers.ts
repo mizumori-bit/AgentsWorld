@@ -278,9 +278,6 @@ export function expectIndexesMatchRows(state: WorldState, extraPrincipals: reado
   }
 }
 
-/** rowHash(table, key, row) computed independently (profile §5): the beforeHash of a change item. */
-export const indepRowHash = (table: string, key: unknown, row: unknown): string => indepH('row', table, key, row);
-
 // ---------------------------------------------------------------------------
 // A small driver that keeps the live state and the recorded history
 // ---------------------------------------------------------------------------

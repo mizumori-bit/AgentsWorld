@@ -106,7 +106,7 @@ export function g1Rows(seed: string, params: G1Params): GenesisRow[] {
 function allRowsAsChanges(state: WorldState, domain: Domain): RowChange[] {
   const out: RowChange[] = [];
   for (const table of DOMAIN_TABLES[domain]) {
-    for (const e of state.entries(table)) out.push({ table, key: e.key, beforeHash: null, after: e.row });
+    for (const e of state.entries(table)) out.push({ table, key: e.key, before: null, after: e.row });
   }
   return out;
 }
