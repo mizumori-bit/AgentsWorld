@@ -21,6 +21,7 @@ import {
   writeArchive,
   writeSnapshot,
 } from '../src/index.ts';
+import { rebuildStaging } from '../src/archive.ts';
 import { archiveFiles, copyArchive, flipByte, readCommitLines, readManifestJson, reseal, writeCommitLines, writeManifestJson } from './archive-tools.ts';
 import { BASELINE_STEPS, G1_PARAMS, G1_SEED, K1_TEXT, controlRun, manifestFor, onCleanup, tempDir } from './helpers.ts';
 import type { Control } from './helpers.ts';
@@ -144,7 +145,9 @@ describe('archive (arch-v1.1)', () => {
     const out = join(tempDir(), 'gen-1');
     const result = writeArchive(dir, out);
 
-    expect(archiveFiles(out)).toEqual([
+    const interpreter = (paths: string[]): string[] => paths.filter((p) => p.startsWith('rules/interpreter/'));
+    expect(interpreter(archiveFiles(out)).length).toBeGreaterThan(20); // the interpreter set (interpreter.test.ts)
+    expect(archiveFiles(out).filter((p) => !p.startsWith('rules/interpreter/'))).toEqual([
       'history/commits.jsonl',
       'manifest.json',
       'manifest.sha256',
@@ -179,6 +182,7 @@ describe('archive (arch-v1.1)', () => {
     expect((manifest['files'] as { path: string }[]).map((f) => f.path)).toEqual([
       'history/commits.jsonl',
       'rules/bundle.json',
+      ...interpreter(archiveFiles(out)),
       'rules/package-lock.json',
       'snapshots/6.json',
     ]);
@@ -216,12 +220,17 @@ describe('archive (arch-v1.1)', () => {
     const dir = worldAt(6);
     const out = join(tempDir(), 'gen');
     const first = writeArchive(dir, out);
-    expect(archiveError(() => writeArchive(dir, out))).toMatchObject({ code: 'INVALID_DECLARATION', check: 'target' });
+    expect(() => writeArchive(dir, out)).toThrow(expect.objectContaining({ name: 'StoreError', code: 'TARGET_NOT_EMPTY' }));
     expect(sha256(readFileSync(join(out, 'manifest.json')))).toBe(first.manifestDigest);
     const busy = tempDir();
     writeFileSync(join(busy, 'note.txt'), 'x');
-    expect(archiveError(() => writeArchive(dir, busy))).toMatchObject({ code: 'INVALID_DECLARATION', check: 'target' });
+    expect(() => writeArchive(dir, busy)).toThrow(expect.objectContaining({ name: 'StoreError', code: 'TARGET_NOT_EMPTY' }));
     expect(readdirSync(busy)).toEqual(['note.txt']);
+    // a claim left by another archive run that is still writing: refused, and the other run's file is left alone
+    const claimed = tempDir();
+    writeFileSync(join(claimed, 'manifest.json.tmp'), '');
+    expect(() => writeArchive(dir, claimed)).toThrow(expect.objectContaining({ code: 'TARGET_NOT_EMPTY' }));
+    expect(readdirSync(claimed)).toEqual(['manifest.json.tmp']);
     // an existing empty directory is fine
     expect(writeArchive(dir, tempDir()).manifest.lastCommitNo).toBe('6');
   });
@@ -291,10 +300,10 @@ describe('restore', () => {
     writeArchive(worldAt(6), archiveDir);
     const busy = tempDir();
     writeFileSync(join(busy, 'keep.txt'), 'mine');
-    expect(archiveError(() => restoreArchive(archiveDir, busy))).toMatchObject({ code: 'INVALID_DECLARATION', check: 'target' });
+    expect(() => restoreArchive(archiveDir, busy)).toThrow(expect.objectContaining({ name: 'StoreError', code: 'TARGET_NOT_EMPTY' }));
     expect(readdirSync(busy)).toEqual(['keep.txt']);
     const existing = worldAt(2);
-    expect(archiveError(() => restoreArchive(archiveDir, existing))).toMatchObject({ code: 'INVALID_DECLARATION', check: 'target' });
+    expect(() => restoreArchive(archiveDir, existing)).toThrow(expect.objectContaining({ name: 'StoreError', code: 'TARGET_NOT_EMPTY' }));
     const r = openReader(existing);
     onCleanup(() => r.close());
     expect(r.readHead()).toEqual(control.heads[2]);
@@ -402,6 +411,19 @@ describe('restore', () => {
         },
       },
       {
+        // only the linkage is wrong: commit 4 is re-hashed over a prevHash that names commit 2, so its own hash
+        // matches its record; no other check of the archive can see this
+        name: 'a broken linkage only (each commit hash valid, prevHash pointing elsewhere), digests recomputed',
+        check: 'linkage',
+        damage: (d) => {
+          const c = readCommitLines(d);
+          c[4]!['prevHash'] = c[2]!['hash'];
+          c[4]!['hash'] = H('commit-v1', c[4]!['prevHash'], c[4]!['record']);
+          writeCommitLines(d, c);
+          reseal(d);
+        },
+      },
+      {
         name: 'a record changed without its hash, digests recomputed',
         check: 'chain',
         damage: (d) => {
@@ -480,10 +502,12 @@ describe('restore', () => {
     });
   });
 
-  it('a forged history that is consistent file by file and hash by hash is caught while rebuilding', () => {
-    // Tick 1 re-recorded so that A ends with 6 instead of 7: the delta digest, the commit hash and the whole
-    // chain after it are recomputed, the snapshot and the manifest are pointed at the new log head, and every
-    // file digest is recomputed. Only applying the history to real rows can show that it does not add up.
+  /**
+   * Tick 1 re-recorded so that A ends with 6 instead of 7: the delta digest, the commit hash and the whole
+   * chain after it are recomputed, the snapshot and the manifest are pointed at the new log head, and every
+   * file digest is recomputed. The roots in the records are NOT recomputed.
+   */
+  function forgedTick1(): string {
     const archiveDir = join(tempDir(), 'gen');
     writeArchive(worldAt(6), archiveDir);
     const commits = readCommitLines(archiveDir);
@@ -505,14 +529,58 @@ describe('restore', () => {
     reseal(archiveDir, (m) => {
       m['logHead'] = logHead;
     });
+    expect(openArchive(archiveDir).manifest.logHead).toBe(logHead); // every check of the archive itself passes
+    return archiveDir;
+  }
 
-    expect(openArchive(archiveDir).manifest.logHead).toBe(logHead); // every check short of rebuilding passes
+  it('a forged history that is consistent file by file and hash by hash is refused by the Verify that precedes the rebuild', () => {
+    const archiveDir = forgedTick1();
     const parent = tempDir();
-    const e = archiveError(() => restoreArchive(archiveDir, join(parent, 'restored')));
-    expect({ code: e.code, check: e.check }, e.message).toEqual({ code: 'CORRUPT_HISTORY', check: 'rebuild' });
+    expect(() => restoreArchive(archiveDir, join(parent, 'restored'))).toThrow(
+      expect.objectContaining({ name: 'CorruptHistoryError', code: 'CORRUPT_HISTORY', commitNo: '3', table: 'balance', key: ['A', 'grain'] }),
+    );
     expect(readdirSync(parent)).toEqual([]);
     // replay over the same archive finds it too, at the forged commit
     expect(() => replay(openArchive(archiveDir).history, { resume: true })).toThrow(expect.objectContaining({ code: 'CORRUPT_HISTORY', commitNo: '3' }));
+  });
+
+  it('the rebuild itself checks every commit as replay does (both roots, table domains), not only before-images and the chain', () => {
+    // the rebuild step on its own, without the Verify that precedes it in restoreArchive
+    const rebuild = (archiveDir: string): unknown => {
+      const opened = openArchive(archiveDir);
+      try {
+        rebuildStaging(opened.history, opened.manifest.world, join(tempDir(), 'db'), defaultRegistry(), { fault: null });
+      } catch (e) {
+        return e;
+      }
+      return null;
+    };
+    // the roots of commit 3 do not follow from its rows: caught at commit 3, not at the end
+    expect(rebuild(forgedTick1())).toMatchObject({ name: 'CorruptHistoryError', commitNo: '3', message: expect.stringMatching(/stateRoot mismatch/) });
+
+    // a state change recorded against a control table (roots recomputed, everything re-sealed)
+    const archiveDir = join(tempDir(), 'gen');
+    writeArchive(worldAt(6), archiveDir);
+    const commits = readCommitLines(archiveDir);
+    commits[3]!['deltas'][0].changes.push({ table: 'clock', key: 'clock', before: { id: 'clock', tick: '1' }, after: { id: 'clock', tick: '1', x: 'y' } });
+    commits[3]!['record'].deltas = [H('delta-v1', commits[3]!['deltas'][0])];
+    for (let n = 3; n < commits.length; n++) {
+      commits[n]!['prevHash'] = commits[n - 1]!['hash'];
+      commits[n]!['hash'] = H('commit-v1', commits[n]!['prevHash'], commits[n]!['record']);
+    }
+    writeCommitLines(archiveDir, commits);
+    const snapshotPath = join(archiveDir, 'snapshots/6.json');
+    const snapshot = JSON.parse(readFileSync(snapshotPath, 'utf8'));
+    snapshot.head.logHead = commits.at(-1)!['hash'];
+    writeFileSync(snapshotPath, `${canonicalize(snapshot)}\n`);
+    reseal(archiveDir, (m) => {
+      m['logHead'] = commits.at(-1)!['hash'];
+    });
+    expect(rebuild(archiveDir)).toMatchObject({ name: 'CorruptHistoryError', commitNo: '3', message: expect.stringMatching(/not in the state domain/) });
+    // the sound archive rebuilds
+    const sound = join(tempDir(), 'gen');
+    writeArchive(worldAt(6), sound);
+    expect(rebuild(sound)).toBeNull();
   });
 
   it('needs every rule bundle the history used (UNSUPPORTED_VERSION names it)', () => {

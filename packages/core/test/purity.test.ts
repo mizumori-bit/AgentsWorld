@@ -122,7 +122,10 @@ describe('purity: transitions never mutate their inputs', () => {
           expect(snapshotOf(replayed)).toBe(snapshot);
           replayed = next;
         }
-        for (const { state, snapshot } of kept) expect(snapshotOf(state)).toBe(snapshot);
+        for (const { state, snapshot } of kept) {
+          expect(snapshotOf(state)).toBe(snapshot);
+          state.assertIndexesConsistent(); // no later transition leaked into an earlier state's indexes
+        }
       }),
       fcParams(40),
     );

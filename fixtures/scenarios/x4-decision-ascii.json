@@ -1,0 +1,416 @@
+{
+  "name": "x4-decision-ascii",
+  "seed": "0000000000000000000000000000000000000000000000000000000000000000",
+  "params": {
+    "schema": "g1-params-v1",
+    "width": "3",
+    "height": "2",
+    "resource": "grain",
+    "balances": {
+      "A": "10",
+      "B": "0",
+      "G": "0"
+    },
+    "lifespanEnd": "1000",
+    "principals": {
+      "pA": [
+        "A"
+      ],
+      "pB": [
+        "B"
+      ]
+    },
+    "limits": {
+      "maxStages": "8",
+      "maxOpsPerStage": "8",
+      "maxSpanTicks": "64",
+      "maxCommandBytes": "8192",
+      "rootBudget": "128",
+      "tickBudget": "128",
+      "maxLiveOrdersWorld": "256",
+      "maxLiveOrdersPerPrincipal": "16",
+      "maxAdmissionsPerTick": "16"
+    }
+  },
+  "steps": [
+    {
+      "op": "adopt",
+      "payload": {
+        "schema": "decision-adoption-v1",
+        "request": {
+          "schemaVersion": "1",
+          "worldId": "w-x4",
+          "requestId": "d1",
+          "use": "classification",
+          "role": "judge",
+          "subject": "A",
+          "observedTick": "0",
+          "input": {
+            "question": "is-greeting",
+            "utterance": {
+              "lang": "ja",
+              "lines": [
+                "\u3053\u3093\u306b\u3061\u306f"
+              ]
+            }
+          },
+          "inputDigest": "9a343327c8fc12d67ecb403619c2394840b0164c6204c447133f0ca1d9ca8ee5",
+          "allowedResultType": "choice",
+          "deadlineTick": "3"
+        },
+        "result": {
+          "worldId": "w-x4",
+          "requestId": "d1",
+          "inputDigest": "9a343327c8fc12d67ecb403619c2394840b0164c6204c447133f0ca1d9ca8ee5",
+          "providerId": "stub",
+          "providerVersion": "1",
+          "policyVersion": "p1",
+          "status": "resolved",
+          "resultType": "choice",
+          "value": "greeting",
+          "evidenceRefs": [
+            "ev/1"
+          ]
+        }
+      }
+    },
+    {
+      "op": "adoptRaw",
+      "utf8": "{\"request\":{\"allowedResultType\":\"choice\",\"deadlineTick\":\"3\",\"input\":{\"question\":\"is-greeting\",\"utterance\":{\"lang\":\"ja\",\"\u672c\u6587\":[\"konnichiwa ~\"]}},\"inputDigest\":\"d255e1288089df31bacc0eeed2dd5a0691eeedc8e97d6c5de26ca431869952b9\",\"observedTick\":\"0\",\"requestId\":\"d1\",\"role\":\"judge\",\"schemaVersion\":\"1\",\"subject\":\"A\",\"use\":\"classification\",\"worldId\":\"w-x4\"},\"result\":{\"evidenceRefs\":[\"ev/1\"],\"inputDigest\":\"d255e1288089df31bacc0eeed2dd5a0691eeedc8e97d6c5de26ca431869952b9\",\"policyVersion\":\"p1\",\"providerId\":\"stub\",\"providerVersion\":\"1\",\"requestId\":\"d1\",\"resultType\":\"choice\",\"status\":\"resolved\",\"value\":\"greeting\",\"worldId\":\"w-x4\"},\"schema\":\"decision-adoption-v1\"}"
+    },
+    {
+      "op": "adopt",
+      "payload": {
+        "schema": "decision-adoption-v1",
+        "request": {
+          "schemaVersion": "1",
+          "worldId": "w-x4",
+          "requestId": "d1",
+          "use": "classification",
+          "role": "judge",
+          "subject": "A",
+          "observedTick": "0",
+          "input": {
+            "question": "is-greeting",
+            "utterance": {
+              "lang": "ja",
+              "lines": [
+                "konnichiwa\u0007"
+              ]
+            }
+          },
+          "inputDigest": "eb4740f97777bafc858ab252cba836db558e0e86aa165415f3232dfe36f2d5fa",
+          "allowedResultType": "choice",
+          "deadlineTick": "3"
+        },
+        "result": {
+          "worldId": "w-x4",
+          "requestId": "d1",
+          "inputDigest": "eb4740f97777bafc858ab252cba836db558e0e86aa165415f3232dfe36f2d5fa",
+          "providerId": "stub",
+          "providerVersion": "1",
+          "policyVersion": "p1",
+          "status": "resolved",
+          "resultType": "choice",
+          "value": "greeting",
+          "evidenceRefs": [
+            "ev/1"
+          ]
+        }
+      }
+    },
+    {
+      "op": "adopt",
+      "payload": {
+        "schema": "decision-adoption-v1",
+        "request": {
+          "schemaVersion": "1",
+          "worldId": "w-x4",
+          "requestId": "d1",
+          "use": "classification",
+          "role": "judge",
+          "subject": "A",
+          "observedTick": "0",
+          "input": {
+            "question": "is-greeting",
+            "utterance": {
+              "lang": "ja",
+              "lines": [
+                "konnichiwa\u007f"
+              ]
+            }
+          },
+          "inputDigest": "c499f6b32948506c4c863a94015b3dc50fe76997ca92c34f893c400095f34cc7",
+          "allowedResultType": "choice",
+          "deadlineTick": "3"
+        },
+        "result": {
+          "worldId": "w-x4",
+          "requestId": "d1",
+          "inputDigest": "c499f6b32948506c4c863a94015b3dc50fe76997ca92c34f893c400095f34cc7",
+          "providerId": "stub",
+          "providerVersion": "1",
+          "policyVersion": "p1",
+          "status": "resolved",
+          "resultType": "choice",
+          "value": "greeting",
+          "evidenceRefs": [
+            "ev/1"
+          ]
+        }
+      }
+    },
+    {
+      "op": "adopt",
+      "payload": {
+        "schema": "decision-adoption-v1",
+        "request": {
+          "schemaVersion": "1",
+          "worldId": "w-x4",
+          "requestId": "d1",
+          "use": "classification",
+          "role": "\u5be9\u5224",
+          "subject": "A",
+          "observedTick": "0",
+          "input": {
+            "question": "is-greeting",
+            "utterance": {
+              "lang": "ja",
+              "lines": [
+                "konnichiwa ~"
+              ]
+            }
+          },
+          "inputDigest": "51191bd910a9b5aea4ae771e5614a8529fb89888b160d11814fa631083dc5172",
+          "allowedResultType": "choice",
+          "deadlineTick": "3"
+        },
+        "result": {
+          "worldId": "w-x4",
+          "requestId": "d1",
+          "inputDigest": "51191bd910a9b5aea4ae771e5614a8529fb89888b160d11814fa631083dc5172",
+          "providerId": "stub",
+          "providerVersion": "1",
+          "policyVersion": "p1",
+          "status": "resolved",
+          "resultType": "choice",
+          "value": "greeting",
+          "evidenceRefs": [
+            "ev/1"
+          ]
+        }
+      }
+    },
+    {
+      "op": "adopt",
+      "payload": {
+        "schema": "decision-adoption-v1",
+        "request": {
+          "schemaVersion": "1",
+          "worldId": "w-x4",
+          "requestId": "d1",
+          "use": "classification",
+          "role": "judge",
+          "subject": "A",
+          "observedTick": "0",
+          "input": {
+            "question": "is-greeting",
+            "utterance": {
+              "lang": "ja",
+              "lines": [
+                "konnichiwa ~"
+              ]
+            }
+          },
+          "inputDigest": "51191bd910a9b5aea4ae771e5614a8529fb89888b160d11814fa631083dc5172",
+          "allowedResultType": "choice",
+          "deadlineTick": "3"
+        },
+        "result": {
+          "worldId": "w-x4",
+          "requestId": "d1",
+          "inputDigest": "51191bd910a9b5aea4ae771e5614a8529fb89888b160d11814fa631083dc5172",
+          "providerId": "stub",
+          "providerVersion": "1",
+          "policyVersion": "p1",
+          "status": "resolved",
+          "resultType": "choice",
+          "value": "greeting",
+          "evidenceRefs": [
+            "ev/1",
+            "\u8a3c\u62e0"
+          ]
+        }
+      }
+    },
+    {
+      "op": "adopt",
+      "payload": {
+        "schema": "decision-adoption-v1",
+        "request": {
+          "schemaVersion": "1",
+          "worldId": "w-other",
+          "requestId": "d1",
+          "use": "classification",
+          "role": "judge",
+          "subject": "A",
+          "observedTick": "0",
+          "input": {
+            "question": "is-greeting",
+            "utterance": {
+              "lang": "ja",
+              "lines": [
+                "\u3053\u3093\u306b\u3061\u306f"
+              ]
+            }
+          },
+          "inputDigest": "9a343327c8fc12d67ecb403619c2394840b0164c6204c447133f0ca1d9ca8ee5",
+          "allowedResultType": "choice",
+          "deadlineTick": "3"
+        },
+        "result": {
+          "worldId": "w-other",
+          "requestId": "d1",
+          "inputDigest": "9a343327c8fc12d67ecb403619c2394840b0164c6204c447133f0ca1d9ca8ee5",
+          "providerId": "stub",
+          "providerVersion": "1",
+          "policyVersion": "p1",
+          "status": "resolved",
+          "resultType": "choice",
+          "value": "greeting",
+          "evidenceRefs": [
+            "ev/1"
+          ]
+        }
+      }
+    },
+    {
+      "op": "adopt",
+      "payload": {
+        "schema": "decision-adoption-v1",
+        "request": {
+          "schemaVersion": "1",
+          "worldId": "w-other",
+          "requestId": "d1",
+          "use": "classification",
+          "role": "judge",
+          "subject": "A",
+          "observedTick": "0",
+          "input": {
+            "question": "is-greeting",
+            "utterance": {
+              "lang": "ja",
+              "lines": [
+                "konnichiwa ~"
+              ]
+            }
+          },
+          "inputDigest": "51191bd910a9b5aea4ae771e5614a8529fb89888b160d11814fa631083dc5172",
+          "allowedResultType": "choice",
+          "deadlineTick": "3"
+        },
+        "result": {
+          "worldId": "w-other",
+          "requestId": "d1",
+          "inputDigest": "51191bd910a9b5aea4ae771e5614a8529fb89888b160d11814fa631083dc5172",
+          "providerId": "stub",
+          "providerVersion": "1",
+          "policyVersion": "p1",
+          "status": "resolved",
+          "resultType": "choice",
+          "value": "greeting",
+          "evidenceRefs": [
+            "ev/1"
+          ]
+        }
+      }
+    },
+    {
+      "op": "adopt",
+      "payload": {
+        "schema": "decision-adoption-v1",
+        "request": {
+          "schemaVersion": "1",
+          "worldId": "w-x4",
+          "requestId": "d1",
+          "use": "classification",
+          "role": "judge",
+          "subject": "A",
+          "observedTick": "0",
+          "input": {
+            "question": "is-greeting",
+            "utterance": {
+              "lang": "ja",
+              "lines": [
+                "konnichiwa ~"
+              ]
+            }
+          },
+          "inputDigest": "51191bd910a9b5aea4ae771e5614a8529fb89888b160d11814fa631083dc5172",
+          "allowedResultType": "choice",
+          "deadlineTick": "3"
+        },
+        "result": {
+          "worldId": "w-x4",
+          "requestId": "d1",
+          "inputDigest": "51191bd910a9b5aea4ae771e5614a8529fb89888b160d11814fa631083dc5172",
+          "providerId": "stub",
+          "providerVersion": "1",
+          "policyVersion": "p1",
+          "status": "resolved",
+          "resultType": "choice",
+          "value": "greeting",
+          "evidenceRefs": [
+            "ev/1"
+          ]
+        }
+      }
+    },
+    {
+      "op": "adopt",
+      "payload": {
+        "schema": "decision-adoption-v1",
+        "request": {
+          "schemaVersion": "1",
+          "worldId": "w-x4",
+          "requestId": "d1",
+          "use": "classification",
+          "role": "judge",
+          "subject": "A",
+          "observedTick": "0",
+          "input": {
+            "question": "is-greeting",
+            "utterance": {
+              "lang": "ja",
+              "lines": [
+                "\u3053\u3093\u306b\u3061\u306f"
+              ]
+            }
+          },
+          "inputDigest": "9a343327c8fc12d67ecb403619c2394840b0164c6204c447133f0ca1d9ca8ee5",
+          "allowedResultType": "choice",
+          "deadlineTick": "3"
+        },
+        "result": {
+          "worldId": "w-x4",
+          "requestId": "d1",
+          "inputDigest": "9a343327c8fc12d67ecb403619c2394840b0164c6204c447133f0ca1d9ca8ee5",
+          "providerId": "stub",
+          "providerVersion": "1",
+          "policyVersion": "p1",
+          "status": "resolved",
+          "resultType": "choice",
+          "value": "greeting",
+          "evidenceRefs": [
+            "ev/1"
+          ]
+        }
+      }
+    },
+    {
+      "op": "tick",
+      "count": "1"
+    }
+  ],
+  "worldId": "w-x4"
+}

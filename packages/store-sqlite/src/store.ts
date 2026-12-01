@@ -3,7 +3,7 @@
 //
 // No rule is evaluated here. Every row that is written comes out of a
 // CommitBundle produced by @mw/core.
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, renameSync, rmSync, statSync } from 'node:fs';
+import { existsSync, renameSync, rmSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { CanonError, canonicalize, compareUtf8, parseStrict, quoteString } from '@mw/canon';
 import type { CValue } from '@mw/canon';
@@ -39,6 +39,7 @@ import { StoreError, messageOf } from './errors.ts';
 import { faultHookFromEnv } from './fault.ts';
 import type { FaultHook } from './fault.ts';
 import { WriterLock } from './lock.ts';
+import { ensureDirectory, fsyncDirectory, fsyncFile } from './target.ts';
 import { manifestText, parseManifest, validateManifest } from './manifest.ts';
 import type { WorldManifest } from './manifest.ts';
 import {
@@ -115,6 +116,17 @@ export type StoreIntegrity = {
   readonly maxDeltaSeq: bigint | null;
   /** Delta rows that do not belong to a stored commit at or below the head. */
   readonly orphanDeltas: bigint;
+  /**
+   * commit_log rows whose redundant columns (kind, tick_before, tick_after) disagree with
+   * the commit record they sit next to, or whose record does not parse as JSON.
+   */
+  readonly commitColumnMismatches: bigint;
+  /**
+   * delta rows whose redundant columns (tick, digest) disagree with the delta record or
+   * with the digest list of their commit record, plus commits whose digest list does not
+   * have exactly one stored delta row per entry.
+   */
+  readonly deltaColumnMismatches: bigint;
 };
 
 // ---------------------------------------------------------------------------
@@ -197,7 +209,34 @@ export function netStateChanges(deltas: readonly DeltaRecord[]): RowChange[] {
 // ReadView: every read, bound to one connection
 // ---------------------------------------------------------------------------
 
+// Redundant columns (kept for indexing and inspection) must repeat the hashed records exactly.
+// JSON strings come back from json_extract as TEXT, so a JSON number or a missing field never
+// equals the column's decimal text. A record that is not JSON at all counts as a mismatch.
+const COMMIT_COLUMN_MISMATCHES = `
+SELECT count(*) AS n FROM commit_log
+WHERE CASE WHEN json_valid(record) THEN
+        json_extract(record, '$.commitNo') IS NOT CAST(commit_no AS TEXT)
+     OR json_extract(record, '$.kind') IS NOT kind
+     OR json_extract(record, '$.tickBefore') IS NOT CAST(tick_before AS TEXT)
+     OR json_extract(record, '$.tickAfter') IS NOT CAST(tick_after AS TEXT)
+   ELSE 1 END`;
+// a delta's digest column must be the entry of its commit record's digest list at the delta's position
+const DELTA_COLUMN_MISMATCHES = `
+SELECT count(*) AS n FROM delta d JOIN commit_log c ON c.commit_no = d.commit_no
+WHERE CASE WHEN json_valid(d.record) AND json_valid(c.record) THEN
+        json_extract(d.record, '$.deltaSeq') IS NOT CAST(d.delta_seq AS TEXT)
+     OR json_extract(d.record, '$.tick') IS NOT CAST(d.tick AS TEXT)
+     OR json_extract(c.record, '$.deltas[' || (SELECT count(*) FROM delta e WHERE e.commit_no = d.commit_no AND e.delta_seq < d.delta_seq) || ']') IS NOT d.digest
+   ELSE 1 END`;
+const DELTA_COUNT_MISMATCHES = `
+SELECT count(*) AS n FROM commit_log c
+WHERE json_valid(c.record)
+  AND json_array_length(c.record, '$.deltas') IS NOT (SELECT count(*) FROM delta d WHERE d.commit_no = c.commit_no)`;
+
+/** At most this many commits are fetched by one query when walking the history... */
 const COMMIT_PAGE = 256n;
+/** ...and about this many bytes of stored records (a single larger commit is still fetched alone). */
+const COMMIT_PAGE_BYTES = 4 * 1024 * 1024;
 
 /**
  * Read access to a world through one connection. All methods are synchronous.
@@ -416,8 +455,18 @@ export class ReadView implements RowReader {
     for (const f of ['tick', 'lastAccept', 'lastDelta', 'enqueueSeq', 'rules'] as const) {
       if (derived[f] !== head[f]) return corrupt(`head.${f} does not match the stored rows`);
     }
-    const last = this.stmt('SELECT commit_no, hash FROM commit_log ORDER BY commit_no DESC LIMIT 1').get();
-    if (last === undefined || colInt(last, 'commit_no').toString() !== head.commitNo || colText(last, 'hash') !== head.logHead) {
+    const lastNo = this.lastCommitNo();
+    if (lastNo === null || lastNo.toString() !== head.commitNo) return corrupt('the last commit_log row does not match the head');
+    // the last commit as stored (its redundant columns and its delta rows checked by readCommits) is the head
+    const last = this.readCommit(lastNo);
+    if (
+      last === undefined ||
+      last.hash !== head.logHead ||
+      last.record.stateRoot !== head.stateRoot ||
+      last.record.controlRoot !== head.controlRoot ||
+      last.record.tickAfter !== head.tick ||
+      last.record.rules !== head.rules
+    ) {
       return corrupt('the last commit_log row does not match the head');
     }
     const maxDelta = this.stmt('SELECT max(delta_seq) AS m FROM delta').get();
@@ -439,29 +488,43 @@ export class ReadView implements RowReader {
       'SELECT commit_no, kind, tick_before, tick_after, hash, prev_hash, record FROM commit_log WHERE commit_no BETWEEN ? AND ? ORDER BY commit_no',
     ).all(from, to);
     const deltaRows = this.stmt(
-      'SELECT delta_seq, commit_no, digest, record FROM delta WHERE commit_no BETWEEN ? AND ? ORDER BY delta_seq',
+      'SELECT delta_seq, commit_no, tick, digest, record FROM delta WHERE commit_no BETWEEN ? AND ? ORDER BY delta_seq',
     ).all(from, to);
-    const deltasByCommit = new Map<bigint, DeltaRecord[]>();
+    const deltasByCommit = new Map<bigint, { readonly records: DeltaRecord[]; readonly digests: string[] }>();
     for (const d of deltaRows) {
       const commitNo = colInt(d, 'commit_no');
       const where = { commitNo: commitNo.toString() };
       const record = parseStored(colText(d, 'record'), 'delta record', where);
-      if (!isRecord(record) || record['deltaSeq'] !== colInt(d, 'delta_seq').toString()) {
-        throw new CorruptHistoryError(`commit ${where.commitNo}: delta row does not match its record`, where);
+      // delta_seq and tick repeat fields of the record; digest repeats the commit record's entry (checked below)
+      if (!isRecord(record) || record['deltaSeq'] !== colInt(d, 'delta_seq').toString() || record['tick'] !== colInt(d, 'tick').toString()) {
+        throw new CorruptHistoryError(`commit ${where.commitNo}: delta row ${colInt(d, 'delta_seq').toString()} does not match its record`, where);
       }
-      const list = deltasByCommit.get(commitNo) ?? [];
-      list.push(record as unknown as DeltaRecord);
-      deltasByCommit.set(commitNo, list);
+      const entry = deltasByCommit.get(commitNo) ?? { records: [], digests: [] };
+      entry.records.push(record as unknown as DeltaRecord);
+      entry.digests.push(colText(d, 'digest'));
+      deltasByCommit.set(commitNo, entry);
     }
     return commits.map((c) => {
       const commitNo = colInt(c, 'commit_no');
       const where = { commitNo: commitNo.toString() };
       const record = parseStored(colText(c, 'record'), 'commit record', where);
-      if (!isRecord(record) || record['commitNo'] !== where.commitNo || record['kind'] !== colText(c, 'kind')) {
+      // kind, tick_before and tick_after repeat fields of the record
+      if (
+        !isRecord(record) ||
+        record['commitNo'] !== where.commitNo ||
+        record['kind'] !== colText(c, 'kind') ||
+        record['tickBefore'] !== colInt(c, 'tick_before').toString() ||
+        record['tickAfter'] !== colInt(c, 'tick_after').toString()
+      ) {
         throw new CorruptHistoryError(`commit ${where.commitNo}: commit_log row does not match its record`, where);
       }
       const typed = record as unknown as CommitRecord;
-      const deltas = deltasByCommit.get(commitNo) ?? [];
+      const stored = deltasByCommit.get(commitNo) ?? { records: [], digests: [] };
+      const recorded: unknown = record['deltas'];
+      if (!Array.isArray(recorded) || canonicalize(recorded) !== canonicalize(stored.digests)) {
+        throw new CorruptHistoryError(`commit ${where.commitNo}: the stored delta rows do not match the digest list of the commit record`, where);
+      }
+      const deltas = stored.records;
       const genesis = typed.kind === 'genesis';
       return {
         record: typed,
@@ -478,11 +541,40 @@ export class ReadView implements RowReader {
     return this.readCommits(commitNo, commitNo)[0];
   }
 
-  /** Like readCommits, but fetched page by page so that a long history is never held in memory at once. */
+  /**
+   * @internal Last commit of the page that starts at `from` (and ends at `to` at the latest):
+   * at most COMMIT_PAGE commits and about COMMIT_PAGE_BYTES of stored records, but always at
+   * least the commit `from` itself. Only sizes are read here, never the records.
+   */
+  pageEnd(from: bigint, to: bigint): bigint {
+    let end = from;
+    let bytes = 0;
+    let first = true;
+    for (const r of this.stmt(
+      `SELECT c.commit_no AS n,
+              octet_length(c.record) + coalesce((SELECT sum(octet_length(d.record)) FROM delta d WHERE d.commit_no = c.commit_no), 0) AS b
+       FROM commit_log c WHERE c.commit_no BETWEEN ? AND ? ORDER BY c.commit_no LIMIT ?`,
+    ).iterate(from, to, COMMIT_PAGE)) {
+      const size = Number(colIntOrNull(r, 'b') ?? 0n);
+      if (!first && bytes + size > COMMIT_PAGE_BYTES) break;
+      first = false;
+      bytes += size;
+      end = colInt(r, 'n');
+    }
+    return end;
+  }
+
+  /**
+   * Like readCommits, but fetched page by page (bounded by count and by size) so that a long
+   * history, or one of very large commits, is never held in memory at once.
+   */
   *iterateCommits(from: bigint, to: bigint): IterableIterator<CommitBundle> {
-    for (let start = from; start <= to; start += COMMIT_PAGE) {
-      const end = start + COMMIT_PAGE - 1n < to ? start + COMMIT_PAGE - 1n : to;
-      yield* this.readCommits(start, end);
+    for (let start = from; start <= to; ) {
+      const end = this.pageEnd(start, to);
+      const page = this.readCommits(start, end);
+      if (page.length === 0) return; // nothing stored from here on
+      yield* page;
+      start = end + 1n;
     }
   }
 
@@ -521,6 +613,8 @@ export class ReadView implements RowReader {
       deltaCount: one('SELECT count(*) AS n FROM delta', 'n') ?? 0n,
       maxDeltaSeq: one('SELECT max(delta_seq) AS m FROM delta', 'm'),
       orphanDeltas: orphan === undefined ? 0n : colInt(orphan, 'n'),
+      commitColumnMismatches: one(COMMIT_COLUMN_MISMATCHES, 'n') ?? 0n,
+      deltaColumnMismatches: (one(DELTA_COLUMN_MISMATCHES, 'n') ?? 0n) + (one(DELTA_COUNT_MISMATCHES, 'n') ?? 0n),
     };
   }
 }
@@ -664,8 +758,7 @@ function resolveFault(options: StoreOptions): FaultHook | null {
   return options.fault ?? faultHookFromEnv() ?? null;
 }
 
-function openConnection(dir: string, driver: SqlDriver, readOnly: boolean): { conn: SqlConnection; sqliteVersion: string } {
-  const path = join(dir, DB_FILE);
+function openConnection(path: string, driver: SqlDriver, readOnly: boolean): { conn: SqlConnection; sqliteVersion: string } {
   if (!existsSync(path)) throw new StoreError('NO_WORLD', `no world database at ${path}`);
   const conn = driver.open(path, { readOnly, mustExist: true, busyTimeoutMs: 5000 });
   try {
@@ -906,6 +999,28 @@ export class WorldWriter extends WorldReader {
     return this.#lock.held;
   }
 
+  /**
+   * @internal Bulk loading of a staging database that is not a world yet (restore):
+   * commits are no longer forced to disk one by one. `settle()` must follow before the
+   * database is published; until then a crash may lose or tear the staging file, which
+   * is discarded anyway.
+   */
+  relaxDurability(): void {
+    this.assertOpen();
+    this.conn.exec('PRAGMA synchronous = OFF');
+  }
+
+  /**
+   * @internal End of a bulk load: back to synchronous=FULL, every WAL frame moved into
+   * the database file and the WAL truncated, and the file forced to disk.
+   */
+  settle(): void {
+    this.assertOpen();
+    configureWriter(this.conn);
+    const row = this.conn.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();
+    if (row?.['busy'] !== 0n) throw new StoreError('COMMIT_FAILED', 'the staging database could not be checkpointed');
+  }
+
   override close(): void {
     if (!this.isOpen) return;
     try {
@@ -928,13 +1043,23 @@ export class WorldWriter extends WorldReader {
  * directory holds no world — a database is never created implicitly.
  */
 export function openWriter(dir: string, options: StoreOptions = {}): WorldWriter {
+  return openWriterFile(dir, DB_FILE, options);
+}
+
+/**
+ * @internal Open the database file `dbFile` in `dir` for writing, under the writer lock of
+ * `dir`. Only `world.db` is a world; restore builds its staging database under another
+ * name so that an interrupted restore can never be opened as one.
+ */
+export function openWriterFile(dir: string, dbFile: string, options: StoreOptions = {}): WorldWriter {
   const driver = options.driver ?? betterSqlite3Driver;
   const fault = resolveFault(options);
   const abs = resolve(dir);
-  if (!existsSync(join(abs, DB_FILE))) throw new StoreError('NO_WORLD', `no world database in ${abs}`);
+  const path = join(abs, dbFile);
+  if (!existsSync(path)) throw new StoreError('NO_WORLD', `no world database in ${abs}`);
   const lock = WriterLock.acquire(abs, driver);
   try {
-    const { conn, sqliteVersion } = openConnection(abs, driver, false);
+    const { conn, sqliteVersion } = openConnection(path, driver, false);
     return new WorldWriter(abs, driver, conn, sqliteVersion, lock, fault);
   } catch (e) {
     lock.release();
@@ -946,7 +1071,7 @@ export function openWriter(dir: string, options: StoreOptions = {}): WorldWriter
 export function openReader(dir: string, options: Pick<StoreOptions, 'driver'> = {}): WorldReader {
   const driver = options.driver ?? betterSqlite3Driver;
   const abs = resolve(dir);
-  const { conn, sqliteVersion } = openConnection(abs, driver, true);
+  const { conn, sqliteVersion } = openConnection(join(abs, DB_FILE), driver, true);
   return new WorldReader(abs, driver, conn, sqliteVersion);
 }
 
@@ -988,25 +1113,29 @@ export function runtimeUnicodeVersion(): string {
 
 const INIT_SUFFIX = '.init';
 const SIDE_FILES = ['', '-journal', '-wal', '-shm'];
+/** Files SQLite would read together with `world.db` if it existed: a journal or WAL to replay, a WAL index. */
+const DB_SIDE_FILES = ['-wal', '-shm', '-journal'];
 
-function fsyncDirectory(dir: string): void {
-  if (process.platform === 'win32') return; // directories cannot be opened for fsync on Windows
-  try {
-    const fd = openSync(dir, 'r');
-    try {
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
-    }
-  } catch {
-    // best effort: not every file system supports fsync on a directory
+/**
+ * A database must never be created next to the journal, WAL or WAL index of one that is
+ * gone: SQLite would take an old WAL as part of the new database and replay it onto it.
+ */
+function refuseStaleSideFiles(dbPath: string): void {
+  const stale = DB_SIDE_FILES.map((s) => dbPath + s).filter((p) => existsSync(p));
+  if (stale.length > 0 && !existsSync(dbPath)) {
+    throw new StoreError(
+      'STALE_SIDE_FILES',
+      `${dbPath} is absent but ${stale.join(', ')} ${stale.length === 1 ? 'is' : 'are'} present; a new world must not inherit them (move them away after checking what they belong to)`,
+    );
   }
 }
 
 /**
  * Create the world database in `dir` from a genesis produced by @mw/core.
- * Refuses a directory that already holds a world (WORLD_EXISTS) and a
- * directory whose writer lock is held (WRITER_LOCKED).
+ * Refuses a directory that already holds a world (WORLD_EXISTS), a directory
+ * whose writer lock is held (WRITER_LOCKED), a path that is a file
+ * (TARGET_NOT_DIRECTORY) and a directory in which world.db is missing but its
+ * WAL, WAL index or journal is still there (STALE_SIDE_FILES).
  *
  * The database is built under a temporary name in one transaction, re-read
  * and checked against `state`, checkpointed, closed and only then renamed to
@@ -1019,6 +1148,18 @@ export function createWorld(
   state: WorldState,
   options: StoreOptions = {},
 ): void {
+  createWorldFile(dir, DB_FILE, manifest, genesisBundle, state, options);
+}
+
+/** @internal createWorld for a database file named `dbFile` (restore staging). */
+export function createWorldFile(
+  dir: string,
+  dbFile: string,
+  manifest: WorldManifest,
+  genesisBundle: CommitBundle,
+  state: WorldState,
+  options: StoreOptions = {},
+): void {
   const driver = options.driver ?? betterSqlite3Driver;
   const fault = resolveFault(options);
   const checked = validateManifest(manifest);
@@ -1026,12 +1167,14 @@ export function createWorld(
   checkGenesis(checked, genesisBundle, state);
 
   const abs = resolve(dir);
-  mkdirSync(abs, { recursive: true });
-  const dbPath = join(abs, DB_FILE);
+  const dbPath = join(abs, dbFile);
+  ensureDirectory(abs);
   if (existsSync(dbPath)) throw new StoreError('WORLD_EXISTS', `${abs} already holds a world`);
+  refuseStaleSideFiles(dbPath); // before the lock file is created: a refused directory is left exactly as it was
   const lock = WriterLock.acquire(abs, driver);
   try {
     if (existsSync(dbPath)) throw new StoreError('WORLD_EXISTS', `${abs} already holds a world`);
+    refuseStaleSideFiles(dbPath);
     const initPath = dbPath + INIT_SUFFIX;
     const removeInit = (): void => {
       for (const s of SIDE_FILES) rmSync(initPath + s, { force: true });
@@ -1073,7 +1216,8 @@ export function createWorld(
       rmSync(walPath, { force: true });
     }
     rmSync(`${initPath}-shm`, { force: true });
-    renameSync(initPath, dbPath);
+    fsyncFile(initPath);
+    renameSync(initPath, dbPath); // under the writer lock, after the existence check: nothing is overwritten
     fsyncDirectory(abs);
   } finally {
     lock.release();

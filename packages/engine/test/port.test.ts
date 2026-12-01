@@ -15,6 +15,7 @@ import type { WorldEngine } from '../src/index.ts';
 import { G1_PARAMS, K1_TEXT, K2_TEXT, WORLD, initG1, openEngine, openView, req, tempDir } from './helpers.ts';
 
 const UNAVAILABLE = { code: 'UNAVAILABLE', retryable: true };
+const BUSY_LOCKED = { code: 'BUSY', retryable: true, reason: 'WRITER_LOCKED' };
 const NOT_AVAILABLE = { code: 'NOT_AVAILABLE', retryable: false };
 const utf8 = (s: string): Uint8Array => new TextEncoder().encode(s);
 const COMBINING_ACUTE = String.fromCharCode(0x301);
@@ -78,8 +79,8 @@ describe('request port of a running world (architecture §4.2)', () => {
 
     // the CLI path: this process cannot become the writer, so the request goes to the port
     expect(await submitToWorld(dir, req('pA', utf8(K2_TEXT)), { fault: null })).toMatchObject({ code: 'ACCEPTED', receipt: { acceptSeq: '2' } });
-    // step is never forwarded: UNAVAILABLE while the world runs
-    expect(await stepWorld(dir, 1, { fault: null })).toEqual({ ...UNAVAILABLE, ticks: '0', tickBefore: '0', tickAfter: '0' });
+    // step is never forwarded: the writer lock is taken, BUSY while the world runs
+    expect(await stepWorld(dir, 1, { fault: null })).toEqual({ ...BUSY_LOCKED, ticks: '0', tickBefore: '0', tickAfter: '0' });
     expect(engine.head()).toMatchObject({ tick: '0', lastAccept: '2' });
 
     // the submitted commands execute on the next pulse
@@ -107,7 +108,8 @@ describe('request port of a running world (architecture §4.2)', () => {
     // no port, no forwarding: the lock is still held by the (stopped) engine in this process
     expect(await submitViaPort(dir, req('pA', utf8(K1_TEXT)), { timeoutMs: 2000 })).toEqual(UNAVAILABLE);
     expect(await statusViaPort(dir, WORLD, { timeoutMs: 2000 })).toEqual(UNAVAILABLE);
-    expect(await submitToWorld(dir, req('pA', utf8(K1_TEXT)), { fault: null, timeoutMs: 2000 })).toEqual(UNAVAILABLE);
+    // the one-shot path knows why: somebody holds the writer lock and nothing was sent
+    expect(await submitToWorld(dir, req('pA', utf8(K1_TEXT)), { fault: null, timeoutMs: 2000 })).toEqual(BUSY_LOCKED);
     engine.close();
     expect(await submitToWorld(dir, req('pA', utf8(K1_TEXT)), { fault: null })).toMatchObject({ code: 'DUPLICATE' });
   });

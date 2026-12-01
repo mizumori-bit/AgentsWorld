@@ -1,11 +1,13 @@
-import { existsSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { canonicalize } from '@mw/canon';
-import { CorruptHistoryError, WorldState, applyCommit, genesis, makeEnv, receiptOf } from '@mw/core';
+import { CorruptHistoryError, WorldState, applyCommit, defaultRegistry, genesis, makeEnv, receiptOf } from '@mw/core';
+import { verify } from '@mw/verify';
 import {
   DB_FILE,
   MIN_SQLITE_VERSION,
+  SqliteHistory,
   StoreError,
   assertSqliteVersion,
   betterSqlite3Driver,
@@ -111,6 +113,112 @@ describe('createWorld / open', () => {
     const r = openReader(dir);
     onCleanup(() => r.close());
     expect(r.loadState().head()).toEqual(control.heads[0]);
+  });
+});
+
+describe('createWorld refuses a place where a new world could inherit an old one', () => {
+  const g = control.commits[0]!;
+  const create = (dir: string): void => createWorld(dir, manifestFor(g, control.env), g, control.states[0]!, { fault: null });
+  const codeOf = (fn: () => void): string => {
+    try {
+      fn();
+    } catch (e) {
+      return e instanceof StoreError ? e.code : `not a StoreError: ${String(e)}`;
+    }
+    return 'no error';
+  };
+
+  for (const side of ['-wal', '-shm', '-journal']) {
+    it(`world.db absent but world.db${side} present: STALE_SIDE_FILES, and nothing is touched`, () => {
+      const dir = tempDir();
+      writeFileSync(join(dir, `${DB_FILE}${side}`), 'left over');
+      expect(codeOf(() => create(dir))).toBe('STALE_SIDE_FILES');
+      expect(readdirSync(dir)).toEqual([`${DB_FILE}${side}`]);
+      expect(readFileSync(join(dir, `${DB_FILE}${side}`), 'utf8')).toBe('left over');
+    });
+  }
+
+  it('the reviewer case: world.db deleted, its WAL kept: init refuses instead of making a world the old WAL would rewrite', () => {
+    const dir = createG1(control);
+    const w = openWriter(dir, { fault: null });
+    commitAll(w, control, 1, 4);
+    const wal = readFileSync(join(dir, `${DB_FILE}-wal`)); // frames of commits 1..4, not yet checkpointed
+    expect(wal.length).toBeGreaterThan(0);
+    w.close();
+    rmSync(join(dir, DB_FILE));
+    writeFileSync(join(dir, `${DB_FILE}-wal`), wal);
+    expect(codeOf(() => create(dir))).toBe('STALE_SIDE_FILES');
+    expect(existsSync(join(dir, DB_FILE))).toBe(false);
+  });
+
+  it('a world directory path that is a file (or lies below one) is TARGET_NOT_DIRECTORY', () => {
+    const parent = tempDir();
+    const file = join(parent, 'a-file');
+    writeFileSync(file, 'x');
+    expect(codeOf(() => create(file))).toBe('TARGET_NOT_DIRECTORY');
+    expect(codeOf(() => create(join(file, 'below')))).toBe('TARGET_NOT_DIRECTORY');
+    expect(readFileSync(file, 'utf8')).toBe('x');
+  });
+});
+
+describe('redundant columns are checked against the hashed records', () => {
+  // commit_log.kind/tick_before/tick_after and delta.tick/digest repeat fields of the records they sit next to
+  const cases: { name: string; sql: string; commitNo: string; column: 'commit' | 'delta' }[] = [
+    { name: 'commit_log.tick_after', sql: 'UPDATE commit_log SET tick_after = 999 WHERE commit_no = 4', commitNo: '4', column: 'commit' },
+    { name: 'commit_log.tick_before', sql: 'UPDATE commit_log SET tick_before = 999 WHERE commit_no = 4', commitNo: '4', column: 'commit' },
+    { name: 'commit_log.kind', sql: "UPDATE commit_log SET kind = 'accept' WHERE commit_no = 5", commitNo: '5', column: 'commit' },
+    { name: 'delta.digest', sql: "UPDATE delta SET digest = 'bogus' WHERE delta_seq = 1", commitNo: '3', column: 'delta' },
+    { name: 'delta.tick', sql: 'UPDATE delta SET tick = 999 WHERE delta_seq = 1', commitNo: '3', column: 'delta' },
+  ];
+  const tampered = (sql: string | null): string => {
+    const dir = createG1(control);
+    const w = openWriter(dir, { fault: null });
+    commitAll(w, control);
+    w.close();
+    if (sql === null) return dir;
+    const conn = betterSqlite3Driver.open(join(dir, DB_FILE), { readOnly: false, mustExist: true, busyTimeoutMs: 0 });
+    expect(conn.prepare(sql).run().changes).toBe(1n);
+    conn.close();
+    return dir;
+  };
+
+  it('an untouched world has none', () => {
+    const r = openReader(tampered(null));
+    onCleanup(() => r.close());
+    expect(r.integrity()).toMatchObject({ commitColumnMismatches: 0n, deltaColumnMismatches: 0n });
+    expect(r.readCommits(0n, 99n)).toHaveLength(9);
+  });
+
+  for (const c of cases) {
+    it(`${c.name}: integrity() counts it, reading or verifying that commit is CORRUPT_HISTORY`, () => {
+      const dir = tampered(c.sql);
+      const r = openReader(dir);
+      onCleanup(() => r.close());
+      expect(r.integrity()).toMatchObject(
+        c.column === 'commit' ? { commitColumnMismatches: 1n, deltaColumnMismatches: 0n } : { commitColumnMismatches: 0n, deltaColumnMismatches: 1n },
+      );
+      expect(() => r.readCommits(BigInt(c.commitNo), BigInt(c.commitNo))).toThrow(expect.objectContaining({ code: 'CORRUPT_HISTORY', commitNo: c.commitNo }));
+      const verifyIt = (): unknown => r.withReadSnapshot((view) => verify(new SqliteHistory(view), defaultRegistry()));
+      expect(verifyIt).toThrow(expect.objectContaining({ code: 'CORRUPT_HISTORY', commitNo: c.commitNo }));
+    });
+  }
+
+  it('the last commit (and its deltas) is checked whenever a world is loaded', () => {
+    for (const [to, sql] of [
+      [8, 'UPDATE commit_log SET tick_after = 7 WHERE commit_no = 8'],
+      [7, "UPDATE delta SET digest = 'bogus' WHERE delta_seq = 2"],
+    ] as const) {
+      const dir = createG1(control);
+      const w = openWriter(dir, { fault: null });
+      commitAll(w, control, 1, to);
+      w.close();
+      const conn = betterSqlite3Driver.open(join(dir, DB_FILE), { readOnly: false, mustExist: true, busyTimeoutMs: 0 });
+      expect(conn.prepare(sql).run().changes).toBe(1n);
+      conn.close();
+      const r = openReader(dir);
+      onCleanup(() => r.close());
+      expect(() => r.loadState(), sql).toThrow(CorruptHistoryError);
+    }
   });
 });
 
@@ -245,6 +353,8 @@ describe('commit and load', () => {
       deltaCount: 2n,
       maxDeltaSeq: 2n,
       orphanDeltas: 0n,
+      commitColumnMismatches: 0n,
+      deltaColumnMismatches: 0n,
     });
   });
 

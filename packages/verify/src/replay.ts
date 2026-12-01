@@ -11,7 +11,7 @@ import {
   validateParams,
 } from '@mw/core';
 import type { Head, WorldState } from '@mw/core';
-import { HistoryRangeError, asBundle, restoreSnapshot } from './history.ts';
+import { HistoryRangeError, asBundle, checkSnapshotAnchor, restoreSnapshot } from './history.ts';
 import type { HistorySource, RecordedCommit } from './history.ts';
 
 /** A commit number given as bigint or IntString. */
@@ -73,13 +73,9 @@ export function startingState(
       });
     }
     const state = restoreSnapshot(snapshot);
-    // world attribution: when the source also holds that commit, the snapshot must sit on it
+    // when the source also holds that commit, the snapshot must stand on it: log head, roots, tick, rules
     const anchor = source.commit(fromSnapshot);
-    if (anchor !== undefined && anchor.hash !== state.logHead) {
-      throw new CorruptHistoryError(`snapshot ${snapshot.commitNo}: its log head is not the hash of commit ${snapshot.commitNo}`, {
-        commitNo: snapshot.commitNo,
-      });
-    }
+    if (anchor !== undefined) checkSnapshotAnchor(snapshot, anchor);
     if (state.get('rules', 'rules')?.params !== paramsDigestOf(validateParams(source.manifest().params))) {
       throw new CorruptHistoryError(`snapshot ${snapshot.commitNo}: it was not generated from the manifest params`, {
         commitNo: snapshot.commitNo,

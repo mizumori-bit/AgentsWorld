@@ -22,11 +22,7 @@ export function switchRules(state: WorldState, env: Env, newRulesDigest: string)
   const rules = rulesRowOf(state);
   if (rules.rules === newRulesDigest) return { code: 'NO_CHANGE', detail: 'the rule bundle is already active' };
   // 4. quiescent point only: no live order may be interpreted by two bundles
-  for (const order of state.rows('order')) {
-    if (order.status === 'pending' || order.status === 'waiting') {
-      return { code: 'NOT_QUIESCENT', detail: 'there are pending or waiting orders' };
-    }
-  }
+  if (state.liveOrderCount() > 0) return { code: 'NOT_QUIESCENT', detail: 'there are pending or waiting orders' };
 
   // 5. switch
   const tick = BigInt(clockOf(state).tick);

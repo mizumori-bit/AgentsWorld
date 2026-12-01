@@ -95,21 +95,15 @@ export function tickR1(state: WorldState, env: Env): TickResult {
   let deltaSeq = BigInt(counters.deltaSeq);
   let remaining = limits.tickBudget;
 
-  const due = draft
-    .rows('job')
-    .filter((j) => j.status === 'pending' && BigInt(j.dueTick) <= T)
-    .map((j) => ({ jobId: j.jobId, dueTick: BigInt(j.dueTick), enqueueSeq: BigInt(j.enqueueSeq) }))
-    .sort((a, b) => {
-      if (a.dueTick !== b.dueTick) return a.dueTick < b.dueTick ? -1 : 1;
-      if (a.enqueueSeq !== b.enqueueSeq) return a.enqueueSeq < b.enqueueSeq ? -1 : 1;
-      return 0;
-    });
+  // Pending jobs with dueTick <= T in (dueTick, enqueueSeq) order, fixed at the start of the tick.
+  // Taken from the pending-job index of the input state: terminal jobs are never enumerated.
+  const due = state.duePendingJobs(T);
 
   const executed: ExecutedEntry[] = [];
   const deltas: DeltaRecord[] = [];
 
   for (const candidate of due) {
-    const job = draft.get('job', candidate.jobId);
+    const job = draft.get('job', candidate.key);
     // A stage job cancelled by an earlier cancel job of this same tick is no longer pending: not a unit.
     if (job === undefined || job.status !== 'pending') continue;
     const order = draft.get('order', job.orderId);
@@ -124,8 +118,10 @@ export function tickR1(state: WorldState, env: Env): TickResult {
         outcome = 'not_available';
       } else if (order.status === 'pending' || order.status === 'waiting') {
         draft.put('order', order.orderId, { ...order, status: 'cancelled', reason: 'CANCELLED', resultTick: tStr });
-        for (const other of draft.rows('job')) {
-          if (other.kind === 'stage' && other.orderId === order.orderId && other.status === 'pending') {
+        // the order's pending stage jobs, as of now (including any created earlier in this tick)
+        for (const ref of draft.pendingJobs()) {
+          const other = draft.get('job', ref.key);
+          if (other !== undefined && other.kind === 'stage' && other.orderId === order.orderId && other.status === 'pending') {
             draft.put('job', other.jobId, { ...other, status: 'cancelled' });
           }
         }

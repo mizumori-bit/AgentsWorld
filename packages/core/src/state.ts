@@ -1,4 +1,4 @@
-import { H, canonicalize, compareUtf8, sha256Hex } from '@mw/canon';
+import { H, canonicalize, compareUtf8, isIntString, sha256Hex } from '@mw/canon';
 import { InvariantError } from './errors.ts';
 import { CONTROL_TABLES, STATE_TABLES } from './types.ts';
 import type { Domain, Head, Key, Row, RowChange, TableName, TableRows } from './types.ts';
@@ -177,9 +177,348 @@ function findEntry(t: TableData, keyC1: string): Entry | undefined {
 }
 
 function allEntries(t: TableData): Entry[] {
+  return unorderedEntries(t).sort((a, b) => compareUtf8(a.keyC1, b.keyC1));
+}
+
+function unorderedEntries(t: TableData): Entry[] {
   const out: Entry[] = [];
   for (const bucket of t.buckets) for (const e of bucket.values()) out.push(e);
-  return out.sort((a, b) => compareUtf8(a.keyC1, b.keyC1));
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Derived indexes (outside the hash domain)
+//
+// Every index is a pure function of the rows of one table. They exist so that
+// a tick and an acceptance cost time in proportion to live work instead of to
+// everything ever accepted: terminal inbox / order / job rows stay in the
+// tables (and in the hash tree) but are never enumerated by the rules.
+// `WorldState.assertIndexesConsistent` rebuilds them from scratch and compares.
+//
+//  - pending:          job rows with status "pending", in tick order (profile §7):
+//                      (dueTick, enqueueSeq) ascending as integers, then C1(key) bytes
+//  - malformedPending: job rows with status "pending" whose dueTick or enqueueSeq is
+//                      not an IntString (the rules never write one; only hand-built
+//                      rows or a forged history can contain one)
+//  - liveOrders:       order rows with status "pending" or "waiting" (profile §6.4 step 4)
+//  - liveByPrincipal:  the same per issuer principal (issuer[0]); zero counts are absent
+//  - latestInbox:      the largest IntString eligibleTick among inbox rows and the
+//                      number of inbox rows carrying it. Acceptance asks only for
+//                      E = tick + 1, and every inbox row the rules write has
+//                      eligibleTick <= tick + 1, so the newest tick is the only one
+//                      that is ever looked up; any other tick is counted directly.
+//                      (A full per-tick map would grow with the number of ticks.)
+// ---------------------------------------------------------------------------
+
+/** A pending job as the tick orders it (profile §7). */
+export type PendingJobRef = { readonly key: Key; readonly dueTick: bigint; readonly enqueueSeq: bigint };
+
+type PendingEntry = PendingJobRef & { readonly keyC1: string };
+
+type LatestInbox = { readonly eligibleTick: string; readonly value: bigint; readonly count: number };
+
+type Indexes = {
+  readonly pending: readonly PendingEntry[];
+  readonly malformedPending: ReadonlyMap<string, Key>;
+  readonly liveOrders: number;
+  readonly liveByPrincipal: ReadonlyMap<string, number>;
+  readonly latestInbox: LatestInbox | null;
+};
+
+const EMPTY_INDEXES: Indexes = Object.freeze({
+  pending: Object.freeze([]),
+  malformedPending: new Map<string, Key>(),
+  liveOrders: 0,
+  liveByPrincipal: new Map<string, number>(),
+  latestInbox: null,
+});
+
+function comparePending(a: PendingEntry, b: PendingEntry): number {
+  if (a.dueTick !== b.dueTick) return a.dueTick < b.dueTick ? -1 : 1;
+  if (a.enqueueSeq !== b.enqueueSeq) return a.enqueueSeq < b.enqueueSeq ? -1 : 1;
+  return compareUtf8(a.keyC1, b.keyC1);
+}
+
+/** First position whose entry is not before `probe`. */
+function lowerBound(list: readonly PendingEntry[], probe: PendingEntry): number {
+  let lo = 0;
+  let hi = list.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    const e = list[mid];
+    if (e !== undefined && comparePending(e, probe) < 0) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** Number of leading entries with dueTick <= atTick. */
+function dueCount(list: readonly PendingEntry[], atTick: bigint): number {
+  let lo = 0;
+  let hi = list.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    const e = list[mid];
+    if (e !== undefined && e.dueTick <= atTick) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+const MALFORMED = 'malformed';
+
+/** The index entry a job row contributes: none, a pending entry, or "malformed". */
+function pendingEntryOf(key: Key, keyC1: string, row: Row): PendingEntry | typeof MALFORMED | null {
+  if (row['status'] !== 'pending') return null;
+  const dueTick = row['dueTick'];
+  const enqueueSeq = row['enqueueSeq'];
+  if (!isIntString(dueTick) || !isIntString(enqueueSeq)) return MALFORMED;
+  return Object.freeze({ key, keyC1, dueTick: BigInt(dueTick), enqueueSeq: BigInt(enqueueSeq) });
+}
+
+/** For a live order row (pending/waiting), its issuer principal (null when the issuer is malformed); otherwise undefined. */
+function liveIssuerOf(row: Row): string | null | undefined {
+  const status = row['status'];
+  if (status !== 'pending' && status !== 'waiting') return undefined;
+  const issuer = row['issuer'];
+  if (!Array.isArray(issuer)) return null;
+  const principal: unknown = issuer[0];
+  return typeof principal === 'string' ? principal : null;
+}
+
+/** The eligibleTick an inbox row is counted under, or null when it is not an IntString. */
+function eligibleTickOf(row: Row): string | null {
+  const t = row['eligibleTick'];
+  return isIntString(t) ? t : null;
+}
+
+function latestInboxOf(rows: Iterable<Row>): LatestInbox | null {
+  let latest: LatestInbox | null = null;
+  for (const row of rows) {
+    const t = eligibleTickOf(row);
+    if (t === null) continue;
+    const value = BigInt(t);
+    if (latest === null || value > latest.value) latest = { eligibleTick: t, value, count: 1 };
+    else if (value === latest.value) latest = { eligibleTick: latest.eligibleTick, value, count: latest.count + 1 };
+  }
+  return latest;
+}
+
+function rowsOf(t: TableData): Row[] {
+  return unorderedEntries(t).map((e) => e.row);
+}
+
+/** Every index, computed from the rows alone. */
+function deriveIndexes(tables: ReadonlyMap<TableName, TableData>): Indexes {
+  const pending: PendingEntry[] = [];
+  const malformedPending = new Map<string, Key>();
+  for (const e of unorderedEntries(mustTable(tables, 'job'))) {
+    const p = pendingEntryOf(e.key, e.keyC1, e.row);
+    if (p === MALFORMED) malformedPending.set(e.keyC1, e.key);
+    else if (p !== null) pending.push(p);
+  }
+  pending.sort(comparePending);
+  let liveOrders = 0;
+  const liveByPrincipal = new Map<string, number>();
+  for (const row of rowsOf(mustTable(tables, 'order'))) {
+    const principal = liveIssuerOf(row);
+    if (principal === undefined) continue;
+    liveOrders += 1;
+    if (principal !== null) liveByPrincipal.set(principal, (liveByPrincipal.get(principal) ?? 0) + 1);
+  }
+  return {
+    pending,
+    malformedPending,
+    liveOrders,
+    liveByPrincipal,
+    latestInbox: latestInboxOf(rowsOf(mustTable(tables, 'inbox'))),
+  };
+}
+
+/** Description of the first difference between two index sets, or null. */
+function indexMismatch(have: Indexes, want: Indexes): string | null {
+  if (have.pending.length !== want.pending.length) {
+    return `pending: ${String(have.pending.length)} entries, rows give ${String(want.pending.length)}`;
+  }
+  for (let i = 0; i < want.pending.length; i++) {
+    const a = have.pending[i];
+    const b = want.pending[i];
+    if (a === undefined || b === undefined) return 'pending: missing entry';
+    if (a.keyC1 !== b.keyC1 || a.dueTick !== b.dueTick || a.enqueueSeq !== b.enqueueSeq || canonicalize(a.key) !== a.keyC1) {
+      return `pending[${String(i)}]: ${a.keyC1} (${a.dueTick.toString()}, ${a.enqueueSeq.toString()}), rows give ${b.keyC1} (${b.dueTick.toString()}, ${b.enqueueSeq.toString()})`;
+    }
+  }
+  if (have.malformedPending.size !== want.malformedPending.size || [...want.malformedPending.keys()].some((k) => !have.malformedPending.has(k))) {
+    return 'malformedPending differs from the rows';
+  }
+  if (have.liveOrders !== want.liveOrders) {
+    return `liveOrders: ${String(have.liveOrders)}, rows give ${String(want.liveOrders)}`;
+  }
+  if (have.liveByPrincipal.size !== want.liveByPrincipal.size) return 'liveByPrincipal: different principals';
+  for (const [p, n] of want.liveByPrincipal) {
+    if (have.liveByPrincipal.get(p) !== n) return `liveByPrincipal[${p}]: ${String(have.liveByPrincipal.get(p))}, rows give ${String(n)}`;
+  }
+  const a = have.latestInbox;
+  const b = want.latestInbox;
+  if ((a === null) !== (b === null) || (a !== null && b !== null && (a.eligibleTick !== b.eligibleTick || a.value !== b.value || a.count !== b.count))) {
+    return `latestInbox: ${JSON.stringify(a === null ? null : [a.eligibleTick, a.count])}, rows give ${JSON.stringify(b === null ? null : [b.eligibleTick, b.count])}`;
+  }
+  return null;
+}
+
+function orderedPending(ix: Indexes): readonly PendingEntry[] {
+  if (ix.malformedPending.size > 0) {
+    const keys = [...ix.malformedPending.keys()].sort(compareUtf8);
+    throw new InvariantError(`pending job ${keys.join(', ')} has a dueTick or enqueueSeq that is not an IntString`);
+  }
+  return ix.pending;
+}
+
+function inboxCountIn(ix: Indexes, eligibleTick: string, inbox: TableData): number {
+  const latest = ix.latestInbox;
+  if (isIntString(eligibleTick)) {
+    if (latest === null) return 0;
+    const value = BigInt(eligibleTick);
+    if (value > latest.value) return 0;
+    if (value === latest.value) return latest.count;
+  }
+  // an older tick (never asked for by the rules) or a value that is not an IntString: count the rows
+  let n = 0;
+  for (const row of rowsOf(inbox)) if (row['eligibleTick'] === eligibleTick) n += 1;
+  return n;
+}
+
+/**
+ * Copy-on-write editor of the indexes, driven by every row change a StateDraft
+ * makes. Unchanged parts stay shared with the base state.
+ */
+class IndexEditor {
+  readonly #base: Indexes;
+  #pending: PendingEntry[] | null = null;
+  #malformed: Map<string, Key> | null = null;
+  #liveOrders: number;
+  #byPrincipal: Map<string, number> | null = null;
+  #latest: LatestInbox | null;
+  /** The newest-tick count went to zero; recount from the rows when next needed. */
+  #latestStale = false;
+
+  constructor(base: Indexes) {
+    this.#base = base;
+    this.#liveOrders = base.liveOrders;
+    this.#latest = base.latestInbox;
+  }
+
+  /** Row `before` at `key` of `table` was replaced by `after` (undefined = absent). */
+  change(table: TableName, key: Key, keyC1: string, before: Row | undefined, after: Row | undefined): void {
+    if (table === 'job') this.#job(key, keyC1, before, after);
+    else if (table === 'order') this.#order(before, after);
+    else if (table === 'inbox') this.#inbox(before, after);
+  }
+
+  /** The current indexes; arrays and maps may be this editor's working copies. */
+  peek(inbox: TableData): Indexes {
+    if (this.#latestStale) {
+      this.#latest = latestInboxOf(rowsOf(inbox));
+      this.#latestStale = false;
+    }
+    return {
+      pending: this.#pending ?? this.#base.pending,
+      malformedPending: this.#malformed ?? this.#base.malformedPending,
+      liveOrders: this.#liveOrders,
+      liveByPrincipal: this.#byPrincipal ?? this.#base.liveByPrincipal,
+      latestInbox: this.#latest,
+    };
+  }
+
+  /** Final indexes; the editor must not be used afterwards. */
+  build(inbox: TableData): Indexes {
+    const ix = this.peek(inbox);
+    if (
+      ix.pending === this.#base.pending &&
+      ix.malformedPending === this.#base.malformedPending &&
+      ix.liveOrders === this.#base.liveOrders &&
+      ix.liveByPrincipal === this.#base.liveByPrincipal &&
+      ix.latestInbox === this.#base.latestInbox
+    ) {
+      return this.#base;
+    }
+    if (this.#pending !== null) Object.freeze(this.#pending);
+    return Object.freeze(ix);
+  }
+
+  #job(key: Key, keyC1: string, before: Row | undefined, after: Row | undefined): void {
+    const old = before === undefined ? null : pendingEntryOf(key, keyC1, before);
+    const now = after === undefined ? null : pendingEntryOf(key, keyC1, after);
+    if (old === null && now === null) return;
+    if (old !== null && now !== null && old !== MALFORMED && now !== MALFORMED && comparePending(old, now) === 0) return;
+    if (old === MALFORMED) this.#malformedMap().delete(keyC1);
+    else if (old !== null) {
+      const list = this.#pendingList();
+      const at = lowerBound(list, old);
+      if (list[at]?.keyC1 !== keyC1) throw new InvariantError(`pending-job index has no entry for ${keyC1}`);
+      list.splice(at, 1);
+    }
+    if (now === MALFORMED) this.#malformedMap().set(keyC1, key);
+    else if (now !== null) {
+      const list = this.#pendingList();
+      list.splice(lowerBound(list, now), 0, now);
+    }
+  }
+
+  #order(before: Row | undefined, after: Row | undefined): void {
+    const old = before === undefined ? undefined : liveIssuerOf(before);
+    const now = after === undefined ? undefined : liveIssuerOf(after);
+    if (old === now) return; // both not live, or live under the same principal
+    if (old !== undefined) {
+      this.#liveOrders -= 1;
+      if (old !== null) this.#bump(old, -1);
+    }
+    if (now !== undefined) {
+      this.#liveOrders += 1;
+      if (now !== null) this.#bump(now, 1);
+    }
+  }
+
+  #inbox(before: Row | undefined, after: Row | undefined): void {
+    const old = before === undefined ? null : eligibleTickOf(before);
+    const now = after === undefined ? null : eligibleTickOf(after);
+    if (old === now || this.#latestStale) return;
+    if (old !== null) {
+      const latest = this.#latest;
+      if (latest === null) throw new InvariantError('inbox index has no entry for an existing row');
+      if (old === latest.eligibleTick) {
+        if (latest.count > 1) this.#latest = { eligibleTick: latest.eligibleTick, value: latest.value, count: latest.count - 1 };
+        else {
+          this.#latest = null;
+          this.#latestStale = true;
+          return;
+        }
+      }
+    }
+    if (now !== null) {
+      const value = BigInt(now);
+      const latest = this.#latest;
+      if (latest === null || value > latest.value) this.#latest = { eligibleTick: now, value, count: 1 };
+      else if (value === latest.value) this.#latest = { eligibleTick: now, value, count: latest.count + 1 };
+    }
+  }
+
+  #pendingList(): PendingEntry[] {
+    this.#pending ??= [...this.#base.pending];
+    return this.#pending;
+  }
+
+  #malformedMap(): Map<string, Key> {
+    this.#malformed ??= new Map(this.#base.malformedPending);
+    return this.#malformed;
+  }
+
+  #bump(principal: string, by: number): void {
+    this.#byPrincipal ??= new Map(this.#base.liveByPrincipal);
+    const n = (this.#byPrincipal.get(principal) ?? 0) + by;
+    if (n === 0) this.#byPrincipal.delete(principal);
+    else this.#byPrincipal.set(principal, n);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -224,6 +563,7 @@ export const ZERO_HASH = '0'.repeat(64);
 
 export class WorldState implements RowReader {
   readonly #tables: ReadonlyMap<TableName, TableData>;
+  readonly #indexes: Indexes;
   readonly stateRoot: string;
   readonly controlRoot: string;
   /** Number of the last commit applied to this state (-1 before genesis is sealed). */
@@ -239,9 +579,11 @@ export class WorldState implements RowReader {
     controlRoot: string,
     commitNo: bigint,
     logHead: string,
+    indexes: Indexes,
   ) {
     if (token !== INTERNAL) throw new InvariantError('WorldState cannot be constructed directly');
     this.#tables = tables;
+    this.#indexes = indexes;
     this.stateRoot = stateRoot;
     this.controlRoot = controlRoot;
     this.commitNo = commitNo;
@@ -253,7 +595,7 @@ export class WorldState implements RowReader {
   static empty(): WorldState {
     const tables = new Map<TableName, TableData>();
     for (const name of ALL_TABLES) tables.set(name, emptyTable(name));
-    return new WorldState(INTERNAL, tables, rootOf('state', tables), rootOf('control', tables), -1n, ZERO_HASH);
+    return new WorldState(INTERNAL, tables, rootOf('state', tables), rootOf('control', tables), -1n, ZERO_HASH, EMPTY_INDEXES);
   }
 
   /**
@@ -299,12 +641,59 @@ export class WorldState implements RowReader {
 
   /** Start a copy-on-write edit. The receiver is never modified. */
   edit(): StateDraft {
-    return new StateDraft(INTERNAL, this, this.#tables);
+    return new StateDraft(INTERNAL, this, this.#tables, this.#indexes);
   }
 
   /** Same rows and roots, different head position. */
   withHead(commitNo: bigint, logHead: string): WorldState {
-    return new WorldState(INTERNAL, this.#tables, this.stateRoot, this.controlRoot, commitNo, logHead);
+    return new WorldState(INTERNAL, this.#tables, this.stateRoot, this.controlRoot, commitNo, logHead, this.#indexes);
+  }
+
+  // --- derived indexes (outside the hash domain; a pure function of the rows) ---
+
+  /**
+   * Every job row with status "pending", in the order the tick takes them
+   * (profile §7): (dueTick, enqueueSeq) ascending as integers, then C1(key)
+   * byte order. Costs nothing per terminal job. Throws InvariantError when a
+   * pending job row has a dueTick or enqueueSeq that is not an IntString.
+   */
+  pendingJobs(): readonly PendingJobRef[] {
+    return orderedPending(this.#indexes);
+  }
+
+  /** The prefix of `pendingJobs()` with dueTick <= atTick. */
+  duePendingJobs(atTick: bigint): readonly PendingJobRef[] {
+    const list = orderedPending(this.#indexes);
+    return list.slice(0, dueCount(list, atTick));
+  }
+
+  /** Number of order rows with status "pending" or "waiting". */
+  liveOrderCount(): number {
+    return this.#indexes.liveOrders;
+  }
+
+  /** Number of order rows with status "pending" or "waiting" whose issuer principal is `principalId`. */
+  liveOrderCountOf(principalId: string): number {
+    return this.#indexes.liveByPrincipal.get(principalId) ?? 0;
+  }
+
+  /**
+   * Number of inbox rows whose eligibleTick equals `eligibleTick`. Constant
+   * time for the newest eligibleTick in the table and any later one (the only
+   * values acceptance asks for); older ticks are counted from the rows.
+   */
+  inboxCountAt(eligibleTick: string): number {
+    return inboxCountIn(this.#indexes, eligibleTick, mustTable(this.#tables, 'inbox'));
+  }
+
+  /**
+   * Rebuild every derived index from the rows alone and throw InvariantError
+   * when it differs from the incrementally maintained one. Costs a full scan
+   * of the job, order and inbox tables: for tests and verification tooling.
+   */
+  assertIndexesConsistent(): void {
+    const problem = indexMismatch(this.#indexes, deriveIndexes(this.#tables));
+    if (problem !== null) throw new InvariantError(`derived index out of step with the rows: ${problem}`);
   }
 
   /** Head projection (profile §8.2), without worldId. */
@@ -386,13 +775,15 @@ export class StateDraft implements RowReader {
   readonly #dirty = new Map<TableName, Set<number>>();
   /** First before-image of every key touched through this draft. */
   readonly #first = new Map<TableName, Map<string, { readonly key: Key; readonly before: Entry | null }>>();
+  readonly #indexes: IndexEditor;
   #sealed = false;
 
   /** @internal use WorldState.edit */
-  constructor(token: symbol, base: WorldState, tables: ReadonlyMap<TableName, TableData>) {
+  constructor(token: symbol, base: WorldState, tables: ReadonlyMap<TableName, TableData>, indexes: Indexes) {
     if (token !== INTERNAL) throw new InvariantError('StateDraft cannot be constructed directly');
     this.#base = base;
     this.#tables = new Map(tables);
+    this.#indexes = new IndexEditor(indexes);
   }
 
   get<T extends TableName>(table: T, key: Key): TableRows[T] | undefined {
@@ -402,6 +793,26 @@ export class StateDraft implements RowReader {
 
   rows<T extends TableName>(table: T): TableRows[T][] {
     return allEntries(mustTable(this.#tables, table)).map((e) => e.row as TableRows[T]);
+  }
+
+  /** `WorldState.pendingJobs` for the rows as edited so far (a copy: later edits do not change it). */
+  pendingJobs(): PendingJobRef[] {
+    return [...orderedPending(this.#peekIndexes())];
+  }
+
+  /** `WorldState.liveOrderCount` for the rows as edited so far. */
+  liveOrderCount(): number {
+    return this.#peekIndexes().liveOrders;
+  }
+
+  /** `WorldState.liveOrderCountOf` for the rows as edited so far. */
+  liveOrderCountOf(principalId: string): number {
+    return this.#peekIndexes().liveByPrincipal.get(principalId) ?? 0;
+  }
+
+  /** `WorldState.inboxCountAt` for the rows as edited so far. */
+  inboxCountAt(eligibleTick: string): number {
+    return inboxCountIn(this.#peekIndexes(), eligibleTick, mustTable(this.#tables, 'inbox'));
   }
 
   /** Insert or replace a row. A put that leaves the row unchanged is a no-op. */
@@ -415,14 +826,16 @@ export class StateDraft implements RowReader {
     if (old !== undefined && old.rowC1 === rowC1) return;
     this.#remember(table, keyC1, key, old ?? null);
     const bucket = this.#writableBucket(table, idx);
-    bucket.set(keyC1, {
+    const entry: Entry = {
       key: deepFreeze(key),
       keyC1,
       row: deepFreeze<Row>(row),
       rowC1,
       rowHash: rowHashOf(t.nameC1, keyC1, rowC1),
-    });
+    };
+    bucket.set(keyC1, entry);
     if (old === undefined) mustTable(this.#tables, table).size += 1;
+    this.#indexes.change(table, entry.key, keyC1, old?.row, entry.row);
   }
 
   /** Remove a row. Removing a missing row is a no-op. */
@@ -436,6 +849,7 @@ export class StateDraft implements RowReader {
     this.#remember(table, keyC1, key, old);
     this.#writableBucket(table, idx).delete(keyC1);
     mustTable(this.#tables, table).size -= 1;
+    this.#indexes.change(table, old.key, keyC1, old.row, undefined);
   }
 
   /**
@@ -481,11 +895,16 @@ export class StateDraft implements RowReader {
     }
     const stateRoot = stateDirty ? rootOf('state', this.#tables) : this.#base.stateRoot;
     const controlRoot = controlDirty ? rootOf('control', this.#tables) : this.#base.controlRoot;
-    return new WorldState(INTERNAL, this.#tables, stateRoot, controlRoot, this.#base.commitNo, this.#base.logHead);
+    const indexes = this.#indexes.build(mustTable(this.#tables, 'inbox'));
+    return new WorldState(INTERNAL, this.#tables, stateRoot, controlRoot, this.#base.commitNo, this.#base.logHead, indexes);
   }
 
   #assertOpen(): void {
     if (this.#sealed) throw new InvariantError('StateDraft was already built');
+  }
+
+  #peekIndexes(): Indexes {
+    return this.#indexes.peek(mustTable(this.#tables, 'inbox'));
   }
 
   #remember(table: TableName, keyC1: string, key: Key, before: Entry | null): void {

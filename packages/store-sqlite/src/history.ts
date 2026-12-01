@@ -2,12 +2,15 @@
 import type { HistoryManifest, HistorySource, RecordedCommit, Snapshot } from '@mw/verify';
 import type { ReadView } from './store.ts';
 
-const PAGE = 256n;
-
 /**
  * The history of a world database as replay and verify read it. Bound to a
  * ReadView, so use it inside `withReadSnapshot`: every commit then comes from
  * the same committed boundary.
+ *
+ * Commits are fetched a page at a time as replay and verify walk forward; a
+ * page is bounded by count and by the size of the stored records (see
+ * ReadView.pageEnd), so the memory taken does not grow with the history, nor
+ * with the size of single commits beyond one page budget.
  *
  * A database holds no snapshots of its own. Snapshots read from snapshot
  * files (and already checked to belong to this world) can be supplied by the
@@ -41,9 +44,11 @@ export class SqliteHistory implements HistorySource {
     if (commitNo < 0n) return undefined;
     let found = this.#page.get(commitNo);
     if (found === undefined) {
-      // replay and verify walk forward: fetch the next stretch in one query
+      const last = this.lastCommitNo();
+      if (last === null || commitNo > last) return undefined;
+      // replay and verify walk forward: fetch the next stretch in one query, bounded by count and size
       this.#page.clear();
-      for (const c of this.#view.readCommits(commitNo, commitNo + PAGE - 1n)) {
+      for (const c of this.#view.readCommits(commitNo, this.#view.pageEnd(commitNo, last))) {
         this.#page.set(BigInt(c.record.commitNo), { record: c.record, hash: c.hash, prevHash: c.prevHash, deltas: c.deltas });
       }
       found = this.#page.get(commitNo);

@@ -13,6 +13,11 @@
  *  COMMIT_FAILED       the transaction failed or its outcome could not be confirmed
  *  BAD_FAULT_SPEC      an unparsable MW_FAULT value
  *  CLOSED              use after close
+ *  TARGET_NOT_EMPTY    a restore or archive target exists and is not empty, including a target
+ *                      that filled up while the operation ran (it lost a race); nothing was written there
+ *  TARGET_NOT_DIRECTORY a world, restore or archive path that is a file (or lies below one)
+ *  STALE_SIDE_FILES    createWorld where world.db is absent but world.db-wal / -shm / -journal
+ *                      are present: an old WAL must never be replayed onto a new database
  */
 export type StoreErrorCode =
   | 'NO_WORLD'
@@ -25,7 +30,10 @@ export type StoreErrorCode =
   | 'STALE_HEAD'
   | 'COMMIT_FAILED'
   | 'BAD_FAULT_SPEC'
-  | 'CLOSED';
+  | 'CLOSED'
+  | 'TARGET_NOT_EMPTY'
+  | 'TARGET_NOT_DIRECTORY'
+  | 'STALE_SIDE_FILES';
 
 export class StoreError extends Error {
   readonly code: StoreErrorCode;
@@ -59,4 +67,11 @@ export class ArchiveError extends Error {
 
 export function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+/** The Node.js error code of a file-system error ("ENOENT", "EEXIST", ...), or null. */
+export function fsCodeOf(error: unknown): string | null {
+  if (typeof error !== 'object' || error === null) return null;
+  const code: unknown = (error as { code?: unknown }).code;
+  return typeof code === 'string' && /^E[A-Z]+$/.test(code) ? code : null;
 }

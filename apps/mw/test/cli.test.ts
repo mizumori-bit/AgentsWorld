@@ -24,6 +24,16 @@ describe('runCli', () => {
       expect(outcome.output).toMatchObject({ code: 'INVALID_DECLARATION', retryable: false });
       expect(outcome.keepAlive).toBeUndefined();
     }
+    // a single-value flag given twice is refused before anything is opened, whatever the values
+    for (const argv of [
+      ['step', '--dir', 'x', '--count', '1', '--count', '0'],
+      ['submit', '--dir', 'x', '--as', 'pA', '--as', 'pB', '--file', 'f'],
+      ['observe', '--dir=x', '--dir', 'x', '--as', 'pA'],
+    ]) {
+      const outcome = await runCli(argv);
+      expect(outcome, argv.join(' ')).toMatchObject({ exitCode: 2, output: { code: 'INVALID_DECLARATION', retryable: false } });
+      expect(String(outcome.output['detail'])).toMatch(/given more than once/);
+    }
     expect(await runCli(['help'])).toMatchObject({ exitCode: 0, output: { code: 'OK', commands: COMMAND_NAMES } });
     expect(COMMAND_NAMES).toEqual(['init', 'step', 'submit', 'receipt', 'observe', 'inspect', 'snapshot', 'archive', 'restore', 'replay', 'verify', 'metrics', 'run']);
   });

@@ -3,16 +3,19 @@
 // Every command produces exactly one JSON document and an exit value:
 //   0  done (a receipt whose order failed is still a completed query)
 //   2  invalid request or access refusal
-//   3  temporarily unavailable
+//   3  temporarily unavailable (BUSY, UNAVAILABLE: retryable)
 //   4  history / rule / compatibility verification failure
 // Failures carry `code` and `retryable` too. Every command that changes the
 // world goes through the same WorldEngine entrance as everything else.
-import { readFileSync } from 'node:fs';
+// `run` prints its start-up document and keeps running; if its runner halts,
+// it prints one more document (the reason) and exits with that code's value.
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { canonicalize, isIntString, parseStrict } from '@mw/canon';
 import { CorruptHistoryError, DOMAIN_TABLES, defaultRegistry, paramsDigestOf } from '@mw/core';
 import type { Head, Key, RuleRegistry, TableName } from '@mw/core';
 import { WorldEngine, WorldView, failureOf, initWorld, portPath, statusViaPort, stepWorld, submitToWorld } from '@mw/engine';
+import type { Halt } from '@mw/engine';
 import {
   ArchiveError,
   SqliteHistory,
@@ -35,6 +38,12 @@ export type CliOutcome = {
   readonly output: CliOutput;
   /** `run` only: the document was the start-up report and the process must keep running. */
   readonly keepAlive?: boolean;
+  /**
+   * `run` only: settles if the world stops by itself (its runner halted). The
+   * process then prints this second document — the reason — and exits with its
+   * exit value, so that a supervisor can restart it. It never settles otherwise.
+   */
+  readonly ended?: Promise<CliOutcome>;
 };
 
 /** CLI exit value of a public code (profile §9). */
@@ -79,12 +88,21 @@ const done = (output: CliOutput): CliOutcome => ({ exitCode: exitCodeOf(output.c
 type Values = { readonly [name: string]: string | undefined };
 
 function parse(args: readonly string[], names: readonly string[]): Values {
+  let parsed: { values: Values; tokens: readonly { kind: string; name?: string }[] };
   try {
     const options = Object.fromEntries(names.map((n) => [n, { type: 'string' as const }]));
-    return parseArgs({ args: [...args], options, strict: true, allowPositionals: false }).values;
+    parsed = parseArgs({ args: [...args], options, strict: true, allowPositionals: false, tokens: true });
   } catch (e) {
     throw new UsageError(e instanceof Error ? e.message : 'malformed arguments');
   }
+  // every flag takes one value: a repeated flag is ambiguous, never "the last one wins"
+  const seen = new Set<string>();
+  for (const token of parsed.tokens) {
+    if (token.kind !== 'option' || token.name === undefined) continue;
+    if (seen.has(token.name)) throw new UsageError(`--${token.name} is given more than once`);
+    seen.add(token.name);
+  }
+  return parsed.values;
 }
 
 function need(values: Values, name: string): string {
@@ -184,6 +202,7 @@ async function step(args: readonly string[]): Promise<CliOutcome> {
   const v = parse(args, ['dir', 'count', 'world']);
   const dir = need(v, 'dir');
   const count = intOption(v, 'count') ?? 1n;
+  if (count < 1n) throw new UsageError('--count must be at least 1');
   const world = worldOf(dir, v['world']);
   // No retry here and none wanted: a tick has no idempotency key. The answer says where the world stood before and after.
   return done(await stepWorld(dir, count, { registry: registry(), worldId: world.worldId }));
@@ -205,9 +224,30 @@ async function run(args: readonly string[]): Promise<CliOutcome> {
   const interval = intOption(v, 'interval-ms') ?? 1000n;
   if (interval < 1n || interval > 86_400_000n) throw new UsageError('--interval-ms must be between 1 and 86400000');
   const engine = WorldEngine.open(dir, { registry: registry() });
+  let end: (outcome: CliOutcome) => void = () => undefined;
+  const ended = new Promise<CliOutcome>((resolve) => {
+    end = resolve;
+  });
+  // A halted runner takes nothing until it is restarted, and restarting is the supervisor's job:
+  // release the world (writer lock, request port) and end the process with the reason.
+  const onHalt = (halt: Halt): void => {
+    const status = engine.status();
+    engine.close();
+    end(
+      done({
+        code: halt.code,
+        retryable: halt.retryable,
+        reason: 'HALTED',
+        running: false,
+        halt,
+        worldId: engine.worldId,
+        ...(status.code === 'OK' ? { head: status.head, runner: status.runner, commitFailures: status.commitFailures } : {}),
+      }),
+    );
+  };
   try {
     sameWorld(v['world'], engine.worldId);
-    await engine.run({ intervalMs: Number(interval) });
+    await engine.run({ intervalMs: Number(interval), onHalt });
   } catch (e) {
     engine.close();
     throw e;
@@ -221,6 +261,7 @@ async function run(args: readonly string[]): Promise<CliOutcome> {
   return {
     exitCode: 0,
     keepAlive: true,
+    ended,
     output: {
       code: 'OK',
       retryable: false,
@@ -339,12 +380,35 @@ function archive(args: readonly string[]): CliOutcome {
   });
 }
 
+/** The target exists and is a file or a directory with something in it. */
+function occupied(path: string): boolean {
+  try {
+    return !statSync(path).isDirectory() || readdirSync(path).length > 0;
+  } catch {
+    return false;
+  }
+}
+
 function restore(args: readonly string[]): CliOutcome {
   const v = parse(args, ['archive', 'into', 'world']);
   const from = need(v, 'archive');
   const into = need(v, 'into');
-  const result = restoreArchive(from, into, { registry: registry(), ...(v['world'] === undefined ? {} : { expectWorldId: v['world'] }) });
-  return done({ code: 'OK', retryable: false, ...result });
+  try {
+    const result = restoreArchive(from, into, { registry: registry(), ...(v['world'] === undefined ? {} : { expectWorldId: v['world'] }) });
+    return done({ code: 'OK', retryable: false, ...result });
+  } catch (e) {
+    // A restore that failed on an I/O error while the target filled up meanwhile lost a race (another
+    // restore or init got there first). Re-running it cannot succeed: a request error, not "unavailable".
+    if (failureOf(e).code === 'UNAVAILABLE' && occupied(into)) {
+      throw new Refusal({
+        code: 'INVALID_DECLARATION',
+        retryable: false,
+        reason: 'TARGET_NOT_EMPTY',
+        detail: `${into} is no longer an empty directory (${e instanceof Error ? e.message : 'error'})`,
+      });
+    }
+    throw e;
+  }
 }
 
 // ---------------------------------------------------------------------------

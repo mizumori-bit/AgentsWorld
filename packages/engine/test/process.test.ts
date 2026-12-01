@@ -59,7 +59,7 @@ describe('AC-09: the writer process is killed inside a commit', () => {
         });
         expect(canonicalize(state.dump())).toBe(canonicalize(control.states[landed]!.dump())); // no half-applied balances
         const deltasAt = BigInt(control.heads[landed]!.lastDelta);
-        expect(reader.integrity()).toEqual({
+        expect(reader.integrity()).toMatchObject({
           sqlite: 'ok',
           foreignKeyViolations: 0n,
           commitCount: BigInt(landed + 1),
@@ -67,6 +67,8 @@ describe('AC-09: the writer process is killed inside a commit', () => {
           deltaCount: deltasAt,
           maxDeltaSeq: deltasAt === 0n ? null : deltasAt,
           orphanDeltas: 0n,
+          commitColumnMismatches: 0n,
+          deltaColumnMismatches: 0n,
         });
         expect(reader.readCommits(0n, 99n).map((c) => c.hash)).toEqual(control.commits.slice(0, landed + 1).map((c) => c.hash));
         reader.close();
@@ -151,14 +153,14 @@ describe('writer exclusivity and the request port across processes', () => {
       refused = e;
     }
     expect(refused).toBeInstanceOf(EngineError);
-    expect(refused).toMatchObject({ code: 'UNAVAILABLE', reason: 'WRITER_LOCKED', retryable: true });
+    expect(refused).toMatchObject({ code: 'BUSY', reason: 'WRITER_LOCKED', retryable: true });
     // ... and in another one
     const rival = spawnTs(WORLD_CHILD, ['run', dir, '40']);
     expect((await rival.exited()).code === 0).toBe(false);
     expect(rival.stderr()).toContain('WRITER_LOCKED');
 
-    // `step` while running
-    expect(await stepWorld(dir, 1, { fault: null })).toMatchObject({ ...UNAVAILABLE, ticks: '0' });
+    // `step` while running: writer-lock contention
+    expect(await stepWorld(dir, 1, { fault: null })).toMatchObject({ code: 'BUSY', retryable: true, reason: 'WRITER_LOCKED', ticks: '0' });
 
     // `submit` while running: the lock is taken, so the command goes through the port — two callers at once, same key
     const [a, b] = await Promise.all([

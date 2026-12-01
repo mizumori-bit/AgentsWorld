@@ -52,8 +52,11 @@ Compare them with another implementation's output as parsed JSON, not byte for b
 
 `s1-genesis` … `s8-idempotency` are the eight baseline scenarios of profile §10.
 The additional scenarios are `x1-admission` (`BUSY`, structural limits, check order),
-`x2-intake` (raw-input cap, invalid UTF-8 via `hex` steps, ids with a trailing newline) and
-`x3-rules-decision` (profile §11: `adopt` and `switchRules` steps).
+`x2-intake` (raw-input cap, invalid UTF-8 via `hex` steps, ids with a trailing newline),
+`x3-rules-decision` (profile §11: `adopt` and `switchRules` steps) and
+`x4-decision-ascii` (profile §11.2, v1: every string and object key in a `decision-adoption-v1`
+envelope, `request.input` included, must be printable ASCII 0x20–0x7E; a violation is
+`INVALID_DECLARATION` at step 1, before the world check and the duplicate lookup).
 Parameter variants (everything else is fixture G1):
 
 | Scenario | Variant |
@@ -63,6 +66,12 @@ Parameter variants (everything else is fixture G1):
 | `x1-admission` | principal `pG` → `["G"]`, `maxLiveOrdersWorld` = `"3"`, `maxLiveOrdersPerPrincipal` = `"2"`, `maxAdmissionsPerTick` = `"4"` |
 | `x2-intake` | `maxCommandBytes` = `"300"` |
 | `x3-rules-decision` | top-level `worldId` = `"w-x3"` (params are G1) |
+| `x4-decision-ascii` | top-level `worldId` = `"w-x4"` (params are G1) |
+
+`x4-decision-ascii` uses the step `{"op":"adoptRaw","utf8":"…"}` (or `"hex":"…"`), the raw-body
+form of `adopt`, modelled on `acceptRaw` but without `as`. **Profile §10 does not define it yet.**
+It is needed because a non-ASCII object key is outside the C1 domain: it cannot appear in an
+`adopt` payload of a strict scenario file, and `C1(payload)` is undefined for it.
 
 The rule-bundle registry of this implementation holds r1 version 1 and the test alias
 r1 version 2 (`H("rules-v1", {"id":"r1","version":"2"})`, identical semantics).

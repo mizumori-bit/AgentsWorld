@@ -3,29 +3,37 @@ export type { Clock } from './clock.ts';
 export { WorldEngine } from './engine.ts';
 export type { EngineOptions, RunOptions } from './engine.ts';
 export {
+  DEFAULT_MAX_CONNECTIONS,
   DEFAULT_PORT_TIMEOUT_MS,
   MAX_LINE,
+  OVERSIZED_COMMAND,
   PortServer,
   PortUnavailableError,
   SOCKET_FILE,
   callPort,
+  deliverSubmit,
+  lineLimitFor,
   portPath,
   statusViaPort,
   submitViaPort,
 } from './port.ts';
-export type { PortCallOptions, PortHandler, PortRequest } from './port.ts';
+export type { PortCallOptions, PortHandler, PortRequest, PortServerOptions, SubmitViaPortOptions } from './port.ts';
 export { WorldView } from './projections.ts';
 export type { InspectResponse, ObserveResponse, ObservedActor, ReceiptResponse } from './projections.ts';
-export { DEFAULT_INTERVAL_MS, MAX_CONSECUTIVE_FAILURES, Runner } from './runner.ts';
+export { DEFAULT_INTERVAL_MS, DEFAULT_MAX_QUEUE, MAX_CONSECUTIVE_FAILURES, Runner } from './runner.ts';
 export type { RunnerHooks } from './runner.ts';
-export { EngineError, NOT_AVAILABLE, UNAVAILABLE, WORLD_CLOSED, failureOf, publicReceipt, toEngineError } from './types.ts';
+export { EngineError, NOT_AVAILABLE, UNAVAILABLE, WORLD_CLOSED, busy, failureOf, haltAnswer, publicReceipt, toEngineError } from './types.ts';
 export type {
   AcceptRequest,
   AcceptResponse,
   AdminRejection,
   AdoptResponse,
+  Busy,
+  BusyReason,
   EngineErrorCode,
   Fatal,
+  Halt,
+  HaltReason,
   NotAvailable,
   PublicReceipt,
   RunnerMetrics,

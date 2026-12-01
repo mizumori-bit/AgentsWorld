@@ -1,9 +1,10 @@
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { openReader } from '@mw/store-sqlite';
+import { DB_FILE, betterSqlite3Driver, openReader } from '@mw/store-sqlite';
 import { faultyDriver } from '../../store-sqlite/test/faulty-driver.ts';
 import { FakeClock, MAX_CONSECUTIVE_FAILURES } from '../src/index.ts';
 import type { WorldEngine } from '../src/index.ts';
-import { G1_PARAMS, K1_TEXT, initG1, onCleanup, openEngine, openView, req, transferCommand, WORLD } from './helpers.ts';
+import { G1_PARAMS, K1_TEXT, K2_TEXT, initG1, onCleanup, openEngine, openView, req, transferCommand, WORLD } from './helpers.ts';
 
 const UNAVAILABLE = { code: 'UNAVAILABLE', retryable: true };
 
@@ -105,9 +106,11 @@ describe('AC-03: the clock alone drives the world', () => {
     const clock = new FakeClock();
     const engine = openEngine(initG1(), { clock });
     await engine.run({ intervalMs: 1000, port: false });
-    expect(engine.step(3)).toEqual({ ...UNAVAILABLE, ticks: '0', tickBefore: '0', tickAfter: '0' });
-    expect(engine.tick()).toEqual(UNAVAILABLE);
-    await expect(engine.run({ port: false })).rejects.toMatchObject({ code: 'UNAVAILABLE', reason: 'ALREADY_RUNNING' });
+    // refused before anything is attempted: BUSY (retryable), like any other writer contention
+    const busy = { code: 'BUSY', retryable: true, reason: 'RUNNING' };
+    expect(engine.step(3)).toEqual({ ...busy, ticks: '0', tickBefore: '0', tickAfter: '0' });
+    expect(engine.tick()).toEqual(busy);
+    await expect(engine.run({ port: false })).rejects.toMatchObject({ code: 'BUSY', retryable: true, reason: 'ALREADY_RUNNING' });
     clock.advance(2000);
     expect(engine.head().tick).toBe('2');
     await engine.stop();
@@ -232,6 +235,30 @@ describe('accepts between pulses', () => {
     expect(engine.head().tick).toBe('1');
   });
 
+  it('the accept queue is bounded (spec §5.6): beyond the limit, BUSY at once without retryAfterTick', async () => {
+    const clock = new FakeClock();
+    const engine = openEngine(initG1(), { clock });
+    await engine.run({ intervalMs: 1000, port: false, maxQueue: 3 });
+    const answers = Array.from({ length: 5 }, (_, i) => engine.submit(req('pA', transferCommand(`q${i}`, 'A', 'B', 1, 99))));
+    expect(engine.status()).toMatchObject({ queueLength: 3, queueLimit: 3 });
+    const results = await Promise.all(answers);
+    expect(results.map((r) => r.code)).toEqual(['ACCEPTED', 'ACCEPTED', 'ACCEPTED', 'BUSY', 'BUSY']);
+    expect(results[3]).toEqual({ code: 'BUSY', retryable: true, reason: 'QUEUE_FULL' });
+    expect(engine.head()).toMatchObject({ lastAccept: '3' }); // the refused ones left no trace
+    // once the queue drained there is room again, and the refused request can simply be re-sent
+    expect(await engine.submit(req('pA', transferCommand('q3', 'A', 'B', 1, 99)))).toMatchObject({ code: 'ACCEPTED', receipt: { acceptSeq: '4' } });
+  });
+
+  it('the default limit is 64 queued requests', async () => {
+    const engine = openEngine(initG1(), { clock: new FakeClock() });
+    await engine.run({ intervalMs: 1000, port: false });
+    const answers = Array.from({ length: 70 }, (_, i) => engine.submit(req('pNobody', transferCommand(`n${i}`, 'A', 'B', 1, 99))));
+    expect(engine.status()).toMatchObject({ queueLength: 64, queueLimit: 64 });
+    const codes = (await Promise.all(answers)).map((r) => r.code);
+    expect(codes.filter((c) => c === 'NOT_AVAILABLE').length).toBe(64);
+    expect(codes.slice(64)).toEqual(Array.from({ length: 6 }, () => 'BUSY'));
+  });
+
   it('stop answers what is still queued with UNAVAILABLE and leaves nothing armed', async () => {
     const clock = new FakeClock();
     const engine = openEngine(initG1(), { clock });
@@ -256,7 +283,7 @@ describe('pulses that cannot commit', () => {
     clock.advance(2000);
     broken = true;
     clock.advance(3000);
-    expect(engine.status()).toMatchObject({ head: { tick: '2' }, runner: { ticks: 2, failedPulses: 3, halted: false } });
+    expect(engine.status()).toMatchObject({ head: { tick: '2' }, running: true, halted: false, runner: { ticks: 2, failedPulses: 3, halted: false } });
     broken = false; // a transient failure heals: the very next pulse ticks
     clock.advance(1000);
     expect(engine.status()).toMatchObject({ head: { tick: '3' }, runner: { ticks: 3, halted: false } });
@@ -278,6 +305,78 @@ describe('pulses that cannot commit', () => {
     const r = openReader(dir);
     onCleanup(() => r.close());
     expect(r.loadState().head()).toEqual(engine.head());
+  });
+
+  it('a halted runner is unambiguous: status says so, nothing is queued or accepted, the owner is told once', async () => {
+    const clock = new FakeClock();
+    let tickBroken = false;
+    let kind = '';
+    const dir = initG1();
+    const engine = openEngine(dir, {
+      clock,
+      driver: faultyDriver({
+        onRun: (sql, params) => {
+          if (sql.startsWith('INSERT INTO commit_log')) kind = String(params[1]);
+          return false;
+        },
+        // only tick commits fail: accepts would still work, which is exactly what must not happen once halted
+        onCommit: () => (tickBroken && kind === 'tick' ? 'before' : null),
+      }),
+    });
+    const halts: unknown[] = [];
+    await engine.run({ intervalMs: 1000, port: false, onHalt: (halt) => halts.push(halt) });
+    clock.advance(1000);
+    tickBroken = true;
+    // requests that are waiting in the queue when the runner halts are answered, not left hanging or executed later
+    const waiting = [engine.submit(req('pA', K1_TEXT)), engine.submit(req('pA', K2_TEXT))];
+    clock.advance(MAX_CONSECUTIVE_FAILURES * 1000);
+    expect(await Promise.all(waiting)).toEqual([UNAVAILABLE, UNAVAILABLE]);
+    expect(halts).toEqual([{ code: 'UNAVAILABLE', retryable: true, reason: 'COMMIT_FAILURES' }]);
+    expect(engine.status()).toMatchObject({
+      code: 'OK',
+      running: false,
+      halted: true,
+      halt: { code: 'UNAVAILABLE', retryable: true, reason: 'COMMIT_FAILURES' },
+      queueLength: 0,
+      runner: { halted: true },
+    });
+    // the disk is fine again, but a halted world takes nothing until it is restarted: answered at once, never queued
+    tickBroken = false;
+    const before = engine.head();
+    expect(await engine.submit(req('pA', K1_TEXT))).toEqual(UNAVAILABLE);
+    expect(engine.accept(req('pA', K1_TEXT))).toEqual(UNAVAILABLE);
+    expect(engine.tick()).toEqual(UNAVAILABLE);
+    expect(engine.step(1)).toEqual({ ...UNAVAILABLE, ticks: '0', tickBefore: '1', tickAfter: '1' });
+    expect(engine.status()).toMatchObject({ queueLength: 0, accepts: 0 });
+    expect(engine.head()).toEqual(before);
+    clock.advance(10_000);
+    expect(halts.length).toBe(1);
+    // an operator restart (stop + run) clears the halt
+    await engine.stop();
+    expect(engine.status()).toMatchObject({ running: false, halted: false, halt: null });
+    await engine.run({ intervalMs: 1000, port: false });
+    expect(await engine.submit(req('pA', K1_TEXT))).toMatchObject({ code: 'ACCEPTED' });
+    clock.advance(1000);
+    expect(engine.head()).toMatchObject({ tick: '2', lastDelta: '1' });
+  });
+
+  it('a fatal code halts the runner at once and is what every later request gets', async () => {
+    const clock = new FakeClock();
+    const dir = initG1();
+    const engine = openEngine(dir, { clock });
+    const halts: unknown[] = [];
+    await engine.run({ intervalMs: 1000, port: false, onHalt: (halt) => halts.push(halt) });
+    clock.advance(1000);
+    // the stored clock row is changed behind the writer's back: the next tick's before-image does not match
+    const conn = betterSqlite3Driver.open(join(dir, DB_FILE), { readOnly: false, mustExist: true, busyTimeoutMs: 1000 });
+    conn.prepare('UPDATE "row" SET v = ? WHERE tbl = ?').run('{"tick":"77"}', 'clock');
+    conn.close();
+    clock.advance(1000);
+    const fatal = { code: 'CORRUPT_HISTORY', retryable: false };
+    expect(halts).toEqual([{ ...fatal, reason: 'CORRUPT_HISTORY' }]);
+    expect(engine.status()).toMatchObject({ running: false, halted: true, halt: { ...fatal, reason: 'CORRUPT_HISTORY' } });
+    expect(await engine.submit(req('pA', K1_TEXT))).toEqual(fatal);
+    expect(clock.pendingTimers).toBe(0);
   });
 
   it('a closed season stops ticks but not the process', async () => {

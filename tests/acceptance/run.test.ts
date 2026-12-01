@@ -1,6 +1,7 @@
 // `mw run`: a world on its own real-time clock in one process, used from other processes.
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { betterSqlite3Driver } from '@mw/store-sqlite';
 import { commandFiles, eventually, k1, k2, mw, mwSpawn, ok, tempDir } from './helpers.ts';
 
 describe('mw run (real clock, separate processes)', () => {
@@ -42,11 +43,19 @@ describe('mw run (real clock, separate processes)', () => {
     expect(await ok('receipt', '--dir', dir, '--as', 'pA', '--key', 'k2')).toMatchObject({ receipt: { status: 'failed', reason: 'INSUFFICIENT' } });
     expect((await ok('observe', '--dir', dir, '--as', 'pA'))['actors'][0].balances).toEqual([{ resource: 'grain', qty: '5' }]);
 
-    // ---- step is never forwarded: exit 3, with the tick as last seen
+    // ---- step is never forwarded: writer-lock contention, BUSY (exit 3), with the tick as last seen
     const stepped = await mw('step', '--dir', dir, '--count', '1');
     expect(stepped.exit).toBe(3);
-    expect(stepped.out).toMatchObject({ code: 'UNAVAILABLE', retryable: true, ticks: '0' });
+    expect(stepped.out).toMatchObject({ code: 'BUSY', retryable: true, reason: 'WRITER_LOCKED', ticks: '0' });
     expect(Number(stepped.out['tickBefore'])).toBeGreaterThanOrEqual(eligible);
+
+    // ---- a command over maxCommandBytes is the same request error as on a stopped world, not "unavailable"
+    const big = file('big', `{"schema":"command-v1","key":"big","pad":"${'x'.repeat(900_000)}"}`);
+    const oversized = await mw('submit', '--dir', dir, '--as', 'pA', '--file', big);
+    expect({ exit: oversized.exit, out: oversized.out }).toEqual({
+      exit: 2,
+      out: { code: 'INVALID_DECLARATION', retryable: false, detail: 'raw body exceeds maxCommandBytes' },
+    });
 
     // ---- metrics: stored figures plus the live status of the running process
     const m = await ok('metrics', '--dir', dir);
@@ -60,7 +69,7 @@ describe('mw run (real clock, separate processes)', () => {
     // ---- a second run on the same directory fails to start
     const second = await mw('run', '--dir', dir, '--interval-ms', '50');
     expect(second.exit).toBe(3);
-    expect(second.out).toMatchObject({ code: 'UNAVAILABLE', retryable: true, reason: 'WRITER_LOCKED' });
+    expect(second.out).toMatchObject({ code: 'BUSY', retryable: true, reason: 'WRITER_LOCKED' });
     expect(running.lines.length).toBe(1); // `run` printed its one document and nothing else
 
     // ---- terminate the runner (no shutdown code runs) and reopen
@@ -75,5 +84,29 @@ describe('mw run (real clock, separate processes)', () => {
     expect(Number(after['tickAfter'])).toBe(Number(after['tickBefore']) + 1);
     expect((await ok('metrics', '--dir', dir))['live']).toBeNull();
     expect(await ok('submit', '--dir', dir, '--as', 'pA', '--file', fK1)).toMatchObject({ code: 'DUPLICATE', receipt: { status: 'completed' } });
+  });
+
+  it('a runner that halts ends the process with one JSON reason and a non-zero exit, releasing the world', async () => {
+    const dir = join(tempDir(), 'world');
+    await ok('init', '--fixture', 'G1', '--dir', dir);
+    const running = mwSpawn('run', '--dir', dir, '--interval-ms', '50');
+    await running.waitForLine((l) => l.includes('"running":true'));
+    for (let t = 0; t < 2; t = Number((await ok('observe', '--dir', dir, '--as', 'pA'))['tick'])) {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    // the stored clock row is changed behind the writer's back: its next tick cannot commit on top of it
+    const conn = betterSqlite3Driver.open(join(dir, 'world.db'), { readOnly: false, mustExist: true, busyTimeoutMs: 5000 });
+    conn.prepare('UPDATE "row" SET v = ? WHERE tbl = ?').run('{"id":"clock","tick":"777"}', 'clock');
+    conn.close();
+    const exit = await Promise.race([running.exited(), new Promise<null>((r) => setTimeout(() => r(null), 15_000))]);
+    expect(exit, 'mw run kept running after its runner halted').not.toBeNull();
+    expect(exit?.code).toBe(4);
+    expect(running.lines.length).toBe(2); // the start-up document, then the reason
+    const reason = JSON.parse(running.lines[1]!) as Record<string, any>;
+    expect(reason).toMatchObject({ code: 'CORRUPT_HISTORY', retryable: false, reason: 'HALTED', running: false, halt: { code: 'CORRUPT_HISTORY', reason: 'CORRUPT_HISTORY' } });
+    expect(Number(reason['head'].tick)).toBeGreaterThanOrEqual(2);
+    // the lock went with the process: the world is refused as corrupt, not as locked
+    const after = await mw('step', '--dir', dir, '--count', '1');
+    expect({ exit: after.exit, code: after.out['code'] }).toEqual({ exit: 4, code: 'CORRUPT_HISTORY' });
   });
 });

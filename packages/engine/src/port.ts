@@ -12,6 +12,18 @@
 // which round-trips every UTF-16 code unit, lone surrogates included). Either
 // way core sees exactly what the client was given; nothing is re-serialized.
 //
+// Limits (architecture §11), so that no client can make the world buffer
+// without bound or starve other clients:
+//  - one request per connection at a time: the next line of a connection is
+//    not read before the answer to the previous one was handed to the socket
+//    (and the socket drained);
+//  - at most `maxConnections` connections; another one gets one BUSY line
+//    (`reason: "TOO_MANY_CONNECTIONS"`) and is closed;
+//  - a line longer than `maxLine` is answered with INVALID_DECLARATION
+//    ("request line too long", id null) and skipped up to its newline; the
+//    connection stays usable. The engine sizes `maxLine` so that every command
+//    within the world's `maxCommandBytes` fits.
+//
 // The port is a trusted local entrance: whoever can open it chooses the
 // principal. It must not be exposed beyond the machine.
 import { createHash } from 'node:crypto';
@@ -19,13 +31,31 @@ import { realpathSync, rmSync } from 'node:fs';
 import { connect, createServer } from 'node:net';
 import type { Server, Socket } from 'node:net';
 import { join, resolve } from 'node:path';
-import { NOT_AVAILABLE, UNAVAILABLE } from './types.ts';
+import { rawByteLength } from '@mw/canon';
+import { NOT_AVAILABLE, UNAVAILABLE, busy } from './types.ts';
 import type { AcceptRequest, AcceptResponse, StatusResponse } from './types.ts';
 
 export const SOCKET_FILE = 'mw.sock';
-/** Longest accepted request or response line, in UTF-16 code units. */
+/** Longest request or response line by default, in UTF-16 code units. */
 export const MAX_LINE = 1 << 20;
+/** Upper bound of the request line limit, whatever the world's maxCommandBytes (well below V8's string limit). */
+const MAX_LINE_CAP = 1 << 28;
 export const DEFAULT_PORT_TIMEOUT_MS = 10_000;
+/** Connections served at the same time by default. */
+export const DEFAULT_MAX_CONNECTIONS = 32;
+/** How long a refused connection is kept open to let its client read the refusal. */
+const REFUSED_LINGER_MS = 1000;
+
+/**
+ * Request line limit for a world: at least MAX_LINE, and long enough for any
+ * command of up to `maxCommandBytes` bytes in either encoding (base64: 4/3 of
+ * the bytes; JSON text: at most 6 code units per byte) plus the envelope.
+ */
+export function lineLimitFor(maxCommandBytes: bigint): number {
+  const needed = 6n * maxCommandBytes + 65_536n;
+  if (needed <= BigInt(MAX_LINE)) return MAX_LINE;
+  return needed >= BigInt(MAX_LINE_CAP) ? MAX_LINE_CAP : Number(needed);
+}
 
 /**
  * Address of the request port of the world in `dir`.
@@ -52,8 +82,17 @@ export type PortRequest =
 
 export type PortHandler = (request: PortRequest) => Promise<object> | object;
 
+export type PortServerOptions = {
+  /** Longest request line, in UTF-16 code units (default MAX_LINE). */
+  readonly maxLine?: number;
+  /** Connections served at the same time (default DEFAULT_MAX_CONNECTIONS). */
+  readonly maxConnections?: number;
+};
+
 const BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 const BAD_REQUEST = Object.freeze({ code: 'INVALID_DECLARATION', retryable: false, detail: 'malformed port request' });
+const LINE_TOO_LONG = Object.freeze({ code: 'INVALID_DECLARATION', retryable: false, detail: 'request line too long' });
+const TOO_MANY_CONNECTIONS = busy('TOO_MANY_CONNECTIONS');
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -81,31 +120,88 @@ function decodeRequest(message: Record<string, unknown>): PortRequest | null {
 /** The listening side, owned by the process that holds the writer lock. */
 export class PortServer {
   readonly path: string;
+  readonly maxLine: number;
+  readonly maxConnections: number;
   readonly #handler: PortHandler;
   readonly #server: Server;
   readonly #sockets = new Set<Socket>();
+  readonly #refused = new Set<Socket>();
   #listening = false;
 
-  constructor(dir: string, handler: PortHandler) {
+  constructor(dir: string, handler: PortHandler, options: PortServerOptions = {}) {
     this.path = portPath(dir);
+    this.maxLine = options.maxLine ?? MAX_LINE;
+    this.maxConnections = options.maxConnections ?? DEFAULT_MAX_CONNECTIONS;
+    if (!Number.isSafeInteger(this.maxLine) || this.maxLine < 1) throw new RangeError('maxLine must be a positive integer');
+    if (!Number.isSafeInteger(this.maxConnections) || this.maxConnections < 1) throw new RangeError('maxConnections must be a positive integer');
     this.#handler = handler;
     this.#server = createServer((socket) => {
-      this.#serve(socket);
+      if (this.#sockets.size >= this.maxConnections) this.#refuse(socket);
+      else this.#serve(socket);
     });
+  }
+
+  /** Connections being served now. */
+  get connections(): number {
+    return this.#sockets.size;
   }
 
   #serve(socket: Socket): void {
     this.#sockets.add(socket);
     socket.setEncoding('utf8');
     let buffer = '';
-    socket.on('data', (chunk: string) => {
-      buffer += chunk;
-      for (let nl = buffer.indexOf('\n'); nl !== -1; nl = buffer.indexOf('\n')) {
+    /** Inside a line that was too long: input is dropped up to its newline. */
+    let discarding = false;
+    /** A request of this connection is being answered; nothing more is read meanwhile. */
+    let inFlight = false;
+
+    const answered = (): void => {
+      inFlight = false;
+      pump();
+    };
+    const reply = (id: string | null, result: object): void => {
+      if (socket.destroyed) return;
+      // a client that does not read its answers stops being read as well
+      if (socket.write(`${JSON.stringify({ id, result })}\n`)) answered();
+      else socket.once('drain', answered);
+    };
+    const pump = (): void => {
+      if (inFlight || socket.destroyed) return;
+      const nl = buffer.indexOf('\n');
+      if (nl !== -1) {
         const line = buffer.slice(0, nl);
         buffer = buffer.slice(nl + 1);
-        void this.#handleLine(socket, line);
+        inFlight = true;
+        socket.pause();
+        // a whole over-long line can arrive in one read: the same refusal as for one still arriving
+        if (line.length > this.maxLine) reply(null, LINE_TOO_LONG);
+        else
+          void this.#answer(line).then(({ id, result }) => {
+            reply(id, result);
+          });
+        return;
       }
-      if (buffer.length > MAX_LINE) socket.destroy();
+      if (buffer.length > this.maxLine) {
+        buffer = '';
+        discarding = true;
+        inFlight = true;
+        socket.pause();
+        reply(null, LINE_TOO_LONG);
+        return;
+      }
+      socket.resume();
+    };
+
+    socket.on('data', (chunk: string) => {
+      let text = chunk;
+      if (discarding) {
+        const nl = text.indexOf('\n');
+        if (nl === -1) return;
+        discarding = false;
+        text = text.slice(nl + 1);
+      }
+      buffer += text;
+      pump();
     });
     socket.on('error', () => {
       // a client that vanished mid-request: the commit, if any, stands; the client re-sends its key
@@ -115,19 +211,43 @@ export class PortServer {
     });
   }
 
-  async #handleLine(socket: Socket, line: string): Promise<void> {
+  /** One line in, one answer out. Never throws. */
+  async #answer(line: string): Promise<{ id: string | null; result: object }> {
     let id: string | null = null;
-    let result: object;
     try {
       const message: unknown = JSON.parse(line);
-      if (!isRecord(message)) throw new SyntaxError('not an object');
+      if (!isRecord(message)) return { id, result: BAD_REQUEST };
       if (typeof message['id'] === 'string') id = message['id'];
       const request = decodeRequest(message);
-      result = request === null ? BAD_REQUEST : await this.#handler(request);
+      return { id, result: request === null ? BAD_REQUEST : await this.#handler(request) };
     } catch {
-      result = BAD_REQUEST;
+      return { id, result: BAD_REQUEST };
     }
-    if (!socket.destroyed) socket.write(`${JSON.stringify({ id, result })}\n`);
+  }
+
+  /**
+   * A connection beyond the limit: answer BUSY at once, then drop what the
+   * client sends until its first line is complete (so that it is never writing
+   * into a closed pipe before it read the answer), and close.
+   */
+  #refuse(socket: Socket): void {
+    this.#refused.add(socket);
+    socket.setEncoding('utf8');
+    const timer = setTimeout(() => {
+      socket.destroy();
+    }, REFUSED_LINGER_MS);
+    timer.unref();
+    socket.on('error', () => {
+      // nothing to keep
+    });
+    socket.on('close', () => {
+      clearTimeout(timer);
+      this.#refused.delete(socket);
+    });
+    socket.on('data', (chunk: string) => {
+      if (chunk.includes('\n')) socket.end();
+    });
+    socket.write(`${JSON.stringify({ id: null, result: TOO_MANY_CONNECTIONS })}\n`);
   }
 
   /** Start listening. On Unix a stale socket file is removed first (the caller holds the writer lock). */
@@ -150,6 +270,8 @@ export class PortServer {
   close(): Promise<void> {
     for (const s of this.#sockets) s.destroy();
     this.#sockets.clear();
+    for (const s of this.#refused) s.destroy();
+    this.#refused.clear();
     if (!this.#listening) return Promise.resolve();
     this.#listening = false;
     return new Promise<void>((resolvePromise) => {
@@ -162,9 +284,17 @@ export class PortServer {
 
 /** The port could not be reached, or it went away before answering. */
 export class PortUnavailableError extends Error {
-  constructor(message: string, cause?: unknown) {
+  /**
+   * False when no connection was made at all (nobody listens at the address):
+   * the request was certainly not delivered. True when the connection was
+   * made: the request may have been delivered, and perhaps committed.
+   */
+  readonly reached: boolean;
+
+  constructor(message: string, cause?: unknown, reached = true) {
     super(message, cause === undefined ? undefined : { cause });
     this.name = 'PortUnavailableError';
+    this.reached = reached;
   }
 }
 
@@ -181,6 +311,7 @@ export function callPort(dir: string, message: { readonly [field: string]: unkno
     const socket = connect(path);
     let buffer = '';
     let settled = false;
+    let connected = false;
     const finish = (error: PortUnavailableError | null, value?: unknown): void => {
       if (settled) return;
       settled = true;
@@ -190,10 +321,11 @@ export function callPort(dir: string, message: { readonly [field: string]: unkno
       else reject(error);
     };
     const timer = setTimeout(() => {
-      finish(new PortUnavailableError(`no response from ${path} within ${String(timeoutMs)} ms`));
+      finish(new PortUnavailableError(`no response from ${path} within ${String(timeoutMs)} ms`, undefined, connected));
     }, timeoutMs);
     socket.setEncoding('utf8');
     socket.on('connect', () => {
+      connected = true;
       socket.write(`${JSON.stringify({ ...message, id: '1' })}\n`);
     });
     socket.on('data', (chunk: string) => {
@@ -212,10 +344,10 @@ export function callPort(dir: string, message: { readonly [field: string]: unkno
       }
     });
     socket.on('error', (e) => {
-      finish(new PortUnavailableError(`cannot reach ${path}: ${e.message}`, e));
+      finish(new PortUnavailableError(`cannot reach ${path}: ${e.message}`, e, connected));
     });
     socket.on('close', () => {
-      finish(new PortUnavailableError(`${path} closed the connection before answering`));
+      finish(new PortUnavailableError(`${path} closed the connection before answering`, undefined, connected));
     });
   });
 }
@@ -224,13 +356,32 @@ function hasCode(v: unknown): v is { code: string; retryable: boolean } {
   return isRecord(v) && typeof v['code'] === 'string' && typeof v['retryable'] === 'boolean';
 }
 
+export type SubmitViaPortOptions = PortCallOptions & {
+  /**
+   * The world's `maxCommandBytes`. When given, a body over it is answered
+   * INVALID_DECLARATION here, exactly as core answers it, without being sent.
+   */
+  readonly maxCommandBytes?: bigint;
+};
+
+/** The answer to a body over `maxCommandBytes` (the same as core's). */
+export const OVERSIZED_COMMAND = Object.freeze({
+  code: 'INVALID_DECLARATION',
+  retryable: false,
+  detail: 'raw body exceeds maxCommandBytes',
+} as const);
+
 /**
- * Submit a command to the running world of `dir` through its request port.
- * Never throws: when the port cannot be reached or does not answer, the result
- * is UNAVAILABLE (retryable) — the command may or may not have been accepted,
- * and re-sending the same key is safe.
+ * Deliver a submit through the port. NOT_LISTENING when no connection could be
+ * made (certainly not delivered); UNAVAILABLE when the connection was made but
+ * no answer came back (perhaps delivered).
  */
-export async function submitViaPort(dir: string, request: AcceptRequest, options: PortCallOptions = {}): Promise<AcceptResponse> {
+export async function deliverSubmit(
+  dir: string,
+  request: AcceptRequest,
+  options: SubmitViaPortOptions = {},
+): Promise<AcceptResponse | 'NOT_LISTENING'> {
+  if (options.maxCommandBytes !== undefined && rawByteLength(request.rawBody) > options.maxCommandBytes) return OVERSIZED_COMMAND;
   const body =
     typeof request.rawBody === 'string'
       ? { bodyText: request.rawBody }
@@ -242,12 +393,26 @@ export async function submitViaPort(dir: string, request: AcceptRequest, options
       options,
     );
     return hasCode(result) ? (result as AcceptResponse) : UNAVAILABLE;
-  } catch {
-    return UNAVAILABLE;
+  } catch (e) {
+    return e instanceof PortUnavailableError && !e.reached ? 'NOT_LISTENING' : UNAVAILABLE;
   }
 }
 
-/** Status of the running world of `dir` through its request port. UNAVAILABLE when no port answers. */
+/**
+ * Submit a command to the running world of `dir` through its request port.
+ * Never throws: when the port cannot be reached or does not answer, the result
+ * is UNAVAILABLE (retryable) — the command may or may not have been accepted,
+ * and re-sending the same key is safe.
+ */
+export async function submitViaPort(dir: string, request: AcceptRequest, options: SubmitViaPortOptions = {}): Promise<AcceptResponse> {
+  const r = await deliverSubmit(dir, request, options);
+  return r === 'NOT_LISTENING' ? UNAVAILABLE : r;
+}
+
+/**
+ * Status of the running world of `dir` through its request port.
+ * UNAVAILABLE when no port answers, or when it is too busy to (BUSY).
+ */
 export async function statusViaPort(
   dir: string,
   worldId: string,
@@ -256,7 +421,8 @@ export async function statusViaPort(
   try {
     const result = await callPort(dir, { op: 'status', worldId }, options);
     if (!hasCode(result)) return UNAVAILABLE;
-    return result.code === 'OK' ? (result as StatusResponse) : NOT_AVAILABLE;
+    if (result.code === 'OK') return result as StatusResponse;
+    return result.code === 'NOT_AVAILABLE' ? NOT_AVAILABLE : UNAVAILABLE;
   } catch {
     return UNAVAILABLE;
   }

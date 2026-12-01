@@ -75,9 +75,13 @@ describe('verify: a truthful history', () => {
     draft.put('balance', ['A', 'grain'], { actorId: 'A', resource: 'grain', qty: '1000' });
     const fake = draft.build();
     const tail = rechain(fake, w.commits.slice(7), true);
+    // a tail-only source (commit 6 is not held): the boundary cannot be compared with anything and is trusted;
+    // tick 5 then moves 2 of the 1000 → the recorded before-image (7) is not what the rules see
+    const tailOnly = new MemoryHistory(MANIFEST, tail.commits.map(asRecorded), [snapshotOf(fake)]);
+    expectMismatch(verify(tailOnly, defaultRegistry(), { fromSnapshot: 6n }), { commitNo: '7', what: 'delta', table: 'balance', key: ['A', 'grain'] });
+    // when the source holds commit 6, the snapshot must stand on it: its roots contradict the recorded ones
     const h = new MemoryHistory(MANIFEST, [...w.commits.slice(0, 7), ...tail.commits.map(asRecorded)], [snapshotOf(fake)]);
-    // from the boundary: tick 5 then moves 2 of the 1000 → the recorded before-image (7) is not what the rules see
-    expectMismatch(verify(h, defaultRegistry(), { fromSnapshot: 6n }), { commitNo: '7', what: 'delta', table: 'balance', key: ['A', 'grain'] });
+    expectMismatch(verify(h, defaultRegistry(), { fromSnapshot: 6n }), { commitNo: '6', what: 'snapshot' });
     // a snapshot whose own rows and head disagree is refused as a starting point
     const broken = JSON.parse(JSON.stringify(snapshotOf(states[6]!)));
     broken.state.balance[0][1].qty = '1000';

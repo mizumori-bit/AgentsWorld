@@ -14,7 +14,7 @@ export {
 } from './params.ts';
 export type { ParsedLimits } from './params.ts';
 export { BUCKET_HEX, DOMAIN_TABLES, StateDraft, WorldState, ZERO_HASH, cloneC1, domainOf, isTableName } from './state.ts';
-export type { KeyedRow, RowReader, StateDump } from './state.ts';
+export type { KeyedRow, PendingJobRef, RowReader, StateDump } from './state.ts';
 export { RuleRegistry } from './registry.ts';
 export type { RuleSet } from './registry.ts';
 export { R1V2_RULES, R1_RULES } from './r1/index.ts';

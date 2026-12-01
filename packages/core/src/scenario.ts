@@ -96,12 +96,28 @@ function payloadText(payload: unknown, where: string): string {
 }
 
 /**
+ * The raw body of an `acceptRaw` / `adoptRaw` step: exactly one of `utf8`
+ * (text) or `hex` (lowercase hex of even length, any bytes).
+ */
+function rawBodyOf(step: Record<string, unknown>, where: string): string | Uint8Array {
+  const utf8 = step['utf8'];
+  const hex = step['hex'];
+  if (typeof utf8 === 'string' && hex === undefined) return utf8;
+  if (typeof hex === 'string' && utf8 === undefined) {
+    const bytes = hexToBytes(hex);
+    return bytes ?? bad(`${where}.hex must be lowercase hex of even length`);
+  }
+  return bad(`${where} needs exactly one of utf8 (string) or hex (string)`);
+}
+
+/**
  * Run a cross-check scenario (profile §10) in memory and return the golden-format output.
  *
  * `scenario` is the already decoded scenario document. Step kinds: `accept`
  * (payload), `acceptRaw` (`utf8` text or `hex` bytes), `tick` (count),
- * `switchRules` (rules digest) and `adopt` (payload; checked against the
- * scenario's `worldId`, default "w-test"). Unless a registry is passed, the
+ * `switchRules` (rules digest), `adopt` (payload) and `adoptRaw` (`utf8` or
+ * `hex`, like `acceptRaw` but without `as`); adoptions are checked against the
+ * scenario's `worldId`, default "w-test". Unless a registry is passed, the
  * runner uses `testRegistry()` (r1 version 1 and the test alias version 2),
  * like the reference tooling.
  */
@@ -137,18 +153,7 @@ export function runScenario(scenario: unknown, registry?: RuleRegistry): Scenari
     if (op === 'accept' || op === 'acceptRaw') {
       const as = step['as'];
       if (typeof as !== 'string') return bad(`${where}.as must be a string`);
-      let body: string | Uint8Array;
-      if (op === 'accept') {
-        body = payloadText(step['payload'], where);
-      } else if (typeof step['utf8'] === 'string' && step['hex'] === undefined) {
-        body = step['utf8'];
-      } else if (typeof step['hex'] === 'string' && step['utf8'] === undefined) {
-        const bytes = hexToBytes(step['hex']);
-        if (bytes === null) return bad(`${where}.hex must be lowercase hex of even length`);
-        body = bytes;
-      } else {
-        return bad(`${where} needs exactly one of utf8 (string) or hex (string)`);
-      }
+      const body = op === 'accept' ? payloadText(step['payload'], where) : rawBodyOf(step, where);
       const result = accept(state, env, as, body);
       if (result.code === 'ACCEPTED') state = result.state;
       out.push(stepOutput(result.code, state));
@@ -162,8 +167,9 @@ export function runScenario(scenario: unknown, registry?: RuleRegistry): Scenari
       out.push(stepOutput(result.code, state));
       return;
     }
-    if (op === 'adopt') {
-      const result = adoptDecision(state, env, worldId, payloadText(step['payload'], where));
+    if (op === 'adopt' || op === 'adoptRaw') {
+      const body = op === 'adopt' ? payloadText(step['payload'], where) : rawBodyOf(step, where);
+      const result = adoptDecision(state, env, worldId, body);
       if (result.code === 'ADOPTED') state = result.state;
       out.push(stepOutput(result.code, state));
       return;

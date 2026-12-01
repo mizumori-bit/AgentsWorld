@@ -2,7 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { CorruptHistoryError, WorldState, applyCommit, genesis, makeEnv } from '../src/index.ts';
 import type { CommitBundle, Key, Row, TableName } from '../src/index.ts';
-import { G1_PARAMS, G1_SEED, K1, K2, World, cancel, expectRootsConsistent, indepC1, indepH, snapshotOf } from './helpers.ts';
+import { G1_PARAMS, G1_SEED, K1, K2, World, cancel, expectIndexesMatchRows, expectRootsConsistent, indepC1, indepH, snapshotOf } from './helpers.ts';
 import { drive, fcParams, scenarioArb } from './history.ts';
 
 /** What a store would hand back: plain JSON, no shared object identity with the live state. */
@@ -38,6 +38,26 @@ type LooseBundle = {
   prevHash: string;
   deltas: LooseDelta[];
 };
+
+/** The state rebuilt from its dumped rows and head, the way a snapshot restore does it. */
+function restoreFromDump(state: WorldState): WorldState {
+  const dump = JSON.parse(JSON.stringify(state.dump())) as { state: Record<string, [Key, Row][]>; control: Record<string, [Key, Row][]> };
+  const rows = [...Object.entries(dump.state), ...Object.entries(dump.control)].flatMap(([table, list]) =>
+    list.map(([key, row]) => ({ table: table as TableName, key, row })),
+  );
+  return WorldState.fromRows(rows, { commitNo: state.commitNo, logHead: state.logHead });
+}
+
+/** Everything the derived indexes answer, as plain data. */
+function indexView(state: WorldState): unknown {
+  const tick = BigInt(state.head().tick);
+  return {
+    pending: state.pendingJobs().map((p) => [p.key, p.dueTick.toString(), p.enqueueSeq.toString()]),
+    due: state.duePendingJobs(tick + 1n).length,
+    live: [state.liveOrderCount(), ...['pA', 'pB', 'pG', 'pX'].map((p) => state.liveOrderCountOf(p))],
+    admissions: [tick, tick + 1n].map((t) => state.inboxCountAt(t.toString())),
+  };
+}
 
 /** Re-seal a tampered bundle so that every digest and the commit hash are consistent again. */
 function reseal(bundle: LooseBundle): CommitBundle {
@@ -130,12 +150,18 @@ describe('applyCommit: replay without rule evaluation', () => {
         });
         let replayed = genesis(makeEnv(scenario.seed, scenario.params)).state;
         expect(replayed.logHead).toBe(result.genesisCommit.hash);
+        expectIndexesMatchRows(replayed);
         result.commits.slice(1).forEach((bundle, i) => {
           replayed = applyCommit(replayed, stored(bundle));
           expect(replayed.head()).toEqual(heads[i]);
           expect(replayed.stateRoot).toBe(bundle.record.stateRoot);
           expect(replayed.controlRoot).toBe(bundle.record.controlRoot);
           expect(replayed.logHead).toBe(bundle.hash);
+          // derived indexes of a replayed state, and of the same rows restored through fromRows (a snapshot)
+          expectIndexesMatchRows(replayed);
+          const restored = restoreFromDump(replayed);
+          expectIndexesMatchRows(restored);
+          expect(indexView(restored)).toEqual(indexView(replayed));
         });
         expect(replayed.head()).toEqual(result.state.head());
         expect(indepC1(replayed.dump())).toBe(indepC1(result.state.dump()));

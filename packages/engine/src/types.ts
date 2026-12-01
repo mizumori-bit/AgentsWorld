@@ -22,6 +22,38 @@ export type WorldClosed = { readonly code: 'WORLD_CLOSED'; readonly retryable: f
 export type Fatal = { readonly code: 'CORRUPT_HISTORY' | 'UNSUPPORTED_VERSION'; readonly retryable: false };
 
 /**
+ * Why a request was refused with BUSY before anything was attempted (profile §9:
+ * BUSY without `retryAfterTick`). Nothing was recorded; the same request can be re-sent.
+ *
+ *  - QUEUE_FULL: the accept queue of the running world is at its limit (spec §5.6, bounded).
+ *  - TOO_MANY_CONNECTIONS: the request port is serving as many connections as it allows.
+ *  - WRITER_LOCKED: another process holds the writer lock (a running world for `step`, a one-shot command, …).
+ *  - RUNNING: the real-time runner of this process owns the tick.
+ */
+export type BusyReason = 'QUEUE_FULL' | 'TOO_MANY_CONNECTIONS' | 'WRITER_LOCKED' | 'RUNNING';
+export type Busy = { readonly code: 'BUSY'; readonly retryable: true; readonly reason: BusyReason };
+
+export function busy(reason: BusyReason): Busy {
+  return Object.freeze({ code: 'BUSY', retryable: true, reason });
+}
+
+/**
+ * Why the real-time runner stopped pulsing by itself (a safe stop). Until the
+ * runner is stopped and started again, every request that would change the
+ * world is answered with `code` (UNAVAILABLE, or the fatal code).
+ */
+export type HaltReason = 'COMMIT_FAILURES' | 'CORRUPT_HISTORY' | 'UNSUPPORTED_VERSION';
+export type Halt =
+  | { readonly code: 'UNAVAILABLE'; readonly retryable: true; readonly reason: 'COMMIT_FAILURES' }
+  | { readonly code: 'CORRUPT_HISTORY'; readonly retryable: false; readonly reason: 'CORRUPT_HISTORY' }
+  | { readonly code: 'UNSUPPORTED_VERSION'; readonly retryable: false; readonly reason: 'UNSUPPORTED_VERSION' };
+
+/** The answer a halted world gives to requests: the halt code alone. */
+export function haltAnswer(halt: Halt): Unavailable | Fatal {
+  return halt.code === 'UNAVAILABLE' ? UNAVAILABLE : { code: halt.code, retryable: false };
+}
+
+/**
  * The receipt shape handed to principals (architecture §7, ruling on public
  * receipts): profile §8.3 without `deltaSeqs` (world-wide delta sequence
  * numbers would let a principal watch everybody else's activity) and with the
@@ -54,6 +86,7 @@ export type AcceptResponse =
   | { readonly code: 'INVALID_DECLARATION'; readonly retryable: false; readonly detail: string }
   | { readonly code: 'KEY_REUSED'; readonly retryable: false }
   | { readonly code: 'BUSY'; readonly retryable: true; readonly retryAfterTick: string }
+  | Busy
   | NotAvailable
   | Unavailable
   | WorldClosed
@@ -61,6 +94,7 @@ export type AcceptResponse =
 
 export type TickResponse =
   | { readonly code: 'TICKED'; readonly retryable: false; readonly head: Head }
+  | Busy
   | NotAvailable
   | Unavailable
   | WorldClosed
@@ -70,13 +104,15 @@ export type TickResponse =
  * Ticks have no idempotency key (architecture §7): a caller that loses this
  * answer must re-read the head, never retry. Every answer therefore says where
  * the world stood before and after the call. `ticks` is the number of ticks
- * committed by this call, also when it stopped early.
+ * committed by this call, also when it stopped early — including a tick whose
+ * commit landed but could not be confirmed (the head is re-read from the
+ * database before the answer is made).
  */
 export type StepProgress = { readonly ticks: string; readonly tickBefore: string; readonly tickAfter: string };
 
 export type StepResponse =
   | ({ readonly code: 'TICKED'; readonly retryable: false; readonly head: Head } & StepProgress)
-  | ((NotAvailable | Unavailable | WorldClosed | Fatal) & StepProgress);
+  | ((Busy | NotAvailable | Unavailable | WorldClosed | Fatal) & StepProgress);
 
 /** Rejections of the admin transitions of profile §11 (nothing is recorded). */
 export type AdminRejection<C extends string> = { readonly code: C; readonly retryable: false; readonly detail: string };
@@ -118,9 +154,16 @@ export type StatusResponse =
       readonly retryable: false;
       readonly worldId: string;
       readonly head: Head;
+      /** The real-time runner is pulsing (started, not stopped, not halted). */
       readonly running: boolean;
+      /** The runner stopped itself (a safe stop): the world takes nothing until the runner is restarted. */
+      readonly halted: boolean;
+      /** Why it halted, and the code every request now gets; null unless halted. */
+      readonly halt: Halt | null;
       readonly intervalMs: number | null;
       readonly queueLength: number;
+      /** Longest the accept queue may grow while the runner is active (beyond it: BUSY); null without a runner. */
+      readonly queueLimit: number | null;
       /** Season gate currently closed (manifest.season.endsAt reached). */
       readonly closed: boolean;
       readonly accepts: number;
@@ -139,6 +182,7 @@ export const WORLD_CLOSED: WorldClosed = Object.freeze({ code: 'WORLD_CLOSED', r
 export type EngineErrorCode =
   | 'INVALID_DECLARATION'
   | 'NOT_AVAILABLE'
+  | 'BUSY'
   | 'UNAVAILABLE'
   | 'CORRUPT_HISTORY'
   | 'UNSUPPORTED_VERSION';
@@ -157,9 +201,28 @@ export class EngineError extends Error {
     super(message, cause === undefined ? undefined : { cause });
     this.name = 'EngineError';
     this.code = code;
-    this.retryable = code === 'UNAVAILABLE';
+    this.retryable = code === 'UNAVAILABLE' || code === 'BUSY';
     this.reason = reason;
   }
+}
+
+/**
+ * File-system errors that describe the request, not the moment: the named
+ * target is a file, exists, or is not empty. Retrying the same request cannot
+ * succeed. (The store reports these situations with its own codes; the raw
+ * forms remain for paths it does not classify, e.g. a restore that lost a race.)
+ */
+const TARGET_ERRNO: { readonly [errno: string]: string } = {
+  EEXIST: 'TARGET_EXISTS',
+  ENOTDIR: 'TARGET_NOT_DIRECTORY',
+  EISDIR: 'TARGET_IS_DIRECTORY',
+  ENOTEMPTY: 'TARGET_NOT_EMPTY',
+};
+
+function errnoOf(error: unknown): string | undefined {
+  if (!(error instanceof Error)) return undefined;
+  const code = (error as NodeJS.ErrnoException).code;
+  return typeof code === 'string' ? code : undefined;
 }
 
 /** Map any failure of the storage or core layers to the public code it must be reported with. */
@@ -173,24 +236,34 @@ export function toEngineError(error: unknown): EngineError {
   if (error instanceof InvalidParamsError) return new EngineError('INVALID_DECLARATION', 'INVALID_PARAMS', message, error);
   if (error instanceof ArchiveError) return new EngineError(error.code, `ARCHIVE_${error.check.toUpperCase().replaceAll('-', '_')}`, message, error);
   if (error instanceof StoreError) {
-    switch (error.code) {
+    // by name: the store's set of codes grows (TARGET_* and STALE_SIDE_FILES are newer than this switch's type)
+    const code: string = error.code;
+    switch (code) {
       case 'NO_WORLD':
-        return new EngineError('NOT_AVAILABLE', error.code, message, error);
+        return new EngineError('NOT_AVAILABLE', code, message, error);
       case 'WORLD_EXISTS':
       case 'INVALID_MANIFEST':
       case 'INVALID_GENESIS':
       case 'BAD_FAULT_SPEC':
-        return new EngineError('INVALID_DECLARATION', error.code, message, error);
+      case 'TARGET_NOT_EMPTY':
+      case 'TARGET_NOT_DIRECTORY':
+      case 'STALE_SIDE_FILES':
+        return new EngineError('INVALID_DECLARATION', code, message, error);
       case 'UNSUPPORTED_SQLITE':
       case 'UNSUPPORTED_STORE':
-        return new EngineError('UNSUPPORTED_VERSION', error.code, message, error);
+        return new EngineError('UNSUPPORTED_VERSION', code, message, error);
       case 'WRITER_LOCKED':
+        // writer-lock contention: nothing was attempted (profile §9, architecture §11)
+        return new EngineError('BUSY', code, message, error);
       case 'STALE_HEAD':
       case 'COMMIT_FAILED':
       case 'CLOSED':
-        return new EngineError('UNAVAILABLE', error.code, message, error);
+        return new EngineError('UNAVAILABLE', code, message, error);
     }
+    return new EngineError('UNAVAILABLE', code, message, error);
   }
+  const target = TARGET_ERRNO[errnoOf(error) ?? ''];
+  if (target !== undefined) return new EngineError('INVALID_DECLARATION', target, message, error);
   return new EngineError('UNAVAILABLE', 'IO', message, error);
 }
 

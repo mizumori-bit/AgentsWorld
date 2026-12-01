@@ -8,6 +8,7 @@ import {
   RULES_R1_DIGEST,
   RuleRegistry,
   UnsupportedVersionError,
+  adoptionShapeProblem,
   applyCommit,
   defaultRegistry,
   genesis,
@@ -381,6 +382,40 @@ describe('adoptDecision (profile §11.2)', () => {
     const small = new World(paramsWith({ limits: { maxCommandBytes: String(Buffer.byteLength(text)) } }));
     expectNothingRecorded(small, () => small.adopt(`${text} `), 'INVALID_DECLARATION');
     expect(small.adopt(text).code).toBe('ADOPTED');
+  });
+
+  it('step 1, profile v1: every string and object key of the envelope is printable ASCII, inside request.input too', () => {
+    const w = new World();
+    // a correct digest over the input, so that without the ASCII rule each of these would be ADOPTED
+    const withInput = (requestId: string, input: object, request: object = {}, result: object = {}): ReturnType<typeof adoption> =>
+      adoption(requestId, { input: input as never, inputDigest: indepH('decision-input-v1', input), ...request }, result);
+    const rejected = (body: object | string | Uint8Array): void => {
+      const r = expectNothingRecorded(w, () => w.adopt(body), 'INVALID_DECLARATION');
+      if (r.code === 'INVALID_DECLARATION') expect(r.detail).toMatch(/printable ASCII|BAD_KEY/);
+    };
+    const hiragana = 'こんにちは'; // NFC
+    rejected(withInput('d1', { question: 'is-greeting', utterance: { lang: 'ja', lines: [hiragana] } }));
+    rejected(new TextEncoder().encode(JSON.stringify(withInput('d1', { lines: [hiragana] })))); // the same as raw UTF-8 bytes
+    rejected(withInput('d1', { q: 'café' })); // precomposed e-acute: NFC, still not ASCII
+    rejected(withInput('d1', { q: 'bell\u0007' })); // JSON.stringify writes it as the escape \u0007
+    expect(JSON.stringify(withInput('d1', { q: 'bell\u0007' }))).toContain('\\u0007');
+    rejected(withInput('d1', { q: 'del\u007f' })); // a raw U+007F parses, but is not printable
+    expect(JSON.stringify(withInput('d1', { q: 'del\u007f' }))).toContain('\u007f');
+    rejected(withInput('d1', { deep: [[{ k: ['ok', `x${hiragana}`] }]] }));
+    rejected(withInput('d1', { q: 'x' }, { role: '審判' }));
+    rejected(withInput('d1', { q: 'x' }, {}, { evidenceRefs: ['ev/1', '証拠'] }));
+    // a non-ASCII object key inside input is outside the C1 domain: refused by the strict parser ...
+    rejected(JSON.stringify(withInput('d1', { q: 'x' })).replace('"q"', `"${hiragana}"`));
+    // ... and by the envelope check itself when handed an already decoded value
+    expect(adoptionShapeProblem(withInput('d1', { [hiragana]: 'x' }) as never)).toMatch(/object key in envelope\.request\.input is not printable ASCII/);
+    expect(adoptionShapeProblem(withInput('d1', { a: ['ok', '\u007f'] }) as never)).toMatch(/envelope\.request\.input\.a\[1\] is not printable ASCII/);
+    // step 1 comes before the world check
+    rejected(withInput('d1', { lines: [hiragana] }, { worldId: 'w-other' }, { worldId: 'w-other' }));
+    // printable ASCII is admitted: space, tilde, punctuation, the empty string
+    const ascii = withInput('d1', { q: 'konnichiwa ~', empty: '', punctuation: ' !"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~', list: [''] });
+    expect(adoptionShapeProblem(ascii as never)).toBeNull();
+    expect(w.adopt(ascii).code).toBe('ADOPTED');
+    expect(w.state.get('decision', 'd1')).toMatchObject({ inputDigest: ascii.request.inputDigest });
   });
 
   it('request.input may be any C1 value, including null, and is not stored (only its digest is)', () => {

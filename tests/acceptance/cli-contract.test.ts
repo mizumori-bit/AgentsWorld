@@ -1,10 +1,11 @@
 // The output and exit-value contract of `mw` (spec §7): one JSON document per command;
 // 0 done, 2 invalid request or access refusal, 3 temporarily unavailable, 4 verification failure.
 import { spawnSync } from 'node:child_process';
-import { readdirSync } from 'node:fs';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseStrict } from '@mw/canon';
+import { WorldEngine } from '@mw/engine';
 import { betterSqlite3Driver } from '@mw/store-sqlite';
 import { G1_PARAMS, G1_SEED, commandFiles, k1, k2, mw, ok, tempDir, transferCommand } from './helpers.ts';
 
@@ -41,6 +42,13 @@ describe('mw: request errors (exit 2)', () => {
       ['init', '--fixture', 'G9', '--dir', join(tempDir(), 'x')],
       ['init', '--fixture', 'G1', '--dir', join(tempDir(), 'x'), '--seed', 'xyz'],
       ['init', '--fixture', 'G1', '--dir', join(tempDir(), 'x'), '--world-id', 'has space'],
+      // a single-value flag given twice is ambiguous: refused, never "the last one wins"
+      ['step', '--dir', dir, '--count', '1', '--count', '0'],
+      ['submit', '--dir', dir, '--as', 'pA', '--as', 'pB', '--file', commandFiles()('k1', k1())],
+      ['observe', '--dir', dir, '--as', 'pA', '--as', 'pA'],
+      ['step', '--dir', dir, '--dir', dir],
+      // a step of zero ticks is not a request
+      ['step', '--dir', dir, '--count', '0'],
     ];
     const results = await Promise.all(cases.map((c) => mw(...c)));
     results.forEach((r, i) => {
@@ -105,6 +113,76 @@ describe('mw: request errors (exit 2)', () => {
     expect(await ok('submit', '--dir', dir, '--as', 'pA', '--file', file('plain', k1()))).toMatchObject({ code: 'DUPLICATE' });
     await expectExit(2, 'KEY_REUSED', 'submit', '--dir', dir, '--as', 'pA', '--file', file('other', k1().replace('"qty":"3"', '"qty":"5"')));
     await expectExit(2, 'NOT_AVAILABLE', 'submit', '--dir', dir, '--as', 'pB', '--file', file('foreign', k2()));
+  });
+});
+
+describe('mw: targets that cannot be used are request errors (exit 2, not retryable)', () => {
+  it('init into a path that is a file', async () => {
+    const parent = tempDir();
+    const file = join(parent, 'plain-file');
+    writeFileSync(file, 'not a directory');
+    for (const dir of [file, join(file, 'below')]) {
+      const r = await mw('init', '--fixture', 'G1', '--dir', dir);
+      expect({ exit: r.exit, code: r.out['code'], retryable: r.out['retryable'] }, r.stdout).toEqual({ exit: 2, code: 'INVALID_DECLARATION', retryable: false });
+    }
+    expect(readFileSync(file, 'utf8')).toBe('not a directory');
+  });
+
+  it('init next to the side files of a world whose database is gone', async () => {
+    const dir = tempDir();
+    writeFileSync(join(dir, 'world.db-wal'), 'left behind');
+    const r = await mw('init', '--fixture', 'G1', '--dir', dir);
+    expect({ exit: r.exit, code: r.out['code'], retryable: r.out['retryable'], reason: r.out['reason'] }, r.stdout).toEqual({
+      exit: 2,
+      code: 'INVALID_DECLARATION',
+      retryable: false,
+      reason: 'STALE_SIDE_FILES',
+    });
+    // nothing was made of the leftovers: no world, and the WAL is still there for the operator to look at
+    expect(readdirSync(dir)).not.toContain('world.db');
+    expect(readFileSync(join(dir, 'world.db-wal'), 'utf8')).toBe('left behind');
+  });
+
+  it('restore into a file; several restores racing for one target: one wins, every other one is exit 2', async () => {
+    const W = join(tempDir(), 'w');
+    await ok('init', '--fixture', 'G1', '--dir', W);
+    const A = join(tempDir(), 'archive');
+    await ok('archive', '--dir', W, '--out', A);
+    const file = join(tempDir(), 'plain-file');
+    writeFileSync(file, 'x');
+    const onFile = await mw('restore', '--archive', A, '--into', file);
+    expect({ exit: onFile.exit, code: onFile.out['code'], retryable: onFile.out['retryable'] }).toEqual({ exit: 2, code: 'INVALID_DECLARATION', retryable: false });
+
+    const into = join(tempDir(), 'restored');
+    const results = await Promise.all(Array.from({ length: 5 }, () => mw('restore', '--archive', A, '--into', into)));
+    expect(results.filter((r) => r.exit === 0).length).toBe(1);
+    for (const r of results.filter((x) => x.exit !== 0)) {
+      expect({ exit: r.exit, code: r.out['code'], retryable: r.out['retryable'] }, r.stdout).toEqual({ exit: 2, code: 'INVALID_DECLARATION', retryable: false });
+    }
+    expect(await ok('verify', '--dir', into)).toMatchObject({ code: 'VERIFIED' });
+  });
+});
+
+describe('mw: writer-lock contention is BUSY (exit 3, retryable)', () => {
+  it('submit and step while another writer holds the lock without a request port; nothing changes', async () => {
+    const dir = join(tempDir(), 'w');
+    await ok('init', '--fixture', 'G1', '--dir', dir);
+    const file = commandFiles();
+    const holder = WorldEngine.open(dir, { fault: null }); // e.g. a one-shot command in progress
+    try {
+      for (const args of [
+        ['submit', '--dir', dir, '--as', 'pA', '--file', file('k1', k1())],
+        ['step', '--dir', dir, '--count', '1'],
+      ]) {
+        const r = await mw(...args);
+        expect({ exit: r.exit, out: r.out }, r.stdout).toMatchObject({ exit: 3, out: { code: 'BUSY', retryable: true, reason: 'WRITER_LOCKED' } });
+        expect(r.out['retryAfterTick']).toBeUndefined();
+      }
+    } finally {
+      holder.close();
+    }
+    expect((await ok('inspect', '--dir', dir))['head']).toMatchObject({ commitNo: '0' });
+    expect(await ok('submit', '--dir', dir, '--as', 'pA', '--file', file('k1', k1()))).toMatchObject({ code: 'ACCEPTED' });
   });
 });
 

@@ -8,6 +8,7 @@ ASCII, contain no JSON numbers and no duplicate keys, so every JSON parser
 (strict or lenient) reads them identically.
 """
 import copy
+import hashlib
 import json
 import os
 import sys
@@ -364,6 +365,57 @@ scenario("x3-rules-decision", [
     switch(V1),                                                   # back to version 1
     tick(1),
 ], world_id=X3_WORLD)
+
+# ---- x4-decision-ascii (profile S11.2: printable ASCII in the adoption envelope) -------------
+# Every rejected envelope differs from the adopted one (step 8) in exactly one place, and
+# its inputDigests are H(input) of its own input, so the ASCII rule is its only defect.
+X4_WORLD = "w-x4"
+JA_TEXT = "こんにちは"     # hiragana "konnichiwa": NFC, not ASCII
+JA_KEY = "本文"                         # two kanji, used as an object key
+ASCII_TEXT = "konnichiwa ~"                     # contains both ends, 0x20 and 0x7E
+
+
+def x4_input(text, key="lines"):
+    return {"question": "is-greeting", "utterance": {"lang": "ja", key: [text]}}
+
+
+def jcs_text(value):
+    """RFC 8785 text without the C1 domain check (valid for the strings used here)."""
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def x4_envelope(inp, world=X4_WORLD, role="judge", evidence=("ev/1",), digest=None):
+    digest = digest or mwref.H("decision-input-v1", inp)
+    return {"schema": "decision-adoption-v1",
+            "request": {"schemaVersion": "1", "worldId": world, "requestId": "d1",
+                        "use": "classification", "role": role, "subject": "A",
+                        "observedTick": "0", "input": inp, "inputDigest": digest,
+                        "allowedResultType": "choice", "deadlineTick": "3"},
+            "result": {"worldId": world, "requestId": "d1", "inputDigest": digest,
+                       "providerId": "stub", "providerVersion": "1", "policyVersion": "p1",
+                       "status": "resolved", "resultType": "choice", "value": "greeting",
+                       "evidenceRefs": list(evidence)}}
+
+
+# A non-ASCII key is outside the C1 domain, so it cannot sit in an "adopt" payload of a
+# (strict) scenario file and C1/H are undefined for it: the body goes in an adoptRaw step,
+# with the RFC 8785 digest of its input so that the key is the only defect.
+KEY_INPUT = x4_input(ASCII_TEXT, key=JA_KEY)
+KEY_DIGEST = hashlib.sha256(jcs_text(["decision-input-v1", KEY_INPUT]).encode("utf-8")).hexdigest()
+scenario("x4-decision-ascii", [
+    adopt(x4_envelope(x4_input(JA_TEXT))),                       # hiragana deep inside input
+    {"op": "adoptRaw",
+     "utf8": jcs_text(x4_envelope(KEY_INPUT, digest=KEY_DIGEST))},  # kanji object key in input
+    adopt(x4_envelope(x4_input("konnichiwa\u0007"))),            # U+0007 (C1 writes \u0007)
+    adopt(x4_envelope(x4_input("konnichiwa\u007f"))),            # U+007F (C1 writes it raw)
+    adopt(x4_envelope(x4_input(ASCII_TEXT), role="審判")),            # kanji role
+    adopt(x4_envelope(x4_input(ASCII_TEXT), evidence=("ev/1", "証拠"))),  # kanji ref
+    adopt(x4_envelope(x4_input(JA_TEXT), world="w-other")),       # other world AND hiragana
+    adopt(x4_envelope(x4_input(ASCII_TEXT), world="w-other")),    # other world only
+    adopt(x4_envelope(x4_input(ASCII_TEXT))),                    # ASCII text: adopted
+    adopt(x4_envelope(x4_input(JA_TEXT))),                       # step 1 precedes duplicate lookup
+    tick(1),
+], world_id=X4_WORLD)
 
 
 def main():

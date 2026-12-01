@@ -193,11 +193,58 @@ export function snapshotOf(state: WorldState): string {
   return indepC1({ dump: state.dump(), head: state.head() });
 }
 
-/** Assert that the incremental hash tree equals both from-scratch recomputations. */
+/** Assert that the incremental hash tree equals both from-scratch recomputations (and that the derived indexes match the rows). */
 export function expectRootsConsistent(state: WorldState): void {
   const incremental = { stateRoot: state.stateRoot, controlRoot: state.controlRoot };
   expect(state.recomputeRoots()).toEqual(incremental);
   expect(indepRoots(state.dump())).toEqual(incremental);
+  expectIndexesMatchRows(state);
+}
+
+const INT_STRING = /^(0|[1-9][0-9]*)$/;
+const isIntText = (v: unknown): v is string => typeof v === 'string' && INT_STRING.test(v) && BigInt(v) <= 2n ** 63n - 1n;
+
+/**
+ * The derived (non-hashed) indexes of a state against the rows: the state's own
+ * from-scratch rebuild (`assertIndexesConsistent`) and, independently, the
+ * answers of every index query recomputed here by scanning the dumped rows.
+ */
+export function expectIndexesMatchRows(state: WorldState, extraPrincipals: readonly string[] = []): void {
+  state.assertIndexesConsistent();
+  const control = state.dump().control as { [t: string]: readonly (readonly [unknown, Record<string, unknown>])[] };
+  // pending jobs, in (dueTick, enqueueSeq, UTF-8 bytes of C1(key)) order
+  const pending = control['job']!.filter(([, row]) => row['status'] === 'pending');
+  if (pending.some(([, row]) => !isIntText(row['dueTick']) || !isIntText(row['enqueueSeq']))) {
+    expect(() => state.pendingJobs()).toThrow(/not an IntString/);
+  } else {
+    const want = pending
+      .map(([key, row]) => ({ key: indepC1(key), due: BigInt(row['dueTick'] as string), seq: BigInt(row['enqueueSeq'] as string) }))
+      .sort((a, b) =>
+        a.due !== b.due ? (a.due < b.due ? -1 : 1) : a.seq !== b.seq ? (a.seq < b.seq ? -1 : 1) : Buffer.compare(Buffer.from(a.key), Buffer.from(b.key)),
+      );
+    const view = (list: readonly { key: unknown; dueTick: bigint; enqueueSeq: bigint }[]): [string, bigint, bigint][] =>
+      list.map((p) => [indepC1(p.key), p.dueTick, p.enqueueSeq]);
+    expect(view(state.pendingJobs())).toEqual(want.map((w) => [w.key, w.due, w.seq]));
+    for (const t of new Set([0n, ...want.map((w) => w.due), ...want.map((w) => w.due - 1n)])) {
+      if (t < 0n) continue;
+      expect(view(state.duePendingJobs(t))).toEqual(want.filter((w) => w.due <= t).map((w) => [w.key, w.due, w.seq]));
+    }
+  }
+  // live orders, world-wide and per issuer principal
+  const live = control['order']!.filter(([, row]) => row['status'] === 'pending' || row['status'] === 'waiting');
+  expect(state.liveOrderCount()).toBe(live.length);
+  const issuerOf = (row: Record<string, unknown>): unknown => (Array.isArray(row['issuer']) ? (row['issuer'] as unknown[])[0] : undefined);
+  const principals = new Set<string>(['pA', 'pB', 'pG', 'pX', ...extraPrincipals]);
+  for (const [, row] of control['order']!) if (typeof issuerOf(row) === 'string') principals.add(issuerOf(row) as string);
+  for (const p of principals) expect(state.liveOrderCountOf(p), `live orders of ${p}`).toBe(live.filter(([, row]) => issuerOf(row) === p).length);
+  // inbox rows per eligibleTick, for every tick present, the next ones, and a malformed value
+  const inbox = control['inbox']!;
+  const ticks = new Set<string>(['0', '1', 'x', '01']);
+  for (const [, row] of inbox) {
+    if (typeof row['eligibleTick'] === 'string') ticks.add(row['eligibleTick']);
+    if (isIntText(row['eligibleTick'])) ticks.add((BigInt(row['eligibleTick']) + 1n).toString());
+  }
+  for (const t of ticks) expect(state.inboxCountAt(t), `inbox rows at ${t}`).toBe(inbox.filter(([, row]) => row['eligibleTick'] === t).length);
 }
 
 // ---------------------------------------------------------------------------

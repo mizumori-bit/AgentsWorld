@@ -65,27 +65,85 @@ export function isValidKey(k: string): boolean {
   return KEY_RE.test(k);
 }
 
+const PRINTABLE_ASCII_RE = /^[\x20-\x7e]*$/;
+
+/**
+ * True when every character of `s` is printable ASCII (0x20..0x7E); the empty
+ * string qualifies. Control characters (including U+007F) and every non-ASCII
+ * character fail.
+ */
+export function isPrintableAscii(s: string): boolean {
+  return PRINTABLE_ASCII_RE.test(s);
+}
+
+/**
+ * UTF-8 length of `input` in plain numbers, stopping as soon as it exceeds
+ * `stopAbove` (the returned value is then some number > stopAbove, not the
+ * full length). A lone surrogate counts as the 3 bytes of U+FFFD.
+ */
+function utf8Length(input: string, stopAbove: number): number {
+  const end = input.length;
+  let n = 0;
+  for (let i = 0; i < end; i++) {
+    const c = input.charCodeAt(i);
+    if (c < 0x80) n += 1;
+    else if (c < 0x800) n += 2;
+    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < end) {
+      const d = input.charCodeAt(i + 1);
+      if (d >= 0xdc00 && d <= 0xdfff) {
+        n += 4;
+        i++;
+      } else n += 3;
+    } else n += 3;
+    if (n > stopAbove) return n;
+  }
+  return n;
+}
+
+/** 2^53 - 1: above any byte length a string can have, and still exact as a number. */
+const NO_STOP = 9007199254740991;
+
+const DECIMAL_DIGITS = '0123456789';
+
+/**
+ * A bigint in 0 ..= 2^53 - 1 as the exactly equal number. (The determinism
+ * fence keeps the `Number` global out of this package; every intermediate
+ * value here is at most `v`, so the conversion is exact.)
+ */
+function exactNumber(v: bigint): number {
+  if (v < 0n || v > 9007199254740991n) throw new RangeError('value outside the exact integer range of a number');
+  let n = 0;
+  for (const digit of v.toString()) n = n * 10 + DECIMAL_DIGITS.indexOf(digit);
+  return n;
+}
+
 /**
  * Byte length of external input as it arrives on the wire: the length of a
- * byte array, or the UTF-8 length of a string (a lone surrogate counts as the
- * 3 bytes of U+FFFD; such input is rejected by the strict parser anyway).
+ * byte array, or the UTF-8 length of a string. A lone surrogate counts as the
+ * 3 bytes of U+FFFD, which is what an encoder (TextEncoder, Buffer) writes for
+ * it; such input is rejected by the strict parser anyway.
  */
 export function rawByteLength(input: Uint8Array | string): bigint {
   if (typeof input !== 'string') return BigInt(input.length);
-  let n = 0n;
-  for (let i = 0; i < input.length; i++) {
-    const c = input.charCodeAt(i);
-    if (c < 0x80) n += 1n;
-    else if (c < 0x800) n += 2n;
-    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < input.length) {
-      const d = input.charCodeAt(i + 1);
-      if (d >= 0xdc00 && d <= 0xdfff) {
-        n += 4n;
-        i++;
-      } else n += 3n;
-    } else n += 3n;
-  }
-  return n;
+  return BigInt(utf8Length(input, NO_STOP));
+}
+
+/**
+ * `rawByteLength(input) > cap`, without measuring more than needed: constant
+ * time for byte arrays, for strings with more UTF-16 units than `cap` (every
+ * unit is at least one byte) and for strings of at most cap/3 units (no unit
+ * is more than three bytes); otherwise one pass that stops as soon as the cap
+ * is exceeded. Lone surrogates count as in `rawByteLength`. `cap` is an
+ * integer; a negative cap is exceeded by every input.
+ */
+export function rawByteLengthExceeds(input: Uint8Array | string, cap: bigint | number): boolean {
+  const limit = typeof cap === 'bigint' ? cap : BigInt(cap); // BigInt(non-integer) throws RangeError
+  const units = BigInt(input.length);
+  if (typeof input !== 'string' || units > limit) return units > limit;
+  if (units * 3n <= limit) return false;
+  // here length <= limit < 3 * length, so the limit is exact as a number
+  const stop = exactNumber(limit);
+  return utf8Length(input, stop) > stop;
 }
 
 /**

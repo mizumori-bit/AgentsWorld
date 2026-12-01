@@ -1,9 +1,10 @@
 // Cross-check against the independent reference implementation (profile §10).
 //
-// For every fixtures/scenarios/<name>.json that has a same-named file in
-// fixtures/golden/, run the scenario and deep-compare with the golden output.
-// Scenarios without a golden file are reported as todo. This test only reads
-// those two directories; golden files are never produced or updated from here.
+// Every fixtures/scenarios/<name>.json must have a same-named fixtures/golden/<name>.json
+// and vice versa; each pair is run and deep-compared. The suite FAILS (never skips)
+// when a pair is incomplete, when a directory is missing, or when one of the
+// baseline scenarios has disappeared. This test only reads those two directories;
+// golden files are never produced or updated from here.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { RULES_R1V2_DIGEST, RULES_R1_DIGEST, defaultRegistry, runScenario } from '../src/index.ts';
@@ -12,29 +13,63 @@ import { G1_PARAMS, G1_SEED, K1, K2, adoption } from './helpers.ts';
 const SCENARIOS = new URL('../../../fixtures/scenarios/', import.meta.url);
 const GOLDEN = new URL('../../../fixtures/golden/', import.meta.url);
 
-const names = existsSync(SCENARIOS)
-  ? readdirSync(SCENARIOS)
-      .filter((f) => f.endsWith('.json'))
-      .map((f) => f.slice(0, -'.json'.length))
-      .sort()
-  : [];
+/** The scenarios that must always be present (profile §10 baseline and additional scenarios). */
+const REQUIRED = [
+  's1-genesis',
+  's2-baseline',
+  's3-reversed',
+  's4-overdraw',
+  's5-budget',
+  's6-cancel',
+  's7-move',
+  's8-idempotency',
+  'x1-admission',
+  'x2-intake',
+  'x3-rules-decision',
+];
+
+const jsonNames = (dir: URL): string[] =>
+  existsSync(dir)
+    ? readdirSync(dir)
+        .filter((f) => f.endsWith('.json'))
+        .map((f) => f.slice(0, -'.json'.length))
+        .sort()
+    : [];
+
+const scenarioNames = jsonNames(SCENARIOS);
+const goldenNames = jsonNames(GOLDEN);
+const allNames = [...new Set([...REQUIRED, ...scenarioNames, ...goldenNames])].sort();
 
 describe('cross-check scenarios against fixtures/golden', () => {
-  if (names.length === 0) {
-    it.todo('no scenario files found in fixtures/scenarios yet');
-  }
-  for (const name of names) {
-    const goldenFile = new URL(`${name}.json`, GOLDEN);
-    if (!existsSync(goldenFile)) {
-      it.todo(`${name}: no golden file in fixtures/golden`);
-      continue;
-    }
+  it('both fixture directories exist', () => {
+    expect(existsSync(SCENARIOS), 'fixtures/scenarios is missing').toBe(true);
+    expect(existsSync(GOLDEN), 'fixtures/golden is missing').toBe(true);
+  });
+
+  it('every scenario has a golden file and every golden file has a scenario', () => {
+    expect(scenarioNames.filter((n) => !goldenNames.includes(n)), 'scenarios without a golden file').toEqual([]);
+    expect(goldenNames.filter((n) => !scenarioNames.includes(n)), 'golden files without a scenario').toEqual([]);
+  });
+
+  it(`the ${String(REQUIRED.length)} baseline scenarios are all present`, () => {
+    expect(REQUIRED.filter((n) => !scenarioNames.includes(n)), 'baseline scenarios missing from fixtures/scenarios').toEqual([]);
+    expect(REQUIRED.filter((n) => !goldenNames.includes(n)), 'baseline scenarios missing from fixtures/golden').toEqual([]);
+    expect(scenarioNames.length).toBeGreaterThanOrEqual(REQUIRED.length);
+  });
+
+  // one case per name seen anywhere (or required): an incomplete pair fails here as well
+  for (const name of allNames) {
     it(`${name}: output equals the golden file`, () => {
+      const scenarioFile = new URL(`${name}.json`, SCENARIOS);
+      const goldenFile = new URL(`${name}.json`, GOLDEN);
+      expect(existsSync(scenarioFile), `fixtures/scenarios/${name}.json is missing`).toBe(true);
+      expect(existsSync(goldenFile), `fixtures/golden/${name}.json is missing`).toBe(true);
       // the scenario document is decoded leniently on purpose (acceptRaw bodies may be malformed)
-      const scenario: unknown = JSON.parse(readFileSync(new URL(`${name}.json`, SCENARIOS), 'utf8'));
+      const scenario: unknown = JSON.parse(readFileSync(scenarioFile, 'utf8'));
       const golden: unknown = JSON.parse(readFileSync(goldenFile, 'utf8'));
       const actual: unknown = JSON.parse(JSON.stringify(runScenario(scenario)));
       expect(actual).toEqual(golden);
+      expect((golden as { name?: unknown }).name).toBe(name);
     });
   }
 });
@@ -209,6 +244,28 @@ describe('scenario runner: acceptRaw hex, switchRules and adopt steps', () => {
     expect(out.final.balances).toEqual({ A: '5', B: '3', G: '2' });
     // the genesis block always reports the generating bundle, r1 version 1
     expect(out.genesis.rulesDigest).toBe(RULES_R1_DIGEST);
+  });
+
+  it('adoptRaw hands utf8 text or hex bytes to adoptDecision unchanged (no `as`), like acceptRaw', () => {
+    const okText = JSON.stringify(adoption('d1'));
+    // a non-ASCII object key inside request.input: outside the C1 domain, so only a raw body can carry it
+    const badKey = JSON.stringify(adoption('d2')).replace('"question"', '"本文"');
+    const out = run([
+      { op: 'adoptRaw', hex: hexOf(badKey) },
+      { op: 'adoptRaw', utf8: badKey },
+      { op: 'adoptRaw', hex: hexOf(okText) },
+      { op: 'adoptRaw', utf8: okText }, // DUPLICATE
+      { op: 'adoptRaw', hex: `efbbbf${hexOf(JSON.stringify(adoption('d3')))}` }, // BOM
+      { op: 'adoptRaw', utf8: '' },
+    ]);
+    expect(out.steps.map((s) => s.code)).toEqual(['INVALID_DECLARATION', 'INVALID_DECLARATION', 'ADOPTED', 'DUPLICATE', 'INVALID_DECLARATION', 'INVALID_DECLARATION']);
+    expect(out.steps.map((s) => s.commitNo)).toEqual(['0', '0', '1', '1', '1', '1']);
+    // the same envelope as an adopt payload gives the same commit
+    expect(run([{ op: 'adopt', payload: adoption('d1') }]).steps[0]).toEqual(out.steps[2]);
+    expect(() => run([{ op: 'adoptRaw', hex: 'abc' }])).toThrow(/hex/);
+    expect(() => run([{ op: 'adoptRaw', hex: 'AB' }])).toThrow(/hex/);
+    expect(() => run([{ op: 'adoptRaw', hex: '7b7d', utf8: '{}' }])).toThrow(/exactly one/);
+    expect(() => run([{ op: 'adoptRaw' }])).toThrow(/exactly one/);
   });
 
   it('the top-level worldId selects the world for adopt and changes nothing else', () => {

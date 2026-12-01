@@ -77,7 +77,7 @@ describe('AC-12: restore from a copy of the archive (same machine, another direc
     writeFileSync(join(busy, 'keep.txt'), 'mine');
     const r = await mw('restore', '--archive', ARCHIVE, '--into', busy);
     expect(r.exit).toBe(2);
-    expect(r.out).toMatchObject({ code: 'INVALID_DECLARATION', retryable: false, check: 'target' });
+    expect(r.out).toMatchObject({ code: 'INVALID_DECLARATION', retryable: false, reason: 'TARGET_NOT_EMPTY' });
     expect(readdirSync(busy)).toEqual(['keep.txt']);
     const overExisting = await mw('restore', '--archive', ARCHIVE, '--into', W); // never over a live world
     expect(overExisting.exit).toBe(2);
@@ -165,7 +165,8 @@ describe('AC-12: a damaged generation is refused (exit 4) and leaves no world', 
   }
 
   it('the files of a sound archive are exactly the documented ones', () => {
-    expect(archiveFiles(ARCHIVE)).toEqual([
+    const files = archiveFiles(ARCHIVE);
+    expect(files.filter((f) => !f.startsWith('rules/interpreter/'))).toEqual([
       'history/commits.jsonl',
       'manifest.json',
       'manifest.sha256',
@@ -173,6 +174,9 @@ describe('AC-12: a damaged generation is refused (exit 4) and leaves no world', 
       'rules/package-lock.json',
       'snapshots/6.json',
     ]);
+    // the interpreter's sources (architecture §11): the packages that generate, run and verify the rules
+    for (const pkg of ['canon', 'core', 'verify']) expect(files).toContain(`rules/interpreter/${pkg}/src/index.ts`);
+    expect(files.filter((f) => f.startsWith('rules/interpreter/')).every((f) => /^rules\/interpreter\/(canon|core|verify)\/src\/[\w/.-]+\.ts$/.test(f))).toBe(true);
     expect(existsSync(join(ARCHIVE, 'manifest.json.tmp'))).toBe(false);
   });
 });
@@ -185,10 +189,10 @@ describe('AC-12: the old writer (same host only)', () => {
     await running.waitForLine((l) => l.includes('"running":true'));
     const second = await mw('run', '--dir', live, '--interval-ms', '100');
     expect(second.exit).toBe(3);
-    expect(second.out).toMatchObject({ code: 'UNAVAILABLE', retryable: true, reason: 'WRITER_LOCKED' });
+    expect(second.out).toMatchObject({ code: 'BUSY', retryable: true, reason: 'WRITER_LOCKED' });
     const stepped = await mw('step', '--dir', live, '--count', '1');
     expect(stepped.exit).toBe(3);
-    expect(stepped.out).toMatchObject({ code: 'UNAVAILABLE', ticks: '0' });
+    expect(stepped.out).toMatchObject({ code: 'BUSY', reason: 'WRITER_LOCKED', ticks: '0' });
     // restoring over the directory of the running world is refused as well
     expect((await mw('restore', '--archive', ARCHIVE, '--into', live)).exit).toBe(2);
     await running.kill();

@@ -361,7 +361,8 @@ cancel は job が `pending` の間 `accepted`（または `deferred`）、処�
 `accept` step は `C1(payload)` のバイト列を受け取ったものとして扱う。シナリオ・golden ファイル自体は ASCII のみ・数値なし・重複キーなしで書き、比較はパース後の値で行う。
 `final.balances` は `params.resource` について、`final.bodies` は body 行を持つ全 actor、`final.orders` は全 order を載せる。
 
-追加 step（§11）：`{"op":"switchRules","rules":"<digest>"}`（成功コード `RULES_SWITCHED`）、`{"op":"adopt","payload":{…}}`（成功コード `ADOPTED`）。
+追加 step（§11）：`{"op":"switchRules","rules":"<digest>"}`（成功コード `RULES_SWITCHED`）、`{"op":"adopt","payload":{…}}`（成功コード `ADOPTED`）、
+`{"op":"adoptRaw","utf8":"…"}` または `{"op":"adoptRaw","hex":"…"}`（`adopt` の生入力版。`acceptRaw` と同じ符号化で `as` を持たない。§1.1 の領域外の本文、例えば非 ASCII キーを表すのに使う）。
 シナリオ最上位の任意フィールド `"worldId"`（既定 `"w-test"`）を `adopt` の world 照合に使う。world 識別はハッシュ領域外なので、他の出力には影響しない。
 
 追加シナリオ：`x1-admission`（BUSY と判定順）、`x2-intake`（生入力の上限、不正 UTF-8、末尾改行付き Id）、`x3-rules-decision`（§11）。

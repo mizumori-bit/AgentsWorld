@@ -20,7 +20,10 @@ STEP_KEYS = {"accept": [{"op", "as", "payload"}],
              "acceptRaw": [{"op", "as", "utf8"}, {"op", "as", "hex"}],
              "tick": [{"op", "count"}],
              "switchRules": [{"op", "rules"}],
-             "adopt": [{"op", "payload"}]}
+             "adopt": [{"op", "payload"}],
+             # raw-body form of adopt, by analogy with acceptRaw (not yet in profile S10):
+             # needed for bodies outside the C1 domain, e.g. a non-ASCII object key
+             "adoptRaw": [{"op", "utf8"}, {"op", "hex"}]}
 RE_HEX_BYTES = re.compile(r"([0-9a-f]{2})*")
 
 
@@ -53,18 +56,18 @@ def load_scenario(path):
             raise ScenarioError("tick count must be an IntString")
         if op in ("accept", "acceptRaw") and not isinstance(step["as"], str):
             raise ScenarioError("step 'as' must be a string")
-        if op == "acceptRaw" and "utf8" in step and not isinstance(step["utf8"], str):
-            raise ScenarioError("acceptRaw utf8 must be a string")
-        if op == "acceptRaw" and "hex" in step and not (
+        if op in ("acceptRaw", "adoptRaw") and "utf8" in step and not isinstance(step["utf8"], str):
+            raise ScenarioError("%s utf8 must be a string" % op)
+        if op in ("acceptRaw", "adoptRaw") and "hex" in step and not (
                 isinstance(step["hex"], str) and RE_HEX_BYTES.fullmatch(step["hex"])):
-            raise ScenarioError("acceptRaw hex must be lowercase hex of whole bytes")
+            raise ScenarioError("%s hex must be lowercase hex of whole bytes" % op)
         if op == "switchRules" and not isinstance(step["rules"], str):
             raise ScenarioError("switchRules rules must be a string")
     return scn
 
 
 def raw_bytes(step):
-    """The raw input bytes of an acceptRaw step."""
+    """The raw input bytes of an acceptRaw or adoptRaw step."""
     if "hex" in step:
         return bytes.fromhex(step["hex"])
     return step["utf8"].encode("utf-8")
@@ -111,6 +114,8 @@ def run_scenario(scn, observe=None):
             emit(op, world.switch_rules(step["rules"]))
         elif op == "adopt":
             emit(op, world.adopt(step["payload"]))
+        elif op == "adoptRaw":
+            emit(op, world.adopt_raw(raw_bytes(step)))
         else:
             for _ in range(int(step["count"])):
                 emit(op, world.tick())

@@ -1231,6 +1231,154 @@ def check_x3(s1_genesis):
        name + ": counters")
 
 
+def check_x4(s1_genesis):
+    """S11.2 (profile v1): every string and key of an adoption envelope is printable ASCII;
+    a violation is INVALID_DECLARATION at step 1, i.e. before the world check (step 2) and
+    before the duplicate lookup (step 4)."""
+    name = "x4-decision-ascii"
+    scn, golden, world, trace = run(name)
+    generic_checks(name, scn, golden, world, trace)
+    eq(scn["worldId"], "w-x4", name + ": explicit worldId")
+    eq(golden["genesis"], s1_genesis, name + ": worldId does not influence genesis")
+    v1 = sha(b'["rules-v1",' + RULES_CANON + b']')
+    AD = "ADOPTED"
+    z = (10, 0, 0)
+    expect_steps(name, trace, [
+        (INV, 0, z, None),                                            # hiragana in input
+        (INV, 0, z, None),                                            # kanji key in input (raw)
+        (INV, 0, z, None),                                            # U+0007 in input
+        (INV, 0, z, None),                                            # U+007F in input
+        (INV, 0, z, None),                                            # kanji role
+        (INV, 0, z, None),                                            # kanji evidenceRef
+        (INV, 0, z, None),                                            # other world + hiragana
+        (NA, 0, z, None),                                             # other world, ASCII
+        (AD, 0, z, None),                                             # ASCII text -> d1
+        (INV, 0, z, None),                                            # hiragana d1 again: not DUPLICATE
+        (TICKED, 1, z, []),
+    ])
+    expect_orders(name, golden, {})
+    eq([s["commitNo"] for s in golden["steps"]], ["0"] * 8 + ["1", "1", "2"],
+       name + ": only the adoption and the tick commit")
+    eq([c["kind"] for c in world.commits], ["genesis", "decision", "tick"], name + ": commit kinds")
+    eq(golden["final"], {"balances": {"A": "10", "B": "0", "G": "0"},
+                         "bodies": {"A": ["0", "0"], "B": ["1", "0"]}, "orders": {}},
+       name + ": final view")
+
+    # inputs, digests typed by hand
+    ja = b"\xe3\x81\x93\xe3\x82\x93\xe3\x81\xab\xe3\x81\xa1\xe3\x81\xaf"   # U+3053 3093 306B 3061 306F
+    kanji_key = b"\xe6\x9c\xac\xe6\x96\x87"                                # U+672C 6587
+    ja_text = "".join(chr(c) for c in (0x3053, 0x3093, 0x306B, 0x3061, 0x306F))
+    eq(ja_text.encode("utf-8"), ja, name + ": hiragana UTF-8 by hand")
+    eq(chr(0x672C) + chr(0x6587), kanji_key.decode("utf-8"), name + ": kanji key UTF-8 by hand")
+
+    def d_input(text, key=b"lines"):
+        return sha(b'["decision-input-v1",{"question":"is-greeting","utterance":{"lang":"ja","'
+                   + key + b'":["' + text + b'"]}}]')
+
+    d_ascii = d_input(b"konnichiwa ~")
+    d_ja = d_input(ja)
+    d_bel = d_input(b"konnichiwa\\u0007")          # C1 escapes U+0007 as \u0007
+    d_del = d_input(b"konnichiwa\x7f")              # C1 leaves U+007F as the raw byte
+    d_key = d_input(b"konnichiwa ~", kanji_key)     # RFC 8785 order: "lang" < U+672C...
+    steps = scn["steps"]
+    P = [s.get("payload") for s in steps]
+    good = P[8]
+    eq(good["request"]["input"],
+       {"question": "is-greeting", "utterance": {"lang": "ja", "lines": ["konnichiwa ~"]}},
+       name + ": adopted input")
+    eq((good["request"]["inputDigest"], good["result"]["inputDigest"]), (d_ascii, d_ascii),
+       name + ": adopted inputDigest == H(input), by hand")
+    check(" " in "konnichiwa ~" and "~" in "konnichiwa ~", name + ": adopted text has 0x20 and 0x7E")
+
+    def variant(base, text=None, digest=None, world_id=None, role=None, refs=None):
+        e = json.loads(json.dumps(base))
+        if text is not None:
+            e["request"]["input"]["utterance"]["lines"] = [text]
+        if digest is not None:
+            e["request"]["inputDigest"] = e["result"]["inputDigest"] = digest
+        if world_id is not None:
+            e["request"]["worldId"] = e["result"]["worldId"] = world_id
+        if role is not None:
+            e["request"]["role"] = role
+        if refs is not None:
+            e["result"]["evidenceRefs"] = refs
+        return e
+
+    kanji_role = chr(0x5BE9) + chr(0x5224)
+    kanji_ref = chr(0x8A3C) + chr(0x62E0)
+    eq(P[0], variant(good, text=ja_text, digest=d_ja), name + ": step 0 = adopted, hiragana text")
+    eq(P[2], variant(good, text="konnichiwa\x07", digest=d_bel), name + ": step 2 = adopted, U+0007")
+    eq(P[3], variant(good, text="konnichiwa\x7f", digest=d_del), name + ": step 3 = adopted, U+007F")
+    eq(P[4], variant(good, role=kanji_role), name + ": step 4 = adopted, kanji role")
+    eq(P[5], variant(good, refs=["ev/1", kanji_ref]), name + ": step 5 = adopted, kanji ref")
+    eq(P[6], variant(good, text=ja_text, digest=d_ja, world_id="w-other"),
+       name + ": step 6 = step 0 addressed to another world")
+    eq(P[7], variant(good, world_id="w-other"), name + ": step 7 = adopted, other world")
+    eq(P[9], P[0], name + ": step 9 re-sends step 0")
+    eq([s["op"] for s in steps], ["adopt", "adoptRaw"] + ["adopt"] * 8 + ["tick"], name + ": ops")
+    for i in (0, 2, 3, 4, 5, 6, 9):
+        check(m.strict_parse(jcs(P[i])) == P[i], name + ": step %d is inside the C1 domain" % i)
+    # step 1: the adopted envelope with the key "lines" renamed to two kanji and its digest
+    # recomputed (RFC 8785 bytes; C1 itself is undefined for a non-ASCII key)
+    want = jcs(good).replace(b'"lines"', b'"' + kanji_key + b'"').replace(
+        d_ascii.encode(), d_key.encode())
+    check("utf8" in steps[1] and "hex" not in steps[1], name + ": step 1 is a utf8 adoptRaw step")
+    eq(raw_bytes(steps[1]), want, name + ": step 1 bytes")
+    eq(want.count(d_key.encode()), 2, name + ": step 1 carries its digest twice")
+    rejects(want, name + ": a non-ASCII key already fails strict parsing (S1.1 key rule)")
+    # which check fires inside step 1 (all are INVALID_DECLARATION; not in the golden)
+    probe = m.World("0" * 64, scn["params"], world_id="w-x4")
+    for i in (0, 2, 3, 4, 5, 6, 9):
+        eq(probe.adopt(P[i]).get("detail"), "adoption: string is not printable ASCII",
+           name + ": step %d is rejected by the ASCII scan" % i)
+    eq((m.is_id(kanji_role), m.is_id(kanji_ref)), (False, False),
+       name + ": the Id checks would reject the kanji role/ref as well")
+    eq(probe.head()["commitNo"], "0", name + ": the probe recorded nothing")
+
+    # boundaries on fresh worlds (digests by the independent serialiser)
+    def adopt_input(inp):
+        e = json.loads(json.dumps(good))
+        e["request"]["input"] = inp
+        e["request"]["inputDigest"] = e["result"]["inputDigest"] = h2("decision-input-v1", inp)
+        return m.World("0" * 64, scn["params"], world_id="w-x4").adopt(e)["code"]
+
+    for ch, code, label in ((" ", AD, "0x20"), ("~", AD, "0x7E"), ("\x1f", INV, "0x1F"),
+                            ("\x7f", INV, "0x7F"), ("\x80", INV, "U+0080"), ("\t", INV, "tab"),
+                            ("\n", INV, "newline"), ("\x00", INV, "U+0000"),
+                            ("\xe9", INV, "U+00E9"), ("\U0001F600", INV, "astral")):
+        eq(adopt_input({"q": "a" + ch + "b"}), code, name + ": input string with " + label)
+    eq(adopt_input(""), AD, name + ": empty input string")
+    eq(adopt_input({"a b~": ["x", {"y": ["z", None, True]}]}), AD, name + ": nested ASCII input")
+    eq(adopt_input({"a": ["x", {"y": ["z", "\xe9"]}]}), INV, name + ": non-ASCII at depth 5")
+    eq(adopt_input({"a\x7fb": "x"}), INV, name + ": key with U+007F")
+    eq(adopt_input({"\xe9": "x"}), INV, name + ": non-ASCII key via the parsed-payload path")
+
+    # the one adoption and the tick
+    eq(sorted(k for k, _ in world.control.rows("decision")), ["d1"], name + ": decision rows")
+    eq(world.control.get("decision", "d1"),
+       {"requestId": "d1", "use": "classification", "role": "judge", "subject": "A",
+        "inputDigest": d_ascii, "resultType": "choice", "providerId": "stub",
+        "providerVersion": "1", "policyVersion": "p1", "value": "greeting",
+        "evidenceRefs": ["ev/1"], "observedTick": "0", "deadlineTick": "3",
+        "adoptedAtTick": "0"}, name + ": decision d1")
+    c = world.commits[1]
+    eq((c["kind"], c["tickBefore"], c["tickAfter"], c["cutoff"], c["executed"], c["deltas"],
+        c["rules"]), ("decision", "0", "0", "0", [], [], v1), name + ": decision commit fields")
+    eq(c["input"], {"principalId": "sys/router", "payload": good}, name + ": decision commit input")
+    eq([(x["table"], x["key"], x["before"]) for x in c["control"]], [("decision", "d1", None)],
+       name + ": decision commit changes one row")
+    eq(c["stateRoot"], golden["genesis"]["stateRoot"], name + ": adoption leaves state alone")
+    t = world.commits[2]
+    eq((t["kind"], t["tickBefore"], t["tickAfter"], t["cutoff"], t["input"], t["executed"],
+        t["deltas"]), ("tick", "0", "1", "0", None, [], []), name + ": tick commit fields")
+    eq([(x["table"], x["key"]) for x in t["control"]], [("clock", "clock")],
+       name + ": the tick changes the clock only")
+    eq(world.counters(), {"id": "counters", "acceptSeq": "0", "enqueueSeq": "0", "deltaSeq": "0"},
+       name + ": counters")
+    for no, rec in enumerate(world.commits):
+        check(all(b < 0x80 for b in jcs(rec)), name + ": commit %d is ASCII" % no)
+
+
 def main():
     unit_checks()
     check_s1()
@@ -1244,6 +1392,7 @@ def main():
     check_x1()
     check_x2()
     check_x3(s2["genesis"])
+    check_x4(s2["genesis"])
     adhoc_checks()
     if FAILURES:
         print("selfcheck: %d of %d checks FAILED" % (len(FAILURES), CHECKS))

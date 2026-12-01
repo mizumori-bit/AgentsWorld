@@ -13,7 +13,7 @@ import {
   tick,
 } from '@mw/core';
 import type { CommitBundle, DeltaRecord, Env, Head, Key, RowChange, RuleRegistry, TableName, WorldState } from '@mw/core';
-import { HistoryRangeError, c1OrNull, restoreSnapshot } from './history.ts';
+import { HistoryRangeError, c1OrNull, checkSnapshotAnchor, restoreSnapshot } from './history.ts';
 import type { HistorySource, RecordedCommit } from './history.ts';
 import { lastPoint, toCommitNo } from './replay.ts';
 import type { CommitNo } from './replay.ts';
@@ -348,9 +348,16 @@ export function verify(source: HistorySource, registry: RuleRegistry, options: V
       if (e instanceof CorruptHistoryError) return startMismatch('snapshot', fromSnapshot, e.message);
       throw e;
     }
+    // when the source holds the commit the snapshot claims, the snapshot must stand on it (log head, roots, tick,
+    // rules); only a source without that commit (tail-only) takes the snapshot on trust
     const anchor = source.commit(fromSnapshot);
-    if (anchor !== undefined && anchor.hash !== state.logHead) {
-      return startMismatch('snapshot', fromSnapshot, 'the snapshot log head is not the hash of the commit it claims to stand on');
+    if (anchor !== undefined) {
+      try {
+        checkSnapshotAnchor(snapshot, anchor);
+      } catch (e) {
+        if (e instanceof CorruptHistoryError) return startMismatch('snapshot', fromSnapshot, e.message);
+        throw e;
+      }
     }
     if (state.get('rules', 'rules')?.params !== paramsDigestOf(env.params)) {
       return startMismatch('snapshot', fromSnapshot, 'the snapshot was not generated from the manifest params');

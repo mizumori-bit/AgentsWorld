@@ -1,5 +1,5 @@
 import { canonicalize, isHex64, isIntString } from '@mw/canon';
-import { CorruptHistoryError, DOMAIN_TABLES, WorldState, cloneC1, isTableName } from '@mw/core';
+import { CorruptHistoryError, DOMAIN_TABLES, WorldState, cloneC1, commitHashOf, isTableName } from '@mw/core';
 import type {
   CommitBundle,
   CommitRecord,
@@ -132,6 +132,41 @@ export function restoreSnapshot(snapshot: Snapshot): WorldState {
     if (recorded[field] !== actual[field]) return corrupt(`head.${field} does not follow from the rows`);
   }
   return state;
+}
+
+/**
+ * A snapshot must stand on the commit it names (architecture §11). When the
+ * source holds that commit (`anchor`), the snapshot's log head must be the
+ * commit's hash, the commit's hash must be the hash of its record, and the
+ * snapshot's stateRoot, controlRoot, tick and rules must be the values that
+ * record states. A snapshot that is consistent with itself but contradicts the
+ * commit is CORRUPT_HISTORY. Without an anchor (a tail-only source) nothing can
+ * be compared and the snapshot is taken on trust by the caller.
+ *
+ * Both roots pin every row of both domains, so the head counters (lastAccept,
+ * lastDelta, enqueueSeq), which `restoreSnapshot` derives from the rows, are
+ * pinned too.
+ */
+export function checkSnapshotAnchor(snapshot: Snapshot, anchor: RecordedCommit): void {
+  const commitNo = snapshot.commitNo;
+  const corrupt = (msg: string): never => {
+    throw new CorruptHistoryError(`snapshot ${commitNo}: ${msg}`, { commitNo });
+  };
+  const head = snapshot.head;
+  const record: { readonly [field: string]: unknown } = anchor.record;
+  if (anchor.hash !== head.logHead) corrupt(`its log head is not the hash of commit ${commitNo}`);
+  if (record['commitNo'] !== commitNo) corrupt(`the commit it stands on says it is commit ${String(record['commitNo'])}`);
+  let rehashed: string;
+  try {
+    rehashed = commitHashOf(anchor.prevHash, anchor.record);
+  } catch {
+    return corrupt(`the record of commit ${commitNo} is malformed`);
+  }
+  if (rehashed !== anchor.hash) corrupt(`commit ${commitNo} does not hash to the log head the snapshot names`);
+  if (head.stateRoot !== record['stateRoot']) corrupt(`its stateRoot is not the stateRoot recorded by commit ${commitNo}`);
+  if (head.controlRoot !== record['controlRoot']) corrupt(`its controlRoot is not the controlRoot recorded by commit ${commitNo}`);
+  if (head.tick !== record['tickAfter']) corrupt(`its tick is not the tick commit ${commitNo} ends at`);
+  if (head.rules !== record['rules']) corrupt(`its rules are not the rules recorded by commit ${commitNo}`);
 }
 
 /** Bring a recorded commit into the shape `applyCommit` takes. */

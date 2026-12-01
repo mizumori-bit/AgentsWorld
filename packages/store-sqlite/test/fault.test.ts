@@ -125,6 +125,8 @@ describe('AC-09 at the storage layer: the process is killed inside commit 3 (tic
         deltaCount: landed === 3 ? 1n : 0n,
         maxDeltaSeq: landed === 3 ? 1n : null,
         orphanDeltas: 0n,
+        commitColumnMismatches: 0n,
+        deltaColumnMismatches: 0n,
       });
       expect(r.readCommits(0n, 99n).map((c) => c.hash)).toEqual(control.commits.slice(0, landed + 1).map((c) => c.hash));
       r.close();

@@ -1,4 +1,14 @@
-import { CanonError, H, isHex64, isId, isIntString, parseStrict, rawByteLength, toIntString } from '@mw/canon';
+import {
+  CanonError,
+  H,
+  isHex64,
+  isId,
+  isIntString,
+  isPrintableAscii,
+  parseStrict,
+  rawByteLengthExceeds,
+  toIntString,
+} from '@mw/canon';
 import type { CValue } from '@mw/canon';
 import { limitsOf } from './params.ts';
 import { assertEnvMatches, clockOf, countersOf, sealCommit } from './records.ts';
@@ -76,11 +86,44 @@ export function isDecisionValue(resultType: DecisionResultType, value: CValue): 
 }
 
 /**
+ * Where the first string or object key inside `v` that is not printable ASCII
+ * (0x20..0x7E) sits, or null.
+ */
+function nonAsciiAt(v: CValue, path: string): string | null {
+  if (typeof v === 'string') return isPrintableAscii(v) ? null : path;
+  if (typeof v !== 'object' || v === null) return null;
+  if (Array.isArray(v)) {
+    const list = v as readonly CValue[];
+    for (let i = 0; i < list.length; i++) {
+      const at = nonAsciiAt(list[i] ?? null, `${path}[${String(i)}]`);
+      if (at !== null) return at;
+    }
+    return null;
+  }
+  const obj = v as Obj;
+  for (const k of Object.keys(obj)) {
+    if (!isPrintableAscii(k)) return `an object key in ${path}`;
+    const at = nonAsciiAt(obj[k] ?? null, `${path}.${k}`);
+    if (at !== null) return at;
+  }
+  return null;
+}
+
+/**
  * Structural check of a strictly parsed `decision-adoption-v1` envelope
- * (profile §11.2 step 1): exact field sets, field types, and the type of `value`.
+ * (profile §11.2 step 1): exact field sets, field types, the type of `value`,
+ * and — in profile v1 — printable ASCII (0x20..0x7E) for every string and
+ * object key anywhere in the envelope, `request.input` included.
  * Returns a description of the first problem, or null.
  */
 export function adoptionShapeProblem(v: CValue): string | null {
+  // order inside step 1 (design ruling): strict parse (by the caller), ASCII scan, then schema and types
+  const nonAscii = nonAsciiAt(v, 'envelope');
+  if (nonAscii !== null) return `${nonAscii} is not printable ASCII (profile v1 admits only 0x20..0x7E in an adoption envelope)`;
+  return adoptionFieldProblem(v);
+}
+
+function adoptionFieldProblem(v: CValue): string | null {
   if (!isObject(v)) return 'body must be a JSON object';
   if (!hasExactKeys(v, ['schema', 'request', 'result'])) return 'unknown or missing fields';
   if (v['schema'] !== 'decision-adoption-v1') return 'unknown schema';
@@ -132,8 +175,8 @@ export function adoptDecision(state: WorldState, env: Env, worldId: string, rawB
   assertEnvMatches(state, env);
   const limits = limitsOf(env.params);
 
-  // 1. structure
-  if (rawByteLength(rawBody) > limits.maxCommandBytes) {
+  // 1. structure (including the printable-ASCII rule for every string of the envelope)
+  if (rawByteLengthExceeds(rawBody, limits.maxCommandBytes)) {
     return { code: 'INVALID_DECLARATION', detail: 'raw body exceeds maxCommandBytes' };
   }
   let parsed: CValue;

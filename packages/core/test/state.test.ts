@@ -2,7 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { BUCKET_HEX, CONTROL_TABLES, DOMAIN_TABLES, STATE_TABLES, WorldState, ZERO_HASH } from '../src/index.ts';
 import type { Row, TableName } from '../src/index.ts';
-import { expectRootsConsistent, indepC1, indepH, indepRoots } from './helpers.ts';
+import { expectIndexesMatchRows, expectRootsConsistent, indepC1, indepH, indepRoots } from './helpers.ts';
 
 describe('WorldState: hash tree (profile §5)', () => {
   it('has the fixed table sets in both domains, in byte order', () => {
@@ -231,3 +231,212 @@ describe('StateDraft: copy-on-write editing', () => {
     );
   });
 });
+
+describe('WorldState: derived indexes (outside the hash domain)', () => {
+  const job = (id: string, status: string, dueTick: string, enqueueSeq: string): { table: 'job'; key: string; row: Row } => ({
+    table: 'job',
+    key: id,
+    row: { jobId: id, kind: 'stage', orderId: 'o/1', stage: '0', issuer: ['pA', 'k'], dueTick, enqueueSeq, status, outcome: null },
+  });
+  const order = (id: string, status: string, principal: string): { table: 'order'; key: string; row: Row } => ({
+    table: 'order',
+    key: id,
+    row: { orderId: id, issuer: [principal, `k-${id}`], actorId: 'A', status },
+  });
+  const inbox = (principal: string, key: string, eligibleTick: string): { table: 'inbox'; key: string[]; row: Row } => ({
+    table: 'inbox',
+    key: [principal, key],
+    row: { principalId: principal, key, eligibleTick },
+  });
+  const keysOf = (list: readonly { key: unknown }[]): unknown[] => list.map((p) => p.key);
+  const rowOf = (state: WorldState, table: TableName, key: string): Row => state.get(table, key) as Row;
+
+  const rows = [
+    job('j/3/0', 'pending', '2', '3'),
+    job('j/1/0', 'pending', '1', '7'),
+    job('j/2/0', 'pending', '1', '2'),
+    job('j/0/0', 'done', '1', '1'),
+    job('c/9', 'cancelled', '0', '9'),
+    job('j/b', 'pending', '10', '5'),
+    job('j/a', 'pending', '10', '5'), // same (dueTick, enqueueSeq): C1(key) byte order decides
+    order('o/1', 'pending', 'pA'),
+    order('o/2', 'waiting', 'pA'),
+    order('o/3', 'completed', 'pA'),
+    order('o/4', 'waiting', 'pB'),
+    order('o/5', 'cancelled', 'pB'),
+    inbox('pA', 'a', '1'),
+    inbox('pA', 'b', '3'),
+    inbox('pB', 'c', '3'),
+    inbox('pB', 'd', '2'),
+  ];
+  const s = WorldState.fromRows(rows);
+
+  it('pending jobs in tick order, with the due prefix', () => {
+    expect(s.pendingJobs().map((p) => [p.key, p.dueTick, p.enqueueSeq])).toEqual([
+      ['j/2/0', 1n, 2n],
+      ['j/1/0', 1n, 7n],
+      ['j/3/0', 2n, 3n],
+      ['j/a', 10n, 5n],
+      ['j/b', 10n, 5n],
+    ]);
+    expect(keysOf(s.duePendingJobs(0n))).toEqual([]);
+    expect(keysOf(s.duePendingJobs(1n))).toEqual(['j/2/0', 'j/1/0']);
+    expect(keysOf(s.duePendingJobs(9n))).toEqual(['j/2/0', 'j/1/0', 'j/3/0']);
+    expect(keysOf(s.duePendingJobs(10n))).toHaveLength(5);
+    expect(Object.isFrozen(s.pendingJobs())).toBe(true);
+    expectRootsConsistent(s);
+  });
+
+  it('live orders world-wide and per issuer principal', () => {
+    expect(s.liveOrderCount()).toBe(3);
+    expect(s.liveOrderCountOf('pA')).toBe(2);
+    expect(s.liveOrderCountOf('pB')).toBe(1);
+    expect(s.liveOrderCountOf('pC')).toBe(0);
+  });
+
+  it('inbox rows per eligibleTick: the newest tick from the index, older ticks and odd values by counting', () => {
+    expect(s.inboxCountAt('3')).toBe(2);
+    expect(s.inboxCountAt('4')).toBe(0);
+    expect(s.inboxCountAt('2')).toBe(1);
+    expect(s.inboxCountAt('1')).toBe(1);
+    expect(s.inboxCountAt('0')).toBe(0);
+    expect(s.inboxCountAt('03')).toBe(0);
+    expect(WorldState.empty().inboxCountAt('1')).toBe(0);
+  });
+
+  it('edits keep the indexes in step; the base state keeps its own (copy-on-write)', () => {
+    const d = s.edit();
+    d.put('job', 'j/2/0', { ...rowOf(s, 'job', 'j/2/0'), status: 'done' } as never);
+    d.put('job', 'j/4/0', job('j/4/0', 'pending', '0', '11').row as never);
+    d.put('job', 'j/1/0', { ...rowOf(s, 'job', 'j/1/0'), dueTick: '5' } as never); // moved, still pending
+    d.delete('job', 'j/a');
+    d.put('order', 'o/1', order('o/1', 'failed', 'pA').row as never);
+    d.put('order', 'o/4', order('o/4', 'waiting', 'pC').row as never); // same status, other principal
+    d.put('order', 'o/6', order('o/6', 'pending', 'pC').row as never);
+    d.put('inbox', ['pC', 'e'], inbox('pC', 'e', '3').row as never);
+    // the draft answers for the rows as edited so far; its pendingJobs() is a copy
+    const snapshot = d.pendingJobs();
+    expect(keysOf(snapshot)).toEqual(['j/4/0', 'j/3/0', 'j/1/0', 'j/b']);
+    expect(d.liveOrderCount()).toBe(3);
+    expect(d.liveOrderCountOf('pC')).toBe(2);
+    expect(d.liveOrderCountOf('pB')).toBe(0);
+    expect(d.inboxCountAt('3')).toBe(3);
+    d.put('job', 'j/b', { ...rowOf(s, 'job', 'j/b'), status: 'cancelled' } as never);
+    expect(keysOf(snapshot)).toEqual(['j/4/0', 'j/3/0', 'j/1/0', 'j/b']);
+    const next = d.build();
+    expect(keysOf(next.pendingJobs())).toEqual(['j/4/0', 'j/3/0', 'j/1/0']);
+    expect([next.liveOrderCount(), next.liveOrderCountOf('pA'), next.liveOrderCountOf('pB'), next.liveOrderCountOf('pC')]).toEqual([3, 1, 0, 2]);
+    expect(next.inboxCountAt('3')).toBe(3);
+    expectRootsConsistent(next);
+    // the base is untouched
+    expect(keysOf(s.pendingJobs())).toEqual(['j/2/0', 'j/1/0', 'j/3/0', 'j/a', 'j/b']);
+    expect([s.liveOrderCount(), s.liveOrderCountOf('pA'), s.liveOrderCountOf('pB'), s.liveOrderCountOf('pC')]).toEqual([3, 2, 1, 0]);
+    expect(s.inboxCountAt('3')).toBe(2);
+    expectRootsConsistent(s);
+  });
+
+  it('removing every row of the newest eligibleTick falls back to the next one', () => {
+    const d = s.edit();
+    d.delete('inbox', ['pA', 'b']);
+    expect(d.inboxCountAt('3')).toBe(1);
+    d.delete('inbox', ['pB', 'c']);
+    expect(d.inboxCountAt('3')).toBe(0);
+    expect(d.inboxCountAt('2')).toBe(1);
+    d.put('inbox', ['pB', 'c'], inbox('pB', 'c', 'not-a-tick').row as never);
+    const next = d.build();
+    expect(next.inboxCountAt('2')).toBe(1);
+    expect(next.inboxCountAt('3')).toBe(0);
+    expect(next.inboxCountAt('not-a-tick')).toBe(1);
+    expectRootsConsistent(next);
+  });
+
+  it('a pending job whose dueTick or enqueueSeq is not an IntString makes the ordered view throw', () => {
+    for (const [dueTick, enqueueSeq] of [
+      ['01', '1'],
+      ['1', ''],
+      ['-1', '1'],
+      ['9223372036854775808', '1'],
+    ] as const) {
+      const bad = WorldState.fromRows([...rows, job('j/x', 'pending', dueTick, enqueueSeq)]);
+      expect(() => bad.pendingJobs()).toThrow(/not an IntString/);
+      expect(() => bad.duePendingJobs(5n)).toThrow(/not an IntString/);
+      bad.assertIndexesConsistent();
+      // repairing the row heals the view
+      const d = bad.edit();
+      d.put('job', 'j/x', job('j/x', 'done', dueTick, enqueueSeq).row as never);
+      expect(keysOf(d.build().pendingJobs())).toEqual(keysOf(s.pendingJobs()));
+    }
+    // a job that is not pending never enters the index, malformed or not
+    expect(keysOf(WorldState.fromRows([...rows, job('j/y', 'done', 'x', 'y')]).pendingJobs())).toEqual(keysOf(s.pendingJobs()));
+  });
+
+  it('order rows with a malformed issuer count world-wide only', () => {
+    const odd = WorldState.fromRows([{ table: 'order', key: 'o/9', row: { orderId: 'o/9', issuer: 'pA', status: 'pending' } }]);
+    expect(odd.liveOrderCount()).toBe(1);
+    expect(odd.liveOrderCountOf('pA')).toBe(0);
+    expect(odd.liveOrderCountOf('p')).toBe(0);
+    expectRootsConsistent(odd);
+  });
+
+  it('property: after arbitrary edits of job / order / inbox rows the indexes equal a scan of the rows, also after fromRows', () => {
+    const statusArb = fc.constantFrom('pending', 'pending', 'waiting', 'done', 'cancelled', 'completed', 'failed');
+    const intArb = fc.oneof(
+      { weight: 10, arbitrary: fc.integer({ min: 0, max: 6 }).map(String) },
+      { weight: 1, arbitrary: fc.constantFrom('01', 'x', '') },
+    );
+    const editArb = fc.oneof(
+      fc.record({ table: fc.constant('job' as const), id: fc.integer({ min: 0, max: 12 }), status: statusArb, due: intArb, seq: intArb, del: fc.boolean() }),
+      fc.record({ table: fc.constant('order' as const), id: fc.integer({ min: 0, max: 8 }), status: statusArb, principal: fc.constantFrom('pA', 'pB', 'pC'), del: fc.boolean() }),
+      fc.record({ table: fc.constant('inbox' as const), id: fc.integer({ min: 0, max: 12 }), tick: intArb, del: fc.boolean() }),
+    );
+    const observe = (st: WorldState): string =>
+      JSON.stringify({ pending: safePending(st), live: [st.liveOrderCount(), st.liveOrderCountOf('pA'), st.liveOrderCountOf('pC')], inbox: ['5', '6', 'x'].map((t) => st.inboxCountAt(t)) });
+    fc.assert(
+      fc.property(fc.array(fc.array(editArb, { maxLength: 15 }), { minLength: 1, maxLength: 6 }), (batches) => {
+        let state = WorldState.empty();
+        for (const batch of batches) {
+          const previous = state;
+          const before = observe(previous);
+          const draft = state.edit();
+          for (const e of batch) {
+            if (e.table === 'job') {
+              const id = `j/${String(e.id)}`;
+              if (e.del) draft.delete('job', id);
+              else draft.put('job', id, job(id, e.status, e.due, e.seq).row as never);
+            } else if (e.table === 'order') {
+              const id = `o/${String(e.id)}`;
+              if (e.del) draft.delete('order', id);
+              else draft.put('order', id, order(id, e.status, e.principal).row as never);
+            } else {
+              const key = ['pA', `k${String(e.id)}`];
+              if (e.del) draft.delete('inbox', key);
+              else draft.put('inbox', key, inbox('pA', `k${String(e.id)}`, e.tick).row as never);
+            }
+          }
+          state = draft.build();
+          expectIndexesMatchRows(state, ['pC']);
+          // the previous state still answers exactly as before
+          previous.assertIndexesConsistent();
+          expect(observe(previous)).toBe(before);
+          // a state rebuilt from the rows alone has the same indexes and roots
+          const restored = WorldState.fromRows(
+            Object.entries(state.dump().control).flatMap(([table, list]) => list.map(([key, row]) => ({ table: table as TableName, key, row }))),
+          );
+          expectIndexesMatchRows(restored, ['pC']);
+          expect(restored.controlRoot).toBe(state.controlRoot);
+          expect(observe(restored)).toBe(observe(state));
+        }
+      }),
+      { numRuns: 200 },
+    );
+  });
+});
+
+/** pendingJobs() as plain data, or the error message when the view refuses malformed rows. */
+function safePending(s: WorldState): unknown {
+  try {
+    return s.pendingJobs().map((p) => [p.key, p.dueTick.toString(), p.enqueueSeq.toString()]);
+  } catch (e) {
+    return (e as Error).message;
+  }
+}

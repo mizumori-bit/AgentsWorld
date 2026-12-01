@@ -622,8 +622,34 @@ def _value_matches(result_type, value):
     return _one_of(value, NLI_VALUES)
 
 
+def _printable_ascii(s):
+    return all(0x20 <= ord(ch) <= 0x7E for ch in s)
+
+
+def check_adoption_ascii(v):
+    """S11.2 (profile v1): every string and every object key anywhere in an
+    adoption envelope, request.input included, is printable ASCII 0x20..0x7E.
+    Applied to the parsed value, i.e. after escapes are resolved ("\\u0007"
+    is seven ASCII bytes on the wire but a control character in the string)."""
+    if isinstance(v, str):
+        if not _printable_ascii(v):
+            raise DeclError("adoption: string is not printable ASCII")
+    elif isinstance(v, list):
+        for item in v:
+            check_adoption_ascii(item)
+    elif isinstance(v, dict):
+        for k, item in v.items():
+            if not _printable_ascii(k):
+                raise DeclError("adoption: object key is not printable ASCII")
+            check_adoption_ascii(item)
+
+
 def check_adoption(env):
-    """S11.2 step 1 after strict parsing: schema and the type of value."""
+    """S11.2 step 1 after strict parsing: the printable-ASCII rule over the
+    whole envelope (first, schema-independent), then schema and the type of
+    value.  Every violation is INVALID_DECLARATION, so the order inside step 1
+    is not observable."""
+    check_adoption_ascii(env)
     _exact(env, ADOPTION_KEYS, "decision-adoption-v1")
     if env["schema"] != "decision-adoption-v1":
         raise DeclError("adoption: unknown schema")

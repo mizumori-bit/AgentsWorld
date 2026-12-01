@@ -1,4 +1,4 @@
-import { CanonError, H, isId, parseStrict, rawByteLength, toIntString } from '@mw/canon';
+import { CanonError, H, isId, parseStrict, rawByteLengthExceeds, toIntString } from '@mw/canon';
 import type { CValue } from '@mw/canon';
 import { InvariantError } from '../errors.ts';
 import { limitsOf } from '../params.ts';
@@ -24,7 +24,7 @@ export function acceptR1(
   const limits = limitsOf(env.params);
 
   // 1. structure — the raw input size is capped before any parsing
-  if (rawByteLength(rawBody) > limits.maxCommandBytes) {
+  if (rawByteLengthExceeds(rawBody, limits.maxCommandBytes)) {
     return { code: 'INVALID_DECLARATION', detail: 'raw body exceeds maxCommandBytes' };
   }
   let parsed: CValue;
@@ -71,26 +71,17 @@ export function acceptR1(
     actorId = target.actorId;
   }
 
-  // 4. admission limits
+  // 4. admission limits (counted by the state's derived indexes, never by scanning history)
   const eStr = toIntString(E);
   if (payload.schema === 'command-v1') {
-    let liveWorld = 0n;
-    let livePrincipal = 0n;
-    for (const o of state.rows('order')) {
-      if (o.status !== 'pending' && o.status !== 'waiting') continue;
-      liveWorld += 1n;
-      if (o.issuer[0] === principalId) livePrincipal += 1n;
-    }
-    if (liveWorld >= limits.maxLiveOrdersWorld) {
+    if (BigInt(state.liveOrderCount()) >= limits.maxLiveOrdersWorld) {
       return { code: 'BUSY', retryAfterTick: eStr, detail: 'maxLiveOrdersWorld reached' };
     }
-    if (livePrincipal >= limits.maxLiveOrdersPerPrincipal) {
+    if (BigInt(state.liveOrderCountOf(principalId)) >= limits.maxLiveOrdersPerPrincipal) {
       return { code: 'BUSY', retryAfterTick: eStr, detail: 'maxLiveOrdersPerPrincipal reached' };
     }
   }
-  let admissions = 0n;
-  for (const row of state.rows('inbox')) if (row.eligibleTick === eStr) admissions += 1n;
-  if (admissions >= limits.maxAdmissionsPerTick) {
+  if (BigInt(state.inboxCountAt(eStr)) >= limits.maxAdmissionsPerTick) {
     return { code: 'BUSY', retryAfterTick: eStr, detail: 'maxAdmissionsPerTick reached' };
   }
 

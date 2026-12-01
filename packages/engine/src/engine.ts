@@ -20,18 +20,19 @@ import { ENGINE_ABI, META_UNICODE, openWriter, parseInstant, runtimeUnicodeVersi
 import type { FaultHook, SqlDriver, WalCheckpoint, WorldManifest, WorldWriter } from '@mw/store-sqlite';
 import { systemClock } from './clock.ts';
 import type { Clock } from './clock.ts';
-import { PortServer } from './port.ts';
+import { PortServer, lineLimitFor } from './port.ts';
 import type { PortRequest } from './port.ts';
 import { DEFAULT_INTERVAL_MS, Runner } from './runner.ts';
-import { EngineError, NOT_AVAILABLE, UNAVAILABLE, WORLD_CLOSED, publicReceipt, toEngineError } from './types.ts';
+import { EngineError, NOT_AVAILABLE, UNAVAILABLE, WORLD_CLOSED, busy, haltAnswer, publicReceipt, toEngineError } from './types.ts';
 import type {
   AcceptRequest,
   AcceptResponse,
   AdoptResponse,
+  Busy,
   Fatal,
+  Halt,
   NotAvailable,
   StatusResponse,
-  StepProgress,
   StepResponse,
   SwitchRulesResponse,
   TickResponse,
@@ -55,41 +56,22 @@ export type RunOptions = {
   readonly intervalMs?: number;
   /** Open the local request port (default true). */
   readonly port?: boolean;
+  /** Longest the accept queue may grow; a request beyond it is answered BUSY (default 64). */
+  readonly maxQueue?: number;
+  /** Connections the request port serves at the same time; another one is answered BUSY (default 32). */
+  readonly maxConnections?: number;
+  /**
+   * Called once if the runner halts by itself (a safe stop after a fatal code
+   * or repeated commit failures). From then on every request that would change
+   * the world gets the halt code, until `stop()` and `run()` again — or, for a
+   * process that only runs the world, until the process is restarted.
+   */
+  readonly onHalt?: (halt: Halt) => void;
 };
 
 type Gate = NotAvailable | Unavailable | WorldClosed | Fatal | null;
 
-/** Pending jobs, maintained from commit records so that metrics never scan the job table. */
-class PendingJobs {
-  readonly #due = new Map<string, bigint>();
-
-  constructor(state: WorldState) {
-    for (const job of state.rows('job')) if (job.status === 'pending') this.#due.set(job.jobId, BigInt(job.dueTick));
-  }
-
-  apply(bundle: CommitBundle): void {
-    for (const change of bundle.controlChanges) {
-      if (change.table !== 'job' || typeof change.key !== 'string') continue;
-      const after = change.after;
-      if (after !== null && after['status'] === 'pending' && typeof after['dueTick'] === 'string') {
-        this.#due.set(change.key, BigInt(after['dueTick']));
-      } else {
-        this.#due.delete(change.key);
-      }
-    }
-  }
-
-  get size(): number {
-    return this.#due.size;
-  }
-
-  /** Pending jobs whose dueTick is at or before `tick`: they were eligible and were held back. */
-  dueAtOrBefore(tick: bigint): number {
-    let n = 0;
-    for (const due of this.#due.values()) if (due <= tick) n += 1;
-    return n;
-  }
-}
+const RUNNING = busy('RUNNING');
 
 export class WorldEngine {
   readonly dir: string;
@@ -100,7 +82,6 @@ export class WorldEngine {
   readonly #seasonEndMs: number | null;
   readonly #recordedUnicode: string | null;
   #state: WorldState;
-  #jobs: PendingJobs;
   /** A commit failed or could not be confirmed: the head must be re-read before the next transition. */
   #needsResync = false;
   #fatal: Fatal | null = null;
@@ -125,7 +106,6 @@ export class WorldEngine {
     this.#env = env;
     this.#clock = clock;
     this.#state = state;
-    this.#jobs = new PendingJobs(state);
     this.#recordedUnicode = recordedUnicode;
     this.#seasonEndMs = manifest.season.endsAt === null ? null : parseInstant(manifest.season.endsAt);
   }
@@ -194,8 +174,14 @@ export class WorldEngine {
     return this.#lastError;
   }
 
+  /** The real-time runner is pulsing (started, not stopped, not halted). */
   get running(): boolean {
     return this.#runner?.active === true;
+  }
+
+  /** Why the runner halted by itself; null unless it did (and was not stopped since). */
+  get halt(): Halt | null {
+    return this.#runner?.halt ?? null;
   }
 
   // -------------------------------------------------------------------------
@@ -216,7 +202,6 @@ export class WorldEngine {
       const head = this.#store.recover();
       if (head.commitNo !== this.#state.commitNo.toString() || head.logHead !== this.#state.logHead) {
         this.#state = this.#store.loadState();
-        this.#jobs = new PendingJobs(this.#state);
       }
       this.#needsResync = false;
       return true;
@@ -242,9 +227,22 @@ export class WorldEngine {
     if (this.#closed) return UNAVAILABLE;
     if (worldId !== undefined && worldId !== this.manifest.worldId) return NOT_AVAILABLE;
     if (this.#fatal !== null) return this.#fatal;
+    const halt = this.#runner?.halt ?? null;
+    if (halt !== null) return haltAnswer(halt); // a halted world takes nothing until the runner is restarted
     if (this.#needsResync && !this.#resync()) return this.#failure();
     if (season && this.#seasonClosed()) return WORLD_CLOSED;
     return null;
+  }
+
+  /**
+   * While a runner exists, it owns the tick: a direct tick/step is BUSY (or
+   * gets the halt code once the runner halted). World attribution comes first.
+   */
+  #refuseWhileRunning(worldId: string | undefined): Busy | NotAvailable | Unavailable | Fatal | null {
+    const runner = this.#runner;
+    if (runner === null) return null;
+    if (worldId !== undefined && worldId !== this.manifest.worldId) return NOT_AVAILABLE;
+    return runner.halt === null ? RUNNING : haltAnswer(runner.halt);
   }
 
   #coreFailure(e: unknown): Fatal | Unavailable {
@@ -275,7 +273,6 @@ export class WorldEngine {
       return UNAVAILABLE;
     }
     this.#state = next;
-    this.#jobs.apply(bundle);
     return null;
   }
 
@@ -341,11 +338,12 @@ export class WorldEngine {
 
   /**
    * Like accept, but queued behind earlier requests when the runner is active
-   * (the form used by the request port). Without a runner it is served at once.
+   * (the form used by the request port): BUSY at once when the queue is full,
+   * the halt code at once when the runner halted. Without a runner it is served at once.
    */
   submit(request: AcceptRequest): Promise<AcceptResponse> {
     const runner = this.#runner;
-    if (runner?.active === true) return runner.submit(request);
+    if (runner !== null) return runner.submit(request);
     return Promise.resolve(this.#acceptNow(request));
   }
 
@@ -368,13 +366,16 @@ export class WorldEngine {
     if (failure !== null) return failure;
     const tick = BigInt(result.commit.record.tickAfter);
     try {
+      // the derived index of pending jobs (core): no scan of the job table, however long the history
+      const state = this.#state;
       this.#store.appendOpsTick({
         tick,
         wallMs: BigInt(Math.round(wallMs)),
         durationUs: BigInt(Math.max(0, Math.round((this.#clock.now() - startedAt) * 1000))),
         executed: BigInt(result.commit.record.executed.length),
-        deferred: BigInt(this.#jobs.dueAtOrBefore(tick)),
-        queueLen: BigInt(this.#jobs.size),
+        // pending jobs that were due by this tick and were held back
+        deferred: BigInt(state.duePendingJobs(tick).length),
+        queueLen: BigInt(state.pendingJobs().length),
         lagMs: lagMs === null ? null : BigInt(Math.round(lagMs)),
       });
     } catch (e) {
@@ -384,11 +385,13 @@ export class WorldEngine {
   }
 
   /**
-   * Advance the world by exactly one tick. While the real-time runner is
-   * active the pulse owns the tick: a direct call returns UNAVAILABLE.
+   * Advance the world by exactly one tick. While the real-time runner exists
+   * the pulse owns the tick: a direct call is BUSY (reason RUNNING), or gets
+   * the halt code once the runner halted.
    */
   tick(request: { readonly worldId?: string } = {}): TickResponse {
-    if (this.running) return UNAVAILABLE;
+    const refused = this.#refuseWhileRunning(request.worldId);
+    if (refused !== null) return refused;
     return this.#tickNow(request.worldId, null);
   }
 
@@ -396,18 +399,27 @@ export class WorldEngine {
    * Test mode: the same tick path `n` times, without the wall clock deciding anything.
    * Stops at the first failure. The answer always carries the tick before and
    * after the call: a caller that loses it re-reads the head instead of retrying.
+   * After a failure the head is re-read from the database first, so a tick
+   * whose commit landed but was not confirmed is counted in `ticks`/`tickAfter`.
    */
   step(n: number | bigint, request: { readonly worldId?: string } = {}): StepResponse {
     const count = BigInt(n);
+    // an earlier unconfirmed commit is not this call's work: start from the durable head
+    if (this.#needsResync && !this.#closed && this.#fatal === null) this.#resync();
     const tickBefore = this.#state.head().tick;
-    const progress = (done: bigint): StepProgress => ({ ticks: done.toString(), tickBefore, tickAfter: this.#state.head().tick });
-    if (this.running) return { ...UNAVAILABLE, ...progress(0n) };
-    let done = 0n;
-    for (; done < count; done += 1n) {
+    const refused = this.#refuseWhileRunning(request.worldId);
+    if (refused !== null) return { ...refused, ticks: '0', tickBefore, tickAfter: tickBefore };
+    for (let done = 0n; done < count; done += 1n) {
       const r = this.#tickNow(request.worldId, null);
-      if (r.code !== 'TICKED') return { ...r, ...progress(done) };
+      if (r.code !== 'TICKED') {
+        if (this.#needsResync && !this.#closed) this.#resync();
+        // this engine is the only writer (no runner), so the head moved by exactly the ticks this call committed
+        const tickAfter = this.#state.head().tick;
+        return { ...r, ticks: (BigInt(tickAfter) - BigInt(tickBefore)).toString(), tickBefore, tickAfter };
+      }
     }
-    return { code: 'TICKED', retryable: false, ...progress(done), head: this.#state.head() };
+    const head = this.#state.head();
+    return { code: 'TICKED', retryable: false, ticks: count.toString(), tickBefore, tickAfter: head.tick, head };
   }
 
   // -------------------------------------------------------------------------
@@ -475,16 +487,26 @@ export class WorldEngine {
    */
   async run(options: RunOptions = {}): Promise<void> {
     if (this.#closed) throw new EngineError('UNAVAILABLE', 'CLOSED', 'the engine is closed');
-    if (this.#runner !== null) throw new EngineError('UNAVAILABLE', 'ALREADY_RUNNING', 'the runner is already active');
+    if (this.#runner !== null) throw new EngineError('BUSY', 'ALREADY_RUNNING', 'the runner is already active');
+    const onHalt = options.onHalt;
     const runner = new Runner({
       clock: this.#clock,
       intervalMs: options.intervalMs ?? DEFAULT_INTERVAL_MS,
+      ...(options.maxQueue === undefined ? {} : { maxQueue: options.maxQueue }),
       tick: (lagMs) => this.#tickNow(undefined, lagMs),
       accept: (request) => this.#acceptNow(request),
+      ...(onHalt === undefined ? {} : { onHalt }),
     });
+    // a port that cannot be created (bad limits) must not leave a runner behind
+    const port =
+      options.port === false
+        ? null
+        : new PortServer(this.dir, (request) => this.#servePort(request), {
+            maxLine: lineLimitFor(BigInt(this.#env.params.limits.maxCommandBytes)),
+            ...(options.maxConnections === undefined ? {} : { maxConnections: options.maxConnections }),
+          });
     this.#runner = runner;
-    if (options.port !== false) {
-      const port = new PortServer(this.dir, (request) => this.#servePort(request));
+    if (port !== null) {
       try {
         await port.listen();
       } catch (e) {
@@ -517,15 +539,21 @@ export class WorldEngine {
 
   status(request: { readonly worldId?: string } = {}): StatusResponse {
     if (request.worldId !== undefined && request.worldId !== this.manifest.worldId) return NOT_AVAILABLE;
+    // after a failed or unconfirmed commit, report the durable head rather than the last one known in memory
+    if (this.#needsResync && !this.#closed && this.#fatal === null) this.#resync();
     const runner = this.#runner;
+    const halt = runner?.halt ?? null;
     return {
       code: 'OK',
       retryable: false,
       worldId: this.manifest.worldId,
       head: this.#state.head(),
       running: this.running,
+      halted: halt !== null,
+      halt,
       intervalMs: runner === null ? null : runner.intervalMs,
       queueLength: runner === null ? 0 : runner.queueLength,
+      queueLimit: runner === null ? null : runner.maxQueue,
       closed: this.#seasonClosed(),
       accepts: this.#accepts,
       commitFailures: this.#commitFailures,

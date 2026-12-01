@@ -9,7 +9,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { CommitBundle, Env, WorldState } from '../src/index.ts';
-import { expectRootsConsistent, indepC1 } from './helpers.ts';
+import { expectIndexesMatchRows, expectRootsConsistent, indepC1 } from './helpers.ts';
 import type { CommandJson, OpJson, StageJson } from './helpers.ts';
 import { drive, fcParams, scenarioArb } from './history.ts';
 import type { Scenario, Step } from './history.ts';
@@ -266,6 +266,10 @@ function checkStep(step: Step, env: Env, ledger: Ledger): void {
     expect(step.after.recomputeRoots()).toEqual({ stateRoot: step.after.stateRoot, controlRoot: step.after.controlRoot });
     expect(step.before.recomputeRoots()).toEqual(beforeRoots);
   }
+  // derived indexes (pending jobs, live orders, admissions) equal the rows: rebuilt by the state itself
+  // and recomputed independently from a row scan; the previous state's indexes are untouched
+  expectIndexesMatchRows(step.after);
+  step.before.assertIndexesConsistent();
 }
 
 function runAgainstLedger(scenario: Scenario): void {

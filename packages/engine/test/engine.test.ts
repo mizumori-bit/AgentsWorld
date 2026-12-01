@@ -3,9 +3,9 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { canonicalize } from '@mw/canon';
 import { RuleRegistry } from '@mw/core';
-import { DB_FILE, betterSqlite3Driver, openReader } from '@mw/store-sqlite';
+import { DB_FILE, StoreError, betterSqlite3Driver, openReader } from '@mw/store-sqlite';
 import { faultyDriver } from '../../store-sqlite/test/faulty-driver.ts';
-import { EngineError, FakeClock, WorldEngine, initWorld, stepWorld, submitToWorld } from '../src/index.ts';
+import { EngineError, FakeClock, WorldEngine, failureOf, initWorld, stepWorld, submitToWorld } from '../src/index.ts';
 import {
   BASELINE_STEPS,
   G1_PARAMS,
@@ -361,10 +361,12 @@ describe('AC-09: a commit that fails or cannot be confirmed', () => {
     }
     expect(engine.status()).toMatchObject({ code: 'OK', commitFailures: 8 });
     // while the database cannot even be read, the engine cannot resynchronise: it keeps answering UNAVAILABLE
+    // (the first attempt fails at BEGIN; after it, not even the head can be re-read, so nothing more is attempted)
     fail = 'blind';
     expect(engine.tick()).toEqual(UNAVAILABLE);
     expect(engine.accept(req('pA', K2_TEXT))).toEqual(UNAVAILABLE);
-    expect(engine.status()).toMatchObject({ code: 'OK', commitFailures: 8, head: { commitNo: '2' } });
+    expect(engine.tick()).toEqual(UNAVAILABLE);
+    expect(engine.status()).toMatchObject({ code: 'OK', commitFailures: 9, head: { commitNo: '2' } });
     fail = 'none';
     expect(engine.tick()).toMatchObject({ code: 'TICKED', head: { tick: '1', lastDelta: '1' } });
     consistent(3);
@@ -397,6 +399,45 @@ describe('AC-09: a commit that fails or cannot be confirmed', () => {
     const reader = openReader(dir);
     onCleanup(() => reader.close());
     expect(reader.readCommits(0n, 99n).map((c) => c.hash)).toEqual(control.commits.map((c) => c.hash));
+  });
+
+  it('step: a tick that landed but was not confirmed is counted, and status re-reads the head (no stale tick)', () => {
+    let armed = true;
+    const dir = initG1();
+    const engine = openEngine(dir, {
+      // tick 2 (commit 2) is durable, but its COMMIT is never confirmed to the engine
+      fault: (point, commitNo) => {
+        if (armed && point === 'after-commit' && commitNo === 2n) {
+          armed = false;
+          throw new Error('injected: the answer of COMMIT was lost');
+        }
+      },
+    });
+    const r = engine.step(3);
+    const reader = openReader(dir);
+    onCleanup(() => reader.close());
+    expect(reader.readHead()).toMatchObject({ tick: '2', commitNo: '2' });
+    // the answer says where the world really stands: two ticks were committed by this call
+    expect(r).toEqual({ ...UNAVAILABLE, ticks: '2', tickBefore: '0', tickAfter: '2' });
+    expect(engine.head()).toEqual(reader.readHead());
+    expect(engine.status()).toMatchObject({ code: 'OK', head: { tick: '2', commitNo: '2' } });
+    // and the next step continues from there, without repeating tick 2
+    expect(engine.step(1)).toMatchObject({ code: 'TICKED', ticks: '1', tickBefore: '2', tickAfter: '3' });
+  });
+
+  it('status after an unconfirmed commit outside step reports the durable head, not the old one', () => {
+    let lose = false;
+    const dir = initG1();
+    const engine = openEngine(dir, { driver: faultyDriver({ onCommit: () => (lose ? 'after' : null) }) });
+    lose = true;
+    expect(engine.tick()).toEqual(UNAVAILABLE);
+    lose = false;
+    expect(engine.status()).toMatchObject({ code: 'OK', head: { tick: '1', commitNo: '1' } });
+    // ... and a step that follows such a tick does not count it as its own
+    lose = true;
+    expect(engine.tick()).toEqual(UNAVAILABLE);
+    lose = false;
+    expect(engine.step(2)).toMatchObject({ code: 'TICKED', ticks: '2', tickBefore: '2', tickAfter: '4' });
   });
 
   it('a stored row that no longer matches memory stops the writer with CORRUPT_HISTORY (no repair, no retry)', () => {
@@ -437,8 +478,9 @@ describe('opening and creating worlds', () => {
     });
 
     const engine = openEngine(dir);
+    // writer-lock contention is BUSY (profile §9): retryable, nothing was attempted
     expect(errorOf(() => WorldEngine.open(dir, { fault: null }))).toMatchObject({
-      code: 'UNAVAILABLE',
+      code: 'BUSY',
       reason: 'WRITER_LOCKED',
       retryable: true,
     });
@@ -472,5 +514,40 @@ describe('opening and creating worlds', () => {
     expect(await stepWorld(dir, 1, { fault: null, worldId: 'w-other' })).toEqual({ ...NOT_AVAILABLE, ticks: '0', tickBefore: '2', tickAfter: '2' });
     await expect(submitToWorld(tempDir(), req('pA', K1_TEXT), { fault: null })).rejects.toMatchObject({ code: 'NOT_AVAILABLE' });
     openEngine(dir); // the helpers released the lock
+  });
+
+  it('while another writer (not a running world) holds the lock, one-shot submit and step are BUSY and change nothing', async () => {
+    const dir = initG1();
+    const holder = openEngine(dir); // e.g. a one-shot command in progress: the lock is held, no request port is open
+    const busy = { code: 'BUSY', retryable: true, reason: 'WRITER_LOCKED' };
+    expect(await submitToWorld(dir, req('pA', K1_TEXT), { fault: null, timeoutMs: 2000 })).toEqual(busy);
+    expect(await stepWorld(dir, 1, { fault: null })).toEqual({ ...busy, ticks: '0', tickBefore: '0', tickAfter: '0' });
+    expect(holder.head().commitNo).toBe('0');
+    holder.close();
+    expect(await submitToWorld(dir, req('pA', K1_TEXT), { fault: null })).toMatchObject({ code: 'ACCEPTED' });
+  });
+});
+
+describe('failureOf: thrown failures and their public codes (profile §9)', () => {
+  const errno = (code: string, message: string): NodeJS.ErrnoException => Object.assign(new Error(`${code}: ${message}`), { code });
+
+  it('writer-lock contention is BUSY, retryable (exit 3)', () => {
+    expect(failureOf(new StoreError('WRITER_LOCKED', 'another writer holds it'))).toEqual({ code: 'BUSY', retryable: true, reason: 'WRITER_LOCKED' });
+  });
+
+  it('a target that cannot be used is a request error, not retryable (exit 2)', () => {
+    // the store's codes for a restore / init target (named by string: they are new in the store)
+    for (const code of ['TARGET_NOT_EMPTY', 'TARGET_NOT_DIRECTORY', 'STALE_SIDE_FILES']) {
+      expect(failureOf(new StoreError(code as never, 'refused')), code).toEqual({ code: 'INVALID_DECLARATION', retryable: false, reason: code });
+    }
+    // the raw file-system forms the same situations take where the store does not classify them
+    expect(failureOf(errno('EEXIST', "file already exists, mkdir 'x'"))).toMatchObject({ code: 'INVALID_DECLARATION', retryable: false });
+    expect(failureOf(errno('ENOTDIR', "not a directory, mkdir 'x/y'"))).toMatchObject({ code: 'INVALID_DECLARATION', retryable: false });
+    expect(failureOf(errno('ENOTEMPTY', "directory not empty, rmdir 'x'"))).toEqual({ code: 'INVALID_DECLARATION', retryable: false, reason: 'TARGET_NOT_EMPTY' });
+  });
+
+  it('an I/O failure that may pass stays UNAVAILABLE, retryable (exit 3)', () => {
+    expect(failureOf(errno('EBUSY', 'resource busy or locked'))).toEqual({ code: 'UNAVAILABLE', retryable: true, reason: 'IO' });
+    expect(failureOf(new StoreError('COMMIT_FAILED', 'disk full'))).toEqual({ code: 'UNAVAILABLE', retryable: true, reason: 'COMMIT_FAILED' });
   });
 });
