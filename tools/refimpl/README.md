@@ -1,17 +1,17 @@
-# Muse World Phase 0 + Phase 1 M1 — reference implementation (Python)
+# Muse World Phase 0 + Phase 1 (M1, M2) — reference implementation (Python)
 
 An independent implementation of `docs/design/phase0-profile-v2.md` (generator g1 version 2,
-rules r2) and of `docs/design/phase1-rules-m1.md` (generator g2 version 1, rules r3), written
-from the text alone. It exists so that its digests can be compared with the production
-implementation: agreement means the documents are unambiguous and both sides follow them.
-There are no profile v1 code paths (profile §13.3); the v1 version of this directory and
-its golden files are in git history.
+rules r2) and of `docs/design/phase1-rules-m1.md` with `docs/design/phase1-rules-m2.md`
+(generator g2 version 2, rules r4), written from the text alone. It exists so that its digests
+can be compared with the production implementation: agreement means the documents are
+unambiguous and both sides follow them. There are no profile v1 code paths (profile §13.3) and
+no M1 (g2 version 1 / r3) code paths (M2 preamble); earlier versions are in git history.
 
 Requires Python 3.10 or newer, standard library only. Run everything from the repository root.
 
 | File | Purpose |
 |---|---|
-| `mwref.py` | C1 canonical JSON, strict parser, `H`, R1 draws, G1 (g1 version 2) and G2 (g2 version 1) genesis, tables and hash tree, change items, accept, tick (with the M1 daily system job), WORK/CRAFT, delta and commit records, public receipt |
+| `mwref.py` | C1 canonical JSON, strict parser, `H`, R1 draws, G1 and G2 genesis, tables and hash tree, change items, accept, tick (daily system job, mind orders, think phase), WORK/CRAFT, the NPC Controller, delta and commit records, public receipt |
 | `run_scenario.py` | Runs one scenario file and prints or writes the golden document |
 | `make_scenarios.py` | Writes the scenario inputs `fixtures/scenarios/*.json` |
 | `make_golden.py` | Runs every scenario and writes `fixtures/golden/*.json` (`--check` only compares) |
@@ -125,77 +125,103 @@ The rule-bundle registry of this implementation holds r2 version 1 and the §11.
 r2 version 2 (`H("rules-v1", {"id":"r2","version":"2"})`, identical semantics); `x3-rules-decision`
 switches to the alias and back, so any implementation running the scenarios must register it.
 
-## Phase 1 M1: generator g2, rules r3
+## Phase 1: generator g2 version 2, rules r4 (M1 + M2)
 
-`params.schema` selects the generator: `g2-params-v1` is g2 (rules r3, M1), anything else g1
-(rules r2, profile v2). The registry is chosen by the generator (M1 §1): a g1 world registers
-r2 v1 and r2 v2, a g2 world r3 v1 and the M1 test alias r3 v2
-(`H("rules-v1", {"id":"r3","version":"2"})`) — so in a g2 world `switchRules` to an r2 digest is
-`UNSUPPORTED_VERSION` (used in `g2-ledger`).
+`params.schema` selects the generator: `g2-params-v2` is g2 version 2 (rules r4); any other
+`g2-params-*` schema (for example the M1 `g2-params-v1`) is rejected with stage `params`;
+anything else is g1 (rules r2, profile v2). No M1 code path is kept (M2 preamble): g2
+version 1 and r3 are not registered. The registry is chosen by the generator: a g1 world
+registers r2 v1 and r2 v2, a g2 world r4 v1 and the M2 test alias r4 v2
+(`H("rules-v1", {"id":"r4","version":"2"})`); `switchRules` to any other digest is
+`UNSUPPORTED_VERSION`.
 
-Everything M1 does not mention is profile v2. What M1 adds, in `mwref.py`:
-`validate_params_g2` (§2), `g2_terrain` / `g2_settlements` (§3.1, §3.3), `World._genesis_g2`
-(§3.2–§3.7: cells with `terrain`, sites, orgs `s/k`, persons `n/k/i`, five balances each, `vital`,
-`ledger`), `Calendar` (§4, `G(a, b)` by the year cycle), `World.site_avail` (§5),
-`_apply_work` / `_apply_craft` (§6) and `_run_daily` (§7).
+What Phase 1 adds, in `mwref.py`: `validate_params_g2` (M1 §2, §10; M2 §2), `g2_terrain` /
+`g2_settlements` (M1 §3.1, §3.3), `World._genesis_g2` (M1 §3.2–§3.7, M2 §3: `settlement`,
+`npc` with traits, `vital.fatigue`, control table `mind`), `Calendar` (M1 §4), `site_avail`
+(M1 §5), `_apply_work` / `_apply_craft` (M1 §6, fatigue M2 §4), `_run_daily` (M1 §7, fatigue
+recovery M2 §4), mind orders in `tick` / `_run_stage` (M2 §5) and the Controller
+`perceive` / `bfs` / `desires` / `candidates` / `mind_draw` / `think` / `_think_phase`
+(M2 §6). `World.think(state, actor, T, rules)` reads its `state` argument only through
+`perceive`, so the selfcheck can call it on a perturbed copy.
 
-Golden files of g2 scenarios (M1 §8) add `genesis.cells` (one string of terrain letters
-`w`/`p`/`f`/`h`/`m` per row `y`) and `genesis.settlements`, and `final.ledger`, `final.sites`,
-`final.vital`; `final.balances` is actor → resource → qty. A scenario whose Parameters are
-rejected has the golden `{"name", "genesisError": "INVALID_PARAMS", "stage"}` only, with
-`stage` `"params"` (an M1 §2 constraint) or `"settlements"` (§3.3 placement); its scenario file
-has `"steps": []`.
+Golden files of g2 scenarios add `genesis.cells` (one string of terrain letters
+`w`/`p`/`f`/`h`/`m` per row `y`) and `genesis.settlements`, and `final.ledger`,
+`final.sites`, `final.vital` (with `fatigue`), `final.npc`, `final.mind`,
+`final.settlements`; `final.balances` is actor → resource → qty and `final.orders` includes
+the mind orders. A scenario whose Parameters are rejected has the golden
+`{"name", "genesisError": "INVALID_PARAMS", "stage"}` only; its scenario file has `"steps": []`.
 
-### Readings where M1 is silent or self-contradictory
+The M1 rulings (`phase1-rules-m1.md` §10) and the M2 rulings (`phase1-rules-m2.md` §11) are
+implemented as written there. In particular:
 
-These are implemented as stated; the goldens depend on the starred ones.
+- **Plan truncation (M2 §6.7).** After a mind plan is built, its last stage is removed while
+  `cost(0) > tickBudget`, `rootCost > rootBudget` or `Σafter > maxSpanTicks`; an empty plan is a
+  rest (`thinkAt = T + restTicks`). So a mind order's stage 0 always fits the tick budget; tick
+  semantics are the profile's (only a job that gets budget is checked for expiry).
+- **Reserved `sys/` principals (profile §6).** A `principals` key starting with `sys/` is
+  rejected (g2: `INVALID_PARAMS` stage `params`; g1: the Parameters are rejected); an input from
+  such a principal is `NOT_AVAILABLE`, after the structure check, like any principal without
+  authority.
+- **switchRules (M2 §11).** Quiescence counts only orders whose `issuer[0]` does not start with
+  `sys/`. On success the same `rules` commit cancels every live mind order (`status:
+  "cancelled"`, `reason: "RULES_SWITCHED"`, `resultTick = tick`), cancels its pending stage
+  jobs, and sets that NPC's `mind.thinkAt = tick + 1`.
+- Mind orders are identified by `issuer[0] == "sys/mind"`; draws use the rules digest in effect;
+  traits use the generation draw; the think phase runs after every job (budget cut-off and
+  daily job included) and an NPC whose order ended thinks again in that tick.
 
-1. \* `WORK.site` is "x,y" with two decimal `IntString`s (`(0|[1-9][0-9]*),(0|[1-9][0-9]*)`);
-   anything else is `INVALID_DECLARATION`. M1 §6 calls it "the Id grammar", but `Id` has no
-   comma. `CRAFT.recipe` other than `"tools"` and unknown op fields are `INVALID_DECLARATION`.
-   WORK and CRAFT are unknown ops (`INVALID_DECLARATION`) in a g1/r2 world.
-2. \* The daily system job creates no `job` row; it appears only as `executed[0]` and its delta,
-   and consumes a `deltaSeq` (so `counters` changes). Its delta has `class: "V"` (profile §8.1
-   names no other class for Phase 1).
-3. \* `final.sites` lists the sites whose row differs from their genesis row.
-4. \* `final.balances` covers every balance row, orgs included; `final.vital` every person.
-5. \* A stage-0 dry run evaluates every later stage at the current tick `T` (profile §12), so a
-   later-stage WORK settles natural stock as of `day(T)` (`g2-growth` order `g3`).
-6. \* WORK has no settlement check: a person may work any site it stands on (`g2-craft` `b3`).
-   CRAFT may be done at any settlement's centre. Settlement centres are not in any state row;
-   they are recomputed from seed and Parameters.
-7. \* `asOfDay` is rewritten to `day(T)` by every successful WORK, mines included.
-8. A failed op (DEPLETED included) leaves every row untouched, so a DEPLETED site keeps its
-   old `asOfDay` (profile §7: no state change unless `ok`).
-9. Parameters: `daysPerYear ≥ 1` (0 is a multiple of `daysPerSeason` but makes `season()`
-   undefined); `oreSpan ≥ 1` (`mod 0` is undefined); `growingSeasons` strictly ascending by
-   integer value; `principals` may be empty and may name persons only (`s/k` is rejected);
-   genesis totals `N × start.grain`, `N × start.coin` and the largest ore stock
-   `oreMin + oreSpan − 1` must be `IntString`s (N = count × npcsPerSettlement); a malformed
-   seed is stage `params`.
-10. Ledger counters that would leave the `IntString` range make WORK / CRAFT
-    `NOT_AVAILABLE`, like the receiver addition (unreachable in practice).
-11. \* "TRANSFER's resource may be any of the five" does not add an acceptance check: the
-    resource stays an `Id` (profile §6.1) and an unknown one ends `INSUFFICIENT` because no
-    sender row exists, so no row outside the five can ever appear (`g2-ledger` `a7`).
+### Readings where the text is still silent
+
+1. Where the reserved-principal check sits in the acceptance order (profile §6.4): after the
+   structure check (a malformed body is still `INVALID_DECLARATION`). With Parameters unable to
+   name a `sys/` principal it has neither inbox nor authority rows, so the literal steps give the
+   same answers.
+2. A truncated plan keeps the key and utility of the chosen candidate; when everything is cut it
+   is a rest for every purpose (`thinkAt = T + restTicks`), not the next-best candidate.
+3. The switch's cancellation leaves the cancelled jobs' `outcome` null and the order's `pc` and
+   `budgetUsed` as they were, like a profile §7 cancel job; it does not touch NPCs without a live
+   mind order (their `thinkAt` is kept).
+4. One world cannot exercise the three truncation causes: the limits are world-wide, and a
+   truncation to rest needs `tickBudget` or `rootBudget` below 4, which cuts every plan. Hence
+   three scenarios.
 
 ### g2 scenarios
 
 | Scenario | Parameters | What it pins |
 |---|---|---|
-| `g2-genesis` | G2 (`fixtures/g2`) | §3 at full size: 1536 cells, centres (26,19) (27,5) (12,15), 290 sites, ledger genesis |
-| `g2-terrain-a`…`d` | 8×8 L2, 12×9 L4, 9×12 L3, 11×10 L3 | lattice that does / does not divide the size, width ≠ height, centre at `x == radius`, a pick at exactly `minSpacing` and a skip at `minSpacing − 1` |
-| `g2-terrain-fail` | 12×9 L4, 2 settlements, spacing 5 | 7 candidates, none 5 apart: stage `settlements` |
+| `g2-genesis` | G2 (`fixtures/g2`) | M1 §3, M2 §3 at full size: centres (41,6) (6,20) (25,14), 317 sites, settlement / npc / mind rows, traits |
+| `g2-terrain-a`…`d` | 8×8 L2, 12×9 L4, 9×12 L3, 11×10 L3 | lattice that does / does not divide the size, width ≠ height, centre at `x == radius`, a pick at exactly `minSpacing` and skips below it |
+| `g2-terrain-fail` | 12×9 L4, 2 settlements, spacing 5 | 11 candidates, none 5 apart: stage `settlements` |
 | `g2-terrain-params` | as `-b` with `minSpacing = 2·radius` | stage `params` |
-| `g2-work` | 10×10, `ticksPerDay` 4, toolLife 3 | field / woodlot / mine, with and without a tool, tool worn out (also on the 2nd WORK of one stage), DEPLETED (dry run, stage 1, same day, mine), no site at the centre, body elsewhere, malformed sites |
-| `g2-growth` | `ticksPerDay` 2, 6-day year, seasons 0 and 2 grow | growth across a non-growing season and a year boundary, field and woodlot caps, unacted sites never rewritten |
-| `g2-daily` | `ticksPerDay` 3, `hungerMax` 2, `tickBudget` 4 | meals, hunger up to the cap and back to 0, the daily job runs before order jobs and outside the budget, an empty daily delta |
-| `g2-craft` | two settlements 3 apart | CRAFT at the own and the other centre, not at a centre (NA before INSUFFICIENT), wood < 2, ore < 1, an all-or-nothing `[CRAFT, CRAFT]` |
-| `g2-ledger` | two settlements, 42 ticks | harvest, craft, transfer (to an org too), meals and wear mixed; a cancel; `switchRules` to r2 refused, to the r3 alias and back; a TRANSFER of `gold` (a well-formed Id outside the five) is accepted and ends `INSUFFICIENT` |
+| `g2-work` | 10×10, `ticksPerDay` 4, toolLife 3 | field / woodlot / mine, with and without a tool, tool worn out, DEPLETED (dry run, stage 1, same day, mine), malformed sites, fatigue and recovery |
+| `g2-growth` | `ticksPerDay` 2, 6-day year, seasons 0 and 2 grow | growth across a non-growing season and a year boundary, caps, unacted sites never rewritten, dry run at the current tick |
+| `g2-daily` | `ticksPerDay` 3, `hungerMax` 2, `tickBudget` 4 | meals, hunger to the cap and back, the daily job first and outside the budget, an empty daily delta |
+| `g2-craft` | two settlements 3 apart | CRAFT at the own and the other centre (settlement table), not at a centre, wood < 2, ore < 1, all-or-nothing `[CRAFT, CRAFT]`, cross-settlement WORK |
+| `g2-ledger` | two settlements, 42 ticks, all persons external | harvest, craft, transfer, meals, wear, a cancel, `switchRules` to r2 refused, to the r4 alias and back, a `gold` transfer |
+| `g2-mind-basic` | one internal NPC, sight 2 | harvest, mine, chop, craft and rest each chosen (seven thinks derived by hand) |
+| `g2-mind-path` | sight 2, `maxStages` 3 | detour around mountains, move-only orders and re-thinking, an out-of-window mine not a candidate |
+| `g2-mind-tie` | sight 1 | an exact tie (682) decided by the draw against byte order |
+| `g2-mind-tie-alias` | switch to the r4 alias at tick 0 | an exact tie (542) decided by the alias's draw (r4 v1 would choose the other) |
+| `g2-mind-fail` | two internal NPCs, `tickBudget` 14 | congestion makes both mind orders expire; both re-think, choose the same woodlot, the later fails DEPLETED and re-thinks |
+| `g2-mind-external` | the `-basic` world | an external body moved by its principal only; no authority over the internal NPC; a cancel cannot name a mind order; two `switchRules` while NPCs are busy cancel their mind orders (`RULES_SWITCHED`) and the NPC thinks again at tick + 1 |
+| `g2-mind-limits` | the `-basic` world, `tickBudget` 6 | every plan cut to one stage (a move and its WORK become two orders) |
+| `g2-mind-limits-span` | `ticksPerStep` 5, `maxSpanTicks` 5 | two-stage plans fit; the three-stage plan loses its WORK |
+| `g2-mind-limits-rest` | `tickBudget` 3 | every plan cut to nothing: a rest |
+| `g2-year-small` | 6 internal NPCs, no principal, 96 ticks | an autonomous year: all candidate kinds, ties, crafts at the other centre |
 
-`selfcheck.py` derives the g2 terrain a second time without `mwref` (`IndepMap`: draws from
-hand-typed bytes, bilinear interpolation, letters, settlement order, sites), checks a few G2
-cells by hand-written arithmetic, and after every commit of every g2 scenario (on the
-replayed rows) the ledger invariant of M1 §3.6, no negative balance, every site stock within
-its cap, `toolWear < toolLife` and `hunger ≤ hungerMax`. Every g2 history is replayed from its
-before-rows and re-executed from its records like the g1 ones.
+`selfcheck.py` derives the terrain a second time without `mwref` (`IndepMap`) and every think
+a second time without `mwref` (`indep_think`: view, BFS, desires, utilities, draw, order).
+After every commit of every g2 scenario (on the replayed rows) it checks the ledger invariant
+of M1 §3.6, no negative balance, stock caps, `toolWear < toolLife`, `hunger ≤ hungerMax`,
+`fatigue ≥ 0`, one mind row per internal NPC, at most one live mind order per NPC and none
+for an external NPC; and that exactly the NPCs allowed by M2 §6.1 think, that each think
+equals `indep_think`, and that the engine's `think` on a copy of the state in which
+everything outside the NPC's view differs (other actors' balances, vitals, bodies and npc
+rows, cells and sites outside the window, settlement radii, the ledger, unperceived own body
+fields) builds the same order (M2 §9); and that no mind order exceeds `maxStages`, `tickBudget`,
+`rootBudget` or `maxSpanTicks`, and that a rules commit cancels exactly the live mind orders. Every g2 history is replayed from its before-rows and
+re-executed from its records.
+
+The M2 §9 determinism test over a full G2 year (51,840 ticks) is not part of the selfcheck:
+this implementation recomputes both roots from scratch at every commit (about 0.3 s per G2
+tick). One G2 world day (144 ticks) run twice gives identical roots at every tick.

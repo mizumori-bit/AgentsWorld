@@ -1,15 +1,16 @@
 import { INT64_MAX, toIntString } from '@mw/canon';
 import { InvariantError } from '../errors.ts';
-import { g2Layout } from '../g2/generate.ts';
 import { g2Numbers } from '../g2/params.ts';
 import type { G2Numbers } from '../g2/params.ts';
 import { applyOp as applyR2Op } from '../r2/ops.ts';
 import type { OpApplier, OpFailure, WorkingCopy } from '../r2/ops.ts';
-import type { G2Env, LedgerRow, SiteRow } from '../types.ts';
+import type { RowReader } from '../state.ts';
+import type { G2Env, LedgerRow, SiteRow, VitalRow } from '../types.ts';
 import { availableStock, dayOf } from './calendar.ts';
 
-// Ops of rule bundle r3 (phase1-rules-m1 §6). MOVE and TRANSFER are r2's;
-// WORK and CRAFT are checked in the order of the §6 table, on the working copy.
+// Ops of rule bundle r4 (phase1-rules-m1 §6, phase1-rules-m2 §4). MOVE and TRANSFER
+// are r2's; WORK and CRAFT are checked in the order of the M1 §6 table, on the
+// working copy. A successful WORK or CRAFT tires the actor (fatigue + 1).
 
 /** An actor's holding of a resource (0 without a balance row). */
 export function qtyOf(view: WorkingCopy, actorId: string, resource: string): bigint {
@@ -46,12 +47,18 @@ function yieldOf(n: G2Numbers, site: SiteRow): { readonly resource: string; read
 
 const fits = (n: bigint): boolean => n <= INT64_MAX;
 
+function vitalOf(view: WorkingCopy, actorId: string): VitalRow {
+  const vital = view.get('vital', actorId);
+  if (vital === undefined) throw new InvariantError(`person ${actorId} has no vital row`);
+  return vital;
+}
+
 /**
  * WORK at site "x,y" on day `day`:
  *  - NOT_AVAILABLE: no "work" capability / no body / body not on the site / no site row;
  *  - DEPLETED: the settled stock is 0;
  *  - NOT_AVAILABLE: the actor's holding or a ledger counter would leave the IntString range.
- * Success: settle the stock (stock = avail, asOfDay = day), yield q = min(stock, y) with
+ * Success: fatigue + 1 (phase1-rules-m2 §4); settle the stock (stock = avail, asOfDay = day), yield q = min(stock, y) with
  * y = base (+ toolBonus with a tool) to the actor, sources.harvest += q; a tool wears by
  * one use and breaks at toolLife (tools - 1, sinks.wear + 1, toolWear back to 0).
  */
@@ -74,12 +81,12 @@ function work(n: G2Numbers, view: WorkingCopy, actorId: string, siteKey: string,
   const held = qtyOf(view, actorId, resource) + q;
   const ledger = ledgerOf(view, resource);
   const harvest = BigInt(ledger.sources.harvest) + q;
-  if (!fits(held) || !fits(harvest)) return 'NOT_AVAILABLE';
+  const vital = vitalOf(view, actorId);
+  const fatigue = BigInt(vital.fatigue) + 1n;
+  if (!fits(held) || !fits(harvest) || !fits(fatigue)) return 'NOT_AVAILABLE';
 
   let wear: { readonly toolWear: bigint; readonly broke: boolean } | null = null;
   if (usesTool) {
-    const vital = view.get('vital', actorId);
-    if (vital === undefined) throw new InvariantError(`person ${actorId} has no vital row`);
     const used = BigInt(vital.toolWear) + 1n;
     wear = used === n.toolLife ? { toolWear: 0n, broke: true } : { toolWear: used, broke: false };
     if (wear.broke && !fits(BigInt(ledgerOf(view, 'tools').sinks.wear) + 1n)) return 'NOT_AVAILABLE';
@@ -88,10 +95,8 @@ function work(n: G2Numbers, view: WorkingCopy, actorId: string, siteKey: string,
   view.put('site', siteKey, { ...site, stock: toIntString(stock - q), asOfDay: toIntString(day) });
   setQty(view, actorId, resource, held);
   view.put('ledger', resource, { ...ledger, sources: { ...ledger.sources, harvest: toIntString(harvest) } });
+  view.put('vital', actorId, { ...vital, fatigue: toIntString(fatigue), toolWear: toIntString(wear === null ? BigInt(vital.toolWear) : wear.toolWear) });
   if (wear !== null) {
-    const vital = view.get('vital', actorId);
-    if (vital === undefined) throw new InvariantError(`person ${actorId} has no vital row`);
-    view.put('vital', actorId, { ...vital, toolWear: toIntString(wear.toolWear) });
     if (wear.broke) {
       setQty(view, actorId, 'tools', tools - 1n);
       const toolsLedger = ledgerOf(view, 'tools');
@@ -103,17 +108,17 @@ function work(n: G2Numbers, view: WorkingCopy, actorId: string, siteKey: string,
 
 /**
  * CRAFT "tools":
- *  - NOT_AVAILABLE: no "craft" capability / no body / body not on a settlement centre;
+ *  - NOT_AVAILABLE: no "craft" capability / no body / body not on the (x, y) of a `settlement` row (phase1-rules-m2 §3.1);
  *  - INSUFFICIENT: wood < 2 or ore < 1;
  *  - NOT_AVAILABLE: the tools holding or a ledger counter would leave the IntString range.
- * Success: wood - 2, ore - 1, tools + 1; ledger wood/ore sinks.craft + 2/1, tools sources.craft + 1.
+ * Success: wood - 2, ore - 1, tools + 1; ledger wood/ore sinks.craft + 2/1, tools sources.craft + 1; fatigue + 1.
  */
-function craft(centres: ReadonlySet<string>, view: WorkingCopy, actorId: string): OpFailure | null {
+function craft(centres: () => ReadonlySet<string>, view: WorkingCopy, actorId: string): OpFailure | null {
   const actor = view.get('actor', actorId);
   if (actor === undefined || !actor.capabilities.includes('craft')) return 'NOT_AVAILABLE';
   const body = view.get('body', actorId);
   if (body === undefined) return 'NOT_AVAILABLE';
-  if (!centres.has(`${body.x},${body.y}`)) return 'NOT_AVAILABLE';
+  if (!centres().has(`${body.x},${body.y}`)) return 'NOT_AVAILABLE';
   const wood = qtyOf(view, actorId, 'wood');
   const ore = qtyOf(view, actorId, 'ore');
   if (wood < 2n || ore < 1n) return 'INSUFFICIENT';
@@ -124,7 +129,9 @@ function craft(centres: ReadonlySet<string>, view: WorkingCopy, actorId: string)
   const woodSink = BigInt(woodLedger.sinks.craft) + 2n;
   const oreSink = BigInt(oreLedger.sinks.craft) + 1n;
   const toolsSource = BigInt(toolsLedger.sources.craft) + 1n;
-  if (!fits(tools) || !fits(woodSink) || !fits(oreSink) || !fits(toolsSource)) return 'NOT_AVAILABLE';
+  const vital = vitalOf(view, actorId);
+  const fatigue = BigInt(vital.fatigue) + 1n;
+  if (!fits(tools) || !fits(woodSink) || !fits(oreSink) || !fits(toolsSource) || !fits(fatigue)) return 'NOT_AVAILABLE';
 
   setQty(view, actorId, 'wood', wood - 2n);
   setQty(view, actorId, 'ore', ore - 1n);
@@ -132,14 +139,22 @@ function craft(centres: ReadonlySet<string>, view: WorkingCopy, actorId: string)
   view.put('ledger', 'wood', { ...woodLedger, sinks: { ...woodLedger.sinks, craft: toIntString(woodSink) } });
   view.put('ledger', 'ore', { ...oreLedger, sinks: { ...oreLedger.sinks, craft: toIntString(oreSink) } });
   view.put('ledger', 'tools', { ...toolsLedger, sources: { ...toolsLedger.sources, craft: toIntString(toolsSource) } });
+  view.put('vital', actorId, { ...vital, fatigue: toIntString(fatigue) });
   return null;
 }
 
-/** The op semantics of r3 during tick T. */
-export function r3OpsAt(env: G2Env, T: bigint): OpApplier {
+/** The centres "x,y" of every row of the `settlement` table. */
+export function settlementCentres(reader: { rows(table: 'settlement'): readonly { readonly x: string; readonly y: string }[] }): Set<string> {
+  return new Set(reader.rows('settlement').map((s) => `${s.x},${s.y}`));
+}
+
+/** The op semantics of r4 during tick T; `reader` is the state of the tick (for the settlement table). */
+export function r4OpsAt(env: G2Env, T: bigint, reader: RowReader & { rows(table: 'settlement'): readonly { readonly x: string; readonly y: string }[] }): OpApplier {
   const n = g2Numbers(env.params);
   const day = dayOf(n, T);
-  let centres: ReadonlySet<string> | null = null;
+  let known: ReadonlySet<string> | null = null;
+  // settlement rows never change, so the centres are read once per tick, when the first CRAFT needs them
+  const centres = (): ReadonlySet<string> => (known ??= settlementCentres(reader));
   return (view, actorId, op) => {
     switch (op.kind) {
       case 'MOVE':
@@ -148,8 +163,6 @@ export function r3OpsAt(env: G2Env, T: bigint): OpApplier {
       case 'WORK':
         return work(n, view, actorId, op.site, day);
       case 'CRAFT':
-        // settlement centres are not rows of the state: they follow from the generator (seed, params)
-        centres ??= g2Layout(env.seed, env.params).centreKeys;
         return craft(centres, view, actorId);
     }
   };

@@ -1,18 +1,19 @@
-"""Muse World Phase 0 profile v2 + Phase 1 M1 -- independent reference implementation.
+"""Muse World Phase 0 profile v2 + Phase 1 M1/M2 -- independent reference implementation.
 
-Derived from docs/design/phase0-profile-v2.md and docs/design/phase1-rules-m1.md
-only.  Python >= 3.10, stdlib only.  Clarity over speed: both hash roots are
-recomputed from scratch at every commit.
+Derived from docs/design/phase0-profile-v2.md, docs/design/phase1-rules-m1.md and
+docs/design/phase1-rules-m2.md only.  Python >= 3.10, stdlib only.  Clarity over
+speed: both hash roots are recomputed from scratch at every commit.
 
-Section references (S1 .. S13) are to the profile; references written "M1 Sn"
-are to phase1-rules-m1.md (generator g2, rule bundle r3).  There are no v1 code
-paths (profile S13.3): g1 version 1, r1, cancel-v1 and the world-wide admission
-limits are gone.  Generator g1 (version 2) with rules r2 is kept unchanged next
-to generator g2 (version 1) with rules r3; the generator selects the family.
+Section references (S1 .. S13) are to the profile; "M1 Sn" and "M2 Sn" are to the
+Phase 1 documents (generator g2 version 2, rule bundle r4).  There are no v1 code
+paths (profile S13.3) and no M1 code path (M2 preamble: g2 version 1 / r3 are
+replaced).  Generator g1 (version 2) with rules r2 is kept unchanged next to
+generator g2 (version 2) with rules r4; the generator selects the family.
 """
 import hashlib
 import re
 import unicodedata
+from collections import deque
 
 INT64_MAX = 2 ** 63 - 1
 INT64_MIN = -(2 ** 63)
@@ -384,13 +385,25 @@ RULES_DIGEST = H("rules-v1", {"id": "r2", "version": "1"})
 # only in tests and in the reference implementation (so: in every scenario run).
 RULES_ALIAS_DIGEST = H("rules-v1", {"id": "r2", "version": "2"})
 DEFAULT_REGISTRY = (RULES_DIGEST, RULES_ALIAS_DIGEST)
-# M1 S1: generator g2 version 1 and rule bundle r3 version 1, plus the r3 test
+# M2 S1: generator g2 version 2 and rule bundle r4 version 1, plus the r4 test
 # alias (version 2, same semantics; registered only in tests and here).  The
-# registry is chosen by the generator: g1 -> r2 family, g2 -> r3 family.
-GEN2_DIGEST = H("gen-v1", {"id": "g2", "version": "1"})
-RULES3_DIGEST = H("rules-v1", {"id": "r3", "version": "1"})
-RULES3_ALIAS_DIGEST = H("rules-v1", {"id": "r3", "version": "2"})
-G2_REGISTRY = (RULES3_DIGEST, RULES3_ALIAS_DIGEST)
+# registry is chosen by the generator: g1 -> r2 family, g2 version 2 -> r4 family.
+# g2 version 1 / r3 (M1) are replaced without a code path (M2 preamble).
+GEN2_DIGEST = H("gen-v1", {"id": "g2", "version": "2"})
+RULES4_DIGEST = H("rules-v1", {"id": "r4", "version": "1"})
+RULES4_ALIAS_DIGEST = H("rules-v1", {"id": "r4", "version": "2"})
+G2_REGISTRY = (RULES4_DIGEST, RULES4_ALIAS_DIGEST)
+MIND_PRINCIPAL = "sys/mind"         # M2 S5: issuer[0] of every mind order
+RESERVED_PREFIX = "sys/"            # profile S6: principal ids reserved for system issuers
+
+
+def is_reserved_principal(principal):
+    return isinstance(principal, str) and principal.startswith(RESERVED_PREFIX)
+
+
+def is_mind_order(order):
+    """M2 S11: a mind order is identified by issuer[0] == "sys/mind"."""
+    return order["issuer"][0] == MIND_PRINCIPAL
 DEFAULT_WORLD_ID = "w-test"
 ROUTER_PRINCIPAL = "sys/router"
 DELTA_DOMAIN = "delta-v2"
@@ -458,6 +471,8 @@ def validate_params(p):
     for pid, actors in pr.items():
         if not is_id(pid):
             raise DeclError("params: principal key is not an Id")
+        if is_reserved_principal(pid):
+            raise DeclError("params: principal ids starting with sys/ are reserved (INVALID_PARAMS)")
         if not isinstance(actors, list) or len(actors) < 1:
             raise DeclError("params: principal actor list must be a non-empty array")
         if len(set(map(str, actors))) != len(actors):
@@ -476,10 +491,10 @@ def validate_params(p):
 
 
 # --------------------------------------------------------------------------
-# M1 S2 Parameters g2-params-v1
+# M2 S2 Parameters g2-params-v2 (M1 S2 plus four laws)
 # --------------------------------------------------------------------------
 
-G2_PARAMS_SCHEMA = "g2-params-v1"
+G2_PARAMS_SCHEMA = "g2-params-v2"
 G2_KEYS = {"schema", "map", "calendar", "settlements", "npcsPerSettlement", "start",
            "laws", "principals", "limits"}
 G2_MAP_KEYS = {"width", "height", "lattice"}
@@ -487,15 +502,20 @@ G2_CALENDAR_KEYS = {"ticksPerDay", "daysPerYear", "daysPerSeason"}
 G2_SETTLEMENT_KEYS = {"count", "radius", "minSpacing"}
 G2_START_KEYS = {"grain", "coin", "toolsEvery"}
 G2_LAW_INT_KEYS = {"fieldCap", "fieldGrowth", "timberCap", "timberGrowth", "oreMin", "oreSpan",
-                   "yieldField", "yieldWood", "yieldOre", "toolBonus", "toolLife", "hungerMax"}
+                   "yieldField", "yieldWood", "yieldOre", "toolBonus", "toolLife", "hungerMax",
+                   "sightRadius", "ticksPerStep", "restTicks", "fatigueRecovery"}
 G2_LAW_KEYS = G2_LAW_INT_KEYS | {"growingSeasons"}
 RESOURCES = ("coin", "grain", "ore", "tools", "wood")     # byte order
 PERSON_CAPABILITIES = ["craft", "move", "transfer", "work"]
 BODY_END_G2 = "1000000000"                               # M1 S3.5
+TRAIT_NAMES = ("caution", "diligence", "thrift")         # M2 S3.2
 
 
 def is_g2_params(params):
-    return isinstance(params, dict) and params.get("schema") == G2_PARAMS_SCHEMA
+    """Any g2 Parameters schema selects the g2 path; only g2-params-v2 validates
+    (g2-params-v1 is rejected there with stage "params": M2 S1, no M1 code path)."""
+    return (isinstance(params, dict) and isinstance(params.get("schema"), str)
+            and params["schema"].startswith("g2-params-"))
 
 
 def g2_person_ids(params):
@@ -515,7 +535,8 @@ def _ints(obj, keys, what):
 
 
 def validate_params_g2(p):
-    """M1 S2.  Every violation raises GenesisError("params", ...).
+    """M2 S2 (= M1 S2 and M1 S10, plus sightRadius, ticksPerStep, restTicks >= 1 and
+    fatigueRecovery >= 0).  Every violation raises GenesisError("params", ...).
 
     Readings where the text is silent (listed in the README): daysPerYear >= 1
     (0 is a multiple of daysPerSeason but makes season() undefined); oreSpan >= 1
@@ -564,6 +585,8 @@ def validate_params_g2(p):
     lw = _ints({k: laws[k] for k in G2_LAW_INT_KEYS}, G2_LAW_INT_KEYS, "laws")
     if lw["toolLife"] < 1 or lw["hungerMax"] < 1:
         raise GenesisError("params", "toolLife >= 1 and hungerMax >= 1 required")
+    if lw["sightRadius"] < 1 or lw["ticksPerStep"] < 1 or lw["restTicks"] < 1:
+        raise GenesisError("params", "sightRadius, ticksPerStep, restTicks >= 1 required (M2 S2)")
     if lw["oreSpan"] < 1:
         raise GenesisError("params", "oreSpan >= 1 required (mod oreSpan)")
     if lw["oreMin"] + lw["oreSpan"] - 1 > INT64_MAX:
@@ -583,6 +606,8 @@ def validate_params_g2(p):
     for pid, actors in pr.items():
         if not is_id(pid):
             raise GenesisError("params", "principal key is not an Id")
+        if is_reserved_principal(pid):
+            raise GenesisError("params", "principal ids starting with sys/ are reserved")
         if not isinstance(actors, list) or len(actors) < 1:
             raise GenesisError("params", "principal actor list must be a non-empty array")
         if not all(isinstance(a, str) for a in actors) or len(set(actors)) != len(actors):
@@ -718,9 +743,10 @@ class Calendar:
 STATE_TABLES = ("actor", "balance", "body", "cell")
 CONTROL_TABLES = ("authority", "clock", "counters", "decision",
                   "inbox", "job", "order", "principal", "rules")
-# M1 S3.8: the table sets are defined per generator; the control set is unchanged
-STATE_TABLES_G2 = ("actor", "balance", "body", "cell", "ledger", "site", "vital")
-CONTROL_TABLES_G2 = CONTROL_TABLES
+# M2 S3.5: the table sets of generator g2 version 2
+STATE_TABLES_G2 = ("actor", "balance", "body", "cell", "ledger", "npc", "settlement", "site", "vital")
+CONTROL_TABLES_G2 = ("authority", "clock", "counters", "decision", "inbox", "job", "mind",
+                     "order", "principal", "rules")
 
 
 class Tables:
@@ -821,14 +847,14 @@ def _exact(obj, keys, what):
 
 def check_op(op, family="r2"):
     """family is the rule-bundle family of the world: "r2" knows MOVE and TRANSFER,
-    "r3" adds WORK and CRAFT (M1 S6)."""
+    "r4" adds WORK and CRAFT (M1 S6, unchanged by M2)."""
     if not isinstance(op, dict) or not isinstance(op.get("kind"), str):
         raise DeclError("op: not an object with kind")
-    if family == "r3" and op["kind"] == "WORK":
+    if family == "r4" and op["kind"] == "WORK":
         _exact(op, ("kind", "site"), "WORK")
         if not is_site_key(op["site"]):
             raise DeclError("WORK: site must be \"x,y\" with decimal IntStrings")
-    elif family == "r3" and op["kind"] == "CRAFT":
+    elif family == "r4" and op["kind"] == "CRAFT":
         _exact(op, ("kind", "recipe"), "CRAFT")
         if op["recipe"] != "tools":
             raise DeclError("CRAFT: unknown recipe")
@@ -1016,8 +1042,9 @@ PUBLIC_RECEIPT_KEYS = ("principalId", "key", "kind", "payloadDigest", "principal
 class World:
     def __init__(self, seed, params, cell_order=None, world_id=DEFAULT_WORLD_ID,
                  registry=None):
-        """Create a world.  Parameters with schema g2-params-v1 select generator g2
-        (M1, rules r3); anything else is generator g1 version 2 (rules r2).
+        """Create a world.  Parameters with a g2-params-* schema select generator g2
+        version 2 (M1 + M2, rules r4; only g2-params-v2 validates); anything else is
+        generator g1 version 2 (rules r2).
         cell_order (optional) is only a test hook: a permutation of the (x, y)
         generation order; it must not change any digest.  world_id is outside both
         hash domains; registry is the set of rule-bundle digests this engine can
@@ -1040,13 +1067,14 @@ class World:
         self.params = params
         self.limits = params["limits"]
         self.gen_id = "g2" if g2 else "g1"
-        self.family = "r3" if g2 else "r2"
+        self.family = "r4" if g2 else "r2"
         if registry is None:
             registry = G2_REGISTRY if g2 else DEFAULT_REGISTRY
         self.registry = tuple(registry)
         self.gen = GEN2_DIGEST if g2 else GEN_DIGEST
         # always equal to the rules row's "rules" field
-        self.rules = RULES3_DIGEST if g2 else RULES_DIGEST
+        self.rules = RULES4_DIGEST if g2 else RULES_DIGEST
+        self._last_mind_order = {}   # actorId -> newest mind orderId (an index, not state)
         self.params_digest = params_digest(params)
         self.state = Tables(STATE_TABLES_G2 if g2 else STATE_TABLES)
         self.control = Tables(CONTROL_TABLES_G2 if g2 else CONTROL_TABLES)
@@ -1154,9 +1182,12 @@ class World:
         self.genesis_sites = {kb: c1(row) for kb, (_, row) in self.state.t["site"].items()}
         npcs = int(p["npcsPerSettlement"])
         start = {k: int(v) for k, v in p["start"].items()}
+        external = {a for actors in p["principals"].values() for a in actors}
         totals = {res: 0 for res in RESOURCES}
         for k, (cx, cy) in enumerate(self.centres):              # S3.5
             org = "s/%d" % k
+            self.state.put("settlement", org, {"settlementId": org, "x": istr(cx), "y": istr(cy),
+                                               "radius": p["settlements"]["radius"]})   # M2 S3.1
             self.state.put("actor", org, {"actorId": org, "kind": "org", "status": "active",
                                           "capabilities": ["transfer"]})
             for res in RESOURCES:
@@ -1173,7 +1204,15 @@ class World:
                     self.state.put("balance", [aid, res],
                                    {"actorId": aid, "resource": res, "qty": istr(held[res])})
                     totals[res] += held[res]
-                self.state.put("vital", aid, {"actorId": aid, "hunger": "0", "toolWear": "0"})
+                self.state.put("vital", aid, {"actorId": aid, "fatigue": "0", "hunger": "0",
+                                              "toolWear": "0"})          # M2 S3.3
+                controller = "external" if aid in external else "internal"
+                self.state.put("npc", aid, {                             # M2 S3.2
+                    "actorId": aid, "home": org, "controller": controller,
+                    "traits": {name: istr(g2_draw64(self.seed, "trait", aid + ":" + name) % 10)
+                               for name in TRAIT_NAMES}})
+                if controller == "internal":                             # M2 S3.4
+                    self.control.put("mind", aid, {"actorId": aid, "thinkAt": "1"})
         for res in RESOURCES:                                    # S3.6
             self.state.put("ledger", res, {
                 "resource": res, "genesis": istr(totals[res]),
@@ -1240,7 +1279,8 @@ class World:
 
     def live_orders(self, principal):
         """S6.4 step 4 (commands only): p's orders that are pending/waiting.
-        Only p's own rows are counted; cancels are not counted."""
+        Only p's own rows are counted; cancels are not counted.  (A principal never
+        starts with "sys/" (profile S6), so mind orders are never counted.)"""
         return sum(1 for _, o in self.control.rows("order")
                    if o["issuer"][0] == principal and o["status"] in LIVE)
 
@@ -1282,8 +1322,9 @@ class World:
             kind = check_structure(payload, lim, self.family)
         except (StrictError, DeclError) as e:
             return {"code": INV, "detail": str(e)}
-        if not is_id(principal):
-            # a malformed principal owns no inbox row and no authority row (S12)
+        if not is_id(principal) or is_reserved_principal(principal):
+            # a malformed principal owns no inbox row and no authority row (S12); sys/ ids
+            # are reserved for system issuers (profile S6): NOT_AVAILABLE as well
             return {"code": NA}
         key = payload["key"]
         digest = payload_digest(payload)
@@ -1482,16 +1523,17 @@ class World:
         harvested = self._ledger_add(work, res, "sources", "harvest", q)
         if have + q > INT64_MAX or harvested is None:     # receiver range (v2 TRANSFER rule)
             return NA
-        vital = work.get("vital", actor_id) if used else None
-        if used and vital is None:
+        vital = work.get("vital", actor_id)
+        if vital is None or int(vital["fatigue"]) + 1 > INT64_MAX:
             return NA
         # ... then apply
         work.put("site", op["site"], dict(site, stock=istr(stock - q),
                                           asOfDay=istr(self.calendar.day(T))))
         self._set_qty(work, actor_id, res, have + q)
         work.put("ledger", res, harvested)
+        wear = int(vital["toolWear"])
         if used:
-            wear = int(vital["toolWear"]) + 1
+            wear += 1
             if wear == self.laws["toolLife"]:
                 worn = self._ledger_add(work, "tools", "sinks", "wear", 1)
                 if worn is None:
@@ -1499,15 +1541,22 @@ class World:
                 self._set_qty(work, actor_id, "tools", tools - 1)
                 work.put("ledger", "tools", worn)
                 wear = 0
-            work.put("vital", actor_id, dict(vital, toolWear=istr(wear)))
+        # M2 S4: a successful WORK tires the actor by 1
+        work.put("vital", actor_id, dict(vital, toolWear=istr(wear),
+                                         fatigue=istr(int(vital["fatigue"]) + 1)))
         return None
+
+    @staticmethod
+    def _is_centre(work, x, y):
+        """M2 S3.1 / S4: a settlement centre is a row of the settlement table."""
+        return any(row["x"] == x and row["y"] == y for _, row in work.rows("settlement"))
 
     def _apply_craft(self, work, actor_id, actor):
         """M1 S6 CRAFT (recipe "tools"), checks in table order on the working copy."""
         if actor is None or "craft" not in actor["capabilities"]:
             return NA
         body = work.get("body", actor_id)
-        if body is None or (int(body["x"]), int(body["y"])) not in self.centres:
+        if body is None or not self._is_centre(work, body["x"], body["y"]):
             return NA
         wood = self._qty(work, actor_id, "wood")
         ore = self._qty(work, actor_id, "ore")
@@ -1519,12 +1568,16 @@ class World:
         tools_src = self._ledger_add(work, "tools", "sources", "craft", 1)
         if tools + 1 > INT64_MAX or None in (wood_sink, ore_sink, tools_src):
             return NA
+        vital = work.get("vital", actor_id)
+        if vital is None or int(vital["fatigue"]) + 1 > INT64_MAX:
+            return NA
         self._set_qty(work, actor_id, "wood", wood - 2)
         self._set_qty(work, actor_id, "ore", ore - 1)
         self._set_qty(work, actor_id, "tools", tools + 1)
         work.put("ledger", "wood", wood_sink)
         work.put("ledger", "ore", ore_sink)
         work.put("ledger", "tools", tools_src)
+        work.put("vital", actor_id, dict(vital, fatigue=istr(int(vital["fatigue"]) + 1)))  # M2 S4
         return None
 
     # ---- M1 S7 daily system job ------------------------------------------------
@@ -1551,7 +1604,9 @@ class World:
                 hunger = 0
             else:
                 hunger = min(self.laws["hungerMax"], int(vital["hunger"]) + 1)
-            work.put("vital", aid, dict(vital, hunger=istr(hunger)))
+            # M2 S4: after the meal, fatigue recovers (same delta)
+            fatigue = max(0, int(vital["fatigue"]) - self.laws["fatigueRecovery"])
+            work.put("vital", aid, dict(vital, hunger=istr(hunger), fatigue=istr(fatigue)))
         (delta_seq,) = self._bump("deltaSeq")
         delta = {
             "deltaSeq": delta_seq, "tick": istr(T), "execIndex": istr(len(executed)),
@@ -1564,6 +1619,178 @@ class World:
         delta_digests.append(delta_digest(delta))
         self.state = work
         executed.append({"jobId": job_id, "outcome": "ok", "reason": None, "deltaSeq": delta_seq})
+
+    # ---- M2 S6 the Controller: perception, distance, desires, choice, order --------
+
+    def perceive(self, state, actor_id, T):
+        """M2 S6.2: the perception view, the only input of decide().  state is a
+        Tables of the state domain (the engine's, or a test's perturbed copy)."""
+        R = self.laws["sightRadius"]
+        body = state.get("body", actor_id)
+        px, py = int(body["x"]), int(body["y"])
+        npc = state.get("npc", actor_id)
+        vital = state.get("vital", actor_id)
+        cells, sites = {}, {}
+        for y in range(py - R, py + R + 1):
+            for x in range(px - R, px + R + 1):
+                if x < 0 or y < 0:
+                    continue
+                cell = state.get("cell", cell_key(x, y))
+                if cell is None:
+                    continue
+                cells[x, y] = (cell["terrain"], cell["passable"] is True)
+                site = state.get("site", cell_key(x, y))
+                if site is not None:
+                    sites[x, y] = (site["kind"], self.site_avail(site, T))
+        centres = sorted((int(s["x"]), int(s["y"])) for _, s in state.rows("settlement")
+                         if max(abs(int(s["x"]) - px), abs(int(s["y"]) - py)) <= R)
+        d = self.calendar.day(T)
+        return {"pos": (px, py),
+                "own": {res: self._qty(state, actor_id, res) for res in RESOURCES},
+                "hunger": int(vital["hunger"]), "fatigue": int(vital["fatigue"]),
+                "toolWear": int(vital["toolWear"]),
+                "home": npc["home"], "traits": {k: int(v) for k, v in npc["traits"].items()},
+                "cells": cells, "sites": sites, "centres": centres,
+                "T": T, "day": d, "season": self.calendar.season(d)}
+
+    @staticmethod
+    def bfs(view):
+        """M2 S6.3: 4-neighbour BFS over the passable cells of the window, neighbours
+        in the order (+1,0), (0,+1), (-1,0), (0,-1); the first discovery is the parent.
+        Returns (dist, parent) over the reachable cells."""
+        start = view["pos"]
+        dist, parent = {start: 0}, {start: None}
+        queue = deque([start])
+        while queue:
+            cx, cy = queue.popleft()
+            for dx, dy in ((1, 0), (0, 1), (-1, 0), (0, -1)):
+                n = (cx + dx, cy + dy)
+                if n in dist or n not in view["cells"] or not view["cells"][n][1]:
+                    continue
+                dist[n] = dist[cx, cy] + 1
+                parent[n] = (cx, cy)
+                queue.append(n)
+        return dist, parent
+
+    @staticmethod
+    def desires(view):
+        """M2 S6.4: F (food), H (holdings), W (saving), integers in per mille."""
+        own = view["own"]
+        F = min(1000, 250 * view["hunger"] + 100 * max(0, 5 - own["grain"]))
+        H = own["grain"] + 2 * own["wood"] + 3 * own["ore"] + 10 * own["tools"]
+        W = min(1000, max(0, 300 + 40 * view["traits"]["thrift"] - 5 * H))
+        return F, H, W
+
+    def candidates(self, view):
+        """M2 S6.5: [(key, U, goal cell or None)] with their utilities."""
+        dist, _ = self.bfs(view)
+        F, _, W = self.desires(view)
+        own = view["own"]
+        d, c = view["traits"]["diligence"], view["traits"]["caution"]
+        out = []
+        for (x, y), (kind, avail) in sorted(view["sites"].items()):
+            if (x, y) not in dist or avail < 1:
+                continue
+            n = dist[x, y]
+            if kind == "field":
+                out.append(("harvest:%d,%d" % (x, y), F + W // 2 + 10 * d - 15 * n, (x, y)))
+            elif kind == "woodlot":
+                Nw = 400 if own["tools"] == 0 and own["wood"] < 2 else 0
+                out.append(("chop:%d,%d" % (x, y), Nw + W // 2 + 10 * d - 15 * n, (x, y)))
+            else:
+                No = 400 if own["tools"] == 0 and own["ore"] < 1 else 0
+                out.append(("mine:%d,%d" % (x, y), No + W // 2 + 10 * d - 15 * n - 10 * c, (x, y)))
+        if own["tools"] == 0 and own["wood"] >= 2 and own["ore"] >= 1:
+            for (x, y) in view["centres"]:
+                if (x, y) in dist:
+                    out.append(("craft:%d,%d" % (x, y), 900 - 15 * dist[x, y], (x, y)))
+        out.append(("rest", 100 + 25 * (9 - d) + 150 * view["fatigue"], None))
+        return out
+
+    def mind_draw(self, actor_id, T, key, rules):
+        """M2 S6.6: draw64 over drawHex(seed, rulesDigest, "mind", C1([a, T, key]), T, "0")."""
+        entity = c1([actor_id, istr(T), key]).decode("utf-8")
+        return draw64(self.seed, rules, "mind", entity, istr(T), "0")
+
+    def think(self, state, actor_id, T, rules):
+        """M2 S6.2-S6.7 for one NPC: returns {"key", "U", "plan", "expiresTick",
+        "thinkAt"}; plan is None for rest.  Reads state only through perceive()."""
+        view = self.perceive(state, actor_id, T)
+        ranked = sorted(self.candidates(view),
+                        key=lambda k: (-k[1], self.mind_draw(actor_id, T, k[0], rules),
+                                       k[0].encode("utf-8")))
+        key, U, goal = ranked[0]
+        if goal is None:
+            return {"key": key, "U": U, "plan": None, "expiresTick": None,
+                    "thinkAt": T + self.laws["restTicks"]}
+        _, parent = self.bfs(view)
+        path = []
+        cell = goal
+        while cell != view["pos"]:
+            path.append(cell)
+            cell = parent[cell]
+        path.reverse()                                   # p_1 ... p_n, n = dist
+        S = int(self.limits["maxStages"])
+        ops = [{"kind": "MOVE", "toX": istr(x), "toY": istr(y)} for x, y in path]
+        if len(path) <= S - 1:
+            if key.startswith("craft:"):
+                ops.append({"kind": "CRAFT", "recipe": "tools"})
+            else:
+                ops.append({"kind": "WORK", "site": cell_key(*goal)})
+        else:
+            ops = ops[:S]                                # move only; think again on arrival
+        step = istr(self.laws["ticksPerStep"])
+        plan = [{"after": "0" if i == 0 else step, "ops": [op]} for i, op in enumerate(ops)]
+        # M2 S6.7 truncation: drop the last stage while a structural limit of the
+        # profile S6.4 step 1 is exceeded; an empty plan is a rest
+        lim = self.limits
+        while plan and (stage_cost(plan, 0) > int(lim["tickBudget"])
+                        or root_cost(plan) > int(lim["rootBudget"])
+                        or sum(int(st["after"]) for st in plan) > int(lim["maxSpanTicks"])):
+            plan = plan[:-1]
+        if not plan:
+            return {"key": key, "U": U, "plan": None, "expiresTick": None,
+                    "thinkAt": T + self.laws["restTicks"], "truncated": True}
+        span = sum(int(st["after"]) for st in plan)
+        return {"key": key, "U": U, "plan": plan,
+                "expiresTick": T + 1 + span + self.calendar.ticks_per_day, "thinkAt": T + 1}
+
+    def _live_mind_order(self, actor_id):
+        order_id = self._last_mind_order.get(actor_id)
+        if order_id is None:
+            return False
+        return self.control.get("order", order_id)["status"] in LIVE
+
+    def _think_phase(self, T):
+        """M2 S6.1: internal, active persons in actorId byte order whose thinkAt <= T
+        and who hold no live mind order think; only control rows change."""
+        persons = sorted((row["actorId"] for _, row in self.state.rows("actor")
+                          if row["kind"] == "person" and row["status"] == "active"),
+                         key=lambda a: a.encode("utf-8"))
+        for aid in persons:
+            npc = self.state.get("npc", aid)
+            mind = self.control.get("mind", aid)
+            if npc is None or npc["controller"] != "internal" or mind is None:
+                continue
+            if int(mind["thinkAt"]) > T or self._live_mind_order(aid):
+                continue
+            d = self.think(self.state, aid, T, self.rules)
+            if d["plan"] is not None:
+                order_id = "m/%d/%s" % (T, aid)
+                issuer = [MIND_PRINCIPAL, aid]
+                self.control.put("order", order_id, {
+                    "orderId": order_id, "issuer": issuer, "actorId": aid, "plan": d["plan"],
+                    "pc": "0", "stageCount": istr(len(d["plan"])), "status": "pending",
+                    "reason": None, "expiresTick": istr(d["expiresTick"]), "budgetUsed": "0",
+                    "resultTick": None, "deltaSeqs": []})
+                (enqueue_seq,) = self._bump("enqueueSeq")
+                job_id = order_id + "/0"
+                self.control.put("job", job_id, {
+                    "jobId": job_id, "kind": "stage", "orderId": order_id, "stage": "0",
+                    "issuer": issuer, "dueTick": istr(T + 1), "enqueueSeq": enqueue_seq,
+                    "status": "pending", "outcome": None})
+                self._last_mind_order[aid] = order_id
+            self.control.put("mind", aid, dict(mind, thinkAt=istr(d["thinkAt"])))
 
     # ---- S7 tick -----------------------------------------------------------
 
@@ -1589,7 +1816,8 @@ class World:
                 continue
             O = self.control.get("order", J["orderId"])
             if J["kind"] == "stage":
-                plan = self.control.get("inbox", O["issuer"])["body"]["plan"]
+                # a mind order carries its plan in the order row (M2 S5)
+                plan = O["plan"] if is_mind_order(O) else self.control.get("inbox", O["issuer"])["body"]["plan"]
                 cost = stage_cost(plan, int(O["pc"]))
             else:
                 plan = None
@@ -1602,6 +1830,9 @@ class World:
                 self._run_stage(J, O, plan, cost, T, executed, delta_digests)
             else:
                 self._run_cancel(J, O, T, executed)
+        if self.gen_id == "g2":
+            # M2 S6.1: after every job (and the budget cut-off), before the commit
+            self._think_phase(T)
         self.control.put("clock", "clock", {"id": "clock", "tick": istr(T)})
         record = {
             "commitNo": str(len(self.commits)), "kind": "tick",
@@ -1618,10 +1849,16 @@ class World:
         actor_id = O["actorId"]
         O = dict(O, budgetUsed=istr(int(O["budgetUsed"]) + cost))
         outcome, reason, work = None, None, None
+        if is_mind_order(O):
+            # M2 S5: a mind order is permitted while its NPC is internally controlled
+            npc = self.state.get("npc", actor_id)
+            permitted = npc is not None and npc["controller"] == "internal"
+        else:
+            permitted = authority_ok(
+                self.control.get("authority", [J["issuer"][0], actor_id]), "command", T)
         if T >= int(O["expiresTick"]):                                    # 1
             outcome, reason = "expired", "EXPIRED"
-        elif not authority_ok(                                           # 2
-                self.control.get("authority", [J["issuer"][0], actor_id]), "command", T):
+        elif not permitted:                                              # 2
             outcome, reason = "failed", NA
         else:
             actor = self.state.get("actor", actor_id)                    # 3
@@ -1659,8 +1896,11 @@ class World:
             O = dict(O, pc=istr(s + 1), deltaSeqs=O["deltaSeqs"] + [delta_seq])
             if s + 1 < len(plan):
                 (enqueue_seq,) = self._bump("enqueueSeq")
-                accept_seq = self.control.get("inbox", O["issuer"])["acceptSeq"]
-                job_id = "j/" + accept_seq + "/" + O["pc"]
+                if is_mind_order(O):
+                    job_id = O["orderId"] + "/" + O["pc"]                # M2 S5
+                else:
+                    accept_seq = self.control.get("inbox", O["issuer"])["acceptSeq"]
+                    job_id = "j/" + accept_seq + "/" + O["pc"]
                 self.control.put("job", job_id, {
                     "jobId": job_id, "kind": "stage", "orderId": O["orderId"],
                     "stage": O["pc"], "issuer": O["issuer"],
@@ -1745,13 +1985,26 @@ class World:
         row = self.control.get("rules", "rules")
         if new_digest == row["rules"]:                                    # 3
             return {"code": "NO_CHANGE"}
-        if any(o["status"] in LIVE for _, o in self.control.rows("order")):  # 4
+        if any(o["status"] in LIVE and not is_reserved_principal(o["issuer"][0])   # 4
+               for _, o in self.control.rows("order")):
+            # M2 S11: only principals' orders (issuer[0] not sys/...) count
             return {"code": "NOT_QUIESCENT"}
         before = self.control.copy()                                      # 5
         t = self.tick_now
         self.control.put("rules", "rules",
                          dict(row, rules=new_digest, effectiveTick=istr(t + 1)))
         self.rules = new_digest
+        # M2 S11: the same commit cancels every live mind order; its NPC thinks again at t+1
+        for _, o in self.control.rows("order"):
+            if is_mind_order(o) and o["status"] in LIVE:
+                self.control.put("order", o["orderId"], dict(
+                    o, status="cancelled", reason="RULES_SWITCHED", resultTick=istr(t)))
+                for _, job in self.control.rows("job"):
+                    if (job["kind"] == "stage" and job["orderId"] == o["orderId"]
+                            and job["status"] == "pending"):
+                        self.control.put("job", job["jobId"], dict(job, status="cancelled"))
+                mind = self.control.get("mind", o["actorId"])
+                self.control.put("mind", o["actorId"], dict(mind, thinkAt=istr(t + 1)))
         record = {
             "commitNo": str(len(self.commits)), "kind": "rules",
             "tickBefore": str(t), "tickAfter": str(t),
@@ -1846,10 +2099,12 @@ class World:
                 "receipts": receipts}
 
     def final_view_g2(self):
-        """M1 S8: balances are actor -> resource -> qty (every balance row); ledger is
-        the whole ledger row per resource; sites lists only the sites whose row differs
-        from its genesis row ("acted upon"), as "x,y" -> {stock, asOfDay}; vital is
-        every person's {hunger, toolWear}.  bodies, orders, receipts as in S10."""
+        """M1 S8 / S10 and M2 S7: balances are actor -> resource -> qty (every balance
+        row); ledger is the whole ledger row per resource; sites lists only the sites
+        whose row differs from its genesis row, as "x,y" -> {stock, asOfDay}; vital is
+        every person's {fatigue, hunger, toolWear}; npc every person's {home,
+        controller, traits}; mind every internal person's {thinkAt}; settlements the
+        settlement rows.  bodies, orders (mind orders included), receipts as in S10."""
         common = self._final_common()
         balances = {}
         for (aid, res), row in self.state.rows("balance"):
@@ -1859,19 +2114,25 @@ class World:
         for kb, (key, row) in sorted(self.state.t["site"].items()):
             if c1(row) != self.genesis_sites.get(kb):
                 sites[key] = {"stock": row["stock"], "asOfDay": row["asOfDay"]}
-        vital = {key: {"hunger": row["hunger"], "toolWear": row["toolWear"]}
+        vital = {key: {"fatigue": row["fatigue"], "hunger": row["hunger"],
+                       "toolWear": row["toolWear"]}
                  for key, row in self.state.rows("vital")}
+        npc = {key: {"home": row["home"], "controller": row["controller"], "traits": row["traits"]}
+               for key, row in self.state.rows("npc")}
+        mind = {key: {"thinkAt": row["thinkAt"]} for key, row in self.control.rows("mind")}
+        settlements = {key: row for key, row in self.state.rows("settlement")}
         return {"balances": balances, "bodies": common["bodies"], "orders": common["orders"],
                 "receipts": common["receipts"], "ledger": ledger, "sites": sites,
-                "vital": vital}
+                "vital": vital, "npc": npc, "mind": mind, "settlements": settlements}
 
     def _final_common(self):
         bodies = {}
         for key, row in self.state.rows("body"):
             bodies[key] = [row["x"], row["y"]]
         orders = {}
+        # o/<n> by n, then m/<T>/<actor> by T and actor (M2 S7: every order, mind orders too)
         for key, row in sorted(self.control.rows("order"),
-                               key=lambda kr: int(kr[0].split("/")[1])):
+                               key=lambda kr: (kr[0][0], int(kr[0].split("/")[1]), kr[0].encode())):
             orders[key] = {"status": row["status"], "pc": row["pc"], "reason": row["reason"]}
         receipts = {}
         for (pid, key), _ in self.control.rows("inbox"):

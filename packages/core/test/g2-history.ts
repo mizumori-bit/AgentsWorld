@@ -1,11 +1,14 @@
 // Random g2 histories: generators and a driver (ledger property, purity, replay, verify).
 //
-// Worlds are small (16 x 12, two settlements of three people) with short days and
+// Worlds are small (16 x 12, two settlements of four people) with short days and
 // seasons, so that random histories cross many day boundaries and seasons, deplete
-// sites, wear tools out and starve people. Actions are resolved against the live
-// world by the driver so that a useful share of the WORK / CRAFT ops can succeed.
+// sites, wear tools out and starve people. Three people per settlement are driven
+// by the principals pA, pB, pC; the fourth (n/0/3, n/1/3) is internal and thinks
+// for itself (phase1-rules-m2 §6), so mind orders mix with principal orders.
+// Actions are resolved against the live world by the driver so that a useful
+// share of the WORK / CRAFT ops can succeed.
 import fc from 'fast-check';
-import { RULES_R2_DIGEST, RULES_R3V2_DIGEST, RULES_R3_DIGEST, accept, g2Layout, genesis, makeWorldEnv, switchRules, testRegistry, tick } from '../src/index.ts';
+import { RULES_R2_DIGEST, RULES_R4V2_DIGEST, RULES_R4_DIGEST, accept, g2Layout, genesis, makeWorldEnv, switchRules, testRegistry, tick } from '../src/index.ts';
 import type { CommitBundle, G2Params, WorldEnv, WorldState } from '../src/index.ts';
 import { g2With, movesAlong, pathTo } from './g2-helpers.ts';
 import type { G2CommandJson, G2OpJson, G2StageJson } from './g2-helpers.ts';
@@ -15,7 +18,7 @@ import type { CancelJson } from './helpers.ts';
 const SMALL = g2With({
   map: { width: '16', height: '12', lattice: '4' },
   settlements: { count: '2', radius: '2', minSpacing: '5' },
-  npcsPerSettlement: '3',
+  npcsPerSettlement: '4',
   principals: { pA: ['n/0/0', 'n/0/1'], pB: ['n/1/0', 'n/1/1'], pC: ['n/0/2', 'n/1/2'] },
 });
 
@@ -37,7 +40,7 @@ export const G2_SMALL_SEEDS: readonly string[] = (() => {
 
 const PRINCIPALS = ['pA', 'pB', 'pC', 'pX'] as const;
 const OWN: { readonly [p: string]: readonly string[] } = { pA: ['n/0/0', 'n/0/1'], pB: ['n/1/0', 'n/1/1'], pC: ['n/0/2', 'n/1/2'], pX: ['n/0/0'] };
-const ACTORS = ['n/0/0', 'n/0/1', 'n/0/2', 'n/1/0', 'n/1/1', 'n/1/2', 's/0', 's/1'];
+const ACTORS = ['n/0/0', 'n/0/1', 'n/0/2', 'n/1/0', 'n/1/1', 'n/1/2', 'n/0/3', 's/0', 's/1'];
 const RESOURCES = ['coin', 'grain', 'ore', 'tools', 'wood', 'wood', 'ore', 'gold'];
 
 const small = (min: number, max: number): fc.Arbitrary<string> => fc.integer({ min, max }).map(String);
@@ -63,6 +66,10 @@ export const g2ParamsArb: fc.Arbitrary<G2Params> = fc
     toolBonus: small(0, 3),
     toolLife: small(1, 3),
     hungerMax: small(1, 3),
+    sightRadius: small(1, 4),
+    ticksPerStep: small(1, 2),
+    restTicks: small(1, 6),
+    fatigueRecovery: small(0, 2),
     tickBudget: fc.constantFrom('12', '20', '128', '128'),
     maxAdmissionsPerPrincipalPerTick: fc.constantFrom('2', '4'),
     maxLiveOrdersPerPrincipal: fc.constantFrom('3', '16'),
@@ -85,6 +92,10 @@ export const g2ParamsArb: fc.Arbitrary<G2Params> = fc
           toolBonus: p.toolBonus,
           toolLife: p.toolLife,
           hungerMax: p.hungerMax,
+          sightRadius: p.sightRadius,
+          ticksPerStep: p.ticksPerStep,
+          restTicks: p.restTicks,
+          fatigueRecovery: p.fatigueRecovery,
           growingSeasons: Array.from({ length: p.seasons }, (_, s) => s)
             .filter((s) => (p.growingMask >> s) & 1)
             .map(String),
@@ -276,7 +287,7 @@ function resolve(action: Exclude<G2Action, { t: 'tick' | 'resend' | 'switch' }>,
   return commandFor(state, as, actor, stagesOf(ops, action.split));
 }
 
-const SWITCH_TARGET = { v1: RULES_R3_DIGEST, v2: RULES_R3V2_DIGEST, r2: RULES_R2_DIGEST } as const;
+const SWITCH_TARGET = { v1: RULES_R4_DIGEST, v2: RULES_R4V2_DIGEST, r2: RULES_R2_DIGEST } as const;
 
 /** Drive a g2 scenario through the pure transitions (testRegistry), reporting every step. */
 export function driveG2(

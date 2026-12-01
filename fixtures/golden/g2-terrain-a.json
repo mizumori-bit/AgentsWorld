@@ -1,26 +1,26 @@
 {
   "name": "g2-terrain-a",
   "genesis": {
-    "genDigest": "28fecf8c73394d93de05092ebeeb3a2b5ef8c5f2f9df24b8b0c5463cf2ea172f",
-    "rulesDigest": "8fdeda3bc28fd9692c4c385845842950039c761da77ada987a28ad090d9c0365",
-    "paramsDigest": "22e87d75c7ba709f3f0f2f19ecff7594b8227e857fdd729b9a1db77bc7705642",
-    "stateRoot": "2e89c1a7bed53f80277add5dd1c8faaea1a5a37463458777ed8082d3d2248259",
-    "controlRoot": "0b10791739096c896eeb395f99ace9410ae367ece740d5d60affbe416889f595",
-    "logHead": "2a666a7907227e787c4674d2dfff6a3f107194462cad35e1f5da3a13a2aa8d21",
+    "genDigest": "206478fedd6b7fe99589db115a172caa1a13e0b91f043fd91b1ada528a57be7d",
+    "rulesDigest": "0755f67266c2deea7665aa95692702238354e1532368589d201ac2c68a3ce39a",
+    "paramsDigest": "1314380775cea80b21fda5f4657ebada6a537f1ff1f4757de9f7a5a5de16b48c",
+    "stateRoot": "a8a1d42ae2a3af3674c1c690f6b7406d3b65b7a79ab940b4b661e7dbcd0740bc",
+    "controlRoot": "8073060c53b28440e9ca24c7ca2dd4da3c673f9bffc73bb43a17c08078c5643a",
+    "logHead": "7337ce53d882ee11f3eaea44725483091f2f4a1a5c3ee46a0dcd62ca71311873",
     "cells": [
-      "mhfpphmh",
-      "ppffhfff",
-      "wpfhmfff",
-      "wphhhfff",
-      "wpmhpppf",
-      "wfpppppf",
-      "fwwwpppf",
-      "pppppfff"
+      "hmmmhhhp",
+      "mhffffpp",
+      "mfwwwwww",
+      "fffwwfff",
+      "wfffwfmp",
+      "ffffffpp",
+      "hhfhmfwp",
+      "hffffffp"
     ],
     "settlements": [
       [
         "6",
-        "5"
+        "1"
       ]
     ]
   },
@@ -52,11 +52,11 @@
     "bodies": {
       "n/0/0": [
         "6",
-        "5"
+        "1"
       ],
       "n/0/1": [
         "6",
-        "5"
+        "1"
       ]
     },
     "orders": {},
@@ -131,12 +131,47 @@
     "sites": {},
     "vital": {
       "n/0/0": {
+        "fatigue": "0",
         "hunger": "0",
         "toolWear": "0"
       },
       "n/0/1": {
+        "fatigue": "0",
         "hunger": "0",
         "toolWear": "0"
+      }
+    },
+    "npc": {
+      "n/0/0": {
+        "home": "s/0",
+        "controller": "external",
+        "traits": {
+          "caution": "9",
+          "diligence": "4",
+          "thrift": "4"
+        }
+      },
+      "n/0/1": {
+        "home": "s/0",
+        "controller": "internal",
+        "traits": {
+          "caution": "2",
+          "diligence": "6",
+          "thrift": "5"
+        }
+      }
+    },
+    "mind": {
+      "n/0/1": {
+        "thinkAt": "1"
+      }
+    },
+    "settlements": {
+      "s/0": {
+        "settlementId": "s/0",
+        "x": "6",
+        "y": "1",
+        "radius": "1"
       }
     }
   }

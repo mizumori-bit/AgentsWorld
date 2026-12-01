@@ -1,31 +1,31 @@
 {
   "name": "g2-terrain-b",
   "genesis": {
-    "genDigest": "28fecf8c73394d93de05092ebeeb3a2b5ef8c5f2f9df24b8b0c5463cf2ea172f",
-    "rulesDigest": "8fdeda3bc28fd9692c4c385845842950039c761da77ada987a28ad090d9c0365",
-    "paramsDigest": "3e0a25e041ad8df56344028c3b2d4f78fa036a7564ffd735f3ed14cc49f90b5d",
-    "stateRoot": "651ab17d6a12066d3529b0009d4aacafea309a51ac4ce4fda5a0f8c83794c1b7",
-    "controlRoot": "cc27efb2e44504d398fcbc98ab9492714262555104f75ef79c5055eb68bd0dc5",
-    "logHead": "03bdef262258559b19ffbb2c1b97f5a5658b468e74f0aec5c3770a6281b0e188",
+    "genDigest": "206478fedd6b7fe99589db115a172caa1a13e0b91f043fd91b1ada528a57be7d",
+    "rulesDigest": "0755f67266c2deea7665aa95692702238354e1532368589d201ac2c68a3ce39a",
+    "paramsDigest": "5c1cdd1c880d262f3b085b57c8cc49152bb2855f97778978e6f589c3067603d6",
+    "stateRoot": "c977461ec0d33ba91c39ec2c0e9701d0fe7dab9b7dd2d4ecbf2724834a589b7c",
+    "controlRoot": "cde2fef1f85f1154f5ffc0ffdb50970c5420da5074597b51cc10be003568c1d6",
+    "logHead": "afdde014ab0752fc713a0c3d09d2218f0ffbb161d5cd956dd2f94d077a889ab6",
     "cells": [
-      "phhmmmmmmhpf",
-      "pphmmmmmhhpf",
-      "pphhmmhhhpff",
-      "ppphhhhhffff",
-      "pppphhffffff",
-      "pppphhffffff",
-      "pppphhffffff",
-      "wppphhffffff",
-      "wppphhhfffff"
+      "fffhmhffffww",
+      "fffhmhhffffw",
+      "ffhhmmhffffw",
+      "ffhmmmhhffpw",
+      "ffhmmmhhffpp",
+      "ffhhmhhffppp",
+      "ffphmhpppppw",
+      "ppphhpppppww",
+      "pppphpppwwww"
     ],
     "settlements": [
       [
-        "9",
-        "2"
+        "7",
+        "6"
       ],
       [
         "2",
-        "5"
+        "6"
       ]
     ]
   },
@@ -77,20 +77,20 @@
     },
     "bodies": {
       "n/0/0": [
-        "9",
-        "2"
+        "7",
+        "6"
       ],
       "n/0/1": [
-        "9",
-        "2"
+        "7",
+        "6"
       ],
       "n/1/0": [
         "2",
-        "5"
+        "6"
       ],
       "n/1/1": [
         "2",
-        "5"
+        "6"
       ]
     },
     "orders": {},
@@ -165,20 +165,87 @@
     "sites": {},
     "vital": {
       "n/0/0": {
+        "fatigue": "0",
         "hunger": "0",
         "toolWear": "0"
       },
       "n/0/1": {
+        "fatigue": "0",
         "hunger": "0",
         "toolWear": "0"
       },
       "n/1/0": {
+        "fatigue": "0",
         "hunger": "0",
         "toolWear": "0"
       },
       "n/1/1": {
+        "fatigue": "0",
         "hunger": "0",
         "toolWear": "0"
+      }
+    },
+    "npc": {
+      "n/0/0": {
+        "home": "s/0",
+        "controller": "external",
+        "traits": {
+          "caution": "2",
+          "diligence": "1",
+          "thrift": "4"
+        }
+      },
+      "n/0/1": {
+        "home": "s/0",
+        "controller": "internal",
+        "traits": {
+          "caution": "1",
+          "diligence": "1",
+          "thrift": "2"
+        }
+      },
+      "n/1/0": {
+        "home": "s/1",
+        "controller": "internal",
+        "traits": {
+          "caution": "9",
+          "diligence": "4",
+          "thrift": "8"
+        }
+      },
+      "n/1/1": {
+        "home": "s/1",
+        "controller": "internal",
+        "traits": {
+          "caution": "3",
+          "diligence": "1",
+          "thrift": "9"
+        }
+      }
+    },
+    "mind": {
+      "n/0/1": {
+        "thinkAt": "1"
+      },
+      "n/1/0": {
+        "thinkAt": "1"
+      },
+      "n/1/1": {
+        "thinkAt": "1"
+      }
+    },
+    "settlements": {
+      "s/0": {
+        "settlementId": "s/0",
+        "x": "7",
+        "y": "6",
+        "radius": "2"
+      },
+      "s/1": {
+        "settlementId": "s/1",
+        "x": "2",
+        "y": "6",
+        "radius": "2"
       }
     }
   }

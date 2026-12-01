@@ -13,9 +13,10 @@ export function dailyJobId(day: bigint): string {
 
 /**
  * The daily system job `sys/day/<day(T)>` of a day-start tick T
- * (phase1-rules-m1 §7): every active person, in actorId byte order, eats one
- * grain if it has one (grain - 1, ledger grain sinks.eat + 1, hunger 0);
- * otherwise its hunger rises by one, up to hungerMax.
+ * (phase1-rules-m1 §7, phase1-rules-m2 §4): every active person, in actorId
+ * byte order, eats one grain if it has one (grain - 1, ledger grain
+ * sinks.eat + 1, hunger 0); otherwise its hunger rises by one, up to
+ * hungerMax. Then its fatigue falls by fatigueRecovery, down to 0.
  */
 export function dailyJob(env: G2Env, T: bigint): SystemJob {
   const n = g2Numbers(env.params);
@@ -29,14 +30,17 @@ export function dailyJob(env: G2Env, T: bigint): SystemJob {
         const vital = view.get('vital', actor.actorId);
         if (vital === undefined) throw new InvariantError(`person ${actor.actorId} has no vital row`);
         const grain = qtyOf(view, actor.actorId, 'grain');
+        let hunger: bigint;
         if (grain >= 1n) {
           setQty(view, actor.actorId, 'grain', grain - 1n);
           eaten += 1n;
-          view.put('vital', actor.actorId, { ...vital, hunger: '0' });
+          hunger = 0n;
         } else {
-          const hunger = BigInt(vital.hunger) + 1n;
-          view.put('vital', actor.actorId, { ...vital, hunger: toIntString(hunger < n.hungerMax ? hunger : n.hungerMax) });
+          const hungrier = BigInt(vital.hunger) + 1n;
+          hunger = hungrier < n.hungerMax ? hungrier : n.hungerMax;
         }
+        const tired = BigInt(vital.fatigue) - n.fatigueRecovery;
+        view.put('vital', actor.actorId, { ...vital, hunger: toIntString(hunger), fatigue: toIntString(tired > 0n ? tired : 0n) });
       }
       if (eaten > 0n) {
         const ledger = ledgerOf(view, 'grain');
@@ -46,7 +50,7 @@ export function dailyJob(env: G2Env, T: bigint): SystemJob {
   };
 }
 
-/** The system jobs of tick T under r3: the daily job when T starts a day, else none. */
-export function r3SystemJobsAt(env: G2Env, T: bigint): readonly SystemJob[] {
+/** The system jobs of tick T under r4: the daily job when T starts a day, else none. */
+export function r4SystemJobsAt(env: G2Env, T: bigint): readonly SystemJob[] {
   return isDayStart(g2Numbers(env.params), T) ? [dailyJob(env, T)] : [];
 }

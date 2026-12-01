@@ -1,28 +1,28 @@
-import { InvalidParamsError } from './errors.ts';
+import { InvalidParamsError, InvariantError } from './errors.ts';
 import { validateEnv, validateParams, validateWorldParams } from './params.ts';
 import { R2V2_RULES, R2_RULES } from './r2/index.ts';
-import { R3V2_RULES, R3_RULES } from './r3/index.ts';
-import { rulesRowOf } from './records.ts';
+import { R4V2_RULES, R4_RULES } from './r4/index.ts';
+import { assertEnvMatches, rulesRowOf } from './records.ts';
 import { RuleRegistry } from './registry.ts';
 import type { WorldState } from './state.ts';
 import type { AcceptResult, Env, TickResult, WorldEnv } from './types.ts';
 
 /**
  * The default registry: per generator family the bundle its worlds are
- * generated under — r2 version 1 for g1, r3 version 1 for g2
- * (phase1-rules-m1 §9). The test-only aliases are not part of it.
+ * generated under — r2 version 1 for g1, r4 version 1 for g2 version 2
+ * (phase1-rules-m1 §9, phase1-rules-m2 §1). The test-only aliases are not part of it.
  */
 export function defaultRegistry(): RuleRegistry {
-  return new RuleRegistry([R2_RULES, R3_RULES]);
+  return new RuleRegistry([R2_RULES, R4_RULES]);
 }
 
 /**
  * A registry for tests and reference tooling: the default bundles plus the
- * test-only aliases r2 version 2 (profile §11.1) and r3 version 2
- * (phase1-rules-m1 §1). Never use it for a production world.
+ * test-only aliases r2 version 2 (profile §11.1) and r4 version 2
+ * (phase1-rules-m2 §1). Never use it for a production world.
  */
 export function testRegistry(): RuleRegistry {
-  return new RuleRegistry([R2_RULES, R2V2_RULES, R3_RULES, R3V2_RULES]);
+  return new RuleRegistry([R2_RULES, R2V2_RULES, R4_RULES, R4V2_RULES]);
 }
 
 /**
@@ -37,7 +37,7 @@ export function makeEnv(seed: string, params: unknown, registry: RuleRegistry = 
 
 /**
  * Validate seed and params of any implemented generator (chosen by
- * `params.schema`: `g1-params-v2` or `g2-params-v1`) and bundle them with a
+ * `params.schema`: `g1-params-v2` or `g2-params-v2`) and bundle them with a
  * registry (default: `defaultRegistry()`). Throws InvalidParamsError (stage
  * "params"); settlement placement is checked by `genesis`.
  */
@@ -79,4 +79,21 @@ export function accept(
  */
 export function tick(state: WorldState, env: WorldEnv): TickResult {
   return activeRules(state, env).tick(state, env);
+}
+
+/**
+ * Advance `ticks` ticks without sealing commits ("simulate"): exactly the row
+ * changes of `tick` under the active bundle, but no commit records, no deltas
+ * kept and the hash tree built once at the end instead of once per tick. Both
+ * roots of the result equal those of the sealed path after the same ticks with
+ * no other input; `commitNo` and `logHead` stay those of `state`, since no
+ * commit was made. Pure: `state` is not modified.
+ */
+export function simulate(state: WorldState, env: WorldEnv, ticks: bigint): WorldState {
+  assertEnvMatches(state, env);
+  const rules = activeRules(state, env);
+  if (rules.advance === undefined) throw new InvariantError(`rule bundle ${rules.id} version ${rules.version} cannot simulate`);
+  const draft = state.edit();
+  for (let i = 0n; i < ticks; i += 1n) rules.advance(draft, env);
+  return draft.build();
 }

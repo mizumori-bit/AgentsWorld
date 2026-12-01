@@ -2,7 +2,7 @@ import { H, INT64_MAX, isHex64, isId, isIntString, parseIntString } from '@mw/ca
 import { GEN_G1_DIGEST, GEN_G2_DIGEST } from './digests.ts';
 import { InvalidParamsError } from './errors.ts';
 import { G2_PARAMS_SCHEMA, validateG2Params } from './g2/params.ts';
-import { LIMIT_FIELDS, hasExactKeys, isPlainObject } from './params-common.ts';
+import { LIMIT_FIELDS, hasExactKeys, isPlainObject, isSystemPrincipal } from './params-common.ts';
 import type { G1Limits, G1Params, G2Params, WorldEnv, WorldParams } from './types.ts';
 
 export { GEN_G1_DIGEST, RULES_R2V2_DIGEST, RULES_R2_DIGEST } from './digests.ts';
@@ -49,6 +49,7 @@ export function validateParams(v: unknown): G1Params {
   if (!isPlainObject(principals)) return bad('principals must be an object');
   for (const p of Object.keys(principals)) {
     if (!isId(p)) return bad('principal ids must be Ids');
+    if (isSystemPrincipal(p)) return bad('principal ids starting with "sys/" are reserved');
     const actors = principals[p];
     if (!Array.isArray(actors) || actors.length === 0) return bad(`principals.${p} must be a non-empty array`);
     const seen = new Set<string>();
@@ -71,7 +72,7 @@ export function validateParams(v: unknown): G1Params {
 
 /**
  * Validate the Parameters of any implemented generator, chosen by `schema`:
- * `g2-params-v1` (phase1-rules-m1 §2) or, for anything else, `g1-params-v2`
+ * `g2-params-v2` (phase1-rules-m2 §2) or, for anything else, `g1-params-v2`
  * (profile §4.1, whose error messages are unchanged). Throws InvalidParamsError.
  */
 export function validateWorldParams(v: unknown): WorldParams {

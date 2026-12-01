@@ -8,7 +8,7 @@
 // and no transition alters a state it was given.
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { applyCommit, dayOf, g2Numbers, genesis, isDayStart, makeWorldEnv } from '../src/index.ts';
+import { applyCommit, dayOf, g2Numbers, genesis, isDayStart, makeWorldEnv, rootCost, stageCost } from '../src/index.ts';
 import type { CommitBundle, G2Params, WorldEnv, WorldState } from '../src/index.ts';
 import { driveG2, g2ScenarioArb } from './g2-history.ts';
 import type { G2Step } from './g2-history.ts';
@@ -55,7 +55,25 @@ function checkState(state: WorldState, params: G2Params, genesisTotals: Readonly
   for (const v of state.rows('vital')) {
     expect(BigInt(v.toolWear) < n.toolLife, `toolWear of ${v.actorId}`).toBe(true);
     expect(BigInt(v.hunger) <= n.hungerMax, `hunger of ${v.actorId}`).toBe(true);
+    expect(v.fatigue).toMatch(INT);
   }
+  // mind orders (phase1-rules-m2 §5, §9): only internal NPCs have them, at most one live each
+  const liveMind = new Map<string, number>();
+  for (const o of state.rows('order')) {
+    if (o.issuer[0] !== 'sys/mind') continue;
+    expect(o.issuer[1]).toBe(o.actorId);
+    expect(state.get('npc', o.actorId)?.controller, `mind order ${o.orderId} of an external body`).toBe('internal');
+    expect(o.orderId).toMatch(new RegExp(`^m/(0|[1-9][0-9]*)/${o.actorId}$`));
+    expect(o.plan?.length).toBe(Number(o.stageCount));
+    // cut down to the structural limits of a command (phase1-rules-m2 §6.7)
+    expect(stageCost(o.plan!, 0) <= BigInt(params.limits.tickBudget)).toBe(true);
+    expect(rootCost(o.plan!) <= BigInt(params.limits.rootBudget)).toBe(true);
+    expect(o.plan!.reduce((sum, st) => sum + BigInt(st.after), 0n) <= BigInt(params.limits.maxSpanTicks)).toBe(true);
+    if (o.status === 'pending' || o.status === 'waiting') liveMind.set(o.actorId, (liveMind.get(o.actorId) ?? 0) + 1);
+  }
+  for (const [actor, count] of liveMind) expect(count, `live mind orders of ${actor}`).toBe(1);
+  for (const [actor, count] of liveMind) expect(state.liveOrderCountOfIssuer('sys/mind', actor)).toBe(count);
+  for (const m of state.rows('mind')) expect(state.get('npc', m.actorId)?.controller).toBe('internal');
 }
 
 /** Every delta conserves by itself: per resource, the change of Σ balances equals the change of sources − sinks. */
@@ -101,6 +119,24 @@ function checkTick(step: Extract<G2Step, { kind: 'tick' }>, env: WorldEnv): void
     expect(eat(step.after) - eat(step.before)).toBe(eaters); // no order eats
   } else {
     expect(sys).toEqual([]);
+  }
+  // the think phase (phase1-rules-m2 §6.1, §6.7): new mind orders are m/T/actor with a first job due T + 1;
+  // an NPC whose mind order ended in this tick thinks again in this tick (its mind row changes)
+  const mindRows = new Map(commit.record.control.filter((ch) => ch.table === 'mind').map((ch) => [ch.key as string, ch]));
+  for (const ch of commit.record.control) {
+    if (ch.table !== 'order' || ch.before !== null) continue;
+    const order = ch.after as any;
+    expect(order.orderId).toBe(`m/${commit.record.tickAfter}/${order.actorId as string}`);
+    expect(step.after.get('job', `${order.orderId as string}/0`)?.dueTick).toBe((T + 1n).toString());
+    expect((mindRows.get(order.actorId)?.after as any)?.thinkAt).toBe((T + 1n).toString());
+  }
+  for (const e of commit.record.executed) {
+    if (!e.jobId.startsWith('m/')) continue;
+    const order = step.after.get('order', e.jobId.slice(0, e.jobId.lastIndexOf('/')))!;
+    if (order.status === 'pending' || order.status === 'waiting') continue;
+    const mind = mindRows.get(order.actorId);
+    expect(mind, `${order.actorId} thinks again after its order ended at ${commit.record.tickAfter}`).toBeDefined();
+    expect(BigInt((mind!.after as any).thinkAt) > T).toBe(true);
   }
   // order jobs never carry a null cause; deltas are numbered consecutively
   commit.deltas.forEach((d, i) => {
@@ -179,6 +215,14 @@ describe('phase1-rules-m1 §3.6: the resource ledger balances at every commit of
           if (l(step.after, 'tools')['sources']['craft'] !== l(step.before, 'tools')['sources']['craft']) seen.add('craft');
           if (l(step.after, 'tools')['sinks']['wear'] !== l(step.before, 'tools')['sinks']['wear']) seen.add('tool-broke');
           if (step.after.rows('vital').some((v) => v.hunger !== '0')) seen.add('hungry');
+          for (const ch of step.commit.record.control) {
+            if (ch.table === 'order' && ch.before === null && (ch.after as any).issuer[0] === 'sys/mind') seen.add('mind-order');
+            if (ch.table === 'mind' && ch.before !== null && ch.after !== null) {
+              const created = step.commit.record.control.some((o) => o.table === 'order' && o.before === null && (o.after as any).actorId === (ch.after as any).actorId);
+              if (!created) seen.add('mind-rest');
+            }
+          }
+          for (const e of step.commit.record.executed) if (e.jobId.startsWith('m/')) seen.add(`mind-exec:${e.outcome}:${e.reason ?? '-'}`);
           for (const d of step.commit.deltas) {
             for (const ch of d.changes) {
               if (ch.table !== 'site' || ch.before === null || ch.after === null) continue;
@@ -212,6 +256,9 @@ describe('phase1-rules-m1 §3.6: the resource ledger balances at every commit of
       'hungry',
       'settled-later-day',
       'empty-daily-delta',
+      'mind-order',
+      'mind-rest',
+      'mind-exec:ok:-',
     ]) {
       expect(seen, `generator never produced ${outcome}`).toContain(outcome);
     }

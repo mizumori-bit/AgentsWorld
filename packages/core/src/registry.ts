@@ -1,7 +1,7 @@
 import { isHex64 } from '@mw/canon';
 import { GEN_G1_DIGEST, generatorOf } from './digests.ts';
 import { InvariantError, UnsupportedVersionError } from './errors.ts';
-import type { WorldState } from './state.ts';
+import type { StateDraft, WorldState } from './state.ts';
 import type { AcceptResult, TickResult, WorldEnv } from './types.ts';
 
 /**
@@ -19,6 +19,11 @@ export type RuleSet = {
   readonly gen?: string;
   accept(state: WorldState, env: WorldEnv, principalId: string, rawBody: Uint8Array | string): AcceptResult;
   tick(state: WorldState, env: WorldEnv): TickResult;
+  /**
+   * One tick on an open draft without sealing a commit: the same row changes
+   * as `tick`, no records (simulation). Optional.
+   */
+  advance?(draft: StateDraft, env: WorldEnv): void;
 };
 
 /** The generator a rule set belongs to. */

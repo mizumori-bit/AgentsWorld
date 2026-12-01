@@ -1,8 +1,8 @@
 {
   "name": "g2-terrain-fail",
-  "seed": "0000000000000000000000000000000000000000000000000000000000000011",
+  "seed": "0000000000000000000000000000000000000000000000000000000000000013",
   "params": {
-    "schema": "g2-params-v1",
+    "schema": "g2-params-v2",
     "map": {
       "width": "12",
       "height": "9",
@@ -39,7 +39,11 @@
       "growingSeasons": [
         "0"
       ],
-      "hungerMax": "255"
+      "hungerMax": "255",
+      "sightRadius": "6",
+      "ticksPerStep": "2",
+      "restTicks": "36",
+      "fatigueRecovery": "6"
     },
     "principals": {
       "pA": [

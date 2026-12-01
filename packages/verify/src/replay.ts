@@ -60,7 +60,7 @@ export function toCommitNo(v: CommitNo, what: string): bigint {
  * The starting state of a replay or verification: a checked snapshot, or
  * Genesis regenerated from the manifest and compared with recorded commit 0.
  * Generation uses the generator the manifest params name (g1 version 2 or g2
- * version 1); no rule of the world is evaluated. A history that names another
+ * version 2); no rule of the world is evaluated. A history that names another
  * generator (a profile v1 world, say) is UnsupportedVersionError (profile §13.3).
  */
 export function startingState(

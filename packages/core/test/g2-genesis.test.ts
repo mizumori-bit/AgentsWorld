@@ -1,6 +1,7 @@
-// Generator g2 (phase1-rules-m1 §2, §3): Parameters, terrain, settlements, sites,
-// actors, balances, vital, ledger and control rows, checked against an
-// independent reading of the spec written in the test helpers.
+// Generator g2 version 2 (phase1-rules-m1 §2, §3; phase1-rules-m2 §2, §3):
+// Parameters, terrain, settlements, sites, actors, balances, vital, ledger,
+// npc / settlement / mind rows and control rows, checked against an independent
+// reading of the spec written in the test helpers.
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import {
@@ -9,11 +10,11 @@ import {
   GEN_G1_DIGEST,
   GEN_G2_DIGEST,
   InvalidParamsError,
-  RULES_R3V2_DIGEST,
-  RULES_R3_DIGEST,
+  RULES_R4V2_DIGEST,
+  RULES_R4_DIGEST,
   RuleRegistry,
   R2_RULES,
-  R3_RULES,
+  R4_RULES,
   UnsupportedVersionError,
   WorldState,
   defaultRegistry,
@@ -25,28 +26,45 @@ import {
   validateWorldParams,
 } from '../src/index.ts';
 import type { G2Params } from '../src/index.ts';
-import { G2_PARAMS, G2_SEED, GEN_G2, RULES_R3, RULES_R3V2, T_PARAMS, g2With, indepLayout, indepSites } from './g2-helpers.ts';
+import { G2_PARAMS, G2_SEED, GEN_G2, RULES_R4, RULES_R4V2, T_PARAMS, g2With, indepDraw64, indepLayout, indepSites } from './g2-helpers.ts';
 import { G1_PARAMS, G1_SEED, expectRootsConsistent, indepC1, indepH } from './helpers.ts';
 
 const ZERO = '0'.repeat(64);
 
-describe('g2 digests (phase1-rules-m1 §1)', () => {
+describe('g2 version 2 digests (phase1-rules-m2 §1)', () => {
   it('genDigest and rulesDigest are the H values of §1, the test alias included', () => {
     expect(GEN_G2_DIGEST).toBe(GEN_G2);
-    expect(RULES_R3_DIGEST).toBe(RULES_R3);
-    expect(RULES_R3V2_DIGEST).toBe(RULES_R3V2);
-    expect(R3_RULES).toMatchObject({ id: 'r3', version: '1', digest: RULES_R3, gen: GEN_G2 });
+    expect(RULES_R4_DIGEST).toBe(RULES_R4);
+    expect(RULES_R4V2_DIGEST).toBe(RULES_R4V2);
+    expect(R4_RULES).toMatchObject({ id: 'r4', version: '1', digest: RULES_R4, gen: GEN_G2 });
     expect(GEN_G2).not.toBe(GEN_G1_DIGEST);
+  });
+
+  it('g2 version 1 and r3 are gone: neither digest is known any more', () => {
+    const genV1 = indepH('gen-v1', { id: 'g2', version: '1' });
+    const r3 = indepH('rules-v1', { id: 'r3', version: '1' });
+    expect(GEN_G2_DIGEST).not.toBe(genV1);
+    expect(defaultRegistry().has(r3)).toBe(false);
+    expect(() => defaultRegistry().getFor(genV1, r3)).toThrow(UnsupportedVersionError);
+    const v1 = { ...JSON.parse(JSON.stringify(G2_PARAMS)), schema: 'g2-params-v1' } as Record<string, any>;
+    const { sightRadius: _s, ticksPerStep: _t, restTicks: _r, fatigueRecovery: _f, ...lawsV1 } = v1['laws'] as Record<string, unknown>;
+    v1['laws'] = lawsV1;
+    expect(() => makeWorldEnv(G2_SEED, v1)).toThrow(InvalidParamsError);
   });
 });
 
-describe('g2-params-v1 (phase1-rules-m1 §2)', () => {
+describe('g2-params-v2 (phase1-rules-m1 §2, phase1-rules-m2 §2)', () => {
   const clone = (): G2Params => JSON.parse(JSON.stringify(G2_PARAMS)) as G2Params;
   type Mut = (p: Record<string, any>) => void;
   const cases: [string, Mut][] = [
     ['unknown top-level field', (p) => (p['extra'] = '1')],
     ['missing field', (p) => delete p['start']],
-    ['wrong schema', (p) => (p['schema'] = 'g2-params-v2')],
+    ['wrong schema', (p) => (p['schema'] = 'g2-params-v1')],
+    ['sightRadius 0', (p) => (p['laws']['sightRadius'] = '0')],
+    ['ticksPerStep 0', (p) => (p['laws']['ticksPerStep'] = '0')],
+    ['restTicks 0', (p) => (p['laws']['restTicks'] = '0')],
+    ['fatigueRecovery negative', (p) => (p['laws']['fatigueRecovery'] = '-1')],
+    ['missing sightRadius', (p) => delete p['laws']['sightRadius']],
     ['unknown map field', (p) => (p['map']['depth'] = '1')],
     ['width < 8', (p) => (p['map']['width'] = '7')],
     ['height < 8', (p) => (p['map']['height'] = '7')],
@@ -84,6 +102,7 @@ describe('g2-params-v1 (phase1-rules-m1 §2)', () => {
     ['principal with no actors', (p) => (p['principals'] = { pA: [] })],
     ['principal with a duplicate', (p) => (p['principals'] = { pA: ['n/0/0', 'n/0/0'] })],
     ['principal id not an Id', (p) => (p['principals'] = { 'p A': ['n/0/0'] })],
+    ['principal id reserved (sys/)', (p) => (p['principals'] = { 'sys/mind': ['n/0/0'] })],
     ['limit 0', (p) => (p['limits']['tickBudget'] = '0')],
     ['unknown limit', (p) => (p['limits']['maxWorld'] = '1')],
   ];
@@ -99,7 +118,8 @@ describe('g2-params-v1 (phase1-rules-m1 §2)', () => {
       (p) => (p['principals'] = {}),
       (p) => (p['principals'] = { pA: ['n/2/7', 'n/0/0'] }),
       (p) => Object.assign(p, { npcsPerSettlement: '333' }),
-      (p) => Object.assign(p['laws'], { fieldCap: '0', timberGrowth: '0', yieldOre: '0', toolBonus: '0' }),
+      (p) => Object.assign(p['laws'], { fieldCap: '0', timberGrowth: '0', yieldOre: '0', toolBonus: '0', fatigueRecovery: '0' }),
+      (p) => Object.assign(p['laws'], { sightRadius: '1', ticksPerStep: '1', restTicks: '1' }),
     ];
     for (const mutate of ok) {
       const p = clone();
@@ -144,18 +164,47 @@ describe('g2-params-v1 (phase1-rules-m1 §2)', () => {
   });
 });
 
-describe('generator g2 on the G2 fixture (phase1-rules-m1 §3)', () => {
+describe('generator g2 version 2 on the G2 fixture (phase1-rules-m1 §3, phase1-rules-m2 §3)', () => {
   const env = makeWorldEnv(G2_SEED, G2_PARAMS, defaultRegistry());
   const { state, commit } = genesis(env);
   const layout = indepLayout(G2_SEED, G2_PARAMS);
   if (layout === 'settlements') throw new Error('G2 must place its settlements');
 
-  it('has the g2 table set: state actor, balance, body, cell, ledger, site, vital', () => {
+  it('has the g2 version 2 table set (phase1-rules-m2 §3.5)', () => {
     expect(state.tableSet).toBe(G2_TABLES);
-    expect([...G2_TABLES.state]).toEqual(['actor', 'balance', 'body', 'cell', 'ledger', 'site', 'vital']);
-    expect([...G2_TABLES.control]).toEqual([...G1_TABLES.control]);
-    expect(Object.keys(state.dump().state)).toEqual(['actor', 'balance', 'body', 'cell', 'ledger', 'site', 'vital']);
+    expect([...G2_TABLES.state]).toEqual(['actor', 'balance', 'body', 'cell', 'ledger', 'npc', 'settlement', 'site', 'vital']);
+    expect([...G2_TABLES.control]).toEqual(['authority', 'clock', 'counters', 'decision', 'inbox', 'job', 'mind', 'order', 'principal', 'rules']);
+    expect(Object.keys(state.dump().state)).toEqual(['actor', 'balance', 'body', 'cell', 'ledger', 'npc', 'settlement', 'site', 'vital']);
+    expect(Object.keys(state.dump().control)).toEqual([...G2_TABLES.control]);
+    expect(G1_TABLES.control).not.toContain('mind');
     expectRootsConsistent(state);
+  });
+
+  it('settlement rows: one per placed settlement with its centre and the radius (§3.1)', () => {
+    expect(state.rows('settlement')).toEqual(
+      layout.centres.map(([x, y], k) => ({ settlementId: `s/${String(k)}`, x: String(x), y: String(y), radius: '5' })),
+    );
+  });
+
+  it('npc rows: home, controller from the principals, traits drawn per actor (§3.2); mind rows for the internal ones (§3.4)', () => {
+    expect(state.size('npc')).toBe(24);
+    for (let k = 0; k < 3; k++) {
+      for (let i = 0; i < 8; i++) {
+        const id = `n/${String(k)}/${String(i)}`;
+        const trait = (name: string): string => (indepDraw64(G2_SEED, 'trait', `${id}:${name}`) % 10n).toString();
+        const external = id === 'n/0/0' || id === 'n/1/0';
+        expect(state.get('npc', id)).toEqual({
+          actorId: id,
+          home: `s/${String(k)}`,
+          controller: external ? 'external' : 'internal',
+          traits: { caution: trait('caution'), diligence: trait('diligence'), thrift: trait('thrift') },
+        });
+        expect(state.get('mind', id)).toEqual(external ? undefined : { actorId: id, thinkAt: '1' });
+      }
+    }
+    expect(state.size('mind')).toBe(22);
+    // the traits are not all alike
+    expect(new Set(state.rows('npc').map((r) => indepC1(r.traits))).size).toBeGreaterThan(10);
   });
 
   it('cells: one per cell with the independently computed terrain and passability', () => {
@@ -211,7 +260,7 @@ describe('generator g2 on the G2 fixture (phase1-rules-m1 §3)', () => {
         expect(state.get('actor', id)).toEqual({ actorId: id, kind: 'person', status: 'active', capabilities: ['craft', 'move', 'transfer', 'work'] });
         const q = (r: string): string | undefined => state.get('balance', [id, r])?.qty;
         expect([q('grain'), q('coin'), q('tools'), q('ore'), q('wood')]).toEqual(['6', '10', i % 2 === 0 ? '1' : '0', '0', '0']);
-        expect(state.get('vital', id)).toEqual({ actorId: id, hunger: '0', toolWear: '0' });
+        expect(state.get('vital', id)).toEqual({ actorId: id, fatigue: '0', hunger: '0', toolWear: '0' });
       }
     }
   });
@@ -230,11 +279,11 @@ describe('generator g2 on the G2 fixture (phase1-rules-m1 §3)', () => {
     }
   });
 
-  it('control rows as in profile v2 §4.2, with the g2 / r3 digests in the rules row', () => {
+  it('control rows as in profile v2 §4.2, with the g2 / r4 digests in the rules row', () => {
     expect(state.get('rules', 'rules')).toEqual({
       id: 'rules',
       gen: GEN_G2,
-      rules: RULES_R3,
+      rules: RULES_R4,
       params: indepH('params-v1', G2_PARAMS),
       canon: 'c1',
       rng: 'r1',
@@ -260,18 +309,19 @@ describe('generator g2 on the G2 fixture (phase1-rules-m1 §3)', () => {
       tickBefore: '0',
       tickAfter: '0',
       cutoff: '0',
-      input: { seed: G2_SEED, params: G2_PARAMS, gen: GEN_G2, rules: RULES_R3 },
+      input: { seed: G2_SEED, params: G2_PARAMS, gen: GEN_G2, rules: RULES_R4 },
       executed: [],
       deltas: [],
       control: [],
       stateRoot: state.stateRoot,
       controlRoot: state.controlRoot,
-      rules: RULES_R3,
+      rules: RULES_R4,
     };
     expect(indepC1(commit.record)).toBe(indepC1(record));
     expect(commit.hash).toBe(indepH('commit-v2', ZERO, record));
     expect(state.logHead).toBe(commit.hash);
-    expect(commit.stateChanges).toHaveLength(48 * 32 + state.size('site') + 27 + 24 + 135 + 24 + 5);
+    expect(commit.stateChanges).toHaveLength(48 * 32 + state.size('site') + 27 + 24 + 135 + 24 + 5 + 24 + 3);
+    expect(commit.controlChanges.filter((c) => c.table === 'mind')).toHaveLength(22);
     expect(paramsDigestOf(G2_PARAMS)).toBe(indepH('params-v1', G2_PARAMS));
   });
 
@@ -346,7 +396,7 @@ describe('table sets are per generator; g1 is untouched', () => {
     expect(() => WorldState.fromRows([{ table: 'site', key: '1,1', row: { x: '1' } }])).toThrow(/unknown table/);
     // the same rows under the g2 set give a different root: the root covers the whole set, empty tables included
     expect(WorldState.empty(G2_TABLES).stateRoot).not.toBe(WorldState.empty().stateRoot);
-    expect(WorldState.empty(G2_TABLES).controlRoot).toBe(WorldState.empty().controlRoot);
+    expect(WorldState.empty(G2_TABLES).controlRoot).not.toBe(WorldState.empty().controlRoot); // g2 version 2 adds the control table mind
   });
 
   it('fromRows picks the set the rules row names when none is given', () => {
@@ -362,7 +412,7 @@ describe('table sets are per generator; g1 is untouched', () => {
 
   it('genesis needs the generating bundle in the registry for that generator', () => {
     expect(() => genesis(makeWorldEnv(G2_SEED, T_PARAMS, new RuleRegistry([R2_RULES])))).toThrow(UnsupportedVersionError);
-    expect(() => genesis(makeWorldEnv(G1_SEED, G1_PARAMS, new RuleRegistry([R3_RULES])))).toThrow(UnsupportedVersionError);
-    expect(genesis(makeWorldEnv(G2_SEED, T_PARAMS, new RuleRegistry([R3_RULES]))).state.tableSet).toBe(G2_TABLES);
+    expect(() => genesis(makeWorldEnv(G1_SEED, G1_PARAMS, new RuleRegistry([R4_RULES])))).toThrow(UnsupportedVersionError);
+    expect(genesis(makeWorldEnv(G2_SEED, T_PARAMS, new RuleRegistry([R4_RULES]))).state.tableSet).toBe(G2_TABLES);
   });
 });

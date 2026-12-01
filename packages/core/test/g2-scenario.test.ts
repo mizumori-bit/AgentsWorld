@@ -1,10 +1,13 @@
 // The scenario runner on g2 (phase1-rules-m1 §8): the genesis additions, the
 // two-level balances, ledger / sites / vital, and the genesis-failure form.
 import { describe, expect, it } from 'vitest';
-import { RULES_R3V2_DIGEST, runScenario } from '../src/index.ts';
+import { RULES_R4V2_DIGEST, runScenario } from '../src/index.ts';
 import type { G2ScenarioOutput, ScenarioGenesisFailure } from '../src/index.ts';
-import { G2_PARAMS, G2_SEED, GEN_G2, RULES_R3, T_PARAMS, g2Command, g2Stage, g2With, indepLayout, work } from './g2-helpers.ts';
+import { G2World, G2_CENTRES, G2_PARAMS, G2_SEED, GEN_G2, RULES_R4, T_PARAMS, g2Command, g2Stage, g2With, indepLayout, movesAlong, nearestSite, work } from './g2-helpers.ts';
 import { G1_PARAMS, G1_SEED, indepH } from './helpers.ts';
+
+/** The field next to the centre of s/0 on the G2 map. */
+const FIELD = nearestSite(new G2World(T_PARAMS).genesisState, G2_CENTRES[0]!, 's/0', 'field');
 
 const run = (doc: object): unknown => JSON.parse(JSON.stringify(runScenario(JSON.parse(JSON.stringify(doc)))));
 
@@ -14,19 +17,26 @@ describe('g2 golden format', () => {
     const layout = indepLayout(G2_SEED, G2_PARAMS);
     if (layout === 'settlements') throw new Error('G2 places its settlements');
     expect(Object.keys(out.genesis)).toEqual(['genDigest', 'rulesDigest', 'paramsDigest', 'stateRoot', 'controlRoot', 'logHead', 'cells', 'settlements']);
-    expect(out.genesis).toMatchObject({ genDigest: GEN_G2, rulesDigest: RULES_R3, paramsDigest: indepH('params-v1', G2_PARAMS) });
+    expect(out.genesis).toMatchObject({ genDigest: GEN_G2, rulesDigest: RULES_R4, paramsDigest: indepH('params-v1', G2_PARAMS) });
     expect(out.genesis.cells).toEqual(layout.rows);
     expect(out.genesis.settlements).toEqual(layout.centres.map(([x, y]) => [String(x), String(y)]));
     expect(out.steps).toEqual([]);
     // final: every actor with all five resources; full ledger rows; no site acted on; every person's vital
-    expect(Object.keys(out.final).sort()).toEqual(['balances', 'bodies', 'ledger', 'orders', 'receipts', 'sites', 'vital']);
+    expect(Object.keys(out.final).sort()).toEqual(['balances', 'bodies', 'ledger', 'mind', 'npc', 'orders', 'receipts', 'settlements', 'sites', 'vital']);
+    expect(Object.keys(out.final.npc)).toHaveLength(24);
+    expect(out.final.npc['n/0/0']).toMatchObject({ home: 's/0', controller: 'external' });
+    expect(out.final.npc['n/0/1']).toMatchObject({ home: 's/0', controller: 'internal' });
+    expect(Object.keys(out.final.npc['n/0/1']!).sort()).toEqual(['controller', 'home', 'traits']);
+    expect(Object.keys(out.final.mind)).toHaveLength(22);
+    expect(out.final.mind['n/0/1']).toEqual({ thinkAt: '1' });
+    expect(out.final.settlements).toEqual(Object.fromEntries(layout.centres.map(([x, y], k) => [`s/${String(k)}`, { settlementId: `s/${String(k)}`, x: String(x), y: String(y), radius: '5' }])));
     expect(Object.keys(out.final.balances)).toHaveLength(27);
     expect(out.final.balances['n/0/0']).toEqual({ coin: '10', grain: '6', ore: '0', tools: '1', wood: '0' });
     expect(out.final.balances['s/2']).toEqual({ coin: '0', grain: '0', ore: '0', tools: '0', wood: '0' });
     expect(out.final.ledger['grain']).toEqual({ resource: 'grain', genesis: '144', sources: { craft: '0', harvest: '0' }, sinks: { craft: '0', eat: '0', wear: '0' } });
     expect(out.final.sites).toEqual({});
     expect(Object.keys(out.final.vital)).toHaveLength(24);
-    expect(out.final.vital['n/2/7']).toEqual({ hunger: '0', toolWear: '0' });
+    expect(out.final.vital['n/2/7']).toEqual({ fatigue: '0', hunger: '0', toolWear: '0' });
     expect(Object.keys(out.final.bodies)).toHaveLength(24);
     expect(out.final.orders).toEqual({});
     expect(out.final.receipts).toEqual({});
@@ -34,21 +44,22 @@ describe('g2 golden format', () => {
 
   it('a run: steps as in profile §10, sites only where acted on, vital and ledger after the daily job', () => {
     const steps = [
-      { op: 'accept', as: 'pA', payload: g2Command('k1', 'n/0/0', 9, g2Stage(0, { kind: 'MOVE', toX: '25', toY: '19' }, work('25,19'))) },
-      { op: 'accept', as: 'pA', payload: g2Command('k2', 'n/0/0', 9, g2Stage(0, work('24,19'))) },
-      { op: 'switchRules', rules: RULES_R3V2_DIGEST },
+      { op: 'accept', as: 'pA', payload: g2Command('k1', 'n/0/0', 9, g2Stage(0, ...movesAlong(FIELD.path), work(FIELD.key))) },
+      { op: 'accept', as: 'pA', payload: g2Command('k2', 'n/0/0', 9, g2Stage(0, work('0,0'))) },
+      { op: 'switchRules', rules: RULES_R4V2_DIGEST },
       { op: 'tick', count: '4' },
     ];
     const out = run({ name: 'g2-run', seed: G2_SEED, params: T_PARAMS, steps }) as G2ScenarioOutput;
     expect(out.steps.map((s) => s.code)).toEqual(['ACCEPTED', 'ACCEPTED', 'NOT_QUIESCENT', 'TICKED', 'TICKED', 'TICKED', 'TICKED']);
-    expect(out.final.sites).toEqual({ '25,19': { stock: '0', asOfDay: '0' } });
+    expect(out.final.sites).toEqual({ [FIELD.key]: { stock: '0', asOfDay: '0' } });
     expect(out.final.orders).toEqual({
       'o/1': { status: 'completed', pc: '1', reason: null },
       'o/2': { status: 'failed', pc: '0', reason: 'NOT_AVAILABLE' },
     });
     expect(out.final.balances['n/0/0']).toMatchObject({ grain: '4' }); // 2 + 3 harvested − 1 eaten on day 1
     expect(out.final.ledger['grain']).toMatchObject({ genesis: '48', sources: { craft: '0', harvest: '3' }, sinks: { craft: '0', eat: '24', wear: '0' } });
-    expect(out.final.vital['n/0/0']).toEqual({ hunger: '0', toolWear: '1' });
+    expect(out.final.vital['n/0/0']).toEqual({ fatigue: '0', hunger: '0', toolWear: '1' }); // the WORK tired it, the day-1 job rested it
+    expect(out.final.mind).toEqual({}); // T_PARAMS: every NPC is external
     expect(out.final.receipts['pA']!['k1']).toMatchObject({ status: 'completed', deltaCount: '1' });
     const numbers = (v: unknown): number => (typeof v === 'number' ? 1 : typeof v === 'object' && v !== null ? Object.values(v).reduce((n: number, x) => n + numbers(x), 0) : 0);
     expect(numbers(out)).toBe(0); // no JSON numbers anywhere

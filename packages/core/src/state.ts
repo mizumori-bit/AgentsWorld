@@ -1,7 +1,7 @@
 import { H, canonicalize, compareUtf8, isIntString, sha256Hex } from '@mw/canon';
 import { GEN_G2_DIGEST } from './digests.ts';
 import { InvariantError } from './errors.ts';
-import { CONTROL_TABLES, G2_STATE_TABLES, STATE_TABLES } from './types.ts';
+import { CONTROL_TABLES, G2_CONTROL_TABLES, G2_STATE_TABLES, STATE_TABLES } from './types.ts';
 import type { Domain, Head, Key, Row, RowChange, TableName, TableRows, TableSet } from './types.ts';
 
 // ---------------------------------------------------------------------------
@@ -26,8 +26,11 @@ const BUCKET_INDEX: ReadonlyMap<string, number> = new Map(BUCKET_HEX.map((h, i) 
 
 /** Table set of generator g1 (profile v2 §4.2): state `actor, balance, body, cell`. */
 export const G1_TABLES: TableSet = Object.freeze({ name: 'g1', state: STATE_TABLES, control: CONTROL_TABLES });
-/** Table set of generator g2 (phase1-rules-m1 §3.8): state `actor, balance, body, cell, ledger, site, vital`. */
-export const G2_TABLES: TableSet = Object.freeze({ name: 'g2', state: G2_STATE_TABLES, control: CONTROL_TABLES });
+/**
+ * Table set of generator g2 version 2 (phase1-rules-m2 §3.5): state `actor, balance,
+ * body, cell, ledger, npc, settlement, site, vital`; control g1's plus `mind`.
+ */
+export const G2_TABLES: TableSet = Object.freeze({ name: 'g2', state: G2_STATE_TABLES, control: G2_CONTROL_TABLES });
 
 /** The g1 table set by domain (kept for callers that predate per-generator table sets). */
 export const DOMAIN_TABLES: { readonly [D in Domain]: readonly TableName[] } = {
@@ -38,7 +41,7 @@ export const DOMAIN_TABLES: { readonly [D in Domain]: readonly TableName[] } = {
 /** Domain of every table any generator defines; a name has the same domain in every set. */
 const DOMAIN_OF: ReadonlyMap<TableName, Domain> = new Map<TableName, Domain>([
   ...[...STATE_TABLES, ...G2_STATE_TABLES].map((t): [TableName, Domain] => [t, 'state']),
-  ...CONTROL_TABLES.map((t): [TableName, Domain] => [t, 'control']),
+  ...[...CONTROL_TABLES, ...G2_CONTROL_TABLES].map((t): [TableName, Domain] => [t, 'control']),
 ]);
 
 /** Domain of a table of any generator. Throws InvariantError for a name no generator defines. */
@@ -103,10 +106,23 @@ type TableData = {
   size: number;
 };
 
+/**
+ * Memo of bucket indexes (a pure function of table and key). Every row read
+ * needs one, and the think phase of r4 reads the same cells and sites over and
+ * over; the memo is bounded and simply emptied when full.
+ */
+const bucketMemo = new Map<string, number>();
+const BUCKET_MEMO_LIMIT = 1 << 17;
+
 function bucketIndexOf(nameC1: string, keyC1: string): number {
+  const memoKey = nameC1 + keyC1; // nameC1 is a complete JSON string, so the concatenation is unambiguous
+  const known = bucketMemo.get(memoKey);
+  if (known !== undefined) return known;
   const hex = sha256Hex(`["bucket",${nameC1},${keyC1}]`).slice(0, 2);
   const idx = BUCKET_INDEX.get(hex);
   if (idx === undefined) throw new InvariantError('bad bucket digest');
+  if (bucketMemo.size >= BUCKET_MEMO_LIMIT) bucketMemo.clear();
+  bucketMemo.set(memoKey, idx);
   return idx;
 }
 
@@ -244,6 +260,9 @@ function unorderedEntries(t: TableData): Entry[] {
 //  - liveOrders:       order rows with status "pending" or "waiting" (rule switching, profile §11.1)
 //  - liveByPrincipal:  the same per issuer principal (issuer[0]); zero counts are absent
 //                      (the live-order limit of profile §6.4 step 4)
+//  - liveByIssuer:     the same per whole issuer ([principal, key], by its C1 text) when
+//                      both parts are strings; zero counts are absent (phase1-rules-m2
+//                      §6.1: an NPC thinks only without a live mind order ["sys/mind", actorId])
 //  - pendingCancelsByPrincipal:
 //                      job rows with kind "cancel" and status "pending" per issuer
 //                      principal (issuer[0]); zero counts are absent (informational:
@@ -278,6 +297,7 @@ type Indexes = {
   readonly malformedPending: ReadonlyMap<string, Key>;
   readonly liveOrders: number;
   readonly liveByPrincipal: ReadonlyMap<string, number>;
+  readonly liveByIssuer: ReadonlyMap<string, number>;
   readonly pendingCancelsByPrincipal: ReadonlyMap<string, number>;
   readonly pendingCancelsByOrder: ReadonlyMap<string, number>;
   readonly pendingCancelDue: ReadonlyMap<string, ReadonlyMap<string, number>>;
@@ -289,6 +309,7 @@ const EMPTY_INDEXES: Indexes = Object.freeze({
   malformedPending: new Map<string, Key>(),
   liveOrders: 0,
   liveByPrincipal: new Map<string, number>(),
+  liveByIssuer: new Map<string, number>(),
   pendingCancelsByPrincipal: new Map<string, number>(),
   pendingCancelsByOrder: new Map<string, number>(),
   pendingCancelDue: new Map<string, ReadonlyMap<string, number>>(),
@@ -351,6 +372,16 @@ function liveIssuerOf(row: Row): string | null | undefined {
   const status = row['status'];
   if (status !== 'pending' && status !== 'waiting') return undefined;
   return issuerPrincipalOf(row);
+}
+
+/** For a live order row whose issuer is two strings, the C1 text of the issuer; otherwise undefined. */
+function liveIssuerKeyOf(row: Row): string | undefined {
+  const status = row['status'];
+  if (status !== 'pending' && status !== 'waiting') return undefined;
+  const issuer = row['issuer'];
+  if (!Array.isArray(issuer) || issuer.length !== 2) return undefined;
+  const [principal, key] = issuer as readonly unknown[];
+  return typeof principal === 'string' && typeof key === 'string' ? canonicalize([principal, key]) : undefined;
 }
 
 /**
@@ -435,17 +466,21 @@ function deriveIndexes(tables: ReadonlyMap<TableName, TableData>): Indexes {
   pending.sort(comparePending);
   let liveOrders = 0;
   const liveByPrincipal = new Map<string, number>();
+  const liveByIssuer = new Map<string, number>();
   for (const row of rowsOf(mustTable(tables, 'order'))) {
     const principal = liveIssuerOf(row);
     if (principal === undefined) continue;
     liveOrders += 1;
     if (principal !== null) bumpIn(liveByPrincipal, principal, 1);
+    const issuer = liveIssuerKeyOf(row);
+    if (issuer !== undefined) bumpIn(liveByIssuer, issuer, 1);
   }
   return {
     pending,
     malformedPending,
     liveOrders,
     liveByPrincipal,
+    liveByIssuer,
     pendingCancelsByPrincipal,
     pendingCancelsByOrder,
     pendingCancelDue,
@@ -482,6 +517,7 @@ function indexMismatch(have: Indexes, want: Indexes): string | null {
   }
   const counts =
     countMapMismatch('liveByPrincipal', have.liveByPrincipal, want.liveByPrincipal) ??
+    countMapMismatch('liveByIssuer', have.liveByIssuer, want.liveByIssuer) ??
     countMapMismatch('pendingCancelsByPrincipal', have.pendingCancelsByPrincipal, want.pendingCancelsByPrincipal) ??
     countMapMismatch('pendingCancelsByOrder', have.pendingCancelsByOrder, want.pendingCancelsByOrder);
   if (counts !== null) return counts;
@@ -538,6 +574,7 @@ class IndexEditor {
   #malformed: Map<string, Key> | null = null;
   #liveOrders: number;
   #byPrincipal: Map<string, number> | null = null;
+  #byIssuer: Map<string, number> | null = null;
   #cancelsByPrincipal: Map<string, number> | null = null;
   #cancelsByOrder: Map<string, number> | null = null;
   #cancelDue: Map<string, ReadonlyMap<string, number>> | null = null;
@@ -574,6 +611,7 @@ class IndexEditor {
       malformedPending: this.#malformed ?? this.#base.malformedPending,
       liveOrders: this.#liveOrders,
       liveByPrincipal: this.#byPrincipal ?? this.#base.liveByPrincipal,
+      liveByIssuer: this.#byIssuer ?? this.#base.liveByIssuer,
       pendingCancelsByPrincipal: this.#cancelsByPrincipal ?? this.#base.pendingCancelsByPrincipal,
       pendingCancelsByOrder: this.#cancelsByOrder ?? this.#base.pendingCancelsByOrder,
       pendingCancelDue: this.#cancelDue ?? this.#base.pendingCancelDue,
@@ -589,6 +627,7 @@ class IndexEditor {
       ix.malformedPending === this.#base.malformedPending &&
       ix.liveOrders === this.#base.liveOrders &&
       ix.liveByPrincipal === this.#base.liveByPrincipal &&
+      ix.liveByIssuer === this.#base.liveByIssuer &&
       ix.pendingCancelsByPrincipal === this.#base.pendingCancelsByPrincipal &&
       ix.pendingCancelsByOrder === this.#base.pendingCancelsByOrder &&
       ix.pendingCancelDue === this.#base.pendingCancelDue &&
@@ -645,6 +684,13 @@ class IndexEditor {
   }
 
   #order(before: Row | undefined, after: Row | undefined): void {
+    const oldIssuer = before === undefined ? undefined : liveIssuerKeyOf(before);
+    const nowIssuer = after === undefined ? undefined : liveIssuerKeyOf(after);
+    if (oldIssuer !== nowIssuer) {
+      this.#byIssuer ??= new Map(this.#base.liveByIssuer);
+      if (oldIssuer !== undefined) bumpIn(this.#byIssuer, oldIssuer, -1);
+      if (nowIssuer !== undefined) bumpIn(this.#byIssuer, nowIssuer, 1);
+    }
     const old = before === undefined ? undefined : liveIssuerOf(before);
     const now = after === undefined ? undefined : liveIssuerOf(after);
     if (old === now) return; // both not live, or live under the same principal
@@ -884,6 +930,18 @@ export class WorldState implements RowReader {
     return this.#indexes.liveByPrincipal.get(principalId) ?? 0;
   }
 
+  /** Number of order rows with status "pending" or "waiting" whose issuer is exactly [principalId, key]. */
+  liveOrderCountOfIssuer(principalId: string, key: string): number {
+    return this.#indexes.liveByIssuer.get(canonicalize([principalId, key])) ?? 0;
+  }
+
+  /** Number of order rows with status "pending" or "waiting" whose issuer principal starts with `prefix`. */
+  liveOrderCountOfPrincipalsWithPrefix(prefix: string): number {
+    let n = 0;
+    for (const [principal, count] of this.#indexes.liveByPrincipal) if (principal.startsWith(prefix)) n += count;
+    return n;
+  }
+
   /** Number of job rows with kind "cancel" and status "pending" whose issuer principal is `principalId`. */
   pendingCancelCountOf(principalId: string): number {
     return this.#indexes.pendingCancelsByPrincipal.get(principalId) ?? 0;
@@ -1048,6 +1106,12 @@ export class StateDraft implements RowReader {
     return [...orderedPending(this.#peekIndexes())];
   }
 
+  /** `WorldState.duePendingJobs` for the rows as edited so far (a copy). */
+  duePendingJobs(atTick: bigint): PendingJobRef[] {
+    const list = orderedPending(this.#peekIndexes());
+    return list.slice(0, dueCount(list, atTick));
+  }
+
   /** `WorldState.liveOrderCount` for the rows as edited so far. */
   liveOrderCount(): number {
     return this.#peekIndexes().liveOrders;
@@ -1056,6 +1120,11 @@ export class StateDraft implements RowReader {
   /** `WorldState.liveOrderCountOf` for the rows as edited so far. */
   liveOrderCountOf(principalId: string): number {
     return this.#peekIndexes().liveByPrincipal.get(principalId) ?? 0;
+  }
+
+  /** `WorldState.liveOrderCountOfIssuer` for the rows as edited so far. */
+  liveOrderCountOfIssuer(principalId: string, key: string): number {
+    return this.#peekIndexes().liveByIssuer.get(canonicalize([principalId, key])) ?? 0;
   }
 
   /** `WorldState.pendingCancelCountOf` for the rows as edited so far. */

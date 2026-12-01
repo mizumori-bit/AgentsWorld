@@ -1,7 +1,7 @@
 import { GEN_G1_DIGEST, RULES_R2V2_DIGEST, RULES_R2_DIGEST } from '../digests.ts';
 import type { RuleSet } from '../registry.ts';
 import { acceptR2 } from './accept.ts';
-import { tickR2 } from './tick.ts';
+import { advanceR2, tickR2 } from './tick.ts';
 
 /** Rule bundle r2 version 1 (profile v2 §6, §7). */
 export const R2_RULES: RuleSet = Object.freeze({
@@ -11,6 +11,7 @@ export const R2_RULES: RuleSet = Object.freeze({
   gen: GEN_G1_DIGEST,
   accept: acceptR2,
   tick: tickR2,
+  advance: advanceR2,
 });
 
 /**
@@ -25,4 +26,5 @@ export const R2V2_RULES: RuleSet = Object.freeze({
   gen: GEN_G1_DIGEST,
   accept: acceptR2,
   tick: tickR2,
+  advance: advanceR2,
 });

@@ -20,12 +20,26 @@ export const CONTROL_TABLES = [
   'principal',
   'rules',
 ] as const;
-/** State tables of generator g2 (phase1-rules-m1 §3.8), ascending byte order. */
-export const G2_STATE_TABLES = ['actor', 'balance', 'body', 'cell', 'ledger', 'site', 'vital'] as const;
+/** State tables of generator g2 version 2 (phase1-rules-m2 §3.5), ascending byte order. */
+export const G2_STATE_TABLES = ['actor', 'balance', 'body', 'cell', 'ledger', 'npc', 'settlement', 'site', 'vital'] as const;
+/** Control tables of generator g2 version 2 (phase1-rules-m2 §3.5): g1's plus `mind`, ascending byte order. */
+export const G2_CONTROL_TABLES = [
+  'authority',
+  'clock',
+  'counters',
+  'decision',
+  'inbox',
+  'job',
+  'mind',
+  'order',
+  'principal',
+  'rules',
+] as const;
 
 /** A state table of any generator. */
 export type StateTable = (typeof STATE_TABLES)[number] | (typeof G2_STATE_TABLES)[number];
-export type ControlTable = (typeof CONTROL_TABLES)[number];
+/** A control table of any generator. */
+export type ControlTable = (typeof CONTROL_TABLES)[number] | (typeof G2_CONTROL_TABLES)[number];
 export type TableName = StateTable | ControlTable;
 export type Domain = 'state' | 'control';
 
@@ -79,7 +93,7 @@ export type Env = {
   readonly registry: RuleRegistry;
 };
 
-/** `laws` of `g2-params-v1` (phase1-rules-m1 §2). */
+/** `laws` of `g2-params-v2` (phase1-rules-m1 §2, phase1-rules-m2 §2). */
 export type G2Laws = {
   readonly fieldCap: string;
   readonly fieldGrowth: string;
@@ -94,11 +108,19 @@ export type G2Laws = {
   readonly toolLife: string;
   readonly growingSeasons: readonly string[];
   readonly hungerMax: string;
+  /** phase1-rules-m2 §2: the half-width of the sight window (>= 1). */
+  readonly sightRadius: string;
+  /** phase1-rules-m2 §2: ticks between the stages of a mind order (>= 1). */
+  readonly ticksPerStep: string;
+  /** phase1-rules-m2 §2: ticks a resting NPC waits before thinking again (>= 1). */
+  readonly restTicks: string;
+  /** phase1-rules-m2 §2: fatigue recovered by the daily job (>= 0). */
+  readonly fatigueRecovery: string;
 };
 
-/** Parameters `g2-params-v1` (phase1-rules-m1 §2). */
+/** Parameters `g2-params-v2` (phase1-rules-m1 §2 with the laws of phase1-rules-m2 §2). */
 export type G2Params = {
-  readonly schema: 'g2-params-v1';
+  readonly schema: 'g2-params-v2';
   readonly map: { readonly width: string; readonly height: string; readonly lattice: string };
   readonly calendar: { readonly ticksPerDay: string; readonly daysPerYear: string; readonly daysPerSeason: string };
   readonly settlements: { readonly count: string; readonly radius: string; readonly minSpacing: string };
@@ -136,8 +158,21 @@ export type SiteRow = {
   readonly stock: string;
   readonly asOfDay: string;
 };
-/** Row of the g2 `vital` table (phase1-rules-m1 §3.5), key actorId (persons only). */
-export type VitalRow = { readonly actorId: string; readonly hunger: string; readonly toolWear: string };
+/** Row of the g2 `vital` table (phase1-rules-m1 §3.5, phase1-rules-m2 §3.3), key actorId (persons only). */
+export type VitalRow = { readonly actorId: string; readonly fatigue: string; readonly hunger: string; readonly toolWear: string };
+/** Row of the g2 `settlement` table (phase1-rules-m2 §3.1), key "s/k". */
+export type SettlementRow = { readonly settlementId: string; readonly x: string; readonly y: string; readonly radius: string };
+/** Personality values of an NPC, each 0..9 (phase1-rules-m2 §3.2). */
+export type Traits = { readonly caution: string; readonly diligence: string; readonly thrift: string };
+/** Row of the g2 `npc` table (phase1-rules-m2 §3.2), key actorId (persons only). */
+export type NpcRow = {
+  readonly actorId: string;
+  readonly home: string;
+  readonly controller: 'internal' | 'external';
+  readonly traits: Traits;
+};
+/** Row of the g2 `mind` control table (phase1-rules-m2 §3.4), key actorId (internal persons only). */
+export type MindRow = { readonly actorId: string; readonly thinkAt: string };
 /** Row of the g2 `ledger` table (phase1-rules-m1 §3.6), key resource. */
 export type LedgerRow = {
   readonly resource: string;
@@ -238,6 +273,8 @@ export type OrderRow = {
   readonly orderId: string;
   readonly issuer: Issuer;
   readonly actorId: string;
+  /** Mind orders only (phase1-rules-m2 §5): the plan lives on the order row, not in an inbox body. */
+  readonly plan?: readonly Stage[];
   readonly pc: string;
   readonly stageCount: string;
   readonly status: OrderStatus;
@@ -269,9 +306,12 @@ export type TableRows = {
   readonly body: BodyRow;
   readonly cell: CellRow;
   readonly ledger: LedgerRow;
+  readonly npc: NpcRow;
+  readonly settlement: SettlementRow;
   readonly site: SiteRow;
   readonly vital: VitalRow;
   readonly authority: AuthorityRow;
+  readonly mind: MindRow;
   readonly clock: ClockRow;
   readonly counters: CountersRow;
   readonly decision: Row;

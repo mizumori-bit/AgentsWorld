@@ -1,6 +1,7 @@
 import { CanonError, H, isId, parseStrict, rawByteLengthExceeds, toIntString } from '@mw/canon';
 import type { CValue } from '@mw/canon';
 import { InvariantError } from '../errors.ts';
+import { isSystemPrincipal } from '../params-common.ts';
 import { limitsOf } from '../params.ts';
 import { publicReceiptOf } from '../receipt.ts';
 import { assertEnvMatches, clockOf, countersOf, sealCommit } from '../records.ts';
@@ -18,6 +19,7 @@ import type { PayloadValidator } from './schema.ts';
 const DETAIL = {
   rawTooLong: 'raw body exceeds maxCommandBytes',
   principalNotId: 'principal is not an Id',
+  principalReserved: 'principal ids starting with "sys/" are reserved for the system',
   keyReused: 'key was already used with a different body',
   noCommandAuthority: 'no command authority over the actor',
   noCancelTarget: 'targetKey does not name a running command of this principal that it may still cancel',
@@ -84,6 +86,8 @@ export function acceptWith(
   // A principal that is not even an Id can own neither inbox nor authority rows:
   // step 2 would find nothing and step 3 would answer NOT_AVAILABLE (profile §12, principal の型).
   if (!isId(principalId)) return { code: 'NOT_AVAILABLE', detail: DETAIL.principalNotId };
+  // reserved for the system's own issuers (profile v2 §6): nobody outside the rules acts as one
+  if (isSystemPrincipal(principalId)) return { code: 'NOT_AVAILABLE', detail: DETAIL.principalReserved };
 
   // 2. idempotency lookup in the caller's own inbox
   const payloadDigest = H('request-v1', payload);

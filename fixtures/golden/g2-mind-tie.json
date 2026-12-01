@@ -1,0 +1,252 @@
+{
+  "name": "g2-mind-tie",
+  "genesis": {
+    "genDigest": "206478fedd6b7fe99589db115a172caa1a13e0b91f043fd91b1ada528a57be7d",
+    "rulesDigest": "0755f67266c2deea7665aa95692702238354e1532368589d201ac2c68a3ce39a",
+    "paramsDigest": "2164618cb9cfd869688b6ee451fc954f28a68238fcb4b22d4a776fc97fe4f990",
+    "stateRoot": "4de7d87c0b0ee231c5c3b2836e25cc259cde13165f0c7983b97eb54f1941618c",
+    "controlRoot": "3b872064f72c5c712c1239498fec258e0631e9dd7bfb5d78a1b365b9064962e4",
+    "logHead": "d9ed36bd675e70bcf4c1e699a4637bcc38a2fbdbb9a28c22cfe3b101748b4d37",
+    "cells": [
+      "pppppppp",
+      "ppppppwp",
+      "ppphppwp",
+      "wphmhpwp",
+      "pphmhfwf",
+      "pfhmhfff",
+      "pfhmhfff",
+      "fhhmhfff"
+    ],
+    "settlements": [
+      [
+        "5",
+        "3"
+      ]
+    ]
+  },
+  "steps": [
+    {
+      "code": "TICKED",
+      "commitNo": "1",
+      "tick": "1",
+      "stateRoot": "4de7d87c0b0ee231c5c3b2836e25cc259cde13165f0c7983b97eb54f1941618c",
+      "controlRoot": "bc2118cbd9571ea4f7fe5e127accad82179c4f4bc26d181c4984b2ec0c7b8f60",
+      "logHead": "28ef96fd9e688f727cb66089c45e22120251628c8d2f0043a92bf57491f05d8a"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "2",
+      "tick": "2",
+      "stateRoot": "1ab9405b7f8800232796d90ff9165ec3be418da81ffb8ef910d21dcb839f2f98",
+      "controlRoot": "94bfa8179b0a0bc1787fa2fd64578ce9a9694ebe0ead683530ea30c1b613eaf8",
+      "logHead": "d04036aeec03002707fba2789e7208bb083f741d975fe94d628f765c94f4914a"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "3",
+      "tick": "3",
+      "stateRoot": "5c45e974996b8a5ac29b954f876f08a47a421a0dd4610d9d6cd7870d79e9aea4",
+      "controlRoot": "7350ae9ada96c6ccb3e7538c99c91069839a9d2ef759cfb1f5f3102a6f068a87",
+      "logHead": "7bab839ca14e699a1141b5b8c6a94266958a67f7756c2bb5a59b854c7ae9d334"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "4",
+      "tick": "4",
+      "stateRoot": "c3825121428cedebe3cb5544cfa84409d6faab5c116c345df5f8c51907a167ea",
+      "controlRoot": "c5188c730aa8981880233c15d7234d87668e22d77ede5ffbad8abe9bc5f8655f",
+      "logHead": "b0b094b1c193eac291907135f94261a1f513a082c0f8230fb040394b90760d52"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "5",
+      "tick": "5",
+      "stateRoot": "92997a9acf73485a75070f20eef6c387002724776f667138e0d4451df6da0dbb",
+      "controlRoot": "bae27253eebb51d35da3ed5ac1a93aa17806cf91addc3526f25a807bb4627903",
+      "logHead": "b098b3ffb5a83651d071e4d643d82add979b0e25c27a28d4cd015247e3794227"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "6",
+      "tick": "6",
+      "stateRoot": "06809cd66825f764331694510c59bde84165982e75b8617d13e218d1813ec544",
+      "controlRoot": "62cc5100aba6ab6ae17a16119b135df4beaf58e0edc96459821b250565edcc1a",
+      "logHead": "a7ff2c47e2d8bf786fcfa4a79c026a0ab3e2bb36c161816554bbca75c93df462"
+    }
+  ],
+  "final": {
+    "balances": {
+      "n/0/0": {
+        "coin": "0",
+        "grain": "5",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/0/1": {
+        "coin": "0",
+        "grain": "5",
+        "ore": "1",
+        "tools": "0",
+        "wood": "2"
+      },
+      "s/0": {
+        "coin": "0",
+        "grain": "0",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      }
+    },
+    "bodies": {
+      "n/0/0": [
+        "5",
+        "3"
+      ],
+      "n/0/1": [
+        "5",
+        "4"
+      ]
+    },
+    "orders": {
+      "m/1/n/0/1": {
+        "status": "completed",
+        "pc": "2",
+        "reason": null
+      },
+      "m/3/n/0/1": {
+        "status": "completed",
+        "pc": "3",
+        "reason": null
+      },
+      "m/6/n/0/1": {
+        "status": "pending",
+        "pc": "0",
+        "reason": null
+      }
+    },
+    "receipts": {},
+    "ledger": {
+      "coin": {
+        "resource": "coin",
+        "genesis": "0",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      },
+      "grain": {
+        "resource": "grain",
+        "genesis": "10",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      },
+      "ore": {
+        "resource": "ore",
+        "genesis": "0",
+        "sources": {
+          "craft": "0",
+          "harvest": "1"
+        },
+        "sinks": {
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      },
+      "tools": {
+        "resource": "tools",
+        "genesis": "1",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      },
+      "wood": {
+        "resource": "wood",
+        "genesis": "0",
+        "sources": {
+          "craft": "0",
+          "harvest": "2"
+        },
+        "sinks": {
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      }
+    },
+    "sites": {
+      "4,3": {
+        "stock": "1",
+        "asOfDay": "0"
+      },
+      "5,4": {
+        "stock": "2",
+        "asOfDay": "0"
+      }
+    },
+    "vital": {
+      "n/0/0": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/0/1": {
+        "fatigue": "2",
+        "hunger": "0",
+        "toolWear": "0"
+      }
+    },
+    "npc": {
+      "n/0/0": {
+        "home": "s/0",
+        "controller": "external",
+        "traits": {
+          "caution": "0",
+          "diligence": "5",
+          "thrift": "9"
+        }
+      },
+      "n/0/1": {
+        "home": "s/0",
+        "controller": "internal",
+        "traits": {
+          "caution": "0",
+          "diligence": "6",
+          "thrift": "5"
+        }
+      }
+    },
+    "mind": {
+      "n/0/1": {
+        "thinkAt": "7"
+      }
+    },
+    "settlements": {
+      "s/0": {
+        "settlementId": "s/0",
+        "x": "5",
+        "y": "3",
+        "radius": "1"
+      }
+    }
+  }
+}

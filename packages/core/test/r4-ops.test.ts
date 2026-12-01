@@ -1,4 +1,4 @@
-// Rule bundle r3 (phase1-rules-m1 §4–§7, §9): the calendar, lazily evaluated
+// Rule bundle r4 without minds (phase1-rules-m1 §4–§7, §9; phase1-rules-m2 §4): the calendar, lazily evaluated
 // natural stock, WORK and CRAFT, the daily system job, TRANSFER over five
 // resources, acceptance of the new ops, and the registry by generator.
 //
@@ -12,8 +12,8 @@ import {
   GEN_G1_DIGEST,
   RULES_R2V2_DIGEST,
   RULES_R2_DIGEST,
-  RULES_R3V2_DIGEST,
-  RULES_R3_DIGEST,
+  RULES_R4V2_DIGEST,
+  RULES_R4_DIGEST,
   UnsupportedVersionError,
   WorldState,
   accept,
@@ -26,10 +26,12 @@ import {
   tick,
 } from '../src/index.ts';
 import type { CommitBundle } from '../src/index.ts';
-import { G2World, T_PARAMS, craft, g2Command, g2Stage, g2With, movesAlong, nearestSite, pathTo, walk, work } from './g2-helpers.ts';
+import { G2World, G2_CENTRES, T_PARAMS, craft, g2Command, g2Stage, g2With, movesAlong, nearestSite, pathTo, walk, work } from './g2-helpers.ts';
 import { World, expectIndexesMatchRows, expectRootsConsistent, indepC1, transfer } from './helpers.ts';
 
-const CENTRE0 = '26,19';
+const CENTRE0 = G2_CENTRES[0]!;
+/** The other centre nearest to s/0 by path (s/2 on the G2 map). */
+const OTHER_CENTRE = G2_CENTRES[2]!;
 const PEOPLE = 24;
 
 /** Σ balances = genesis + sources − sinks for every resource (phase1-rules-m1 §3.6). */
@@ -250,7 +252,7 @@ describe('WORK on a woodlot and a mine without a tool, then CRAFT (§5, §6)', (
   it('CRAFT at another settlement\'s centre is allowed (any centre, §6)', () => {
     // give n/0/1 one ore through n/1/0's harvest is far away; instead walk n/0/1 to s/1 with its 9 wood and no ore:
     // CRAFT there is INSUFFICIENT (not NOT_AVAILABLE), which shows the position check passed
-    const path = pathTo(w.state, CENTRE0, '27,5')!;
+    const path = pathTo(w.state, CENTRE0, OTHER_CENTRE)!;
     walk(w, 'pA', 'n/0/1', path);
     const key = w.order('pA', 'n/0/1', craft());
     w.tick();
@@ -306,7 +308,7 @@ describe('the daily system job (§7)', () => {
       execIndex: '0',
       class: 'V',
       cause: { jobId: 'sys/day/1', orderId: null, stage: null },
-      rules: RULES_R3_DIGEST,
+      rules: RULES_R4_DIGEST,
       ops: [],
       changes: undefined,
       rng: [],
@@ -364,6 +366,50 @@ describe('the daily system job (§7)', () => {
   });
 });
 
+describe('fatigue (phase1-rules-m2 §4): +1 on a successful WORK or CRAFT, recovered by the daily job', () => {
+  const w = new G2World(); // T_PARAMS: fatigueRecovery 2
+  const field = nearestSite(w.state, CENTRE0, 's/0', 'field');
+
+  it('a successful WORK tires, a failed one does not; a stage of two WORKs tires twice', () => {
+    expect(w.fatigue('n/0/0')).toBe('0');
+    w.order('pA', 'n/0/0', ...movesAlong(field.path), work(field.key));
+    w.tick(); // T=1: q = 3, fatigue 1
+    expect(w.fatigue('n/0/0')).toBe('1');
+    const failed = w.order('pA', 'n/0/0', work(field.key));
+    w.tick(); // T=2: DEPLETED
+    expect(w.outcome('pA', failed)).toBe('failed:DEPLETED');
+    expect(w.fatigue('n/0/0')).toBe('1');
+    const wood = nearestSite(w.state, CENTRE0, 's/0', 'woodlot');
+    w.order('pA', 'n/0/1', ...movesAlong(wood.path), work(wood.key), work(wood.key));
+    w.tick(); // T=3
+    expect(w.fatigue('n/0/1')).toBe('2');
+  });
+
+  it('the daily job lowers fatigue by fatigueRecovery, not below 0, in the same delta as the meal', () => {
+    const [c] = w.tick(); // T=4 starts day 1
+    expect([w.fatigue('n/0/0'), w.fatigue('n/0/1'), w.fatigue('n/0/2')]).toEqual(['0', '0', '0']);
+    expect(c!.deltas).toHaveLength(1);
+    const vitals = c!.deltas[0]!.changes.filter((ch) => ch.table === 'vital').map((ch) => [ch.key, (ch.before as any).fatigue, (ch.after as any).fatigue]);
+    expect(vitals).toEqual([
+      ['n/0/0', '1', '0'],
+      ['n/0/1', '2', '0'],
+    ]);
+  });
+
+  it('CRAFT tires too', () => {
+    // n/0/1 holds 5 wood; give it the ore of a mine and craft at the centre
+    const mine = nearestSite(w.genesisState, CENTRE0, 's/0', 'mine');
+    const wood = nearestSite(w.genesisState, CENTRE0, 's/0', 'woodlot');
+    w.order('pA', 'n/0/1', ...movesAlong(pathTo(w.state, wood.key, mine.key)!), work(mine.key));
+    w.tick();
+    w.order('pA', 'n/0/1', ...movesAlong(pathTo(w.state, mine.key, CENTRE0)!), craft());
+    w.tick();
+    expect(w.qty('n/0/1', 'tools')).toBe('1');
+    expect(w.fatigue('n/0/1')).toBe('2'); // the mine and the craft
+    expectLedgerBalanced(w);
+  });
+});
+
 describe('TRANSFER over the five resources (§6, §9)', () => {
   it('coin, grain and tools move between people and to an organisation; an unknown resource is INSUFFICIENT', () => {
     const w = new G2World();
@@ -413,7 +459,7 @@ describe('acceptance of WORK and CRAFT (§6)', () => {
 
   it('well-formed WORK / CRAFT are accepted and cost one unit per op like any other op', () => {
     expect(w.accept('pA', body({ kind: 'WORK', site: '0,0' })).code).toBe('ACCEPTED');
-    expect(w.accept('pA', JSON.stringify(g2Command('y', 'n/0/1', 99, g2Stage(0, craft()), g2Stage(1, work('25,19'), work('25,19'))))).code).toBe('ACCEPTED');
+    expect(w.accept('pA', JSON.stringify(g2Command('y', 'n/0/1', 99, g2Stage(0, craft()), g2Stage(1, work('41,7'), work('41,7'))))).code).toBe('ACCEPTED');
   });
 
   it('an r2 world does not know WORK or CRAFT', () => {
@@ -428,22 +474,23 @@ describe('the registry selects the rule family by generator (§1, §9)', () => {
     const w = new G2World();
     expect(w.switchRules(RULES_R2_DIGEST).code).toBe('UNSUPPORTED_VERSION');
     expect(w.switchRules(RULES_R2V2_DIGEST).code).toBe('UNSUPPORTED_VERSION');
-    expect(w.switchRules(RULES_R3_DIGEST).code).toBe('NO_CHANGE');
-    expect(w.switchRules(RULES_R3V2_DIGEST).code).toBe('RULES_SWITCHED');
+    expect(w.switchRules(RULES_R4_DIGEST).code).toBe('NO_CHANGE');
+    expect(w.switchRules(RULES_R4V2_DIGEST).code).toBe('RULES_SWITCHED');
     w.tickTo(4);
-    expect(w.commits.at(-1)!.deltas[0]!.rules).toBe(RULES_R3V2_DIGEST); // the daily job runs under the alias too
+    expect(w.commits.at(-1)!.deltas[0]!.rules).toBe(RULES_R4V2_DIGEST); // the daily job runs under the alias too
     expect(ledger(w, 'grain')).toBe(`g48 h0 c+0 c-0 e${String(PEOPLE)} w0`);
     const g1 = new World();
-    expect(g1.switchRules(RULES_R3_DIGEST).code).toBe('UNSUPPORTED_VERSION');
-    expect(g1.switchRules(RULES_R3V2_DIGEST).code).toBe('UNSUPPORTED_VERSION');
+    expect(g1.switchRules(RULES_R4_DIGEST).code).toBe('UNSUPPORTED_VERSION');
+    expect(g1.switchRules(RULES_R4V2_DIGEST).code).toBe('UNSUPPORTED_VERSION');
   });
 
   it('the alias gives the same rows as version 1 (only the rules row and the recorded digest differ)', () => {
     const a = new G2World();
     const b = new G2World();
-    b.switchRules(RULES_R3V2_DIGEST);
+    b.switchRules(RULES_R4V2_DIGEST);
     for (const x of [a, b]) {
-      x.order('pA', 'n/0/0', ...movesAlong(nearestSite(x.state, CENTRE0, 's/0', 'field').path), work('25,19'));
+      const f = nearestSite(x.state, CENTRE0, 's/0', 'field');
+      x.order('pA', 'n/0/0', ...movesAlong(f.path), work(f.key));
       x.tickTo(5);
     }
     expect(b.state.stateRoot).toBe(a.state.stateRoot);

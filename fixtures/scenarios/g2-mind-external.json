@@ -1,0 +1,173 @@
+{
+  "name": "g2-mind-external",
+  "seed": "0000000000000000000000000000000000000000000000000000000000000056",
+  "params": {
+    "schema": "g2-params-v2",
+    "map": {
+      "width": "8",
+      "height": "8",
+      "lattice": "3"
+    },
+    "calendar": {
+      "ticksPerDay": "10",
+      "daysPerYear": "4",
+      "daysPerSeason": "1"
+    },
+    "settlements": {
+      "count": "1",
+      "radius": "1",
+      "minSpacing": "3"
+    },
+    "npcsPerSettlement": "2",
+    "start": {
+      "grain": "0",
+      "coin": "0",
+      "toolsEvery": "2"
+    },
+    "laws": {
+      "fieldCap": "10",
+      "fieldGrowth": "0",
+      "timberCap": "2",
+      "timberGrowth": "0",
+      "oreMin": "1",
+      "oreSpan": "1",
+      "yieldField": "5",
+      "yieldWood": "2",
+      "yieldOre": "1",
+      "toolBonus": "1",
+      "toolLife": "5",
+      "growingSeasons": [
+        "0"
+      ],
+      "hungerMax": "5",
+      "sightRadius": "2",
+      "ticksPerStep": "1",
+      "restTicks": "3",
+      "fatigueRecovery": "6"
+    },
+    "principals": {
+      "pA": [
+        "n/0/0"
+      ]
+    },
+    "limits": {
+      "maxStages": "8",
+      "maxOpsPerStage": "8",
+      "maxSpanTicks": "64",
+      "maxCommandBytes": "8192",
+      "rootBudget": "128",
+      "tickBudget": "128",
+      "maxLiveOrdersPerPrincipal": "16",
+      "maxAdmissionsPerPrincipalPerTick": "4"
+    }
+  },
+  "steps": [
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "e1",
+        "actor": "n/0/0",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "MOVE",
+                "toX": "3",
+                "toY": "2"
+              },
+              {
+                "kind": "WORK",
+                "site": "3,2"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "e2",
+        "actor": "n/0/1",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "MOVE",
+                "toX": "4",
+                "toY": "1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "1"
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "cancel-v2",
+        "key": "x1",
+        "targetKey": "m/1/n/0/1"
+      }
+    },
+    {
+      "op": "switchRules",
+      "rules": "2114f85b8cb592d8823d534762123bd3fd11391aad3d461572e33e534b42a8b2"
+    },
+    {
+      "op": "tick",
+      "count": "7"
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "e3",
+        "actor": "n/0/0",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "MOVE",
+                "toX": "3",
+                "toY": "1"
+              },
+              {
+                "kind": "WORK",
+                "site": "3,1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "3"
+    },
+    {
+      "op": "switchRules",
+      "rules": "0755f67266c2deea7665aa95692702238354e1532368589d201ac2c68a3ce39a"
+    },
+    {
+      "op": "tick",
+      "count": "4"
+    }
+  ]
+}

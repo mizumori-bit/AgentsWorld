@@ -1,0 +1,4 @@
+# Byte-exact fixtures, goldens and hashed sources: never convert line endings.
+* text=auto eol=lf
+*.png binary
+*.gz binary

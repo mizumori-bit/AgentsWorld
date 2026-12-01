@@ -155,7 +155,7 @@ root(domain)             = H("root-v1", domain, [[tableName, tableHash] …]) //
 
 ## 6. 入力封筒
 
-principal は信頼済みの入口が付与する。本文からは受け取らない。
+principal は信頼済みの入口が付与する。本文からは受け取らない。 `sys/` で始まる principal ID はシステムの発行者のために予約する（Parameters で使えば `INVALID_PARAMS`、受理では `NOT_AVAILABLE`）。
 
 ### 6.1 `command-v1`
 

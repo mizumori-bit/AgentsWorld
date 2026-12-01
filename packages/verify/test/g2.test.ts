@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CorruptHistoryError,
   G2_TABLES,
-  RULES_R3_DIGEST,
+  RULES_R4_DIGEST,
   R2_RULES,
   RuleRegistry,
   accept,
@@ -20,7 +20,7 @@ import {
   tick,
 } from '../../core/src/index.ts';
 import type { CommitBundle, WorldEnv, WorldState } from '../../core/src/index.ts';
-import { G2World, T_PARAMS, nearestSite, movesAlong, work } from '../../core/test/g2-helpers.ts';
+import { G2World, G2_CENTRES, T_PARAMS, nearestSite, movesAlong, work } from '../../core/test/g2-helpers.ts';
 import { driveG2, g2ScenarioArb } from '../../core/test/g2-history.ts';
 import { WORLD_ID, indepC1 } from '../../core/test/helpers.ts';
 import { fcParams } from '../../core/test/history.ts';
@@ -29,7 +29,7 @@ import type { VerifyResult } from '../src/index.ts';
 import { asRecorded, forgeOn, historyOf, loose, rechain, reseal } from './forge.ts';
 import type { LooseChange, LooseCommit } from './forge.ts';
 
-const CENTRE0 = '26,19';
+const CENTRE0 = G2_CENTRES[0]!;
 
 /**
  * commit 0 genesis; 1 accept (n/0/0 walks to the field and works it); 2..6 ticks 1..5
@@ -101,15 +101,16 @@ describe('verify and replay a g2 history', () => {
 
   it('a g2 snapshot restores with the g2 table set and must hold exactly those tables', () => {
     const snap = snapshotOf(states[dayStart]!);
-    expect(Object.keys(snap.state)).toEqual(['actor', 'balance', 'body', 'cell', 'ledger', 'site', 'vital']);
+    expect(Object.keys(snap.state)).toEqual(['actor', 'balance', 'body', 'cell', 'ledger', 'npc', 'settlement', 'site', 'vital']);
+    expect(Object.keys(snap.control)).toContain('mind');
     expect(restoreSnapshot(snap).tableSet).toBe(G2_TABLES);
     const missing = JSON.parse(JSON.stringify(snap)) as { state: Record<string, unknown> };
     delete missing.state['vital'];
     expect(() => restoreSnapshot(missing as never)).toThrow(/does not hold exactly the state tables/);
   });
 
-  it('a registry without r3 cannot verify a g2 world: UNSUPPORTED_VERSION naming r3 version 1 at commit 0', () => {
-    expect(verify(historyOf(w), new RuleRegistry([R2_RULES]))).toMatchObject({ ok: false, code: 'UNSUPPORTED_VERSION', digest: RULES_R3_DIGEST, commitNo: '0' });
+  it('a registry without r4 cannot verify a g2 world: UNSUPPORTED_VERSION naming r4 version 1 at commit 0', () => {
+    expect(verify(historyOf(w), new RuleRegistry([R2_RULES]))).toMatchObject({ ok: false, code: 'UNSUPPORTED_VERSION', digest: RULES_R4_DIGEST, commitNo: '0' });
   });
 });
 

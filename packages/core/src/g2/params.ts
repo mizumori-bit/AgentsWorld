@@ -1,10 +1,10 @@
 import { INT64_MAX, divNonNeg, isId, isIntString } from '@mw/canon';
 import { InvalidParamsError } from '../errors.ts';
-import { LIMIT_FIELDS, hasExactKeys, isPlainObject } from '../params-common.ts';
+import { LIMIT_FIELDS, hasExactKeys, isPlainObject, isSystemPrincipal } from '../params-common.ts';
 import type { G2Params } from '../types.ts';
 
-/** Schema name of the g2 Parameters (phase1-rules-m1 §2). */
-export const G2_PARAMS_SCHEMA = 'g2-params-v1';
+/** Schema name of the g2 Parameters (phase1-rules-m2 §2; g2-params-v1 of M1 is not accepted any more). */
+export const G2_PARAMS_SCHEMA = 'g2-params-v2';
 
 /** The five resources of g2, in ascending byte order (phase1-rules-m1 §3.5). */
 export const G2_RESOURCES = ['coin', 'grain', 'ore', 'tools', 'wood'] as const;
@@ -28,6 +28,10 @@ const LAW_NUMBERS = [
   'toolBonus',
   'toolLife',
   'hungerMax',
+  'sightRadius',
+  'ticksPerStep',
+  'restTicks',
+  'fatigueRecovery',
 ] as const;
 const LAW_FIELDS = [...LAW_NUMBERS, 'growingSeasons'];
 
@@ -46,7 +50,8 @@ export function parsePersonId(id: string): { readonly k: bigint; readonly i: big
 }
 
 /**
- * Validate a `g2-params-v1` object (phase1-rules-m1 §2): every field required,
+ * Validate a `g2-params-v2` object (phase1-rules-m1 §2, §10 with the laws of
+ * phase1-rules-m2 §2): every field required,
  * exact field sets at every level, every constraint of §2. Settlement placement
  * (which also depends on the seed) is checked by generation. Throws
  * InvalidParamsError with stage "params".
@@ -111,6 +116,11 @@ export function validateG2Params(v: unknown): G2Params {
   for (const f of LAW_NUMBERS) int(laws, 'laws', f);
   int(laws, 'laws', 'toolLife', 1n);
   int(laws, 'laws', 'hungerMax', 1n);
+  // phase1-rules-m2 §2
+  int(laws, 'laws', 'sightRadius', 1n);
+  int(laws, 'laws', 'ticksPerStep', 1n);
+  int(laws, 'laws', 'restTicks', 1n);
+  int(laws, 'laws', 'fatigueRecovery');
   // the mine stock is oreMin + (draw mod oreSpan): mod 0 is undefined, and the largest stock must be storable
   const oreMin = int(laws, 'laws', 'oreMin');
   const oreSpan = int(laws, 'laws', 'oreSpan', 1n);
@@ -131,6 +141,7 @@ export function validateG2Params(v: unknown): G2Params {
   if (!isPlainObject(principals)) return bad('principals must be an object');
   for (const p of Object.keys(principals)) {
     if (!isId(p)) return bad('principal ids must be Ids');
+    if (isSystemPrincipal(p)) return bad('principal ids starting with "sys/" are reserved');
     const actors = principals[p];
     if (!Array.isArray(actors) || actors.length === 0) return bad(`principals.${p} must be a non-empty array`);
     const seen = new Set<string>();
@@ -177,6 +188,10 @@ export type G2Numbers = {
   readonly toolBonus: bigint;
   readonly toolLife: bigint;
   readonly hungerMax: bigint;
+  readonly sightRadius: bigint;
+  readonly ticksPerStep: bigint;
+  readonly restTicks: bigint;
+  readonly fatigueRecovery: bigint;
   /** growingSeasons as integers, ascending. */
   readonly growingSeasons: readonly bigint[];
 };
@@ -215,6 +230,10 @@ export function g2Numbers(params: G2Params): G2Numbers {
       toolBonus: BigInt(laws.toolBonus),
       toolLife: BigInt(laws.toolLife),
       hungerMax: BigInt(laws.hungerMax),
+      sightRadius: BigInt(laws.sightRadius),
+      ticksPerStep: BigInt(laws.ticksPerStep),
+      restTicks: BigInt(laws.restTicks),
+      fatigueRecovery: BigInt(laws.fatigueRecovery),
       growingSeasons: laws.growingSeasons.map((s) => BigInt(s)),
     };
     numbersMemo.set(params, n);

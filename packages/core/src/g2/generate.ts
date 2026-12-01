@@ -1,6 +1,6 @@
 import { canonicalize, compareUtf8, divNonNeg, draw64, toIntString } from '@mw/canon';
 import { CANON_VERSION, RNG_VERSION } from '../params.ts';
-import { GEN_G2_DIGEST, RULES_R3_DIGEST } from '../digests.ts';
+import { GEN_G2_DIGEST, RULES_R4_DIGEST } from '../digests.ts';
 import { InvalidParamsError } from '../errors.ts';
 import type { G2Params, Key, Row, TableName } from '../types.ts';
 import { G2_RESOURCES, g2Numbers } from './params.ts';
@@ -25,7 +25,7 @@ export type G2Layout = {
 };
 
 /** draw64(seed, genDigest(g2), stream, entity, "0", "0") (phase1-rules-m1 §3). */
-function g2Draw(seed: string, stream: string, entity: string): bigint {
+export function g2Draw(seed: string, stream: string, entity: string): bigint {
   return draw64(seed, GEN_G2_DIGEST, stream, entity, '0', '0');
 }
 
@@ -118,7 +118,7 @@ export function g2Settlements(seed: string, params: G2Params, terrain: ReadonlyM
   }
   if (BigInt(chosen.length) < n.count) {
     throw new InvalidParamsError(
-      `g2-params-v1: only ${String(chosen.length)} of ${n.count.toString()} settlements can be placed for this seed (phase1-rules-m1 §3.3)`,
+      `g2-params-v2: only ${String(chosen.length)} of ${n.count.toString()} settlements can be placed for this seed (phase1-rules-m1 §3.3)`,
       'settlements',
     );
   }
@@ -155,13 +155,31 @@ export function g2PersonIds(params: G2Params): string[] {
   return out;
 }
 
+/** The personality traits of an NPC, in field order (phase1-rules-m2 §3.2). */
+export const TRAIT_NAMES = ['caution', 'diligence', 'thrift'] as const;
+
+/** traits.<name> = draw64("trait", actorId + ":" + name) mod 10 (phase1-rules-m2 §3.2). */
+export function traitsOf(seed: string, actorId: string): { caution: string; diligence: string; thrift: string } {
+  const value = (name: string): string => (g2Draw(seed, 'trait', `${actorId}:${name}`) % 10n).toString();
+  return { caution: value('caution'), diligence: value('diligence'), thrift: value('thrift') };
+}
+
+/** The actors any principal of the Parameters names: their NPCs are "external" (phase1-rules-m2 §3.2). */
+export function externalActors(params: G2Params): Set<string> {
+  const out = new Set<string>();
+  for (const p of Object.keys(params.principals)) for (const a of params.principals[p] ?? []) out.add(a);
+  return out;
+}
+
 /**
- * Every genesis row of generator g2 (phase1-rules-m1 §3): cells, sites, actors,
- * bodies, balances, vital, ledger, and the control rows of profile v2 §4.2.
+ * Every genesis row of generator g2 version 2 (phase1-rules-m1 §3 with
+ * phase1-rules-m2 §3): cells, sites, settlements, actors, bodies, npc rows,
+ * balances, vital, ledger, the control rows of profile v2 §4.2 and the mind rows.
  */
 export function g2Rows(seed: string, params: G2Params, paramsDigest: string): G2Row[] {
   const n = g2Numbers(params);
   const layout = g2Layout(seed, params);
+  const external = externalActors(params);
   const rows: G2Row[] = [];
 
   // cells (§3.2)
@@ -183,6 +201,12 @@ export function g2Rows(seed: string, params: G2Params, paramsDigest: string): G2
   layout.centres.forEach((centre, index) => {
     const k = BigInt(index);
     const settlement = `s/${k.toString()}`;
+    // the settlement (phase1-rules-m2 §3.1)
+    rows.push({
+      table: 'settlement',
+      key: settlement,
+      row: { settlementId: settlement, x: centre.x.toString(), y: centre.y.toString(), radius: n.radius.toString() },
+    });
     // sites (§3.4): one per plains (not the centre) / forest / hills cell of the region
     for (let y = centre.y - n.radius; y <= centre.y + n.radius; y += 1n) {
       for (let x = centre.x - n.radius; x <= centre.x + n.radius; x += 1n) {
@@ -221,7 +245,11 @@ export function g2Rows(seed: string, params: G2Params, paramsDigest: string): G2
       balance(actorId, 'ore', 0n);
       balance(actorId, 'tools', i % n.toolsEvery === 0n ? 1n : 0n);
       balance(actorId, 'wood', 0n);
-      rows.push({ table: 'vital', key: actorId, row: { actorId, hunger: '0', toolWear: '0' } });
+      rows.push({ table: 'vital', key: actorId, row: { actorId, fatigue: '0', hunger: '0', toolWear: '0' } });
+      // the NPC (phase1-rules-m2 §3.2) and, for an internally controlled one, its mind (§3.4)
+      const controller = external.has(actorId) ? 'external' : 'internal';
+      rows.push({ table: 'npc', key: actorId, row: { actorId, home: settlement, controller, traits: traitsOf(seed, actorId) } });
+      if (controller === 'internal') rows.push({ table: 'mind', key: actorId, row: { actorId, thinkAt: '1' } });
     }
   });
 
@@ -258,7 +286,7 @@ export function g2Rows(seed: string, params: G2Params, paramsDigest: string): G2
     row: {
       id: 'rules',
       gen: GEN_G2_DIGEST,
-      rules: RULES_R3_DIGEST,
+      rules: RULES_R4_DIGEST,
       params: paramsDigest,
       canon: CANON_VERSION,
       rng: RNG_VERSION,

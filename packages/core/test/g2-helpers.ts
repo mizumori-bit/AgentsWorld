@@ -15,10 +15,10 @@ import type { OpJson } from './helpers.ts';
 export const G2_PARAMS = JSON.parse(readFileSync(new URL('../../../fixtures/g2/params.json', import.meta.url), 'utf8')) as G2Params;
 export const G2_SEED = readFileSync(new URL('../../../fixtures/g2/seed.txt', import.meta.url), 'utf8').trim();
 
-/** Digests derived by hand from phase1-rules-m1 §1 (C1 text written out literally). */
-export const GEN_G2 = indepH('gen-v1', { id: 'g2', version: '1' });
-export const RULES_R3 = indepH('rules-v1', { id: 'r3', version: '1' });
-export const RULES_R3V2 = indepH('rules-v1', { id: 'r3', version: '2' });
+/** Digests derived by hand from phase1-rules-m2 §1. */
+export const GEN_G2 = indepH('gen-v1', { id: 'g2', version: '2' });
+export const RULES_R4 = indepH('rules-v1', { id: 'r4', version: '1' });
+export const RULES_R4V2 = indepH('rules-v1', { id: 'r4', version: '2' });
 
 type Writable<T> = { -readonly [K in keyof T]: T[K] };
 export type G2Patch = {
@@ -35,7 +35,7 @@ export type G2Patch = {
 /** A derived g2 world: G2 params with some fields replaced. */
 export function g2With(patch: G2Patch, base: G2Params = G2_PARAMS): G2Params {
   return {
-    schema: 'g2-params-v1',
+    schema: 'g2-params-v2',
     map: { ...base.map, ...patch.map },
     calendar: { ...base.calendar, ...patch.calendar },
     settlements: { ...base.settlements, ...patch.settlements },
@@ -47,10 +47,15 @@ export function g2With(patch: G2Patch, base: G2Params = G2_PARAMS): G2Params {
   };
 }
 
+/** Every person of the G2 map (3 settlements of 8), by settlement. */
+const everyone = (k: number): string[] => Array.from({ length: 8 }, (_, i) => `n/${String(k)}/${String(i)}`);
+
 /**
  * The world most rule tests use: the G2 map and seed (so the same terrain and
  * settlements), a short calendar (4 ticks a day, 2-day seasons, 3 seasons a
- * year, season 2 barren), small caps and yields, and two principals.
+ * year, season 2 barren), small caps and yields, and principals pA, pB, pC for
+ * every person of s/0, s/1, s/2: every NPC is "external", nobody thinks, and
+ * only the tests move people.
  */
 export const T_PARAMS = g2With({
   calendar: { ticksPerDay: '4', daysPerYear: '6', daysPerSeason: '2' },
@@ -69,8 +74,12 @@ export const T_PARAMS = g2With({
     toolLife: '3',
     growingSeasons: ['0', '1'],
     hungerMax: '3',
+    sightRadius: '6',
+    ticksPerStep: '2',
+    restTicks: '36',
+    fatigueRecovery: '2',
   },
-  principals: { pA: ['n/0/0', 'n/0/1', 'n/0/2'], pB: ['n/1/0'] },
+  principals: { pA: everyone(0), pB: everyone(1), pC: everyone(2) },
 });
 
 // ---------------------------------------------------------------------------
@@ -180,6 +189,10 @@ export class G2World {
     return row === undefined ? undefined : { hunger: row.hunger, toolWear: row.toolWear };
   }
 
+  fatigue(actor: string): string {
+    return this.state.get('vital', actor)?.fatigue ?? '-';
+  }
+
   position(actor: string): string {
     const b = this.state.get('body', actor);
     return b === undefined ? 'none' : `${b.x},${b.y}`;
@@ -195,6 +208,19 @@ export class G2World {
 // ---------------------------------------------------------------------------
 // Geography helpers (from the rows of a state)
 // ---------------------------------------------------------------------------
+
+/** The centre "x,y" of a settlement, from the settlement table (phase1-rules-m2 §3.1). */
+export function centreOf(state: WorldState, settlementId: string): string {
+  const row = state.get('settlement', settlementId);
+  if (row === undefined) throw new Error(`no settlement ${settlementId}`);
+  return `${row.x},${row.y}`;
+}
+
+/** The settlement centres of the G2 map (T_PARAMS shares the map and seed), in settlement order. */
+export const G2_CENTRES: readonly string[] = (() => {
+  const state = genesis(makeWorldEnv(G2_SEED, T_PARAMS, testRegistry())).state;
+  return state.rows('settlement').map((r) => `${r.x},${r.y}`);
+})();
 
 /** A shortest 4-neighbour path over passable cells from `from` to `to` (both "x,y"), excluding `from`; null if none. */
 export function pathTo(state: WorldState, from: string, to: string): string[] | null {

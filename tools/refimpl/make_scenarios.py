@@ -525,16 +525,18 @@ scenario("x6-cancel-at-limit", [
 
 
 # ==========================================================================================
-# Phase 1 M1 (docs/design/phase1-rules-m1.md S8): generator g2, rule bundle r3
+# Phase 1 (docs/design/phase1-rules-m1.md S8, phase1-rules-m2.md S8): generator g2 version 2,
+# rule bundle r4.  The M1 scenarios are rebuilt for g2 version 2 (M2 S8): every person they
+# command is external (named in principals), so no Controller acts in them.
 # ==========================================================================================
-# The G2 Parameters (M1 S2) are embedded below; selfcheck.py compares them with hand-typed
+# The G2 Parameters (M2 S2) are embedded below; selfcheck.py compares them with hand-typed
 # canonical bytes and with fixtures/g2/params.json (read-only input fixture).
 G2_SEED = "0" * 63 + "1"
 G2_LIMITS = {"maxStages": "8", "maxOpsPerStage": "8", "maxSpanTicks": "64",
              "maxCommandBytes": "8192", "rootBudget": "128", "tickBudget": "128",
              "maxLiveOrdersPerPrincipal": "16", "maxAdmissionsPerPrincipalPerTick": "4"}
 G2_PARAMS = {
-    "schema": "g2-params-v1",
+    "schema": "g2-params-v2",
     "map": {"width": "48", "height": "32", "lattice": "8"},
     "calendar": {"ticksPerDay": "144", "daysPerYear": "360", "daysPerSeason": "90"},
     "settlements": {"count": "3", "radius": "5", "minSpacing": "11"},
@@ -543,7 +545,8 @@ G2_PARAMS = {
     "laws": {"fieldCap": "40", "fieldGrowth": "2", "timberCap": "60", "timberGrowth": "1",
              "oreMin": "100", "oreSpan": "201",
              "yieldField": "4", "yieldWood": "3", "yieldOre": "2", "toolBonus": "2", "toolLife": "10",
-             "growingSeasons": ["0", "1", "2"], "hungerMax": "255"},
+             "growingSeasons": ["0", "1", "2"], "hungerMax": "255",
+             "sightRadius": "6", "ticksPerStep": "2", "restTicks": "36", "fatigueRecovery": "6"},
     "principals": {"pA": ["n/0/0"], "pB": ["n/1/0"]},
     "limits": dict(G2_LIMITS)}
 
@@ -560,7 +563,7 @@ def g2(width, height, lattice, count, radius, spacing, npcs="2", calendar=("4", 
     p["start"] = dict(zip(("grain", "coin", "toolsEvery"), start))
     p["laws"]["growingSeasons"] = ["0"]          # valid for every calendar used here
     p["laws"].update(laws or {})
-    p["principals"] = principals or {"pA": ["n/0/0"]}
+    p["principals"] = {"pA": ["n/0/0"]} if principals is None else principals
     p["limits"].update(limits or {})
     return p
 
@@ -589,6 +592,11 @@ def one(key, actor, *ops, expires="60"):
     return cmd(key, actor, expires, ("0", list(ops)))
 
 
+R4 = mwref.RULES4_DIGEST
+R4A = mwref.RULES4_ALIAS_DIGEST
+A0, A1, A2 = "n/0/0", "n/0/1", "n/0/2"
+C0, D0 = "n/1/0", "n/1/1"
+
 # ---- g2-genesis: the G2 fixture only -------------------------------------------------------
 scenario("g2-genesis", [], seed=G2_SEED, params=copy.deepcopy(G2_PARAMS))
 
@@ -597,28 +605,27 @@ scenario("g2-genesis", [], seed=G2_SEED, params=copy.deepcopy(G2_PARAMS))
 scenario("g2-terrain-a", [], seed=seed_of("11"), params=g2("8", "8", "2", "1", "1", "3"))
 # b: 12 x 9 (width != height), lattice 4 (does not divide 9), two settlements
 scenario("g2-terrain-b", [], seed=seed_of("12"), params=g2("12", "9", "4", "2", "2", "5"))
-# c: 9 x 12, lattice 3, three settlements; two centres are exactly minSpacing apart
-scenario("g2-terrain-c", [], seed=seed_of("14"), params=g2("9", "12", "3", "3", "1", "3"))
+# c: 9 x 12, lattice 3, three settlements: a pick at exactly minSpacing 3, skips at 2 and 1
+scenario("g2-terrain-c", [], seed=seed_of("13"), params=g2("9", "12", "3", "3", "1", "3"))
 # d: 11 x 10, lattice 3, a centre on the edge of the candidate band (x == radius)
-scenario("g2-terrain-d", [], seed=seed_of("23"), params=g2("11", "10", "3", "2", "1", "4"))
-# fail: 12 x 9, lattice 4: seven plains candidates, but no two are 5 apart -> stage settlements
-scenario("g2-terrain-fail", [], seed=seed_of("11"), params=g2("12", "9", "4", "2", "2", "5"))
+scenario("g2-terrain-d", [], seed=seed_of("12"), params=g2("11", "10", "3", "2", "1", "4"))
+# fail: 12 x 9, lattice 4: eleven plains candidates, but no two are 5 apart -> stage settlements
+scenario("g2-terrain-fail", [], seed=seed_of("13"), params=g2("12", "9", "4", "2", "2", "5"))
 # params: minSpacing == 2 x radius (one below the minimum) -> stage params
 scenario("g2-terrain-params", [], seed=seed_of("12"), params=g2("12", "9", "4", "2", "2", "4"))
 
-# ---- g2-work (M1 S5, S6) ----------------------------------------------------------------------
-# seed ..0b, 10 x 10, lattice 3: one settlement, centre (7,2).  Around it: woodlot (6,2),
-# field (8,2), mine (8,3) (stock oreMin 3 + draw mod 2 = 4).  ticksPerDay 4; days 2 and 3 of
+# ---- g2-work (M1 S5, S6; M2 S4 fatigue) -------------------------------------------------------
+# seed ..29b, 10 x 10, lattice 3: one settlement, centre (7,2).  Around it: woodlot (6,2),
+# field (8,2), mine (8,3) (oreMin 4, oreSpan 1: stock 4).  ticksPerDay 4; days 2 and 3 of
 # every 4-day year are the only growing days.  n/0/0 (pA) and n/0/2 (pC) hold a tool,
-# n/0/1 (pB) does not; toolLife 3.
+# n/0/1 (pB) does not; toolLife 3; fatigueRecovery 1.  All three persons are external.
 WORK_PARAMS = g2("10", "10", "3", "1", "2", "5", npcs="3", calendar=("4", "4", "2"),
                  start=("5", "10", "2"),
                  laws={"fieldCap": "10", "fieldGrowth": "1", "timberCap": "6", "timberGrowth": "1",
-                       "oreMin": "3", "oreSpan": "2", "yieldField": "2", "yieldWood": "1",
+                       "oreMin": "4", "oreSpan": "1", "yieldField": "2", "yieldWood": "1",
                        "yieldOre": "1", "toolBonus": "2", "toolLife": "3",
-                       "growingSeasons": ["1"], "hungerMax": "255"},
+                       "growingSeasons": ["1"], "hungerMax": "255", "fatigueRecovery": "1"},
                  principals={"pA": ["n/0/0"], "pB": ["n/0/1"], "pC": ["n/0/2"]})
-A0, A1, A2 = "n/0/0", "n/0/1", "n/0/2"
 scenario("g2-work", [
     acc("pA", one("a1", A0, MV("8", "2"), WK("8,2"))),              # o/1 field, tool: 4 of 5
     acc("pB", one("b1", A1, WK("7,2"))),                            # o/2 the centre has no site
@@ -641,18 +648,18 @@ scenario("g2-work", [
     tick(3),                                                        # T=5..7
     acc("pB", one("b3", A1, MV("7", "2"), MV("6", "2"), WK("6,2"))),   # o/12 regrown 1, no tool
     tick(2),                                                        # T=8 day 2, T=9
-], seed=seed_of("b"), params=WORK_PARAMS)
+], seed=seed_of("29b"), params=WORK_PARAMS)
 
 # ---- g2-growth (M1 S4, S5) -------------------------------------------------------------------------
 # Same map.  ticksPerDay 2, 6-day year of three 2-day seasons, growing seasons 0 and 2 (season 1,
 # days 2-3 and 8-9, does not grow fields; woodlots grow every day).  Yields of 20 always take the
-# whole available stock; toolBonus 0.
+# whole available stock; toolBonus 0; fatigueRecovery 2.
 GROWTH_PARAMS = g2("10", "10", "3", "1", "2", "5", npcs="2", calendar=("2", "6", "2"),
                    start=("20", "0", "1"),
                    laws={"fieldCap": "9", "fieldGrowth": "2", "timberCap": "5", "timberGrowth": "1",
                          "oreMin": "1", "oreSpan": "1", "yieldField": "20", "yieldWood": "20",
                          "yieldOre": "1", "toolBonus": "0", "toolLife": "100",
-                         "growingSeasons": ["0", "2"], "hungerMax": "255"},
+                         "growingSeasons": ["0", "2"], "hungerMax": "255", "fatigueRecovery": "2"},
                    principals={"pA": ["n/0/0"], "pB": ["n/0/1"]})
 scenario("g2-growth", [
     acc("pA", one("g1", A0, MV("8", "2"), WK("8,2"))),             # o/1 T=1 day 0: field 4 -> 0
@@ -671,17 +678,18 @@ scenario("g2-growth", [
     tick(4),                                                       # T=14..17
     acc("pB", one("h3", A1, WK("6,2"))),                           # o/9 T=18 day 9: 6 days, cap 5
     tick(2),                                                       # T=18, 19
-], seed=seed_of("b"), params=GROWTH_PARAMS)
+], seed=seed_of("29b"), params=GROWTH_PARAMS)
 
-# ---- g2-daily (M1 S7) ------------------------------------------------------------------------------
+# ---- g2-daily (M1 S7, M2 S4) ------------------------------------------------------------------------
 # Same map.  ticksPerDay 3 (day starts at T = 3, 6, 9, ...), a one-day year with one season and
-# no growing season, start grain 1, hungerMax 2, tickBudget 4 (= the cost of a one-op command).
+# no growing season, start grain 1, hungerMax 2, tickBudget 4 (= the cost of a one-op command),
+# fatigueRecovery 0.
 DAILY_PARAMS = g2("10", "10", "3", "1", "2", "5", npcs="2", calendar=("3", "1", "1"),
                   start=("1", "0", "1"),
                   laws={"fieldCap": "10", "fieldGrowth": "0", "timberCap": "1", "timberGrowth": "0",
                         "oreMin": "0", "oreSpan": "1", "yieldField": "1", "yieldWood": "1",
                         "yieldOre": "1", "toolBonus": "0", "toolLife": "100",
-                        "growingSeasons": [], "hungerMax": "2"},
+                        "growingSeasons": [], "hungerMax": "2", "fatigueRecovery": "0"},
                   principals={"pA": ["n/0/0"], "pB": ["n/0/1"]},
                   limits={"tickBudget": "4"})
 scenario("g2-daily", [
@@ -700,76 +708,73 @@ scenario("g2-daily", [
     acc("pA", one("a7", A0, MV("7", "2"))),                        # o/7 T=21 (day start) runs,
     acc("pB", one("b1", A1, MV("8", "2"))),                        # o/8 ... is deferred to T=22
     tick(5),                                                       # T=21..25 (T=24: empty delta)
-], seed=seed_of("b"), params=DAILY_PARAMS)
+], seed=seed_of("29b"), params=DAILY_PARAMS)
 
-# ---- g2-craft (M1 S6) ------------------------------------------------------------------------------
-# seed ..2c, 10 x 8, lattice 3: two settlements, s/0 at (5,1) and s/1 at (5,4) (exactly
-# minSpacing 3 apart).  Mines (4,0) (5,0) (6,0) hold oreMin 5 (oreSpan 1).  n/0/0 (pA) and
-# n/1/0 (pC) start with a tool, n/0/1 (pB) does not.  ticksPerDay 10: no day starts.
+# ---- g2-craft (M1 S6, M2 S3.1: centres from the settlement table) --------------------------------
+# seed ..fb, 10 x 8, lattice 3: two settlements, s/0 at (5,2) and s/1 at (2,2) (exactly
+# minSpacing 3 apart).  Mine (6,2) holds oreMin 5 (oreSpan 1); woodlots (5,1), (4,3) (s/0) and
+# (3,2) (s/1).  n/0/0 (pA) and n/1/0 (pC) start with a tool, n/0/1 (pB) does not; n/1/1 (pD)
+# is external and idle.  ticksPerDay 10: no day starts.
 CRAFT_PARAMS = g2("10", "8", "3", "2", "1", "3", npcs="2", calendar=("10", "4", "1"),
                   start=("5", "3", "2"),
                   laws={"fieldCap": "10", "fieldGrowth": "1", "timberCap": "10", "timberGrowth": "1",
                         "oreMin": "5", "oreSpan": "1", "yieldField": "1", "yieldWood": "2",
                         "yieldOre": "1", "toolBonus": "1", "toolLife": "4",
                         "growingSeasons": ["0"], "hungerMax": "10"},
-                  principals={"pA": ["n/0/0"], "pB": ["n/0/1"], "pC": ["n/1/0"]})
-C0 = "n/1/0"
+                  principals={"pA": [A0], "pB": [A1], "pC": [C0], "pD": [D0]})
 scenario("g2-craft", [
     acc("pA", one("k1", A0, CRAFT)),                                       # o/1 nothing: INS
     acc("pA", one("kx", A0, {"kind": "CRAFT", "recipe": "axe"})),          # unknown recipe
-    acc("pB", one("b1", A1, MV("5", "2"), MV("4", "2"), WK("4,2"))),       # o/2 wood 2
-    acc("pC", one("c1", C0, MV("4", "4"), WK("4,4"))),                     # o/3 wood 3
+    acc("pB", one("b1", A1, MV("4", "2"), MV("4", "3"), WK("4,3"))),       # o/2 wood 2
+    acc("pC", one("c1", C0, MV("3", "2"), WK("3,2"))),                     # o/3 wood 3
     tick(1),                                                               # T=1
-    acc("pA", one("k2", A0, MV("5", "0"), WK("5,0"), WK("5,0"))),          # o/4 ore 4
+    acc("pA", one("k2", A0, MV("6", "2"), WK("6,2"), WK("6,2"))),          # o/4 ore 4
     acc("pB", one("b2", A1, CRAFT)),                                       # o/5 not a centre: NA
-    acc("pC", one("c2", C0, MV("5", "4"), CRAFT)),                         # o/6 ore 0: INS
+    acc("pC", one("c2", C0, MV("2", "2"), CRAFT)),                         # o/6 ore 0: INS
     tick(1),                                                               # T=2
-    acc("pA", one("k3", A0, MV("4", "0"), MV("4", "1"), WK("4,1"))),       # o/7 wood 3
-    acc("pA", one("k4", A0, CRAFT)),                                       # o/8 at (4,1): NA
+    acc("pA", one("k3", A0, MV("6", "1"), MV("5", "1"), WK("5,1"))),       # o/7 wood 3
+    acc("pA", one("k4", A0, CRAFT)),                                       # o/8 at (5,1): NA
     tick(1),                                                               # T=3
-    acc("pA", one("k5", A0, MV("5", "1"), CRAFT)),                         # o/9 own centre: ok
+    acc("pA", one("k5", A0, MV("5", "2"), CRAFT)),                         # o/9 own centre: ok
     acc("pA", one("k6", A0, CRAFT)),                                       # o/10 wood 1: INS
     acc("pA", one("k7", A0, TRR(A1, "1", "ore"), TRR(C0, "1", "ore"))),    # o/11
     tick(1),                                                               # T=4
     # o/12: on the way, n/0/1 (settlement 0) works a woodlot of settlement 1, then crafts at
     # the other settlement's centre
-    acc("pB", one("b3", A1, MV("4", "3"), MV("4", "4"), WK("4,4"), MV("5", "4"), CRAFT)),
-    acc("pC", one("c3", C0, MV("5", "4"), CRAFT, CRAFT)),                  # o/13 2nd fails: INS
+    acc("pB", one("b3", A1, MV("4", "2"), MV("3", "2"), WK("3,2"), MV("2", "2"), CRAFT)),
+    acc("pC", one("c3", C0, MV("2", "2"), CRAFT, CRAFT)),                  # o/13 2nd fails: INS
     tick(1),                                                               # T=5
-    acc("pC", one("c4", C0, MV("5", "4"), CRAFT)),                         # o/14
+    acc("pC", one("c4", C0, MV("2", "2"), CRAFT)),                         # o/14
     tick(2),                                                               # T=6, 7
-], seed=seed_of("2c"), params=CRAFT_PARAMS)
+], seed=seed_of("fb"), params=CRAFT_PARAMS)
 
 # ---- g2-ledger (M1 S3.6): harvest, craft, transfer, eating and wear mixed over 42 ticks -----------
 # Same map as g2-craft.  Everybody starts with a tool (toolsEvery 1), toolLife 2, ticksPerDay 5,
-# a 4-day year of 1-day seasons with growing seasons 0 and 2.  Also: an org receives coin, a
-# multi-stage order is cancelled, switchRules to r2 is UNSUPPORTED_VERSION (the registry holds the
-# r3 family only) and the r3 alias is switched to and back.
+# a 4-day year of 1-day seasons with growing seasons 0 and 2, fatigueRecovery 1.  Also: an org
+# receives coin, a multi-stage order is cancelled, switchRules to r2 is UNSUPPORTED_VERSION (the
+# registry holds the r4 family only) and the r4 alias is switched to and back.  All four persons
+# are external, so there is never a mind order (which would block the switches, M2 S5).
 LEDGER_PARAMS = g2("10", "8", "3", "2", "1", "3", npcs="2", calendar=("5", "4", "1"),
                    start=("2", "5", "1"),
                    laws={"fieldCap": "6", "fieldGrowth": "1", "timberCap": "4", "timberGrowth": "1",
-                         "oreMin": "2", "oreSpan": "3", "yieldField": "2", "yieldWood": "2",
+                         "oreMin": "3", "oreSpan": "1", "yieldField": "2", "yieldWood": "2",
                          "yieldOre": "1", "toolBonus": "1", "toolLife": "2",
-                         "growingSeasons": ["0", "2"], "hungerMax": "3"},
-                   principals={"pA": ["n/0/0"], "pB": ["n/0/1"], "pC": ["n/1/0"], "pD": ["n/1/1"]})
-D0 = "n/1/1"
-R3 = mwref.RULES3_DIGEST
-R3A = mwref.RULES3_ALIAS_DIGEST
+                         "growingSeasons": ["0", "2"], "hungerMax": "3", "fatigueRecovery": "1"},
+                   principals={"pA": [A0], "pB": [A1], "pC": [C0], "pD": [D0]})
 scenario("g2-ledger", [
-    acc("pA", one("a1", A0, MV("6", "1"), WK("6,1"))),                     # o/1
-    acc("pB", one("b1", A1, MV("4", "1"), WK("4,1"))),                     # o/2
-    acc("pC", one("c1", C0, MV("4", "4"), MV("4", "3"), WK("4,3"))),       # o/3 (via 4,4)
-    acc("pD", one("d1", D0, MV("4", "4"), WK("4,4"))),                     # o/4
+    acc("pA", one("a1", A0, MV("5", "3"), WK("5,3"))),                     # o/1 field
+    acc("pB", one("b1", A1, MV("5", "1"), WK("5,1"))),                     # o/2 woodlot
+    acc("pC", one("c1", C0, MV("2", "1"), WK("2,1"))),                     # o/3 field of s/1
+    acc("pD", one("d1", D0, MV("3", "2"), WK("3,2"))),                     # o/4 woodlot of s/1
     switch_to(R1),                                                         # r2: not in the registry
     tick(1),                                                               # T=1
-    acc("pA", one("a2", A0, MV("6", "0"), WK("6,0"))),                     # o/5 wear: tool gone
+    acc("pA", one("a2", A0, MV("5", "2"), MV("6", "2"), WK("6,2"))),       # o/5 wear: tool gone
     acc("pB", one("b2", A1, TRR(A0, "1", "grain"))),                       # o/6
-    acc("pC", cmd("c2", C0, "60", ("0", [MV("4", "4"), MV("5", "4")]),
-                  ("2", [TRR(D0, "2", "grain")]))),                       # o/7
+    acc("pC", cmd("c2", C0, "60", ("0", [MV("2", "2")]), ("2", [TRR(D0, "2", "grain")]))),  # o/7
     tick(1),                                                               # T=2
     acc("pB", one("b3", A1, TRR(A0, "2", "wood"))),                        # o/8
-    acc("pA", one("a3", A0, MV("6", "1"), MV("5", "1"), CRAFT)),           # o/9
-    acc("pD", one("d2", D0, WK("4,4"))),                                   # o/10 wear: tool gone
+    acc("pA", one("a3", A0, MV("5", "2"), CRAFT)),                         # o/9
+    acc("pD", one("d2", D0, WK("3,2"))),                                   # o/10 wear: tool gone
     tick(3),                                                               # T=3, 4, 5 (day 1)
     acc("pC", one("c3", C0, CRAFT)),                                       # o/11 INS
     acc("pD", one("d3", D0, TRR(C0, "2", "wood"))),                        # o/12
@@ -782,24 +787,156 @@ scenario("g2-ledger", [
     tick(1),                                                               # T=7
     acc("pD", cancel("x4", "d4")),                                         # c/17
     tick(3),                                                               # T=8, 9, 10 (day 2)
-    switch_to(R3A),                                                        # quiescent: switched
-    acc("pB", one("b5", A1, MV("5", "1"), MV("5", "2"), WK("5,2"))),       # o/18
+    switch_to(R4A),                                                        # quiescent: switched
+    acc("pB", one("b5", A1, MV("5", "2"), MV("4", "2"), WK("4,2"))),       # o/18
     tick(5),                                                               # T=11..15 (day 3)
-    acc("pA", one("a5", A0, MV("6", "1"), WK("6,1"))),                     # o/19
-    switch_to(R3),                                                         # o/19 live: NOT_QUIESCENT
+    acc("pA", one("a5", A0, MV("5", "3"), WK("5,3"))),                     # o/19
+    switch_to(R4),                                                         # o/19 live: NOT_QUIESCENT
     tick(1),                                                               # T=16
-    switch_to(R3),                                                         # back to version 1
+    switch_to(R4),                                                         # back to version 1
     tick(9),                                                               # T=17..25 (days 4, 5)
     acc("pA", one("a6", A0, TRR(C0, "1", "grain"), TRR(D0, "1", "grain"))),   # o/20
     tick(4),                                                               # T=26..29
-    acc("pC", one("c5", C0, MV("4", "4"), MV("4", "3"), WK("4,3"))),       # o/21 runs after day 6
+    acc("pC", one("c5", C0, MV("2", "1"), WK("2,1"))),                     # o/21 runs after day 6
     tick(6),                                                               # T=30..35 (days 6, 7)
     acc("pC", one("c6", C0, TRR(D0, "1", "tools"))),                       # o/22
     tick(6),                                                               # T=36..41 (day 8)
     # a resource outside the five is a well-formed Id: accepted, INSUFFICIENT (no balance row)
     acc("pA", one("a7", A0, TRR("s/0", "1", "gold"))),                     # o/23
     tick(1),                                                               # T=42
-], seed=seed_of("2c"), params=LEDGER_PARAMS)
+], seed=seed_of("fb"), params=LEDGER_PARAMS)
+
+# ==========================================================================================
+# Phase 1 M2 (phase1-rules-m2.md S8): the Controller
+# ==========================================================================================
+
+# ---- g2-mind-basic (M2 S6.4-S6.7) --------------------------------------------------------------
+# seed ..56, 8 x 8, lattice 3: one settlement, centre (4,2); radius 1.  In its region: field
+# (3,2) and (5,1), woodlot (4,1), mine (3,1); the rest is water.  n/0/1 (internal; traits
+# caution 0, diligence 4, thrift 3; no tool) thinks; n/0/0 is external and idle.  Start grain
+# 0; yields 5 / 2 / 1; nothing regrows.  sightRadius 2, ticksPerStep 1, restTicks 3,
+# ticksPerDay 10 (day 1 starts at T=10), fatigueRecovery 6.
+MIND_BASIC_PARAMS = g2("8", "8", "3", "1", "1", "3", npcs="2", calendar=("10", "4", "1"),
+                       start=("0", "0", "2"),
+                       laws={"fieldCap": "10", "fieldGrowth": "0", "timberCap": "2", "timberGrowth": "0",
+                             "oreMin": "1", "oreSpan": "1", "yieldField": "5", "yieldWood": "2",
+                             "yieldOre": "1", "toolBonus": "1", "toolLife": "5", "hungerMax": "5",
+                             "sightRadius": "2", "ticksPerStep": "1", "restTicks": "3",
+                             "fatigueRecovery": "6"},
+                       principals={"pA": [A0]})
+scenario("g2-mind-basic", [tick(16)], seed=seed_of("56"), params=MIND_BASIC_PARAMS)
+
+# ---- g2-mind-path (M2 S6.3, S6.7) ---------------------------------------------------------------
+# seed ..63d, 12 x 10, lattice 3: one settlement, centre (6,2), radius 2; the mountains at
+# (4..6,3) separate the centre from the mines at (4..6,4).  sightRadius 2, maxStages 3,
+# ticksPerStep 1: a goal 3 or more steps away gets a move-only order of 3 stages and a new
+# think on arrival; from (8,2) the mine (5,2) is outside the window.  n/0/1 (internal; caution
+# 8, diligence 8, thrift 3; no tool) thinks; n/0/0 is external and idle.  No day starts.
+MIND_PATH_PARAMS = g2("12", "10", "3", "1", "2", "5", npcs="2", calendar=("50", "4", "1"),
+                      start=("5", "0", "2"),
+                      laws={"fieldCap": "10", "fieldGrowth": "0", "timberCap": "4", "timberGrowth": "0",
+                            "oreMin": "2", "oreSpan": "1", "yieldField": "2", "yieldWood": "2",
+                            "yieldOre": "1", "toolBonus": "1", "toolLife": "5", "hungerMax": "5",
+                            "sightRadius": "2", "ticksPerStep": "1", "restTicks": "10",
+                            "fatigueRecovery": "6"},
+                      principals={"pA": [A0]}, limits={"maxStages": "3"})
+scenario("g2-mind-path", [tick(25)], seed=seed_of("63d"), params=MIND_PATH_PARAMS)
+
+# ---- g2-mind-tie (M2 S6.6) ----------------------------------------------------------------------
+# seed ..da, 8 x 8, lattice 3: centre (5,3), radius 1, sightRadius 1.  n/0/1 (caution 0,
+# diligence 6, thrift 5; no tool, grain 5) sees mine (4,3) and woodlot (5,4) one step away:
+# both U = 682, and the draw picks mine:4,3 although chop:5,4 is first in byte order.
+MIND_TIE_PARAMS = g2("8", "8", "3", "1", "1", "3", npcs="2", calendar=("50", "4", "1"),
+                     start=("5", "0", "2"),
+                     laws={"fieldCap": "10", "fieldGrowth": "0", "timberCap": "4", "timberGrowth": "0",
+                           "oreMin": "2", "oreSpan": "1", "yieldField": "2", "yieldWood": "2",
+                           "yieldOre": "1", "toolBonus": "1", "toolLife": "5", "hungerMax": "5",
+                           "sightRadius": "1", "ticksPerStep": "1", "restTicks": "10",
+                           "fatigueRecovery": "6"},
+                     principals={"pA": [A0]})
+scenario("g2-mind-tie", [tick(6)], seed=seed_of("da"), params=MIND_TIE_PARAMS)
+
+# ---- g2-mind-tie-alias (M2 S6.6: the draw uses the rules digest in effect) ----------------------
+# seed ..20f, centre (2,2): for n/0/1 (caution 0, diligence 2, thrift 0) chop:1,2 and mine:3,2
+# tie at 542.  The world switches to the r4 test alias at tick 0, before the first think: the
+# alias's draw picks mine:3,2 (r4 version 1 would pick chop:1,2, which is also first in byte
+# order).
+scenario("g2-mind-tie-alias", [switch_to(R4A), tick(6)], seed=seed_of("20f"),
+         params=copy.deepcopy(MIND_TIE_PARAMS))
+
+# ---- g2-mind-fail (M2 S5, S6.1) -----------------------------------------------------------------
+# seed ..84, 8 x 8, lattice 3: centre (3,2), radius 1, sightRadius 1; the only woodlot in view
+# is (3,1) (stock 2), there is no mine.  n/0/1 and n/0/2 (internal, no tool) both choose it.
+# tickBudget 14; pA makes the external n/0/0 send four 6-op transfers at tick 0 (cost 14 each,
+# one per tick at T=1..4), so both mind orders, made at T=1, wait until T=5 and expire there
+# (expiresTick = 1 + 1 + 1 + ticksPerDay 2 = 5).  Both think again at T=5, choose the woodlot
+# again, and at T=7 the first takes all of it and the second fails DEPLETED and thinks again.
+MIND_FAIL_PARAMS = g2("8", "8", "3", "1", "1", "3", npcs="3", calendar=("2", "4", "1"),
+                      start=("10", "30", "3"),
+                      laws={"fieldCap": "10", "fieldGrowth": "0", "timberCap": "2", "timberGrowth": "0",
+                            "oreMin": "2", "oreSpan": "1", "yieldField": "2", "yieldWood": "2",
+                            "yieldOre": "1", "toolBonus": "1", "toolLife": "5", "hungerMax": "5",
+                            "sightRadius": "1", "ticksPerStep": "1", "restTicks": "4",
+                            "fatigueRecovery": "1"},
+                      principals={"pA": [A0]}, limits={"tickBudget": "14"})
+HOG = [TRR("s/0", "1", "coin")] * 6
+scenario("g2-mind-fail", [
+    acc("pA", one("h1", A0, *HOG)), acc("pA", one("h2", A0, *HOG)),
+    acc("pA", one("h3", A0, *HOG)), acc("pA", one("h4", A0, *HOG)),
+    tick(9),
+], seed=seed_of("84"), params=MIND_FAIL_PARAMS)
+
+# ---- g2-mind-external (M2 S3.2, S5, S11) --------------------------------------------------------
+# The g2-mind-basic world.  n/0/0 is external: it never thinks and moves only by pA's commands
+# (it harvests (3,2) first, so n/0/1 chooses (5,1); later n/0/1 empties the mine before n/0/0's
+# WORK there, which fails DEPLETED).  pA cannot command the internal n/0/1 and cannot cancel a
+# mind order.  switchRules counts principals' orders only (M2 S11): at tick 1 it succeeds while
+# n/0/1's mind order is pending and cancels it (RULES_SWITCHED); n/0/1 thinks again at T=2.  At
+# tick 11 the switch back cancels n/0/1's waiting craft order; at T=12 it crafts where it stands.
+scenario("g2-mind-external", [
+    acc("pA", one("e1", A0, MV("3", "2"), WK("3,2"))),             # o/1 T=1: n/0/0 takes (3,2)
+    acc("pA", one("e2", A1, MV("4", "1"))),                        # internal body: NOT_AVAILABLE
+    tick(1),                                                       # T=1: n/0/1 thinks
+    acc("pA", cancel("x1", "m/1/n/0/1")),                          # no such key: NOT_AVAILABLE
+    switch_to(R4A),                                                # cancels m/1/n/0/1
+    tick(7),                                                       # T=2..8
+    acc("pA", one("e3", A0, MV("3", "1"), WK("3,1"))),             # o/2 T=9: the mine is empty
+    tick(3),                                                       # T=9..11
+    switch_to(R4),                                                 # cancels the craft order
+    tick(4),                                                       # T=12..15
+], seed=seed_of("56"), params=copy.deepcopy(MIND_BASIC_PARAMS))
+
+# ---- g2-mind-limits* (M2 S6.7 truncation to the structural limits) -----------------------------
+# The g2-mind-basic world with tighter limits.  The limits are world-wide, so each cause needs its
+# own world.  -limits: tickBudget 6 (a two-stage plan costs 7): every plan is cut to one stage, so
+# a move and its WORK become two orders with a think in between.  -limits-span: ticksPerStep 5,
+# maxSpanTicks 5: two stages fit, the three-stage plan at T=25 loses its WORK.  -limits-rest:
+# tickBudget 3 (a one-stage plan costs 4): every plan is cut to nothing and is a rest.
+LIMITS_PARAMS = copy.deepcopy(MIND_BASIC_PARAMS)
+LIMITS_PARAMS["limits"]["tickBudget"] = "6"
+scenario("g2-mind-limits", [tick(16)], seed=seed_of("56"), params=LIMITS_PARAMS)
+LIMITS_SPAN_PARAMS = copy.deepcopy(MIND_BASIC_PARAMS)
+LIMITS_SPAN_PARAMS["laws"]["ticksPerStep"] = "5"
+LIMITS_SPAN_PARAMS["limits"]["maxSpanTicks"] = "5"
+scenario("g2-mind-limits-span", [tick(36)], seed=seed_of("56"), params=LIMITS_SPAN_PARAMS)
+LIMITS_REST_PARAMS = copy.deepcopy(MIND_BASIC_PARAMS)
+LIMITS_REST_PARAMS["limits"]["tickBudget"] = "3"
+scenario("g2-mind-limits-rest", [tick(12)], seed=seed_of("56"), params=LIMITS_REST_PARAMS)
+
+# ---- g2-year-small: one autonomous year (M2 S8) ------------------------------------------------
+# seed ..fb (the g2-craft map), two settlements, three NPCs each, no principal: every person is
+# internal.  ticksPerDay 4, a 24-day year (4 seasons of 6 days, fields grow in seasons 0-2):
+# 96 ticks.
+YEAR_PARAMS = g2("10", "8", "3", "2", "1", "3", npcs="3", calendar=("4", "24", "6"),
+                 start=("4", "0", "2"),
+                 laws={"fieldCap": "8", "fieldGrowth": "1", "timberCap": "6", "timberGrowth": "1",
+                       "oreMin": "3", "oreSpan": "3", "yieldField": "2", "yieldWood": "2",
+                       "yieldOre": "1", "toolBonus": "1", "toolLife": "4",
+                       "growingSeasons": ["0", "1", "2"], "hungerMax": "10",
+                       "sightRadius": "3", "ticksPerStep": "1", "restTicks": "6",
+                       "fatigueRecovery": "2"},
+                 principals={})
+scenario("g2-year-small", [tick(96)], seed=seed_of("fb"), params=YEAR_PARAMS)
 
 
 def main():

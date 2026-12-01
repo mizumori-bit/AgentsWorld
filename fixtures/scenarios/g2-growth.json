@@ -1,8 +1,8 @@
 {
   "name": "g2-growth",
-  "seed": "000000000000000000000000000000000000000000000000000000000000000b",
+  "seed": "000000000000000000000000000000000000000000000000000000000000029b",
   "params": {
-    "schema": "g2-params-v1",
+    "schema": "g2-params-v2",
     "map": {
       "width": "10",
       "height": "10",
@@ -40,7 +40,11 @@
         "0",
         "2"
       ],
-      "hungerMax": "255"
+      "hungerMax": "255",
+      "sightRadius": "6",
+      "ticksPerStep": "2",
+      "restTicks": "36",
+      "fatigueRecovery": "2"
     },
     "principals": {
       "pA": [

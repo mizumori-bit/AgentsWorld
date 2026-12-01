@@ -1,0 +1,68 @@
+{
+  "name": "g2-year-small",
+  "seed": "00000000000000000000000000000000000000000000000000000000000000fb",
+  "params": {
+    "schema": "g2-params-v2",
+    "map": {
+      "width": "10",
+      "height": "8",
+      "lattice": "3"
+    },
+    "calendar": {
+      "ticksPerDay": "4",
+      "daysPerYear": "24",
+      "daysPerSeason": "6"
+    },
+    "settlements": {
+      "count": "2",
+      "radius": "1",
+      "minSpacing": "3"
+    },
+    "npcsPerSettlement": "3",
+    "start": {
+      "grain": "4",
+      "coin": "0",
+      "toolsEvery": "2"
+    },
+    "laws": {
+      "fieldCap": "8",
+      "fieldGrowth": "1",
+      "timberCap": "6",
+      "timberGrowth": "1",
+      "oreMin": "3",
+      "oreSpan": "3",
+      "yieldField": "2",
+      "yieldWood": "2",
+      "yieldOre": "1",
+      "toolBonus": "1",
+      "toolLife": "4",
+      "growingSeasons": [
+        "0",
+        "1",
+        "2"
+      ],
+      "hungerMax": "10",
+      "sightRadius": "3",
+      "ticksPerStep": "1",
+      "restTicks": "6",
+      "fatigueRecovery": "2"
+    },
+    "principals": {},
+    "limits": {
+      "maxStages": "8",
+      "maxOpsPerStage": "8",
+      "maxSpanTicks": "64",
+      "maxCommandBytes": "8192",
+      "rootBudget": "128",
+      "tickBudget": "128",
+      "maxLiveOrdersPerPrincipal": "16",
+      "maxAdmissionsPerPrincipalPerTick": "4"
+    }
+  },
+  "steps": [
+    {
+      "op": "tick",
+      "count": "96"
+    }
+  ]
+}

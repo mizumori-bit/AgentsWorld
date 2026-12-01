@@ -18,12 +18,17 @@ import { WorkingCopy, applyOp } from './ops.ts';
 import type { OpApplier } from './ops.ts';
 import { CANCEL_COST, stageCost } from './schema.ts';
 
-function planOf(reader: RowReader, order: OrderRow): { plan: readonly Stage[]; acceptSeq: string } {
+/** The plan of an order and how its stage jobs are named. */
+export type OrderPlan = { readonly plan: readonly Stage[]; readonly jobIdOf: (stage: bigint) => string };
+
+/** profile v2: the plan is the body of the command's inbox row; stage jobs are "j/"+acceptSeq+"/"+stage. */
+export function inboxPlanOf(reader: RowReader, order: OrderRow): OrderPlan {
   const inbox = reader.get('inbox', order.issuer);
   if (inbox === undefined || inbox.body.schema !== 'command-v1') {
     throw new InvariantError(`order ${order.orderId} has no command in the inbox`);
   }
-  return { plan: inbox.body.plan, acceptSeq: inbox.acceptSeq };
+  const acceptSeq = inbox.acceptSeq;
+  return { plan: inbox.body.plan, jobIdOf: (stage) => `j/${acceptSeq}/${stage.toString()}` };
 }
 
 function stageIndex(plan: readonly Stage[], pc: bigint): number {
@@ -47,6 +52,7 @@ type StageOutcome =
   | { readonly outcome: 'failed' | 'expired'; readonly reason: string };
 
 function evaluateStage(
+  dialect: TickDialect,
   draft: StateDraft,
   order: OrderRow,
   plan: readonly Stage[],
@@ -56,10 +62,8 @@ function evaluateStage(
 ): StageOutcome {
   // 1. expiry (exclusive)
   if (T >= BigInt(order.expiresTick)) return { outcome: 'expired', reason: 'EXPIRED' };
-  // 2. machine authority of the issuer at T
-  if (!authorityAllows(draft, order.issuer[0], order.actorId, 'command', T)) {
-    return { outcome: 'failed', reason: 'NOT_AVAILABLE' };
-  }
+  // 2. machine authority at T (profile v2: the issuer's authority row; mind orders: the NPC's controller)
+  if (!dialect.stageAuthorized(draft, order, T)) return { outcome: 'failed', reason: 'NOT_AVAILABLE' };
   // 3. actor eligibility
   if (!actorEligible(draft, order.actorId, T)) return { outcome: 'failed', reason: 'NOT_AVAILABLE' };
   // 4. first stage: simulate every op of every stage in declared order on a copy of the current state
@@ -100,15 +104,32 @@ export type SystemJob = {
 
 /** What distinguishes one bundle's tick from another's; everything else is profile v2 §7. */
 export type TickDialect = {
-  /** The op semantics in force during tick T. */
-  readonly opsAt: (env: WorldEnv, T: bigint) => OpApplier;
+  /** The op semantics in force during tick T (`reader`: the state being ticked). */
+  readonly opsAt: (env: WorldEnv, T: bigint, reader: StateDraft) => OpApplier;
   /** The system jobs of tick T, in order (none for r2). */
   readonly systemJobsAt: (env: WorldEnv, T: bigint) => readonly SystemJob[];
+  /** Where an order's plan is and how its stage jobs are named. */
+  readonly planOf: (reader: RowReader, order: OrderRow) => OrderPlan;
+  /** Step 2 of a stage job: may the order still drive its actor at T? */
+  readonly stageAuthorized: (reader: RowReader, order: OrderRow, T: bigint) => boolean;
+  /**
+   * A phase after every job (budget cut-off included) and before the commit
+   * (r4: thinking, phase1-rules-m2 §6). It may change control rows only;
+   * `nextEnqueueSeq` issues the next enqueue sequence number.
+   */
+  readonly afterJobs?: (draft: StateDraft, env: WorldEnv, T: bigint, nextEnqueueSeq: () => string) => void;
 };
+
+/** profile v2 §7 step 2: the issuer's command authority over the actor, valid at T. */
+export function authorityStageCheck(reader: RowReader, order: OrderRow, T: bigint): boolean {
+  return authorityAllows(reader, order.issuer[0], order.actorId, 'command', T);
+}
 
 const R2_DIALECT: TickDialect = {
   opsAt: () => applyOp,
   systemJobsAt: () => [],
+  planOf: inboxPlanOf,
+  stageAuthorized: authorityStageCheck,
 };
 
 /**
@@ -119,16 +140,27 @@ export function tickR2(state: WorldState, env: WorldEnv): TickResult {
   return tickWith(R2_DIALECT, state, env);
 }
 
-/**
- * The tick procedure of profile v2 §7 under a bundle's dialect: its system
- * jobs first (each one delta, outside the tick budget), then the due order
- * jobs in (dueTick, enqueueSeq) order with the bundle's op semantics.
- */
-export function tickWith(dialect: TickDialect, state: WorldState, env: WorldEnv): TickResult {
-  assertEnvMatches(state, env);
-  const limits = limitsOf(env.params);
-  const draft = state.edit();
+/** One tick of r2 on an open draft, without sealing a commit (simulation). */
+export function advanceR2(draft: StateDraft, env: WorldEnv): void {
+  runTick(R2_DIALECT, draft, env);
+}
 
+type TickRun = {
+  readonly tickBefore: bigint;
+  readonly T: bigint;
+  readonly cutoff: string;
+  readonly executed: ExecutedEntry[];
+  readonly deltas: DeltaRecord[];
+};
+
+/**
+ * The tick procedure of profile v2 §7 on a draft, under a bundle's dialect: its
+ * system jobs first (each one delta, outside the tick budget), then the due
+ * order jobs in (dueTick, enqueueSeq) order with the bundle's op semantics,
+ * then the bundle's after-jobs phase, then the clock and counters.
+ */
+function runTick(dialect: TickDialect, draft: StateDraft, env: WorldEnv): TickRun {
+  const limits = limitsOf(env.params);
   const clock = clockOf(draft);
   const counters = countersOf(draft);
   const rulesDigest = rulesRowOf(draft).rules;
@@ -139,16 +171,16 @@ export function tickWith(dialect: TickDialect, state: WorldState, env: WorldEnv)
   let enqueueSeq = BigInt(counters.enqueueSeq);
   let deltaSeq = BigInt(counters.deltaSeq);
   let remaining = limits.tickBudget;
-  const applyOpAtT = dialect.opsAt(env, T);
+  const applyOpAtT = dialect.opsAt(env, T, draft);
 
   // Pending jobs with dueTick <= T in (dueTick, enqueueSeq) order, fixed at the start of the tick.
-  // Taken from the pending-job index of the input state: terminal jobs are never enumerated.
-  const due = state.duePendingJobs(T);
+  // Taken from the pending-job index: terminal jobs are never enumerated.
+  const due = draft.duePendingJobs(T);
 
   const executed: ExecutedEntry[] = [];
   const deltas: DeltaRecord[] = [];
 
-  // System jobs (r3: the daily job at the start of a day) run before every order job, outside the budget.
+  // System jobs (r3/r4: the daily job at the start of a day) run before every order job, outside the budget.
   for (const job of dialect.systemJobsAt(env, T)) {
     const view = new WorkingCopy(draft);
     job.run(view, draft);
@@ -206,7 +238,7 @@ export function tickWith(dialect: TickDialect, state: WorldState, env: WorldEnv)
     if (order.status !== 'pending' && order.status !== 'waiting') {
       throw new InvariantError(`pending stage job ${job.jobId} of a terminal order`);
     }
-    const { plan, acceptSeq } = planOf(draft, order);
+    const { plan, jobIdOf } = dialect.planOf(draft, order);
     const pc = BigInt(order.pc);
     const s = stageIndex(plan, pc);
     if (job.stage !== order.pc) throw new InvariantError(`job ${job.jobId} does not match the order pc`);
@@ -216,7 +248,7 @@ export function tickWith(dialect: TickDialect, state: WorldState, env: WorldEnv)
     remaining -= cost;
     const budgetUsed = toIntString(BigInt(order.budgetUsed) + cost);
 
-    const result = evaluateStage(draft, order, plan, s, T, applyOpAtT);
+    const result = evaluateStage(dialect, draft, order, plan, s, T, applyOpAtT);
     if (result.outcome !== 'ok') {
       draft.put('order', order.orderId, {
         ...order,
@@ -257,7 +289,7 @@ export function tickWith(dialect: TickDialect, state: WorldState, env: WorldEnv)
     };
     if (nextStage !== undefined) {
       enqueueSeq += 1n;
-      const nextJobId = `j/${acceptSeq}/${nextPc.toString()}`;
+      const nextJobId = jobIdOf(nextPc);
       draft.put('job', nextJobId, {
         jobId: nextJobId,
         kind: 'stage',
@@ -277,20 +309,43 @@ export function tickWith(dialect: TickDialect, state: WorldState, env: WorldEnv)
     executed.push({ jobId: job.jobId, outcome: 'ok', reason: null, deltaSeq: deltaSeqStr });
   }
 
+  // after every job (r4: the think phase); control rows only, no delta, no executed entry
+  if (dialect.afterJobs !== undefined) {
+    dialect.afterJobs(draft, env, T, () => {
+      enqueueSeq += 1n;
+      return toIntString(enqueueSeq);
+    });
+  }
+
   draft.put('clock', 'clock', { ...clock, tick: tStr });
   draft.put('counters', 'counters', {
-    ...counters,
+    ...countersOf(draft),
     enqueueSeq: toIntString(enqueueSeq),
     deltaSeq: toIntString(deltaSeq),
   });
+  return { tickBefore, T, cutoff, executed, deltas };
+}
 
+/**
+ * The tick procedure of profile v2 §7 under a bundle's dialect, sealed into
+ * one `kind:"tick"` commit.
+ */
+export function tickWith(dialect: TickDialect, state: WorldState, env: WorldEnv): TickResult {
+  assertEnvMatches(state, env);
+  const draft = state.edit();
+  const run = runTick(dialect, draft, env);
   return sealCommit(state, draft, {
     kind: 'tick',
-    tickBefore: toIntString(tickBefore),
-    tickAfter: tStr,
-    cutoff,
+    tickBefore: toIntString(run.tickBefore),
+    tickAfter: toIntString(run.T),
+    cutoff: run.cutoff,
     input: null,
-    executed,
-    deltas,
+    executed: run.executed,
+    deltas: run.deltas,
   });
+}
+
+/** One tick under a bundle's dialect on an open draft, without sealing a commit (simulation). */
+export function advanceWith(dialect: TickDialect, draft: StateDraft, env: WorldEnv): void {
+  runTick(dialect, draft, env);
 }

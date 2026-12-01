@@ -1,37 +1,37 @@
 {
   "name": "g2-terrain-c",
   "genesis": {
-    "genDigest": "28fecf8c73394d93de05092ebeeb3a2b5ef8c5f2f9df24b8b0c5463cf2ea172f",
-    "rulesDigest": "8fdeda3bc28fd9692c4c385845842950039c761da77ada987a28ad090d9c0365",
-    "paramsDigest": "3e010c32ec532918a609a6ca7837dcd72ed6fde6e3f062da05f0cfaafb3f4357",
-    "stateRoot": "4bc6fe42648cd3d6e08159e0c26e3b10b00e816b501b9391c737a10e097c168c",
-    "controlRoot": "8aaca770d1f9403a8d89f408f930137751c4bb6e9eaf8f7b41b0ae4e8c8ac140",
-    "logHead": "924206bd3c4d74a3a2c33494ded320a049d8849bcfa69b61e78bffdd5ba8f47b",
+    "genDigest": "206478fedd6b7fe99589db115a172caa1a13e0b91f043fd91b1ada528a57be7d",
+    "rulesDigest": "0755f67266c2deea7665aa95692702238354e1532368589d201ac2c68a3ce39a",
+    "paramsDigest": "fb4b152df5057671a10b8fb3789dd37efcc0dac44e2a3a746cb399a84bfcd845",
+    "stateRoot": "8e334f10af4478b8193e0c89e1f0755fc049ee34e13e1a04a1c562dfd4f058cf",
+    "controlRoot": "696035d57307cabe9933cf43421b1e1be5056c3d34a9f7757724326e432c8cb6",
+    "logHead": "29d4fd7004930462170b01cb8d4ede26ce11f1d83b7f05da795985c1fd22a7f9",
     "cells": [
-      "fpphppppp",
-      "pphhppppp",
-      "phhmhpppp",
-      "hmmmhpwww",
-      "mmmmppwpp",
-      "mmhhppwpp",
-      "mmhppwwpp",
-      "mhppppppp",
-      "mhpppphhh",
-      "hpppphmmm",
-      "mhpppphhh",
-      "mhppppppp"
+      "wwpfffffp",
+      "wwppffffp",
+      "wwppfffff",
+      "wwwwwwwwf",
+      "pppffffff",
+      "pppfffffp",
+      "phhmhfffp",
+      "ppppffffp",
+      "pppppfffp",
+      "pppppfffw",
+      "ppppppfpp",
+      "fpppphhpp"
     ],
     "settlements": [
       [
         "3",
-        "8"
+        "2"
       ],
       [
-        "6",
-        "1"
+        "2",
+        "10"
       ],
       [
-        "4",
+        "1",
         "5"
       ]
     ]
@@ -106,26 +106,26 @@
     "bodies": {
       "n/0/0": [
         "3",
-        "8"
+        "2"
       ],
       "n/0/1": [
         "3",
-        "8"
+        "2"
       ],
       "n/1/0": [
-        "6",
-        "1"
+        "2",
+        "10"
       ],
       "n/1/1": [
-        "6",
-        "1"
+        "2",
+        "10"
       ],
       "n/2/0": [
-        "4",
+        "1",
         "5"
       ],
       "n/2/1": [
-        "4",
+        "1",
         "5"
       ]
     },
@@ -201,28 +201,127 @@
     "sites": {},
     "vital": {
       "n/0/0": {
+        "fatigue": "0",
         "hunger": "0",
         "toolWear": "0"
       },
       "n/0/1": {
+        "fatigue": "0",
         "hunger": "0",
         "toolWear": "0"
       },
       "n/1/0": {
+        "fatigue": "0",
         "hunger": "0",
         "toolWear": "0"
       },
       "n/1/1": {
+        "fatigue": "0",
         "hunger": "0",
         "toolWear": "0"
       },
       "n/2/0": {
+        "fatigue": "0",
         "hunger": "0",
         "toolWear": "0"
       },
       "n/2/1": {
+        "fatigue": "0",
         "hunger": "0",
         "toolWear": "0"
+      }
+    },
+    "npc": {
+      "n/0/0": {
+        "home": "s/0",
+        "controller": "external",
+        "traits": {
+          "caution": "5",
+          "diligence": "7",
+          "thrift": "6"
+        }
+      },
+      "n/0/1": {
+        "home": "s/0",
+        "controller": "internal",
+        "traits": {
+          "caution": "5",
+          "diligence": "4",
+          "thrift": "9"
+        }
+      },
+      "n/1/0": {
+        "home": "s/1",
+        "controller": "internal",
+        "traits": {
+          "caution": "1",
+          "diligence": "9",
+          "thrift": "4"
+        }
+      },
+      "n/1/1": {
+        "home": "s/1",
+        "controller": "internal",
+        "traits": {
+          "caution": "9",
+          "diligence": "7",
+          "thrift": "5"
+        }
+      },
+      "n/2/0": {
+        "home": "s/2",
+        "controller": "internal",
+        "traits": {
+          "caution": "5",
+          "diligence": "5",
+          "thrift": "6"
+        }
+      },
+      "n/2/1": {
+        "home": "s/2",
+        "controller": "internal",
+        "traits": {
+          "caution": "5",
+          "diligence": "1",
+          "thrift": "5"
+        }
+      }
+    },
+    "mind": {
+      "n/0/1": {
+        "thinkAt": "1"
+      },
+      "n/1/0": {
+        "thinkAt": "1"
+      },
+      "n/1/1": {
+        "thinkAt": "1"
+      },
+      "n/2/0": {
+        "thinkAt": "1"
+      },
+      "n/2/1": {
+        "thinkAt": "1"
+      }
+    },
+    "settlements": {
+      "s/0": {
+        "settlementId": "s/0",
+        "x": "3",
+        "y": "2",
+        "radius": "1"
+      },
+      "s/1": {
+        "settlementId": "s/1",
+        "x": "2",
+        "y": "10",
+        "radius": "1"
+      },
+      "s/2": {
+        "settlementId": "s/2",
+        "x": "1",
+        "y": "5",
+        "radius": "1"
       }
     }
   }

@@ -1,0 +1,70 @@
+{
+  "name": "g2-mind-path",
+  "seed": "000000000000000000000000000000000000000000000000000000000000063d",
+  "params": {
+    "schema": "g2-params-v2",
+    "map": {
+      "width": "12",
+      "height": "10",
+      "lattice": "3"
+    },
+    "calendar": {
+      "ticksPerDay": "50",
+      "daysPerYear": "4",
+      "daysPerSeason": "1"
+    },
+    "settlements": {
+      "count": "1",
+      "radius": "2",
+      "minSpacing": "5"
+    },
+    "npcsPerSettlement": "2",
+    "start": {
+      "grain": "5",
+      "coin": "0",
+      "toolsEvery": "2"
+    },
+    "laws": {
+      "fieldCap": "10",
+      "fieldGrowth": "0",
+      "timberCap": "4",
+      "timberGrowth": "0",
+      "oreMin": "2",
+      "oreSpan": "1",
+      "yieldField": "2",
+      "yieldWood": "2",
+      "yieldOre": "1",
+      "toolBonus": "1",
+      "toolLife": "5",
+      "growingSeasons": [
+        "0"
+      ],
+      "hungerMax": "5",
+      "sightRadius": "2",
+      "ticksPerStep": "1",
+      "restTicks": "10",
+      "fatigueRecovery": "6"
+    },
+    "principals": {
+      "pA": [
+        "n/0/0"
+      ]
+    },
+    "limits": {
+      "maxStages": "3",
+      "maxOpsPerStage": "8",
+      "maxSpanTicks": "64",
+      "maxCommandBytes": "8192",
+      "rootBudget": "128",
+      "tickBudget": "128",
+      "maxLiveOrdersPerPrincipal": "16",
+      "maxAdmissionsPerPrincipalPerTick": "4"
+    }
+  },
+  "steps": [
+    {
+      "op": "tick",
+      "count": "25"
+    }
+  ]
+}

@@ -1,8 +1,8 @@
 {
   "name": "g2-work",
-  "seed": "000000000000000000000000000000000000000000000000000000000000000b",
+  "seed": "000000000000000000000000000000000000000000000000000000000000029b",
   "params": {
-    "schema": "g2-params-v1",
+    "schema": "g2-params-v2",
     "map": {
       "width": "10",
       "height": "10",
@@ -29,8 +29,8 @@
       "fieldGrowth": "1",
       "timberCap": "6",
       "timberGrowth": "1",
-      "oreMin": "3",
-      "oreSpan": "2",
+      "oreMin": "4",
+      "oreSpan": "1",
       "yieldField": "2",
       "yieldWood": "1",
       "yieldOre": "1",
@@ -39,7 +39,11 @@
       "growingSeasons": [
         "1"
       ],
-      "hungerMax": "255"
+      "hungerMax": "255",
+      "sightRadius": "6",
+      "ticksPerStep": "2",
+      "restTicks": "36",
+      "fatigueRecovery": "1"
     },
     "principals": {
       "pA": [

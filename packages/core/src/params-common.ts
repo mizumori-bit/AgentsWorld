@@ -21,3 +21,15 @@ export function hasExactKeys(o: Record<string, unknown>, keys: readonly string[]
   const own = Object.keys(o);
   return own.length === keys.length && keys.every((k) => Object.hasOwn(o, k));
 }
+
+/**
+ * Principal ids starting with "sys/" are reserved for the system's own issuers
+ * ("sys/mind", "sys/router"): never a key of `principals` (INVALID_PARAMS) and
+ * never accepted from (NOT_AVAILABLE) (profile v2 §6, phase1-rules-m2 §11).
+ */
+export const SYSTEM_PRINCIPAL_PREFIX = 'sys/';
+
+/** True for a reserved system principal id. */
+export function isSystemPrincipal(principalId: string): boolean {
+  return principalId.startsWith(SYSTEM_PRINCIPAL_PREFIX);
+}

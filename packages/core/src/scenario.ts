@@ -1,6 +1,6 @@
 import { CanonError, canonicalize, isIntString } from '@mw/canon';
 import { adoptDecision } from './decision.ts';
-import { GEN_G2_DIGEST, RULES_R3_DIGEST } from './digests.ts';
+import { GEN_G2_DIGEST, RULES_R4_DIGEST } from './digests.ts';
 import { InvalidParamsError } from './errors.ts';
 import type { GenesisStage } from './errors.ts';
 import { TERRAIN_LETTER, g2Layout } from './g2/generate.ts';
@@ -13,7 +13,7 @@ import type { RuleRegistry } from './registry.ts';
 import { switchRules } from './rules-switch.ts';
 import type { WorldState } from './state.ts';
 import { accept, makeWorldEnv, testRegistry, tick } from './transitions.ts';
-import type { CommitBundle, G2Env, LedgerRow, PublicReceipt, WorldEnv } from './types.ts';
+import type { CommitBundle, G2Env, LedgerRow, PublicReceipt, SettlementRow, WorldEnv } from './types.ts';
 
 export type ScenarioStepOutput = {
   code: string;
@@ -65,8 +65,14 @@ export type G2ScenarioOutput = {
     ledger: { [resource: string]: LedgerRow };
     /** Only the sites that were acted on: those whose row differs from its genesis row. */
     sites: { [siteKey: string]: { stock: string; asOfDay: string } };
-    /** Every person's hunger and tool wear. */
-    vital: { [actorId: string]: { hunger: string; toolWear: string } };
+    /** Every person's fatigue, hunger and tool wear (phase1-rules-m2 §7). */
+    vital: { [actorId: string]: { fatigue: string; hunger: string; toolWear: string } };
+    /** Every person's npc row without its key (phase1-rules-m2 §7). */
+    npc: { [actorId: string]: { home: string; controller: string; traits: { caution: string; diligence: string; thrift: string } } };
+    /** Every mind row without its key (phase1-rules-m2 §7). */
+    mind: { [actorId: string]: { thinkAt: string } };
+    /** The rows of the settlement table, by settlementId (phase1-rules-m2 §7). */
+    settlements: { [settlementId: string]: SettlementRow };
   };
 };
 
@@ -165,9 +171,11 @@ function rawBodyOf(step: Record<string, unknown>, where: string): string | Uint8
  *
  * The generator is chosen by `params.schema`. A g1 scenario returns the
  * profile §10 shape (`ScenarioOutput`) and throws for invalid params or seed.
- * A g2 scenario returns `G2ScenarioOutput` (§8 additions: `genesis.cells`,
- * `genesis.settlements`, two-level `final.balances`, `final.ledger`,
- * `final.sites`, `final.vital`), or, when genesis is refused, the failure form
+ * A g2 scenario returns `G2ScenarioOutput` (phase1-rules-m1 §8 additions:
+ * `genesis.cells`, `genesis.settlements`, two-level `final.balances`,
+ * `final.ledger`, `final.sites`, `final.vital`; phase1-rules-m2 §7:
+ * `final.npc`, `final.mind`, `final.settlements`, fatigue in `final.vital`,
+ * mind orders in `final.orders`), or, when genesis is refused, the failure form
  * `{name, genesisError: "INVALID_PARAMS", stage: "params" | "settlements"}`.
  */
 export function runScenario(scenario: unknown, registry?: RuleRegistry): AnyScenarioOutput {
@@ -182,7 +190,9 @@ export function runScenario(scenario: unknown, registry?: RuleRegistry): AnyScen
   if (!Array.isArray(steps)) return bad('steps must be an array');
 
   const params = scenario['params'];
-  const isG2 = isRecord(params) && params['schema'] === G2_PARAMS_SCHEMA;
+  // any g2 schema, retired ones included (g2-params-v1 is INVALID_PARAMS, stage params: phase1-rules-m2 §11), takes the g2 failure form
+  const schema = isRecord(params) ? params['schema'] : undefined;
+  const isG2 = schema === G2_PARAMS_SCHEMA || (typeof schema === 'string' && schema.startsWith('g2-params-'));
   let env: WorldEnv;
   let g: { state: WorldState; commit: CommitBundle };
   try {
@@ -317,13 +327,19 @@ function g2Output(
     setOwn(sites, `${e.row.x},${e.row.y}`, { stock: e.row.stock, asOfDay: e.row.asOfDay });
   }
   const vital: G2ScenarioOutput['final']['vital'] = {};
-  for (const row of state.rows('vital')) setOwn(vital, row.actorId, { hunger: row.hunger, toolWear: row.toolWear });
+  for (const row of state.rows('vital')) setOwn(vital, row.actorId, { fatigue: row.fatigue, hunger: row.hunger, toolWear: row.toolWear });
+  const npc: G2ScenarioOutput['final']['npc'] = {};
+  for (const row of state.rows('npc')) setOwn(npc, row.actorId, { home: row.home, controller: row.controller, traits: row.traits });
+  const mind: G2ScenarioOutput['final']['mind'] = {};
+  for (const row of state.rows('mind')) setOwn(mind, row.actorId, { thinkAt: row.thinkAt });
+  const settlementRows: G2ScenarioOutput['final']['settlements'] = {};
+  for (const row of state.rows('settlement')) setOwn(settlementRows, row.settlementId, row);
 
   return {
     name,
     genesis: {
       genDigest: GEN_G2_DIGEST,
-      rulesDigest: RULES_R3_DIGEST,
+      rulesDigest: RULES_R4_DIGEST,
       paramsDigest: paramsDigestOf(env.params),
       stateRoot: genesisState.stateRoot,
       controlRoot: genesisState.controlRoot,
@@ -332,6 +348,6 @@ function g2Output(
       settlements,
     },
     steps,
-    final: { balances, ...common, ledger, sites, vital },
+    final: { balances, ...common, ledger, sites, vital, npc, mind, settlements: settlementRows },
   };
 }
