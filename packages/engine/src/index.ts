@@ -22,7 +22,7 @@ export { WorldView } from './projections.ts';
 export type { InspectResponse, ObserveResponse, ObservedActor, ReceiptResponse } from './projections.ts';
 export { DEFAULT_INTERVAL_MS, DEFAULT_MAX_QUEUE, MAX_CONSECUTIVE_FAILURES, Runner } from './runner.ts';
 export type { RunnerHooks } from './runner.ts';
-export { EngineError, NOT_AVAILABLE, UNAVAILABLE, WORLD_CLOSED, busy, failureOf, haltAnswer, publicReceipt, toEngineError } from './types.ts';
+export { EngineError, NOT_AVAILABLE, UNAVAILABLE, WORLD_CLOSED, busy, failureOf, haltAnswer, toEngineError } from './types.ts';
 export type {
   AcceptRequest,
   AcceptResponse,

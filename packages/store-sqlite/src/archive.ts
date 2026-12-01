@@ -113,7 +113,7 @@ export type ArchiveManifest = {
 
 export type ArchiveOptions = {
   readonly driver?: SqlDriver;
-  /** Used to describe the rule bundles of the history (writeArchive) and to require them (restore). Default: r1 only. */
+  /** Used to describe the rule bundles of the history (writeArchive) and to require them (restore). Default: r2 version 1 only. */
   readonly registry?: RuleRegistry;
   /** Lockfile to copy into the archive. Default: the repository's package-lock.json, when it exists. */
   readonly lockfilePath?: string;
@@ -408,6 +408,19 @@ function snapshotFileOf(manifest: WorldManifest, snapshot: Snapshot): SnapshotFi
 
 const SNAPSHOT_KEYS = ['schema', 'worldId', 'lineageId', 'genesisHash', 'commitNo', 'head', 'state', 'control'];
 
+/**
+ * The generator digest named by the `rules` row of a snapshot's control section when it is a
+ * Hex64 other than generator g1 version 2, else null. Read defensively: anything malformed is
+ * left to the regular consistency checks.
+ */
+function foreignSnapshotGenerator(control: unknown): string | null {
+  const list: unknown = isRecord(control) ? control['rules'] : undefined;
+  const entry: unknown = Array.isArray(list) ? (list as unknown[])[0] : undefined;
+  const row: unknown = Array.isArray(entry) ? (entry as unknown[])[1] : undefined;
+  const gen: unknown = isRecord(row) ? row['gen'] : undefined;
+  return isHex64(gen) && gen !== GEN_G1_DIGEST ? gen : null;
+}
+
 function asSnapshotFile(value: CValue, what: string): SnapshotFile {
   if (!isRecord(value) || !hasExactKeys(value, SNAPSHOT_KEYS)) {
     throw new ArchiveError('CORRUPT_HISTORY', 'snapshot', `${what} does not have the fields of ${SNAPSHOT_SCHEMA}`);
@@ -419,6 +432,15 @@ function asSnapshotFile(value: CValue, what: string): SnapshotFile {
     throw new ArchiveError('CORRUPT_HISTORY', 'snapshot', `${what} does not name its world`);
   }
   const file = value as unknown as SnapshotFile;
+  const foreign = foreignSnapshotGenerator(value['control']);
+  if (foreign !== null) {
+    // a restore point of a world made under another implementation profile (v1): not corrupt, not supported
+    throw new ArchiveError(
+      'UNSUPPORTED_VERSION',
+      'snapshot',
+      `${what} was made by generator digest ${foreign}; this build implements generator g1 version 2 (${GEN_G1_DIGEST}) only`,
+    );
+  }
   try {
     restoreSnapshot(file); // rows, both roots and every head field must agree with each other
   } catch (e) {
@@ -519,6 +541,8 @@ function asArchiveManifest(value: CValue): ArchiveManifest {
   try {
     validateManifest(value['world']);
   } catch (e) {
+    // an archive of a world made under another implementation profile (v1): UNSUPPORTED_VERSION (profile v2 §13.3)
+    if (e instanceof StoreError && e.code === 'UNSUPPORTED_WORLD') throw new ArchiveError('UNSUPPORTED_VERSION', 'manifest', messageOf(e), e);
     return bad(`world manifest: ${messageOf(e)}`);
   }
   for (const f of ['genesisHash', 'stateRoot', 'controlRoot', 'logHead']) if (!isHex64(value[f])) return bad(`${f} must be a Hex64`);
@@ -1067,7 +1091,7 @@ export function writeArchive(dir: string, outDir: string, options: ArchiveOption
     };
     const bundle = {
       schema: RULES_BUNDLE_SCHEMA,
-      gen: world.gen === GEN_G1_DIGEST ? { id: 'g1', version: '1', digest: world.gen } : { id: null, version: null, digest: world.gen },
+      gen: world.gen === GEN_G1_DIGEST ? { id: 'g1', version: '2', digest: world.gen } : { id: null, version: null, digest: world.gen },
       rules: taken.rules.map(describe),
       canon: CANON_VERSION,
       rng: RNG_VERSION,
@@ -1156,7 +1180,7 @@ function toBundle(commit: RecordedCommit): CommitBundle {
     hash: commit.hash,
     prevHash: commit.prevHash,
     deltas: commit.deltas,
-    stateChanges: netStateChanges(commit.deltas),
+    stateChanges: netStateChanges(commit.deltas, commit.record.commitNo),
     controlChanges: commit.record.control,
   };
 }
@@ -1187,8 +1211,8 @@ function verifyArchive(archive: OpenedArchive, registry: RuleRegistry): void {
 /**
  * @internal Build the database of a restore as `dbDir/world.db.restoring`: Genesis regenerated
  * from the manifest inputs, then every commit of `history` applied in lockstep to an
- * in-memory state with replay's per-commit checks (chain, digests, before-images, table
- * domains, both roots, tick, rules) and to the rows on disk (before-images checked against
+ * in-memory state with replay's per-commit checks (chain, digests, beforeHashes, table
+ * domains, both roots, tick, rules) and to the rows on disk (beforeHashes checked against
  * the stored rows, one transaction per commit, no fsync per commit). Ends with the database
  * settled on disk, its head recomputed from its rows and equal to the replayed state, and
  * a clean integrity check. Returns that head.

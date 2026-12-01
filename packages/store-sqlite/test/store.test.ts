@@ -2,7 +2,7 @@ import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'no
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { canonicalize } from '@mw/canon';
-import { CorruptHistoryError, WorldState, applyCommit, defaultRegistry, genesis, makeEnv, receiptOf } from '@mw/core';
+import { CorruptHistoryError, WorldState, applyCommit, defaultRegistry, genesis, makeEnv, publicReceiptOf } from '@mw/core';
 import { verify } from '@mw/verify';
 import {
   DB_FILE,
@@ -15,9 +15,10 @@ import {
   createWorld,
   openReader,
   openWriter,
+  storedRowHash,
 } from '../src/index.ts';
 import type { SqlConnection, WorldWriter } from '../src/index.ts';
-import { BASELINE_STEPS, K1_TEXT, K2_TEXT, controlRun, createG1, manifestFor, onCleanup, tempDir } from './helpers.ts';
+import { BASELINE_STEPS, K1_TEXT, K2_TEXT, V1_GEN_DIGEST, controlRun, createG1, manifestFor, onCleanup, tempDir, v1ManifestOf } from './helpers.ts';
 import type { Control } from './helpers.ts';
 
 const control = controlRun(BASELINE_STEPS);
@@ -54,6 +55,23 @@ describe('createWorld / open', () => {
     expect(r.readManifest()).toEqual(manifestFor(g, control.env));
     expect(r.readMeta('unicode')).toBe(process.versions.unicode);
     expect(r.readMeta('schema')).toBe('mw-store-v1');
+  });
+
+  it('a world made under profile v1 is refused as UNSUPPORTED_WORLD (UNSUPPORTED_VERSION), never read as corrupt', () => {
+    const dir = createG1(control);
+    const conn = raw(dir, false);
+    const v1 = canonicalize(v1ManifestOf(manifestFor(control.commits[0]!, control.env)));
+    expect(conn.prepare('UPDATE meta SET v = ? WHERE k = ?').run(v1, 'manifest').changes).toBe(1n);
+    const r = openReader(dir);
+    onCleanup(() => r.close());
+    expect(() => r.readManifest()).toThrow(expect.objectContaining({ name: 'StoreError', code: 'UNSUPPORTED_WORLD', message: expect.stringContaining('g1-params-v1') }));
+    // only the generator differs: still a foreign world
+    const genOnly = canonicalize({ ...manifestFor(control.commits[0]!, control.env), gen: V1_GEN_DIGEST });
+    conn.prepare('UPDATE meta SET v = ? WHERE k = ?').run(genOnly, 'manifest');
+    expect(() => r.readManifest()).toThrow(expect.objectContaining({ code: 'UNSUPPORTED_WORLD' }));
+    // a manifest that is merely malformed is still corruption
+    conn.prepare('UPDATE meta SET v = ? WHERE k = ?').run('{"schema":"world-manifest-v1"}', 'manifest');
+    expect(() => r.readManifest()).toThrow(CorruptHistoryError);
   });
 
   it('never creates a database implicitly: opening an empty directory is NO_WORLD', () => {
@@ -422,9 +440,9 @@ describe('commit and load', () => {
     onCleanup(() => r.close());
     const final = control.states[8]!;
     r.withReadSnapshot((v) => {
-      expect(receiptOf(v, 'pA', 'k1')).toEqual(receiptOf(final, 'pA', 'k1'));
-      expect(receiptOf(v, 'pA', 'k2')).toEqual(receiptOf(final, 'pA', 'k2'));
-      expect(receiptOf(v, 'pA', 'nope')).toBeUndefined();
+      expect(publicReceiptOf(v, 'pA', 'k1')).toEqual(publicReceiptOf(final, 'pA', 'k1'));
+      expect(publicReceiptOf(v, 'pA', 'k2')).toEqual(publicReceiptOf(final, 'pA', 'k2'));
+      expect(publicReceiptOf(v, 'pA', 'nope')).toBeUndefined();
       expect(v.get('balance', ['A', 'grain'])).toEqual({ actorId: 'A', resource: 'grain', qty: '5' });
       expect(v.get('balance', ['Z', 'grain'])).toBeUndefined();
       expect(v.rowsWithKeyPrefix('inbox', 'pA').map((e) => e.key)).toEqual([
@@ -463,7 +481,61 @@ describe('commit and load', () => {
     expect(w.readHead()).toEqual(control.heads[2]);
   });
 
-  it('a stored row that differs from the before-image stops the commit as CORRUPT_HISTORY; nothing is repaired', () => {
+  it('change items carry beforeHash (rowHash of the stored row), never the before-row (profile v2 §8.0)', () => {
+    const dir = createG1(control);
+    const w = writerOf(dir);
+    commitAll(w, control, 1, 2);
+    const tickCommit = control.commits[3]!;
+    for (const c of [...tickCommit.stateChanges, ...tickCommit.controlChanges, ...tickCommit.record.control, ...tickCommit.deltas.flatMap((d) => d.changes)]) {
+      expect(Object.keys(c).sort()).toEqual(['after', 'beforeHash', 'key', 'table']);
+    }
+    // every non-null beforeHash is the hash of the row as stored before the commit, computed from its stored texts
+    const conn = raw(dir);
+    for (const c of [...tickCommit.stateChanges, ...tickCommit.controlChanges]) {
+      const stored = conn.prepare('SELECT v FROM "row" WHERE tbl = ? AND k = ?').get(c.table, canonicalize(c.key));
+      if (c.beforeHash === null) expect(stored).toBeUndefined();
+      else expect(storedRowHash(c.table, canonicalize(c.key), String(stored?.['v']))).toBe(c.beforeHash);
+    }
+    w.commit(tickCommit);
+    expect(w.loadState().head()).toEqual(control.heads[3]);
+  });
+
+  it('the net state changes read back from the log equal the bundle core produced', () => {
+    const dir = createG1(control);
+    const w = writerOf(dir);
+    commitAll(w, control);
+    for (let n = 1n; n <= 8n; n++) {
+      const stored = w.readCommits(n, n)[0]!;
+      expect(canonicalize(stored.stateChanges)).toBe(canonicalize(control.commits[Number(n)]!.stateChanges));
+      expect(canonicalize(stored.controlChanges)).toBe(canonicalize(control.commits[Number(n)]!.controlChanges));
+    }
+  });
+
+  it('a row that must be absent (beforeHash null) but exists stops the commit as CORRUPT_HISTORY', () => {
+    const dir = createG1(control);
+    const w = writerOf(dir);
+    const accept = control.commits[1]!; // creates inbox/order/job rows with beforeHash null
+    const created = accept.controlChanges.find((c) => c.beforeHash === null && c.table === 'order');
+    expect(created).toBeDefined();
+    const conn = raw(dir, false);
+    conn.prepare('INSERT INTO "row"(domain, tbl, k, v) VALUES (?, ?, ?, ?)').run('control', 'order', canonicalize(created!.key), '{"planted":"row"}');
+    expect(() => w.commit(accept)).toThrow(CorruptHistoryError);
+    expect(() => w.commit(accept)).toThrow(expect.objectContaining({ table: 'order', commitNo: '1' }));
+    expect(w.readHead()).toEqual(control.heads[0]);
+  });
+
+  it('a stored row with the same value in non-canonical bytes does not hash to beforeHash: CORRUPT_HISTORY', () => {
+    const dir = createG1(control);
+    const w = writerOf(dir);
+    commitAll(w, control, 1, 2);
+    const conn = raw(dir, false);
+    // same JSON value, different bytes: the rowHash is defined on C1, so this is not the row the commit stands on
+    conn.prepare('UPDATE "row" SET v = ? WHERE tbl = ? AND k = ?').run('{"id":"clock", "tick":"0"}', 'clock', '"clock"');
+    expect(() => w.commit(control.commits[3]!)).toThrow(expect.objectContaining({ code: 'CORRUPT_HISTORY', table: 'clock' }));
+    expect(w.readHead()).toEqual(control.heads[2]);
+  });
+
+  it('a stored row whose rowHash is not the beforeHash stops the commit as CORRUPT_HISTORY; nothing is repaired', () => {
     const dir = createG1(control);
     const w = writerOf(dir);
     commitAll(w, control, 1, 2);

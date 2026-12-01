@@ -2,7 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { CorruptHistoryError, WorldState, applyCommit, genesis, makeEnv } from '../src/index.ts';
 import type { CommitBundle, Key, Row, TableName } from '../src/index.ts';
-import { G1_PARAMS, G1_SEED, K1, K2, World, cancel, expectIndexesMatchRows, expectRootsConsistent, indepC1, indepH, snapshotOf } from './helpers.ts';
+import { G1_PARAMS, G1_SEED, K1, K2, World, cancel, expectIndexesMatchRows, expectRootsConsistent, indepC1, indepH, indepRowHash, snapshotOf } from './helpers.ts';
 import { drive, fcParams, scenarioArb } from './history.ts';
 
 /** What a store would hand back: plain JSON, no shared object identity with the live state. */
@@ -11,7 +11,7 @@ const loose = (bundle: CommitBundle): LooseBundle => JSON.parse(JSON.stringify(b
 
 // Writable, loosely typed mirrors of the record types, for building corrupt history.
 type LooseRow = Record<string, unknown>;
-type LooseChange = { table: TableName; key: Key; before: LooseRow | null; after: LooseRow | null };
+type LooseChange = { table: TableName; key: Key; beforeHash: string | null; after: LooseRow | null };
 type LooseDelta = {
   deltaSeq: string;
   tick: string;
@@ -54,15 +54,15 @@ function indexView(state: WorldState): unknown {
   return {
     pending: state.pendingJobs().map((p) => [p.key, p.dueTick.toString(), p.enqueueSeq.toString()]),
     due: state.duePendingJobs(tick + 1n).length,
-    live: [state.liveOrderCount(), ...['pA', 'pB', 'pG', 'pX'].map((p) => state.liveOrderCountOf(p))],
-    admissions: [tick, tick + 1n].map((t) => state.inboxCountAt(t.toString())),
+    live: [state.liveOrderCount(), ...['pA', 'pB', 'pG', 'pX'].map((p) => [state.liveOrderCountOf(p), state.pendingCancelCountOf(p), state.liveUnitCountOf(p)])],
+    admissions: ['pA', 'pB', 'pG', 'pX'].flatMap((p) => [tick, tick + 1n].map((t) => state.inboxCountOf(p, t.toString()))),
   };
 }
 
 /** Re-seal a tampered bundle so that every digest and the commit hash are consistent again. */
 function reseal(bundle: LooseBundle): CommitBundle {
-  bundle.record.deltas = bundle.deltas.map((d) => indepH('delta-v1', d));
-  bundle.hash = indepH('commit-v1', bundle.prevHash, bundle.record);
+  bundle.record.deltas = bundle.deltas.map((d) => indepH('delta-v2', d));
+  bundle.hash = indepH('commit-v2', bundle.prevHash, bundle.record);
   return bundle as unknown as CommitBundle;
 }
 
@@ -71,7 +71,7 @@ function baseline(): World {
   w.mustAccept('pA', K1);
   w.mustAccept('pA', K2);
   w.tick(1);
-  w.mustAccept('pA', cancel('c1', 'o/2'));
+  w.mustAccept('pA', cancel('c1', 'k1')); // k1 is waiting for its second stage
   w.tick(5);
   return w;
 }
@@ -183,38 +183,60 @@ describe('applyCommit: corrupt history is rejected', () => {
   };
   const TICK1 = 3; // commit 3 is tick 1: one delta (A→B 3) and the INSUFFICIENT failure of k2
 
-  it('tampering one `before` row makes applyCommit throw (digest check)', () => {
+  it('tampering one beforeHash makes applyCommit throw (digest check)', () => {
     const bundle = loose(w.commits[TICK1]!);
-    (bundle.deltas[0]!.changes[0]!.before as LooseRow)['qty'] = '11';
+    bundle.deltas[0]!.changes[0]!.beforeHash = indepRowHash('balance', ['A', 'grain'], { actorId: 'A', resource: 'grain', qty: '11' });
     const before = stateBefore(TICK1);
     const snapshot = snapshotOf(before);
     expectCorrupt(() => applyCommit(before, bundle as unknown as CommitBundle), /delta 0 digest mismatch/);
     expect(snapshotOf(before)).toBe(snapshot);
   });
 
-  it('a tampered `before` with consistently recomputed digests still fails: the before-image is checked against the rows', () => {
+  it('a tampered beforeHash with consistently recomputed digests still fails: it is checked against the rowHash of the current row', () => {
     const bundle = loose(w.commits[TICK1]!);
-    (bundle.deltas[0]!.changes[0]!.before as LooseRow)['qty'] = '11';
+    // a well-formed hash of a plausible row that is not the current one
+    bundle.deltas[0]!.changes[0]!.beforeHash = indepRowHash('balance', ['A', 'grain'], { actorId: 'A', resource: 'grain', qty: '11' });
     const before = stateBefore(TICK1);
     expectCorrupt(() => applyCommit(before, reseal(bundle)), /before-image mismatch/, { table: 'balance', key: ['A', 'grain'] });
+    // the honest beforeHash is the rowHash of the row as it stands
+    expect(w.commits[TICK1]!.deltas[0]!.changes[0]!.beforeHash).toBe(indepRowHash('balance', ['A', 'grain'], before.get('balance', ['A', 'grain'])));
   });
 
-  it('a tampered control `before` with a recomputed hash fails at that row', () => {
+  it('a tampered control beforeHash with a recomputed hash fails at that row', () => {
     const bundle = loose(w.commits[TICK1]!);
     const change = bundle.record.control.find((c) => c.table === 'order' && c.key === 'o/2')!;
-    (change.before as LooseRow)['budgetUsed'] = '1';
+    change.beforeHash = indepRowHash('order', 'o/2', { ...stateBefore(TICK1).get('order', 'o/2')!, budgetUsed: '1' });
     expectCorrupt(() => applyCommit(stateBefore(TICK1), reseal(bundle)), /before-image mismatch/, { table: 'order', key: 'o/2' });
   });
 
-  it('a `before` that claims a missing row exists (and the reverse) fails', () => {
+  it('a beforeHash that claims a missing row exists (and the reverse) fails', () => {
     const accept1 = loose(w.commits[1]!);
     const created = accept1.record.control.find((c) => c.table === 'order')!;
-    created.before = { ...created.after! };
+    created.beforeHash = indepRowHash('order', 'o/1', created.after);
     expectCorrupt(() => applyCommit(genesisState, reseal(accept1)), /before-image mismatch/, { table: 'order', key: 'o/1' });
 
     const tick1 = loose(w.commits[TICK1]!);
-    tick1.deltas[0]!.changes[1]!.before = null;
+    tick1.deltas[0]!.changes[1]!.beforeHash = null;
     expectCorrupt(() => applyCommit(stateBefore(TICK1), reseal(tick1)), /before-image mismatch/, { table: 'balance', key: ['B', 'grain'] });
+  });
+
+  it('a beforeHash that is neither null nor a Hex64, or a v1-shaped item carrying the before-row, is a malformed record', () => {
+    for (const bad of ['', 'F'.repeat(64), 'f'.repeat(63), 'null']) {
+      const tick1 = loose(w.commits[TICK1]!);
+      (tick1.deltas[0]!.changes[0] as Record<string, unknown>)['beforeHash'] = bad;
+      expectCorrupt(() => applyCommit(stateBefore(TICK1), reseal(tick1)), /malformed record/);
+    }
+    for (const bad of [7, undefined]) {
+      // not a C1 value at all: the record cannot even be hashed
+      const tick1 = loose(w.commits[TICK1]!);
+      (tick1.record.control[0] as Record<string, unknown>)['beforeHash'] = bad;
+      expectCorrupt(() => applyCommit(stateBefore(TICK1), tick1 as unknown as CommitBundle), /malformed record|commit hash mismatch/);
+    }
+    const v1Shaped = loose(w.commits[TICK1]!);
+    const item = v1Shaped.record.control[0]! as unknown as Record<string, unknown>;
+    item['before'] = stateBefore(TICK1).get('clock', 'clock');
+    delete item['beforeHash'];
+    expectCorrupt(() => applyCommit(stateBefore(TICK1), reseal(v1Shaped)), /malformed record/);
   });
 
   it('a tampered `after` fails on the root, even with recomputed digests', () => {
@@ -325,8 +347,18 @@ describe('applyCommit: corrupt history is rejected', () => {
     fakeDelta.cause = { jobId: 'j/2/0', orderId: 'o/2', stage: '0' };
     fakeDelta.ops = [{ kind: 'TRANSFER', to: 'B', resource: 'grain', qty: '8' }];
     fakeDelta.changes = [
-      { table: 'balance', key: ['A', 'grain'], before: { actorId: 'A', resource: 'grain', qty: '7' }, after: { actorId: 'A', resource: 'grain', qty: '0' } },
-      { table: 'balance', key: ['B', 'grain'], before: { actorId: 'B', resource: 'grain', qty: '3' }, after: { actorId: 'B', resource: 'grain', qty: '10' } },
+      {
+        table: 'balance',
+        key: ['A', 'grain'],
+        beforeHash: indepRowHash('balance', ['A', 'grain'], { actorId: 'A', resource: 'grain', qty: '7' }),
+        after: { actorId: 'A', resource: 'grain', qty: '0' },
+      },
+      {
+        table: 'balance',
+        key: ['B', 'grain'],
+        beforeHash: indepRowHash('balance', ['B', 'grain'], { actorId: 'B', resource: 'grain', qty: '3' }),
+        after: { actorId: 'B', resource: 'grain', qty: '10' },
+      },
     ];
     forged.deltas.push(fakeDelta);
     // compute the roots the forged rows lead to

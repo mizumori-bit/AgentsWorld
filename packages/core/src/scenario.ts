@@ -2,11 +2,13 @@ import { CanonError, canonicalize, isIntString } from '@mw/canon';
 import { adoptDecision } from './decision.ts';
 import { InvalidParamsError } from './errors.ts';
 import { genesis } from './genesis.ts';
-import { GEN_G1_DIGEST, RULES_R1_DIGEST, paramsDigestOf } from './params.ts';
+import { GEN_G1_DIGEST, RULES_R2_DIGEST, paramsDigestOf } from './params.ts';
+import { publicReceiptOf } from './receipt.ts';
 import type { RuleRegistry } from './registry.ts';
 import { switchRules } from './rules-switch.ts';
 import type { WorldState } from './state.ts';
 import { accept, makeEnv, testRegistry, tick } from './transitions.ts';
+import type { PublicReceipt } from './types.ts';
 
 export type ScenarioStepOutput = {
   code: string;
@@ -33,6 +35,8 @@ export type ScenarioOutput = {
     balances: { [actorId: string]: string };
     bodies: { [actorId: string]: [string, string] };
     orders: { [orderId: string]: { status: string; pc: string; reason: string | null } };
+    /** Public receipt (profile §8.3) of every inbox row, by principal, then key. */
+    receipts: { [principalId: string]: { [key: string]: PublicReceipt } };
   };
 };
 
@@ -118,8 +122,9 @@ function rawBodyOf(step: Record<string, unknown>, where: string): string | Uint8
  * `switchRules` (rules digest), `adopt` (payload) and `adoptRaw` (`utf8` or
  * `hex`, like `acceptRaw` but without `as`); adoptions are checked against the
  * scenario's `worldId`, default "w-test". Unless a registry is passed, the
- * runner uses `testRegistry()` (r1 version 1 and the test alias version 2),
- * like the reference tooling.
+ * runner uses `testRegistry()` (r2 version 1 and the test alias version 2),
+ * like the reference tooling. `final.receipts` holds the public receipt of
+ * every inbox row, by principal and key (profile §10).
  */
 export function runScenario(scenario: unknown, registry?: RuleRegistry): ScenarioOutput {
   if (!isRecord(scenario)) return bad('document must be an object');
@@ -185,18 +190,27 @@ export function runScenario(scenario: unknown, registry?: RuleRegistry): Scenari
   for (const row of state.rows('body')) bodies[row.actorId] = [row.x, row.y];
   const orders: { [orderId: string]: { status: string; pc: string; reason: string | null } } = {};
   for (const row of state.rows('order')) orders[row.orderId] = { status: row.status, pc: row.pc, reason: row.reason };
+  const receipts: { [principalId: string]: { [key: string]: PublicReceipt } } = {};
+  for (const row of state.rows('inbox')) {
+    const receipt = publicReceiptOf(state, row.principalId, row.key);
+    if (receipt === undefined) continue;
+    // own properties only: an Id such as "constructor" must not reach Object.prototype
+    const byKey = Object.hasOwn(receipts, row.principalId) ? receipts[row.principalId] : undefined;
+    if (byKey === undefined) receipts[row.principalId] = { [row.key]: receipt };
+    else byKey[row.key] = receipt;
+  }
 
   return {
     name,
     genesis: {
       genDigest: GEN_G1_DIGEST,
-      rulesDigest: RULES_R1_DIGEST,
+      rulesDigest: RULES_R2_DIGEST,
       paramsDigest: paramsDigestOf(env.params),
       stateRoot: g.state.stateRoot,
       controlRoot: g.state.controlRoot,
       logHead: g.state.logHead,
     },
     steps: out,
-    final: { balances, bodies, orders },
+    final: { balances, bodies, orders, receipts },
   };
 }

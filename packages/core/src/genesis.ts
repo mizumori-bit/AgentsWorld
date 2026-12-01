@@ -1,5 +1,5 @@
 import { bit } from '@mw/canon';
-import { CANON_VERSION, GEN_G1_DIGEST, RNG_VERSION, RULES_R1_DIGEST, paramsDigestOf, validateEnv } from './params.ts';
+import { CANON_VERSION, GEN_G1_DIGEST, RNG_VERSION, RULES_R2_DIGEST, paramsDigestOf, validateEnv } from './params.ts';
 import { commitHashOf } from './records.ts';
 import { DOMAIN_TABLES, WorldState, ZERO_HASH, domainOf } from './state.ts';
 import type { CValue } from '@mw/canon';
@@ -79,6 +79,9 @@ export function g1Rows(seed: string, params: G1Params): GenesisRow[] {
     }
   }
   rows.push({ table: 'clock', key: 'clock', row: { id: 'clock', tick: '0' } });
+  for (const principalId of Object.keys(params.principals)) {
+    rows.push({ table: 'principal', key: principalId, row: { principalId, seq: '0' } });
+  }
   rows.push({
     table: 'counters',
     key: 'counters',
@@ -90,7 +93,7 @@ export function g1Rows(seed: string, params: G1Params): GenesisRow[] {
     row: {
       id: 'rules',
       gen: GEN_G1_DIGEST,
-      rules: RULES_R1_DIGEST,
+      rules: RULES_R2_DIGEST,
       params: paramsDigestOf(params),
       canon: CANON_VERSION,
       rng: RNG_VERSION,
@@ -103,18 +106,18 @@ export function g1Rows(seed: string, params: G1Params): GenesisRow[] {
 function allRowsAsChanges(state: WorldState, domain: Domain): RowChange[] {
   const out: RowChange[] = [];
   for (const table of DOMAIN_TABLES[domain]) {
-    for (const e of state.entries(table)) out.push({ table, key: e.key, before: null, after: e.row });
+    for (const e of state.entries(table)) out.push({ table, key: e.key, beforeHash: null, after: e.row });
   }
   return out;
 }
 
 /**
- * Generate the world (commit 0). The registry must know rule bundle r1
- * (UnsupportedVersionError otherwise).
+ * Generate the world (commit 0) with generator g1 version 2 under rule bundle
+ * r2 version 1. The registry must know r2 version 1 (UnsupportedVersionError otherwise).
  */
 export function genesis(env: Env): { state: WorldState; commit: CommitBundle } {
   validateEnv(env);
-  env.registry.get(RULES_R1_DIGEST);
+  env.registry.get(RULES_R2_DIGEST);
   const rows = g1Rows(env.seed, env.params);
   for (const r of rows) domainOf(r.table);
   const built = WorldState.fromRows(rows);
@@ -128,14 +131,14 @@ export function genesis(env: Env): { state: WorldState; commit: CommitBundle } {
       seed: env.seed,
       params: env.params as unknown as CValue,
       gen: GEN_G1_DIGEST,
-      rules: RULES_R1_DIGEST,
+      rules: RULES_R2_DIGEST,
     },
     executed: [],
     deltas: [],
     control: [],
     stateRoot: built.stateRoot,
     controlRoot: built.controlRoot,
-    rules: RULES_R1_DIGEST,
+    rules: RULES_R2_DIGEST,
   };
   const hash = commitHashOf(ZERO_HASH, record);
   const state = built.withHead(0n, hash);

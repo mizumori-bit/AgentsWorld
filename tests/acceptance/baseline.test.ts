@@ -24,9 +24,9 @@ describe('spec §7 baseline through the CLI', () => {
 
     // ---- Genesis → acceptance: k1, then k2 for the same first tick. Order k1, k2; nothing spent.
     const a1 = await ok('submit', '--dir', W, '--as', 'pA', '--file', fK1);
-    expect(a1).toMatchObject({ code: 'ACCEPTED', receipt: { key: 'k1', acceptSeq: '1', eligibleTick: '1', payloadDigest: K1_DIGEST, status: 'accepted' } });
+    expect(a1).toMatchObject({ code: 'ACCEPTED', receipt: { key: 'k1', principalSeq: '1', eligibleTick: '1', payloadDigest: K1_DIGEST, status: 'accepted' } });
     const a2 = await ok('submit', '--dir', W, '--as', 'pA', '--file', fK2);
-    expect(a2).toMatchObject({ code: 'ACCEPTED', receipt: { key: 'k2', acceptSeq: '2', eligibleTick: '1', status: 'accepted' } });
+    expect(a2).toMatchObject({ code: 'ACCEPTED', receipt: { key: 'k2', principalSeq: '2', eligibleTick: '1', status: 'accepted' } });
     let dump = await ok('inspect', '--dir', W);
     expect(abg(dump as never)).toBe('10/0/0');
     expect(dump['head']).toEqual(control.heads[2]);

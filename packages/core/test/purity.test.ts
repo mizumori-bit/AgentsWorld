@@ -27,7 +27,7 @@ describe('purity: transitions never mutate their inputs', () => {
     for (const [as, body] of [
       ['pA', K1_TEXT],
       ['pA', JSON.stringify(K2)],
-      ['pA', JSON.stringify(cancel('c1', 'o/2'))],
+      ['pA', JSON.stringify(cancel('c1', 'k2'))],
     ] as const) {
       const result = accept(state, env, as, body);
       if (result.code !== 'ACCEPTED') throw new Error(result.code);

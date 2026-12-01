@@ -48,9 +48,9 @@ describe('spec §7 baseline through the engine and SQLite, with a stop and reope
     const heads = [];
     let engine = WorldEngine.open(dir, { fault: null });
     heads.push(engine.head());
-    expect(engine.accept(req('pA', K1_TEXT))).toMatchObject({ code: 'ACCEPTED', receipt: { acceptSeq: '1', eligibleTick: '1' } });
+    expect(engine.accept(req('pA', K1_TEXT))).toMatchObject({ code: 'ACCEPTED', receipt: { principalSeq: '1', eligibleTick: '1' } });
     heads.push(engine.head());
-    expect(engine.accept(req('pA', K2_TEXT))).toMatchObject({ code: 'ACCEPTED', receipt: { acceptSeq: '2' } });
+    expect(engine.accept(req('pA', K2_TEXT))).toMatchObject({ code: 'ACCEPTED', receipt: { principalSeq: '2' } });
     heads.push(engine.head());
     for (let t = 1; t <= 4; t++) {
       expect(engine.tick()).toMatchObject({ code: 'TICKED', head: { tick: String(t) } });
@@ -64,7 +64,7 @@ describe('spec §7 baseline through the engine and SQLite, with a stop and reope
     // re-sends after the restart: the original receipt, and KEY_REUSED for a different body
     expect(engine.accept(req('pA', K1_TEXT))).toMatchObject({
       code: 'DUPLICATE',
-      receipt: { acceptSeq: '1', status: 'waiting', pc: '1', deltaCount: '1' },
+      receipt: { principalSeq: '1', status: 'waiting', pc: '1', deltaCount: '1' },
     });
     expect(engine.accept(req('pA', K1_TEXT.replace('"qty":"3"', '"qty":"4"')))).toEqual({ code: 'KEY_REUSED', retryable: false });
     expect(engine.head()).toEqual(heads[6]);
@@ -140,7 +140,7 @@ describe('world attribution and request validation', () => {
       engine.accept(req('pNobody', K1_TEXT)), // unknown principal
       engine.accept(req('not an id', K1_TEXT)),
       engine.accept(req('pA', K1_TEXT.replace('"actor":"A"', '"actor":"Z"'))), // unknown actor
-      engine.accept(req('pA', '{"schema":"cancel-v1","key":"c1","orderId":"o/99"}')), // unknown order
+      engine.accept(req('pA', '{"schema":"cancel-v2","key":"c1","targetKey":"nope"}')), // no such command of pA
       engine.accept(req('pA', K1_TEXT, 'w-other')), // another world
       engine.accept({ worldId: WORLD, principalId: 7, rawBody: K1_TEXT } as never),
     ];
@@ -150,7 +150,7 @@ describe('world attribution and request validation', () => {
   });
 
   it('maps the pre-acceptance rejections of core, with no seq issued and no commit', () => {
-    const engine = openEngine(initG1({ params: { ...G1_PARAMS, limits: { ...G1_PARAMS.limits, maxAdmissionsPerTick: '1' } } }));
+    const engine = openEngine(initG1({ params: { ...G1_PARAMS, limits: { ...G1_PARAMS.limits, maxAdmissionsPerPrincipalPerTick: '1' } } }));
     expect(engine.accept(req('pA', '{"schema":"command-v1"}'))).toMatchObject({ code: 'INVALID_DECLARATION', retryable: false });
     expect(engine.accept(req('pA', K1_TEXT.replace('"qty":"3"', '"qty":3')))).toMatchObject({ code: 'INVALID_DECLARATION' });
     expect(engine.accept(req('pA', new Uint8Array([0x7b, 0xff, 0x7d])))).toMatchObject({ code: 'INVALID_DECLARATION' });
@@ -159,15 +159,19 @@ describe('world attribution and request validation', () => {
     expect(engine.accept(req('pA', K1_TEXT))).toMatchObject({ code: 'ACCEPTED' });
     expect(engine.accept(req('pA', K2_TEXT))).toEqual({ code: 'BUSY', retryable: true, retryAfterTick: '1' });
     expect(engine.head()).toMatchObject({ commitNo: '1', lastAccept: '1' });
+    // the limit is pA's own (profile v2 §6.4): pB is admitted in the same tick, and its receipt starts its own sequence
+    expect(engine.accept(req('pB', transferCommand('kb', 'B', 'A', 1, 9)))).toMatchObject({ code: 'ACCEPTED', receipt: { principalSeq: '1', eligibleTick: '1' } });
+    expect(engine.accept(req('pA', K2_TEXT))).toEqual({ code: 'BUSY', retryable: true, retryAfterTick: '1' });
     engine.tick();
-    expect(engine.accept(req('pA', K2_TEXT))).toMatchObject({ code: 'ACCEPTED', receipt: { acceptSeq: '2', eligibleTick: '2' } });
+    expect(engine.accept(req('pA', K2_TEXT))).toMatchObject({ code: 'ACCEPTED', receipt: { principalSeq: '2', eligibleTick: '2' } });
+    expect(engine.head()).toMatchObject({ lastAccept: '3' }); // the world-wide counter moved three times; pA's receipt says 2
   });
 
   it('bytes and text of the same command are the same command', () => {
     const engine = openEngine(initG1());
     const bytes = new TextEncoder().encode(K1_TEXT);
     expect(engine.accept(req('pA', bytes))).toMatchObject({ code: 'ACCEPTED' });
-    expect(engine.accept(req('pA', K1_TEXT))).toMatchObject({ code: 'DUPLICATE', receipt: { acceptSeq: '1' } });
+    expect(engine.accept(req('pA', K1_TEXT))).toMatchObject({ code: 'DUPLICATE', receipt: { principalSeq: '1' } });
     // a view into a larger buffer is taken as exactly its own bytes
     const padded = new Uint8Array(bytes.length + 8).fill(0x20);
     padded.set(bytes, 4);
@@ -196,9 +200,9 @@ describe('AC-05: lost responses and re-sends', () => {
     // the accept commit succeeds, the response is dropped; the client sends the same bytes again
     void engine.accept(req('pA', K1_TEXT));
     const again = engine.accept(req('pA', K1_TEXT));
-    expect(again).toMatchObject({ code: 'DUPLICATE', receipt: { acceptSeq: '1', status: 'accepted', deltaCount: '0' } });
+    expect(again).toMatchObject({ code: 'DUPLICATE', receipt: { principalSeq: '1', status: 'accepted', deltaCount: '0' } });
     void engine.accept(req('pA', K2_TEXT));
-    expect(engine.accept(req('pA', K2_TEXT))).toMatchObject({ code: 'DUPLICATE', receipt: { acceptSeq: '2' } });
+    expect(engine.accept(req('pA', K2_TEXT))).toMatchObject({ code: 'DUPLICATE', receipt: { principalSeq: '2' } });
     expect(engine.head()).toMatchObject({ commitNo: '2', lastAccept: '2', enqueueSeq: '2', lastDelta: '0' });
     // a request that was rejected before acceptance is re-evaluated and rejected again; no seq, no commit
     for (let i = 0; i < 2; i++) expect(engine.accept(req('pB', K1_TEXT))).toEqual(NOT_AVAILABLE);
@@ -206,7 +210,7 @@ describe('AC-05: lost responses and re-sends', () => {
     const other = K1_TEXT.replace('"qty":"3"', '"qty":"1"');
     expect(engine.accept(req('pA', other))).toEqual({ code: 'KEY_REUSED', retryable: false });
     // the same key under another principal is another key (this one will fail at tick 1: B never holds 50)
-    expect(engine.accept(req('pB', transferCommand('k1', 'B', 'A', 50, 9)))).toMatchObject({ code: 'ACCEPTED', receipt: { acceptSeq: '3' } });
+    expect(engine.accept(req('pB', transferCommand('k1', 'B', 'A', 50, 9)))).toMatchObject({ code: 'ACCEPTED', receipt: { principalId: 'pB', principalSeq: '1' } });
     expect(engine.head()).toMatchObject({ commitNo: '3', lastAccept: '3' });
 
     reopen();
@@ -217,10 +221,10 @@ describe('AC-05: lost responses and re-sends', () => {
     void engine.tick();
     const k1 = engine.accept(req('pA', K1_TEXT));
     const k2 = engine.accept(req('pA', K2_TEXT));
-    expect(k1).toMatchObject({ code: 'DUPLICATE', receipt: { acceptSeq: '1', status: 'waiting', pc: '1', deltaCount: '1' } });
+    expect(k1).toMatchObject({ code: 'DUPLICATE', receipt: { principalSeq: '1', status: 'waiting', pc: '1', deltaCount: '1' } });
     expect(k2).toMatchObject({
       code: 'DUPLICATE',
-      receipt: { acceptSeq: '2', status: 'failed', reason: 'INSUFFICIENT', resultTick: '1', deltaCount: '0' },
+      receipt: { principalSeq: '2', status: 'failed', reason: 'INSUFFICIENT', resultTick: '1', deltaCount: '0' },
     });
     expect(engine.head()).toMatchObject({ commitNo: '4', tick: '1', lastAccept: '3', lastDelta: '1' });
     expect(deltas()).toBe(1n);
@@ -235,7 +239,7 @@ describe('AC-05: lost responses and re-sends', () => {
     reopen();
     expect(engine.accept(req('pA', K1_TEXT))).toMatchObject({
       code: 'DUPLICATE',
-      receipt: { acceptSeq: '1', status: 'completed', pc: '2', deltaCount: '2', resultTick: '5' },
+      receipt: { principalSeq: '1', status: 'completed', pc: '2', deltaCount: '2', resultTick: '5' },
     });
     expect(engine.accept(req('pA', K2_TEXT))).toEqual(k2);
     expect(engine.head()).toMatchObject({ commitNo: '9', tick: '6', lastAccept: '3', lastDelta: '2' });
@@ -282,7 +286,7 @@ describe('season gate and the wall clock', () => {
     // a re-send of an already accepted (principal, key, body) still gets its receipt (spec §13.4) ...
     expect(engine.accept(req('pA', K1_TEXT))).toMatchObject({
       code: 'DUPLICATE',
-      receipt: { key: 'k1', acceptSeq: '1', status: 'waiting', pc: '1', deltaCount: '1' },
+      receipt: { key: 'k1', principalSeq: '1', status: 'waiting', pc: '1', deltaCount: '1' },
     });
     // ... but nothing new gets in: a changed body, a malformed body, another principal's first use of the key
     expect(engine.accept(req('pA', K1_TEXT.replace('"qty":"3"', '"qty":"4"')))).toEqual(WORLD_CLOSED);
@@ -301,7 +305,7 @@ describe('season gate and the wall clock', () => {
     // closed after a restart too (the gate is in the manifest, not in process memory)
     const reopened = openEngine(dir, { clock });
     expect(reopened.tick()).toEqual(WORLD_CLOSED);
-    expect(reopened.accept(req('pA', K1_TEXT))).toMatchObject({ code: 'DUPLICATE', receipt: { acceptSeq: '1' } });
+    expect(reopened.accept(req('pA', K1_TEXT))).toMatchObject({ code: 'DUPLICATE', receipt: { principalSeq: '1' } });
     expect(reopened.accept(req('pA', K2_TEXT))).toEqual(WORLD_CLOSED);
     expect(reopened.head()).toEqual(before);
     // ... and it is the wall clock that decides, not the monotonic one
@@ -347,9 +351,9 @@ describe('AC-09: a commit that fails or cannot be confirmed', () => {
     consistent(0);
     fail = 'none';
     // the same request now goes through as a first acceptance (it never landed), exactly once
-    expect(engine.accept(req('pA', K1_TEXT))).toMatchObject({ code: 'ACCEPTED', receipt: { acceptSeq: '1' } });
-    expect(engine.accept(req('pA', K1_TEXT))).toMatchObject({ code: 'DUPLICATE', receipt: { acceptSeq: '1' } });
-    expect(engine.accept(req('pA', K2_TEXT))).toMatchObject({ code: 'ACCEPTED', receipt: { acceptSeq: '2' } });
+    expect(engine.accept(req('pA', K1_TEXT))).toMatchObject({ code: 'ACCEPTED', receipt: { principalSeq: '1' } });
+    expect(engine.accept(req('pA', K1_TEXT))).toMatchObject({ code: 'DUPLICATE', receipt: { principalSeq: '1' } });
+    expect(engine.accept(req('pA', K2_TEXT))).toMatchObject({ code: 'ACCEPTED', receipt: { principalSeq: '2' } });
     consistent(2);
 
     // the tick commit fails in the middle (after the balance rows, at the delta) and then on BEGIN
@@ -383,9 +387,9 @@ describe('AC-09: a commit that fails or cannot be confirmed', () => {
     expect(engine.head()).toEqual(control.heads[0]); // memory was not swapped on an unconfirmed commit
     lose = false;
     // the client re-sends: the engine resynchronises with the database first, so this is a duplicate, not a second acceptance
-    expect(engine.accept(req('pA', K1_TEXT))).toMatchObject({ code: 'DUPLICATE', receipt: { acceptSeq: '1' } });
+    expect(engine.accept(req('pA', K1_TEXT))).toMatchObject({ code: 'DUPLICATE', receipt: { principalSeq: '1' } });
     expect(engine.head()).toEqual(control.heads[1]);
-    expect(engine.accept(req('pA', K2_TEXT))).toMatchObject({ code: 'ACCEPTED', receipt: { acceptSeq: '2' } });
+    expect(engine.accept(req('pA', K2_TEXT))).toMatchObject({ code: 'ACCEPTED', receipt: { principalSeq: '2' } });
 
     lose = true;
     expect(engine.tick()).toEqual(UNAVAILABLE);

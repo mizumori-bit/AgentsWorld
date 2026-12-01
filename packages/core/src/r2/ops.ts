@@ -1,4 +1,4 @@
-import { INT64_MAX, canonicalize, compareUtf8, toIntString } from '@mw/canon';
+import { H, INT64_MAX, canonicalize, compareUtf8, toIntString } from '@mw/canon';
 import type { RowReader, StateDraft } from '../state.ts';
 import { DOMAIN_TABLES } from '../state.ts';
 import type { Key, Op, Row, RowChange, StateTable, TableName, TableRows } from '../types.ts';
@@ -31,8 +31,9 @@ export class WorkingCopy implements RowReader {
   }
 
   /**
-   * State changes against the base: one element per row (first before, final
-   * after), unchanged rows omitted, ordered by (table, C1(key)) byte order.
+   * State changes against the base as change items (profile §8.0): one element
+   * per row (rowHash of the base row, final after-row), unchanged rows
+   * omitted, ordered by (table, C1(key)) byte order. Ops never delete a row.
    */
   diff(): RowChange[] {
     const out: RowChange[] = [];
@@ -43,7 +44,7 @@ export class WorkingCopy implements RowReader {
       for (const s of slots) {
         const before: Row | undefined = this.#base.get(s.table, s.key);
         if (before !== undefined && canonicalize(before) === canonicalize(s.row)) continue;
-        out.push({ table: s.table, key: s.key, before: before ?? null, after: s.row });
+        out.push({ table: s.table, key: s.key, beforeHash: before === undefined ? null : H('row', s.table, s.key, before), after: s.row });
       }
     }
     return out;

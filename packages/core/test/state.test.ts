@@ -7,7 +7,7 @@ import { expectIndexesMatchRows, expectRootsConsistent, indepC1, indepH, indepRo
 describe('WorldState: hash tree (profile §5)', () => {
   it('has the fixed table sets in both domains, in byte order', () => {
     expect([...STATE_TABLES]).toEqual(['actor', 'balance', 'body', 'cell']);
-    expect([...CONTROL_TABLES]).toEqual(['authority', 'clock', 'counters', 'decision', 'inbox', 'job', 'order', 'rules']);
+    expect([...CONTROL_TABLES]).toEqual(['authority', 'clock', 'counters', 'decision', 'inbox', 'job', 'order', 'principal', 'rules']);
     expect([...DOMAIN_TABLES.state]).toEqual([...STATE_TABLES].sort());
     expect([...DOMAIN_TABLES.control]).toEqual([...CONTROL_TABLES].sort());
     expect(BUCKET_HEX).toHaveLength(256);
@@ -32,7 +32,7 @@ describe('WorldState: hash tree (profile §5)', () => {
       indepH(
         'root-v1',
         'control',
-        ['authority', 'clock', 'counters', 'decision', 'inbox', 'job', 'order', 'rules'].map((t) => [t, tableHash(t)]),
+        ['authority', 'clock', 'counters', 'decision', 'inbox', 'job', 'order', 'principal', 'rules'].map((t) => [t, tableHash(t)]),
       ),
     );
     expect(s.logHead).toBe(ZERO_HASH);
@@ -134,7 +134,7 @@ describe('StateDraft: copy-on-write editing', () => {
     expect(() => d.put('decision', 'z', { requestId: 'z' })).toThrow(/already built/);
   });
 
-  it('reports net changes: first before, final after, unchanged rows omitted, ordered by table then C1(key)', () => {
+  it('reports net changes as change items: hash of the first before, final after, unchanged rows omitted, ordered by table then C1(key)', () => {
     const d = base.edit();
     d.put('decision', 'c', { requestId: 'c', v: '1' });
     d.put('decision', 'c', { requestId: 'c', v: '2' });
@@ -149,12 +149,22 @@ describe('StateDraft: copy-on-write editing', () => {
       {
         table: 'counters',
         key: 'counters',
-        before: null,
+        beforeHash: null,
         after: { id: 'counters', acceptSeq: '1', enqueueSeq: '1', deltaSeq: '0' },
       },
-      { table: 'decision', key: 'a', before: { requestId: 'a', v: '1' }, after: null },
-      { table: 'decision', key: 'c', before: null, after: { requestId: 'c', v: '2' } },
+      { table: 'decision', key: 'a', beforeHash: indepH('row', 'decision', 'a', { requestId: 'a', v: '1' }), after: null },
+      { table: 'decision', key: 'c', beforeHash: null, after: { requestId: 'c', v: '2' } },
     ]);
+    // a changed (not created) row: the hash of the row as it was before the draft, not of an intermediate value
+    const e = base.edit();
+    e.put('decision', 'b', { requestId: 'b', v: '7' });
+    e.put('decision', 'b', { requestId: 'b', v: '8' });
+    expect(e.changes('control')).toEqual([
+      { table: 'decision', key: 'b', beforeHash: indepH('row', 'decision', 'b', { requestId: 'b', v: '2' }), after: { requestId: 'b', v: '8' } },
+    ]);
+    expect(base.rowHashOf('decision', 'b')).toBe(indepH('row', 'decision', 'b', { requestId: 'b', v: '2' }));
+    expect(e.rowHashOf('decision', 'b')).toBe(indepH('row', 'decision', 'b', { requestId: 'b', v: '8' }));
+    expect(base.rowHashOf('decision', 'zz')).toBeUndefined();
     expect(d.changes('state')).toEqual([]);
     const next = d.build();
     expect(next.stateRoot).toBe(base.stateRoot);
@@ -294,14 +304,76 @@ describe('WorldState: derived indexes (outside the hash domain)', () => {
     expect(s.liveOrderCountOf('pC')).toBe(0);
   });
 
-  it('inbox rows per eligibleTick: the newest tick from the index, older ticks and odd values by counting', () => {
-    expect(s.inboxCountAt('3')).toBe(2);
-    expect(s.inboxCountAt('4')).toBe(0);
-    expect(s.inboxCountAt('2')).toBe(1);
-    expect(s.inboxCountAt('1')).toBe(1);
-    expect(s.inboxCountAt('0')).toBe(0);
-    expect(s.inboxCountAt('03')).toBe(0);
-    expect(WorldState.empty().inboxCountAt('1')).toBe(0);
+  it('inbox rows per principal and eligibleTick: a principal\'s newest tick from the index, older ticks and odd values by counting', () => {
+    expect(s.inboxCountOf('pA', '3')).toBe(1);
+    expect(s.inboxCountOf('pB', '3')).toBe(1);
+    expect(s.inboxCountOf('pA', '4')).toBe(0);
+    expect(s.inboxCountOf('pB', '2')).toBe(1); // older than pB's newest: counted
+    expect(s.inboxCountOf('pA', '2')).toBe(0);
+    expect(s.inboxCountOf('pA', '1')).toBe(1);
+    expect(s.inboxCountOf('pB', '1')).toBe(0);
+    expect(s.inboxCountOf('pA', '0')).toBe(0);
+    expect(s.inboxCountOf('pC', '3')).toBe(0); // other principals' rows never count
+    expect(s.inboxCountOf('pA', '03')).toBe(0);
+    expect(WorldState.empty().inboxCountOf('pA', '1')).toBe(0);
+  });
+
+  it('pending cancel jobs per issuer principal and per target order', () => {
+    const cancelJob = (id: string, status: string, principal: string, target = 'o/1'): { table: 'job'; key: string; row: Row } => ({
+      table: 'job',
+      key: id,
+      row: { jobId: id, kind: 'cancel', orderId: target, stage: null, issuer: [principal, `k-${id}`], dueTick: '1', enqueueSeq: '1', status, outcome: null },
+    });
+    const c = WorldState.fromRows([
+      order('o/1', 'pending', 'pA'),
+      order('o/2', 'waiting', 'pB'),
+      order('o/3', 'completed', 'pA'),
+      cancelJob('c/1', 'pending', 'pA'),
+      cancelJob('c/2', 'pending', 'pA', 'o/9'), // the target need not exist for the count
+      cancelJob('c/3', 'done', 'pA'),
+      cancelJob('c/4', 'pending', 'pB', 'o/2'),
+      // a malformed issuer belongs to no principal, but the job still targets its order
+      { table: 'job', key: 'c/5', row: { ...cancelJob('c/5', 'pending', 'pA').row, issuer: 'pA' } },
+      job('j/6/0', 'pending', '1', '6'), // a stage job is not a cancel
+    ]);
+    type Counts = {
+      pendingCancelCountOf(p: string): number;
+      liveUnitCountOf(p: string): number;
+      liveOrderCountOf(p: string): number;
+      pendingCancelCountFor(o: string): number;
+    };
+    const counts = (st: Counts): unknown => ({
+      principals: ['pA', 'pB', 'pC'].map((p) => [st.liveOrderCountOf(p), st.pendingCancelCountOf(p), st.liveUnitCountOf(p)]),
+      orders: ['o/1', 'o/2', 'o/3', 'o/7', 'o/9'].map((o) => st.pendingCancelCountFor(o)),
+    });
+    const before = { principals: [[1, 2, 3], [1, 1, 2], [0, 0, 0]], orders: [2, 1, 0, 0, 1] };
+    expect(counts(c)).toEqual(before);
+    // overdue (deferred) pending cancels per issuer: dueTick <= the tick asked for
+    const overdue = (st: { overdueCancelCountOf(p: string, t: bigint): number }, t: bigint): number[] => ['pA', 'pB', 'pC'].map((p) => st.overdueCancelCountOf(p, t));
+    expect([overdue(c, 0n), overdue(c, 1n), overdue(c, 9n)]).toEqual([
+      [0, 0, 0],
+      [2, 1, 0],
+      [2, 1, 0],
+    ]);
+    expectRootsConsistent(c);
+    const d = c.edit();
+    d.put('job', 'c/1', { ...rowOf(c, 'job', 'c/1'), status: 'done', outcome: 'cancelled' } as never);
+    d.put('job', 'c/3', { ...rowOf(c, 'job', 'c/3'), status: 'pending', outcome: null } as never);
+    d.delete('job', 'c/4');
+    d.put('job', 'c/7', cancelJob('c/7', 'pending', 'pC', 'o/7').row as never);
+    d.put('job', 'c/2', { ...rowOf(c, 'job', 'c/2'), orderId: 'o/2', dueTick: '5' } as never); // retargeted and due later, still pending
+    d.put('order', 'o/2', order('o/2', 'cancelled', 'pB').row as never);
+    const after = { principals: [[1, 2, 3], [0, 0, 0], [0, 1, 1]], orders: [2, 1, 0, 1, 0] };
+    expect(counts(d)).toEqual(after);
+    expect([overdue(d, 1n), overdue(d, 5n)]).toEqual([
+      [1, 0, 1],
+      [2, 0, 1],
+    ]);
+    expect(overdue(c, 1n)).toEqual([2, 1, 0]); // the base is untouched
+    const next = d.build();
+    expect(counts(next)).toEqual(after);
+    expectRootsConsistent(next);
+    expect(counts(c)).toEqual(before); // the base is untouched
   });
 
   it('edits keep the indexes in step; the base state keeps its own (copy-on-write)', () => {
@@ -314,39 +386,50 @@ describe('WorldState: derived indexes (outside the hash domain)', () => {
     d.put('order', 'o/4', order('o/4', 'waiting', 'pC').row as never); // same status, other principal
     d.put('order', 'o/6', order('o/6', 'pending', 'pC').row as never);
     d.put('inbox', ['pC', 'e'], inbox('pC', 'e', '3').row as never);
+    d.put('inbox', ['pA', 'f'], inbox('pA', 'f', '3').row as never);
     // the draft answers for the rows as edited so far; its pendingJobs() is a copy
     const snapshot = d.pendingJobs();
     expect(keysOf(snapshot)).toEqual(['j/4/0', 'j/3/0', 'j/1/0', 'j/b']);
     expect(d.liveOrderCount()).toBe(3);
     expect(d.liveOrderCountOf('pC')).toBe(2);
     expect(d.liveOrderCountOf('pB')).toBe(0);
-    expect(d.inboxCountAt('3')).toBe(3);
+    expect([d.inboxCountOf('pA', '3'), d.inboxCountOf('pB', '3'), d.inboxCountOf('pC', '3')]).toEqual([2, 1, 1]);
     d.put('job', 'j/b', { ...rowOf(s, 'job', 'j/b'), status: 'cancelled' } as never);
     expect(keysOf(snapshot)).toEqual(['j/4/0', 'j/3/0', 'j/1/0', 'j/b']);
     const next = d.build();
     expect(keysOf(next.pendingJobs())).toEqual(['j/4/0', 'j/3/0', 'j/1/0']);
     expect([next.liveOrderCount(), next.liveOrderCountOf('pA'), next.liveOrderCountOf('pB'), next.liveOrderCountOf('pC')]).toEqual([3, 1, 0, 2]);
-    expect(next.inboxCountAt('3')).toBe(3);
+    expect([next.inboxCountOf('pA', '3'), next.inboxCountOf('pB', '3'), next.inboxCountOf('pC', '3')]).toEqual([2, 1, 1]);
     expectRootsConsistent(next);
     // the base is untouched
     expect(keysOf(s.pendingJobs())).toEqual(['j/2/0', 'j/1/0', 'j/3/0', 'j/a', 'j/b']);
     expect([s.liveOrderCount(), s.liveOrderCountOf('pA'), s.liveOrderCountOf('pB'), s.liveOrderCountOf('pC')]).toEqual([3, 2, 1, 0]);
-    expect(s.inboxCountAt('3')).toBe(2);
+    expect([s.inboxCountOf('pA', '3'), s.inboxCountOf('pB', '3'), s.inboxCountOf('pC', '3')]).toEqual([1, 1, 0]);
     expectRootsConsistent(s);
   });
 
-  it('removing every row of the newest eligibleTick falls back to the next one', () => {
+  it('removing every row of a principal\'s newest eligibleTick falls back to its next one; other principals are unaffected', () => {
     const d = s.edit();
-    d.delete('inbox', ['pA', 'b']);
-    expect(d.inboxCountAt('3')).toBe(1);
+    d.put('inbox', ['pB', 'e'], inbox('pB', 'e', '3').row as never);
     d.delete('inbox', ['pB', 'c']);
-    expect(d.inboxCountAt('3')).toBe(0);
-    expect(d.inboxCountAt('2')).toBe(1);
+    expect(d.inboxCountOf('pB', '3')).toBe(1);
+    d.delete('inbox', ['pB', 'e']);
+    expect(d.inboxCountOf('pB', '3')).toBe(0);
+    expect(d.inboxCountOf('pB', '2')).toBe(1);
+    expect(d.inboxCountOf('pA', '3')).toBe(1);
+    d.delete('inbox', ['pA', 'b']);
+    expect(d.inboxCountOf('pA', '3')).toBe(0);
+    expect(d.inboxCountOf('pA', '1')).toBe(1);
     d.put('inbox', ['pB', 'c'], inbox('pB', 'c', 'not-a-tick').row as never);
+    // a row whose principalId field names another principal counts for that principal
+    d.put('inbox', ['pA', 'g'], inbox('pC', 'g', '2').row as never);
     const next = d.build();
-    expect(next.inboxCountAt('2')).toBe(1);
-    expect(next.inboxCountAt('3')).toBe(0);
-    expect(next.inboxCountAt('not-a-tick')).toBe(1);
+    expect(next.inboxCountOf('pB', '2')).toBe(1);
+    expect(next.inboxCountOf('pB', '3')).toBe(0);
+    expect(next.inboxCountOf('pB', 'not-a-tick')).toBe(1);
+    expect(next.inboxCountOf('pA', 'not-a-tick')).toBe(0);
+    expect(next.inboxCountOf('pC', '2')).toBe(1);
+    expect(next.inboxCountOf('pA', '2')).toBe(0);
     expectRootsConsistent(next);
   });
 
@@ -385,12 +468,29 @@ describe('WorldState: derived indexes (outside the hash domain)', () => {
       { weight: 1, arbitrary: fc.constantFrom('01', 'x', '') },
     );
     const editArb = fc.oneof(
-      fc.record({ table: fc.constant('job' as const), id: fc.integer({ min: 0, max: 12 }), status: statusArb, due: intArb, seq: intArb, del: fc.boolean() }),
+      fc.record({
+        table: fc.constant('job' as const),
+        id: fc.integer({ min: 0, max: 12 }),
+        status: statusArb,
+        due: intArb,
+        seq: intArb,
+        kind: fc.constantFrom('stage', 'cancel', 'cancel'),
+        principal: fc.constantFrom('pA', 'pB', 'pC'),
+        target: fc.constantFrom('o/1', 'o/2', 'o/3'),
+        del: fc.boolean(),
+      }),
       fc.record({ table: fc.constant('order' as const), id: fc.integer({ min: 0, max: 8 }), status: statusArb, principal: fc.constantFrom('pA', 'pB', 'pC'), del: fc.boolean() }),
-      fc.record({ table: fc.constant('inbox' as const), id: fc.integer({ min: 0, max: 12 }), tick: intArb, del: fc.boolean() }),
+      fc.record({ table: fc.constant('inbox' as const), id: fc.integer({ min: 0, max: 12 }), tick: intArb, principal: fc.constantFrom('pA', 'pA', 'pB', 'pC'), del: fc.boolean() }),
     );
     const observe = (st: WorldState): string =>
-      JSON.stringify({ pending: safePending(st), live: [st.liveOrderCount(), st.liveOrderCountOf('pA'), st.liveOrderCountOf('pC')], inbox: ['5', '6', 'x'].map((t) => st.inboxCountAt(t)) });
+      JSON.stringify({
+        pending: safePending(st),
+        live: [st.liveOrderCount(), st.liveOrderCountOf('pA'), st.liveOrderCountOf('pC')],
+        units: ['pA', 'pB', 'pC'].map((p) => [st.pendingCancelCountOf(p), st.liveUnitCountOf(p)]),
+        perOrder: ['o/1', 'o/2', 'o/3'].map((o) => st.pendingCancelCountFor(o)),
+        overdue: ['pA', 'pB', 'pC'].flatMap((p) => [0n, 3n, 6n].map((t) => st.overdueCancelCountOf(p, t))),
+        inbox: ['pA', 'pB', 'pC'].flatMap((p) => ['5', '6', 'x'].map((t) => st.inboxCountOf(p, t))),
+      });
     fc.assert(
       fc.property(fc.array(fc.array(editArb, { maxLength: 15 }), { minLength: 1, maxLength: 6 }), (batches) => {
         let state = WorldState.empty();
@@ -402,7 +502,7 @@ describe('WorldState: derived indexes (outside the hash domain)', () => {
             if (e.table === 'job') {
               const id = `j/${String(e.id)}`;
               if (e.del) draft.delete('job', id);
-              else draft.put('job', id, job(id, e.status, e.due, e.seq).row as never);
+              else draft.put('job', id, { ...job(id, e.status, e.due, e.seq).row, kind: e.kind, stage: e.kind === 'cancel' ? null : '0', orderId: e.target, issuer: [e.principal, 'k'] } as never);
             } else if (e.table === 'order') {
               const id = `o/${String(e.id)}`;
               if (e.del) draft.delete('order', id);
@@ -410,7 +510,7 @@ describe('WorldState: derived indexes (outside the hash domain)', () => {
             } else {
               const key = ['pA', `k${String(e.id)}`];
               if (e.del) draft.delete('inbox', key);
-              else draft.put('inbox', key, inbox('pA', `k${String(e.id)}`, e.tick).row as never);
+              else draft.put('inbox', key, inbox(e.principal, `k${String(e.id)}`, e.tick).row as never); // the row's principalId may differ from key[0]
             }
           }
           state = draft.build();

@@ -1,4 +1,4 @@
-"""Scenario runner for the Phase 0 reference implementation (profile S10).
+"""Scenario runner for the Phase 0 reference implementation (profile v2 S10).
 
     python tools/refimpl/run_scenario.py <scenario.json> [--out <golden.json>]
 
@@ -21,8 +21,7 @@ STEP_KEYS = {"accept": [{"op", "as", "payload"}],
              "tick": [{"op", "count"}],
              "switchRules": [{"op", "rules"}],
              "adopt": [{"op", "payload"}],
-             # raw-body form of adopt, by analogy with acceptRaw (not yet in profile S10):
-             # needed for bodies outside the C1 domain, e.g. a non-ASCII object key
+             # raw-body form of adopt (S10): bodies outside the C1 domain
              "adoptRaw": [{"op", "utf8"}, {"op", "hex"}]}
 RE_HEX_BYTES = re.compile(r"([0-9a-f]{2})*")
 

@@ -112,14 +112,14 @@ function nonAsciiAt(v: CValue, path: string): string | null {
 /**
  * Structural check of a strictly parsed `decision-adoption-v1` envelope
  * (profile §11.2 step 1): exact field sets, field types, the type of `value`,
- * and — in profile v1 — printable ASCII (0x20..0x7E) for every string and
+ * and printable ASCII (0x20..0x7E, profile §11.2) for every string and
  * object key anywhere in the envelope, `request.input` included.
  * Returns a description of the first problem, or null.
  */
 export function adoptionShapeProblem(v: CValue): string | null {
   // order inside step 1 (design ruling): strict parse (by the caller), ASCII scan, then schema and types
   const nonAscii = nonAsciiAt(v, 'envelope');
-  if (nonAscii !== null) return `${nonAscii} is not printable ASCII (profile v1 admits only 0x20..0x7E in an adoption envelope)`;
+  if (nonAscii !== null) return `${nonAscii} is not printable ASCII (an adoption envelope admits only 0x20..0x7E, profile §11.2)`;
   return adoptionFieldProblem(v);
 }
 

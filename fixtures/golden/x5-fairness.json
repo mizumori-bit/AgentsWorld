@@ -1,0 +1,650 @@
+{
+  "name": "x5-fairness",
+  "genesis": {
+    "genDigest": "548b2a739216f478ee515386893c85467982013f1496a97474f42ab7dbcc675d",
+    "rulesDigest": "63412c9ea0336c92d43ae76f5144843609fc2b744071331179f41d963a0bbf01",
+    "paramsDigest": "6dfb05c67ef8bd0824d9d3d4e02e0b9c0826b8cff05ead2a6dfe3807be0288d6",
+    "stateRoot": "81c703a2930b6292fd7735e464e2c8621062310eff90eec55ff45a18e73190ae",
+    "controlRoot": "2cf2d9349574963bf951ad6ffb623a115694237dad2a0e4a921540a0e470bdaf",
+    "logHead": "00555461d5479d7d78b991351fd59797a14e6d8f36eda05a3194b8fe345b9120"
+  },
+  "steps": [
+    {
+      "code": "ACCEPTED",
+      "commitNo": "1",
+      "tick": "0",
+      "stateRoot": "81c703a2930b6292fd7735e464e2c8621062310eff90eec55ff45a18e73190ae",
+      "controlRoot": "35a40dd46447680da21a325e0d5825077e98d5d92c03eb1c8ec1c1f5db90b077",
+      "logHead": "6ce13901ab8458923c1afc4c2fdb296ccfca296b11b20ae681ea17d3eae64321"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "2",
+      "tick": "0",
+      "stateRoot": "81c703a2930b6292fd7735e464e2c8621062310eff90eec55ff45a18e73190ae",
+      "controlRoot": "fcf2fcc0efc51d1b265a890b86a0fb8e415c52b45b5ef22a4e48c7f82046736b",
+      "logHead": "b5bcf58ba5496248ad175bd51e92f30c032a6088521e2d117e9d7ea465bda54b"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "3",
+      "tick": "0",
+      "stateRoot": "81c703a2930b6292fd7735e464e2c8621062310eff90eec55ff45a18e73190ae",
+      "controlRoot": "e69bccf8b83124a73a0a8f1568c862f6c9f9b971c296be67882aaea25b759104",
+      "logHead": "4857b1acd05bffff12bef09b0ad496c758d37fc5cbe7c83a6b93081791733268"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "4",
+      "tick": "0",
+      "stateRoot": "81c703a2930b6292fd7735e464e2c8621062310eff90eec55ff45a18e73190ae",
+      "controlRoot": "47aadcbdc0ba71f6927a9118b7232c257637c02efae9837bb0b0a4f71051d577",
+      "logHead": "44fa5ea8f8a1fc5d1f24c751f4c3f032c65bc2c275370fb868ef8be025412a3d"
+    },
+    {
+      "code": "BUSY",
+      "commitNo": "4",
+      "tick": "0",
+      "stateRoot": "81c703a2930b6292fd7735e464e2c8621062310eff90eec55ff45a18e73190ae",
+      "controlRoot": "47aadcbdc0ba71f6927a9118b7232c257637c02efae9837bb0b0a4f71051d577",
+      "logHead": "44fa5ea8f8a1fc5d1f24c751f4c3f032c65bc2c275370fb868ef8be025412a3d"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "5",
+      "tick": "0",
+      "stateRoot": "81c703a2930b6292fd7735e464e2c8621062310eff90eec55ff45a18e73190ae",
+      "controlRoot": "cb823820d05b2366273486dfe093a315cb8af2d35226c4d308badf01b523aa5b",
+      "logHead": "7f345d5c55bb7e2d9a57dcb0506ec0f9958dbfc051e609541038c9b2592e7f8f"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "6",
+      "tick": "1",
+      "stateRoot": "2b3d1709feb75735ea7f6d6798c50eac3509c34634f732dab074c8ae68dd0b6e",
+      "controlRoot": "6bdd30ecc8cf621ca7d466e0d292273ae7399d1d8e5f0cdf94243900c4774be1",
+      "logHead": "873b35b45f5ada599da6042bb9bc39f254b76fe8f5f1cc2832b96d3009c18081"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "7",
+      "tick": "1",
+      "stateRoot": "2b3d1709feb75735ea7f6d6798c50eac3509c34634f732dab074c8ae68dd0b6e",
+      "controlRoot": "844cd94813cddf1dca77dd09e5f0198d43d451f8b9ee956c8e06fc7842b9e1e2",
+      "logHead": "e71770b01c236053650a4392398453a0a7f4174809b41a9336bf049cff476f00"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "8",
+      "tick": "1",
+      "stateRoot": "2b3d1709feb75735ea7f6d6798c50eac3509c34634f732dab074c8ae68dd0b6e",
+      "controlRoot": "794bdb4164f5f2daad6e17910648194ab736f16d003ceb41876a4b17fbc5efe2",
+      "logHead": "b8e2264369d3f71a623b8f27848e5173c04112a3692d4f1c18f0680495849518"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "9",
+      "tick": "1",
+      "stateRoot": "2b3d1709feb75735ea7f6d6798c50eac3509c34634f732dab074c8ae68dd0b6e",
+      "controlRoot": "c18cacdc49f7b85b660996a577f9dd5f7bfa5020b6d56b2ec43291c6ed6b0b29",
+      "logHead": "dd7022e1e9f7e154a3469b8aeb552d5df761768c3d69b16972ba640679ee8b75"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "10",
+      "tick": "1",
+      "stateRoot": "2b3d1709feb75735ea7f6d6798c50eac3509c34634f732dab074c8ae68dd0b6e",
+      "controlRoot": "0a60bf56f0a553e0ccd4769001fb2156d67c2e10cfc892cc1b1bc6d26c85d1f6",
+      "logHead": "b0945425de6589682fc0266295dac949a49e1fe30f009b6766d05c958da4e36d"
+    },
+    {
+      "code": "BUSY",
+      "commitNo": "10",
+      "tick": "1",
+      "stateRoot": "2b3d1709feb75735ea7f6d6798c50eac3509c34634f732dab074c8ae68dd0b6e",
+      "controlRoot": "0a60bf56f0a553e0ccd4769001fb2156d67c2e10cfc892cc1b1bc6d26c85d1f6",
+      "logHead": "b0945425de6589682fc0266295dac949a49e1fe30f009b6766d05c958da4e36d"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "11",
+      "tick": "1",
+      "stateRoot": "2b3d1709feb75735ea7f6d6798c50eac3509c34634f732dab074c8ae68dd0b6e",
+      "controlRoot": "e7d86eb7fab904a1c8fe1fe580c90fb0e4cf73a62840c59e833b8e834425c611",
+      "logHead": "549074044232a7bb0093fe3b8d153561228069d70192715db09537cccdd4a797"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "12",
+      "tick": "2",
+      "stateRoot": "1a7aa8b48039ba0ce95023d666ce9808db50e1923b4fc33d441505574b897b71",
+      "controlRoot": "f03e08ca2aedd39aa7056208f8af9aa3e3b72ae68c07d5c1ef1b4547a895a0f4",
+      "logHead": "a1af20c7ac591589a2852a943fa59c2bc8e12daa28ff2d15cc3bf24d450beb41"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "13",
+      "tick": "2",
+      "stateRoot": "1a7aa8b48039ba0ce95023d666ce9808db50e1923b4fc33d441505574b897b71",
+      "controlRoot": "c109c37ffe803432a3cbaab633605e5b0d8659c12a34a97c765f3de2de1b3837",
+      "logHead": "84e613c5b4eecfed41ab44298c27c45a89df227394095d9d0d7efb8fd3187a57"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "14",
+      "tick": "2",
+      "stateRoot": "1a7aa8b48039ba0ce95023d666ce9808db50e1923b4fc33d441505574b897b71",
+      "controlRoot": "13e93c89827cefd0879adb5d8e8d2cdd0f077e4266558a883e59555feae1dc82",
+      "logHead": "21a3c698bdc386d7b1ceaee899f605932e6507ee61319aff0967810b38ce2bb0"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "15",
+      "tick": "2",
+      "stateRoot": "1a7aa8b48039ba0ce95023d666ce9808db50e1923b4fc33d441505574b897b71",
+      "controlRoot": "c0145a453d7d9be9d79ab12ed266e908be1bdbe902463ab06a586e2ac6fb071a",
+      "logHead": "e8fcca855025b3089900a9cf770f4e18fe89e6e477f8b5f37cb424a9bfd4b02c"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "16",
+      "tick": "2",
+      "stateRoot": "1a7aa8b48039ba0ce95023d666ce9808db50e1923b4fc33d441505574b897b71",
+      "controlRoot": "6f0e9c514d8d72515c84b9302f1181fd109bb7b707738b51cb06728ac8dce670",
+      "logHead": "38b309ca54f240ca371059aa02df1f8cb0225f152dc0fccf919dcdbab903a948"
+    },
+    {
+      "code": "BUSY",
+      "commitNo": "16",
+      "tick": "2",
+      "stateRoot": "1a7aa8b48039ba0ce95023d666ce9808db50e1923b4fc33d441505574b897b71",
+      "controlRoot": "6f0e9c514d8d72515c84b9302f1181fd109bb7b707738b51cb06728ac8dce670",
+      "logHead": "38b309ca54f240ca371059aa02df1f8cb0225f152dc0fccf919dcdbab903a948"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "17",
+      "tick": "2",
+      "stateRoot": "1a7aa8b48039ba0ce95023d666ce9808db50e1923b4fc33d441505574b897b71",
+      "controlRoot": "6f40719b8a719bc9d41bfab0ef88fc45d30da80f9b205d0be14ee2324c8e47e6",
+      "logHead": "cd6d3a70e1400ffeab05c6df46fcce060cbbb4dd33abbf5989f723770fc3556d"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "18",
+      "tick": "3",
+      "stateRoot": "a8892c1164a1ae20a981db95eab99ebf0d26cb33d35c8ce3dfaeafd156bb60d2",
+      "controlRoot": "fad744542b56cf25e79b55f4b70ecef70944d14aa9ab3008accfb18aebafd7c5",
+      "logHead": "269babb17a790eb891bcb3f41f09bccff3512e4e7964f0d2f337304657862c66"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "19",
+      "tick": "3",
+      "stateRoot": "a8892c1164a1ae20a981db95eab99ebf0d26cb33d35c8ce3dfaeafd156bb60d2",
+      "controlRoot": "0e93fcb7d4187ac792e8018fa55d43e0f314bbcc3702a83f2410946b7c92623d",
+      "logHead": "8df279284ad969afe357b7a49d7f11ef06b5bc4d7e1f847baef4f14b6ee5df3b"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "20",
+      "tick": "3",
+      "stateRoot": "a8892c1164a1ae20a981db95eab99ebf0d26cb33d35c8ce3dfaeafd156bb60d2",
+      "controlRoot": "204e89326c42b10ad93e1117e7270410d4c84bb854711314034477910bc12751",
+      "logHead": "90bd79e9763f8f8eec4265c547f1be71b2ce5eb361301bb1e5b20237b571dfb2"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "21",
+      "tick": "3",
+      "stateRoot": "a8892c1164a1ae20a981db95eab99ebf0d26cb33d35c8ce3dfaeafd156bb60d2",
+      "controlRoot": "915890d06b0cd0006aa8d1e581be42e799b4779f17e32b1f6636e98396be38d8",
+      "logHead": "17eb43c0c40ff256704336731a8def054655cbf548066ea4b2afa338f55a863b"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "22",
+      "tick": "3",
+      "stateRoot": "a8892c1164a1ae20a981db95eab99ebf0d26cb33d35c8ce3dfaeafd156bb60d2",
+      "controlRoot": "f37899d03add8fabce3f7d8b95e50cef4bc1928d4d4cc1fe7cdac298a37f937c",
+      "logHead": "15b104d6f533d1bd9c37471099fa3e1bbdfbe614fd8ba025ef3b6ef2d278c407"
+    },
+    {
+      "code": "BUSY",
+      "commitNo": "22",
+      "tick": "3",
+      "stateRoot": "a8892c1164a1ae20a981db95eab99ebf0d26cb33d35c8ce3dfaeafd156bb60d2",
+      "controlRoot": "f37899d03add8fabce3f7d8b95e50cef4bc1928d4d4cc1fe7cdac298a37f937c",
+      "logHead": "15b104d6f533d1bd9c37471099fa3e1bbdfbe614fd8ba025ef3b6ef2d278c407"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "23",
+      "tick": "3",
+      "stateRoot": "a8892c1164a1ae20a981db95eab99ebf0d26cb33d35c8ce3dfaeafd156bb60d2",
+      "controlRoot": "e30e3a94ae85b73306cf91cfaf6e3ff4a813c18e82536e2f235aad618c4975b5",
+      "logHead": "c1996102cd84ef5e69385ccf2edd11f16e4cca3b1d03d7b0a20029852eb43ebf"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "24",
+      "tick": "4",
+      "stateRoot": "76de6765c1efc385f859f82c7bb8b96c0f0ae33e37fd52c2617dba0b62d740db",
+      "controlRoot": "ef752ef1ce386d44a264b618ceeb8543fd2c50374409eea11c42b4e2fe313c56",
+      "logHead": "acb0be45cb45ec5704021c073cc086db00813b43ec96a1632ed7b92462daa246"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "25",
+      "tick": "5",
+      "stateRoot": "76de6765c1efc385f859f82c7bb8b96c0f0ae33e37fd52c2617dba0b62d740db",
+      "controlRoot": "9fc64a6061f5362e13c5cfc18ac7aaa8fae2f618657e76b954d3e7278c0ebe37",
+      "logHead": "32f878f6ea77f3c422371d89b7928633565e92bd0f53da49b084354ce6516a2b"
+    }
+  ],
+  "final": {
+    "balances": {
+      "A": "2",
+      "B": "0",
+      "G": "8"
+    },
+    "bodies": {
+      "A": [
+        "0",
+        "0"
+      ],
+      "B": [
+        "1",
+        "0"
+      ]
+    },
+    "orders": {
+      "o/1": {
+        "status": "cancelled",
+        "pc": "1",
+        "reason": "CANCELLED"
+      },
+      "o/2": {
+        "status": "cancelled",
+        "pc": "1",
+        "reason": "CANCELLED"
+      },
+      "o/5": {
+        "status": "completed",
+        "pc": "1",
+        "reason": null
+      },
+      "o/6": {
+        "status": "cancelled",
+        "pc": "1",
+        "reason": "CANCELLED"
+      },
+      "o/7": {
+        "status": "cancelled",
+        "pc": "1",
+        "reason": "CANCELLED"
+      },
+      "o/10": {
+        "status": "completed",
+        "pc": "1",
+        "reason": null
+      },
+      "o/11": {
+        "status": "cancelled",
+        "pc": "1",
+        "reason": "CANCELLED"
+      },
+      "o/12": {
+        "status": "cancelled",
+        "pc": "1",
+        "reason": "CANCELLED"
+      },
+      "o/15": {
+        "status": "completed",
+        "pc": "1",
+        "reason": null
+      },
+      "o/16": {
+        "status": "cancelled",
+        "pc": "1",
+        "reason": "CANCELLED"
+      },
+      "o/17": {
+        "status": "cancelled",
+        "pc": "1",
+        "reason": "CANCELLED"
+      },
+      "o/20": {
+        "status": "completed",
+        "pc": "1",
+        "reason": null
+      }
+    },
+    "receipts": {
+      "pA": {
+        "f1a": {
+          "principalId": "pA",
+          "key": "f1a",
+          "kind": "command",
+          "payloadDigest": "358f60d22a000e04db602666698c59997e66f45abd4a0539bbe802a661215c33",
+          "principalSeq": "1",
+          "eligibleTick": "1",
+          "status": "cancelled",
+          "reason": "CANCELLED",
+          "resultTick": "1",
+          "pc": "1",
+          "stageCount": "2",
+          "deltaCount": "1",
+          "targetKey": null,
+          "outcome": null
+        },
+        "f1b": {
+          "principalId": "pA",
+          "key": "f1b",
+          "kind": "command",
+          "payloadDigest": "fc38f5ba361e84570a8651b543f8315731e4c050b688331516073768f69f0fe7",
+          "principalSeq": "2",
+          "eligibleTick": "1",
+          "status": "cancelled",
+          "reason": "CANCELLED",
+          "resultTick": "1",
+          "pc": "1",
+          "stageCount": "2",
+          "deltaCount": "1",
+          "targetKey": null,
+          "outcome": null
+        },
+        "f2a": {
+          "principalId": "pA",
+          "key": "f2a",
+          "kind": "command",
+          "payloadDigest": "69d6834395f22235e1c05619b14b2526d496d55e3667cce5359a0ee810eb5e55",
+          "principalSeq": "5",
+          "eligibleTick": "2",
+          "status": "cancelled",
+          "reason": "CANCELLED",
+          "resultTick": "2",
+          "pc": "1",
+          "stageCount": "2",
+          "deltaCount": "1",
+          "targetKey": null,
+          "outcome": null
+        },
+        "f2b": {
+          "principalId": "pA",
+          "key": "f2b",
+          "kind": "command",
+          "payloadDigest": "a5b5595097801c623af8dbca016374cb94bc5dfffd2e7568ba1cc01c09540d8a",
+          "principalSeq": "6",
+          "eligibleTick": "2",
+          "status": "cancelled",
+          "reason": "CANCELLED",
+          "resultTick": "2",
+          "pc": "1",
+          "stageCount": "2",
+          "deltaCount": "1",
+          "targetKey": null,
+          "outcome": null
+        },
+        "f3a": {
+          "principalId": "pA",
+          "key": "f3a",
+          "kind": "command",
+          "payloadDigest": "3083e50e8a5102ab7c79e78b0c7c7cf03cff0ebde8b8bf0bc8251e63f08d5edc",
+          "principalSeq": "9",
+          "eligibleTick": "3",
+          "status": "cancelled",
+          "reason": "CANCELLED",
+          "resultTick": "3",
+          "pc": "1",
+          "stageCount": "2",
+          "deltaCount": "1",
+          "targetKey": null,
+          "outcome": null
+        },
+        "f3b": {
+          "principalId": "pA",
+          "key": "f3b",
+          "kind": "command",
+          "payloadDigest": "696370dcef3f69c48e58896fd4d1aea96f1a8d4d9d685de9b861395552c7d628",
+          "principalSeq": "10",
+          "eligibleTick": "3",
+          "status": "cancelled",
+          "reason": "CANCELLED",
+          "resultTick": "3",
+          "pc": "1",
+          "stageCount": "2",
+          "deltaCount": "1",
+          "targetKey": null,
+          "outcome": null
+        },
+        "f4a": {
+          "principalId": "pA",
+          "key": "f4a",
+          "kind": "command",
+          "payloadDigest": "06370f3c5f5352278ab2ff8dfab57f29394d20190e19e2af4712e535ef1ffb8c",
+          "principalSeq": "13",
+          "eligibleTick": "4",
+          "status": "cancelled",
+          "reason": "CANCELLED",
+          "resultTick": "4",
+          "pc": "1",
+          "stageCount": "2",
+          "deltaCount": "1",
+          "targetKey": null,
+          "outcome": null
+        },
+        "f4b": {
+          "principalId": "pA",
+          "key": "f4b",
+          "kind": "command",
+          "payloadDigest": "6e3cb713a9404b71cfdde5fca4512bb12f5b5d74107ba4d4ab7b5c55a017193d",
+          "principalSeq": "14",
+          "eligibleTick": "4",
+          "status": "cancelled",
+          "reason": "CANCELLED",
+          "resultTick": "4",
+          "pc": "1",
+          "stageCount": "2",
+          "deltaCount": "1",
+          "targetKey": null,
+          "outcome": null
+        },
+        "x1a": {
+          "principalId": "pA",
+          "key": "x1a",
+          "kind": "cancel",
+          "payloadDigest": "3a98f4a3877f447779332b355fb86a61ba1b9fb5396c15243d3d66b8508b1c83",
+          "principalSeq": "3",
+          "eligibleTick": "1",
+          "status": "completed",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": "f1a",
+          "outcome": "cancelled"
+        },
+        "x1b": {
+          "principalId": "pA",
+          "key": "x1b",
+          "kind": "cancel",
+          "payloadDigest": "d7c79ed36fcc05eaab79205d83bbe3cbdc9192e2ad3215f580ca826a38050587",
+          "principalSeq": "4",
+          "eligibleTick": "1",
+          "status": "completed",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": "f1b",
+          "outcome": "cancelled"
+        },
+        "x2a": {
+          "principalId": "pA",
+          "key": "x2a",
+          "kind": "cancel",
+          "payloadDigest": "abdcd3084135a2beebde2958d48a69266c45c2e6be6339cc5f8de09e35a5e5fa",
+          "principalSeq": "7",
+          "eligibleTick": "2",
+          "status": "completed",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": "f2a",
+          "outcome": "cancelled"
+        },
+        "x2b": {
+          "principalId": "pA",
+          "key": "x2b",
+          "kind": "cancel",
+          "payloadDigest": "07c4b6bb00aa3247364859cca19e99550619b675f87645a01542448e0fd2e603",
+          "principalSeq": "8",
+          "eligibleTick": "2",
+          "status": "completed",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": "f2b",
+          "outcome": "cancelled"
+        },
+        "x3a": {
+          "principalId": "pA",
+          "key": "x3a",
+          "kind": "cancel",
+          "payloadDigest": "20eacec9cdf6470c6e9177b3fda58773f0f9e058865c36ff65db34ad7faa59d0",
+          "principalSeq": "11",
+          "eligibleTick": "3",
+          "status": "completed",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": "f3a",
+          "outcome": "cancelled"
+        },
+        "x3b": {
+          "principalId": "pA",
+          "key": "x3b",
+          "kind": "cancel",
+          "payloadDigest": "8f7e31320fbd640a84e34da5f30801f37f12197238e553cc1093fd99666e033a",
+          "principalSeq": "12",
+          "eligibleTick": "3",
+          "status": "completed",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": "f3b",
+          "outcome": "cancelled"
+        },
+        "x4a": {
+          "principalId": "pA",
+          "key": "x4a",
+          "kind": "cancel",
+          "payloadDigest": "ebe8854bfe737da40906db3aa2e80049f74c411cad2902739af3e6fb714d9d7b",
+          "principalSeq": "15",
+          "eligibleTick": "4",
+          "status": "completed",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": "f4a",
+          "outcome": "cancelled"
+        },
+        "x4b": {
+          "principalId": "pA",
+          "key": "x4b",
+          "kind": "cancel",
+          "payloadDigest": "597a9e2a44dfac0e3e3a2fe629fded2c51f537e622eae47182632bbe97d73acf",
+          "principalSeq": "16",
+          "eligibleTick": "4",
+          "status": "completed",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": "f4b",
+          "outcome": "cancelled"
+        }
+      },
+      "pB": {
+        "b1": {
+          "principalId": "pB",
+          "key": "b1",
+          "kind": "command",
+          "payloadDigest": "5e24bcdf54df9d5822b47c1e9401009ce6cac0c6b14a8eb060dfe4abc67fbe04",
+          "principalSeq": "1",
+          "eligibleTick": "1",
+          "status": "completed",
+          "reason": null,
+          "resultTick": "1",
+          "pc": "1",
+          "stageCount": "1",
+          "deltaCount": "1",
+          "targetKey": null,
+          "outcome": null
+        },
+        "b2": {
+          "principalId": "pB",
+          "key": "b2",
+          "kind": "command",
+          "payloadDigest": "22eb5edf58b03c01fe56f3b5affc79d0ed8efd297240a12da73ab938b936fae8",
+          "principalSeq": "2",
+          "eligibleTick": "2",
+          "status": "completed",
+          "reason": null,
+          "resultTick": "2",
+          "pc": "1",
+          "stageCount": "1",
+          "deltaCount": "1",
+          "targetKey": null,
+          "outcome": null
+        },
+        "b3": {
+          "principalId": "pB",
+          "key": "b3",
+          "kind": "command",
+          "payloadDigest": "437c6fd04ca9a9685d89251aa4e41bc19a72b952d28b4fdbf29a4f86c47ec93d",
+          "principalSeq": "3",
+          "eligibleTick": "3",
+          "status": "completed",
+          "reason": null,
+          "resultTick": "3",
+          "pc": "1",
+          "stageCount": "1",
+          "deltaCount": "1",
+          "targetKey": null,
+          "outcome": null
+        },
+        "b4": {
+          "principalId": "pB",
+          "key": "b4",
+          "kind": "command",
+          "payloadDigest": "c9c5eacd0c8c3e9072691a58d0c01372de2c5563bf9a5dae65da9ba3c63836ce",
+          "principalSeq": "4",
+          "eligibleTick": "4",
+          "status": "completed",
+          "reason": null,
+          "resultTick": "4",
+          "pc": "1",
+          "stageCount": "1",
+          "deltaCount": "1",
+          "targetKey": null,
+          "outcome": null
+        }
+      }
+    }
+  }
+}

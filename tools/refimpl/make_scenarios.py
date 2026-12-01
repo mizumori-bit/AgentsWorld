@@ -1,4 +1,4 @@
-"""Writes the scenario INPUT files fixtures/scenarios/<name>.json (profile S10).
+"""Writes the scenario INPUT files fixtures/scenarios/<name>.json (profile v2 S10).
 
     python tools/refimpl/make_scenarios.py
 
@@ -6,6 +6,11 @@ The scenarios are authored here (as data) so that the nested escaping of the
 acceptRaw texts is generated rather than typed by hand.  The files are pure
 ASCII, contain no JSON numbers and no duplicate keys, so every JSON parser
 (strict or lenient) reads them identically.
+
+The G1 Parameters (profile S4.1) are embedded below rather than read from
+fixtures/g1/params.json: that file is maintained elsewhere.  selfcheck.py checks
+the embedded copy against hand-typed canonical bytes (and against the fixture
+file once it carries g1-params-v2).
 """
 import copy
 import hashlib
@@ -19,10 +24,15 @@ sys.path.insert(0, HERE)
 
 import mwref  # noqa: E402
 
-with open(os.path.join(ROOT, "fixtures", "g1", "params.json"), "rb") as _f:
-    G1_PARAMS = mwref.strict_parse(_f.read())
-with open(os.path.join(ROOT, "fixtures", "g1", "seed.txt"), "r", encoding="ascii") as _f:
-    G1_SEED = _f.read().strip()
+G1_SEED = "0" * 64
+G1_PARAMS = {
+    "schema": "g1-params-v2", "width": "3", "height": "2", "resource": "grain",
+    "balances": {"A": "10", "B": "0", "G": "0"},
+    "lifespanEnd": "1000",
+    "principals": {"pA": ["A"], "pB": ["B"]},
+    "limits": {"maxStages": "8", "maxOpsPerStage": "8", "maxSpanTicks": "64",
+               "maxCommandBytes": "8192", "rootBudget": "128", "tickBudget": "128",
+               "maxLiveOrdersPerPrincipal": "16", "maxAdmissionsPerPrincipalPerTick": "4"}}
 
 
 def variant(**changes):
@@ -49,8 +59,8 @@ def cmd(key, actor, expires, *stages):
             "plan": [{"after": after, "ops": ops} for after, ops in stages]}
 
 
-def cancel(key, order_id):
-    return {"schema": "cancel-v1", "key": key, "orderId": order_id}
+def cancel(key, target_key):
+    return {"schema": "cancel-v2", "key": key, "targetKey": target_key}
 
 
 def acc(principal, payload):
@@ -132,44 +142,68 @@ scenario("s5-budget", [
     # phase 3: a deferred cancel job overtakes the stage job it cancels
     acc("pA", cmd("a4", "A", "20", ("0", [TR("G", "1")]), ("1", [TR("G", "1")]))),
     acc("pB", cmd("b4", "B", "20", ("0", [TR("G", "1"), TR("G", "1")]))),
-    acc("pA", cancel("ca4", "o/7")),
+    acc("pA", cancel("ca4", "a4")),
     tick(3),
+    # phase 4 (S6.4 step 4(b)): b5 costs the whole budget (12) and completes; its cancel
+    # is deferred behind it.  While that cancel is deferred pB's next cancel is BUSY; once
+    # it has run (already_terminal) the same cancel is accepted.
+    acc("pB", cmd("b5", "B", "20", ("0", [TR("A", "1")] * 5))),          # -> o/10
+    acc("pB", cancel("cb5", "b5")),                                     # -> c/11
+    tick(1),                                                            # b5 runs, c/11 deferred
+    acc("pB", cmd("b6", "B", "20", ("0", [TR("G", "1")]), ("2", [TR("G", "1")]))),  # -> o/12
+    acc("pB", cancel("cb6", "b6")),                                     # deferred cancel: BUSY
+    tick(1),                                                            # c/11 first, then b6
+    acc("pB", cancel("cb6", "b6")),                                     # -> c/13
+    tick(2),
 ], params=S5_PARAMS)
 
-# ---- s6-cancel ----------------------------------------------------------------
+# ---- s6-cancel (AC-13; cancel-v2 names the canceller's own live order) -------------
+# Every refused cancel below is NOT_AVAILABLE with nothing else: another principal's
+# key, a key nobody has, an own missing key, a cancel's key, an order whose cancel is
+# pending, a completed order and a cancelled order (S6.4 step 3).
 scenario("s6-cancel", [
-    acc("pA", K1),
+    acc("pA", K1),                                   # pA k1 -> o/1
     tick(1),
-    acc("pB", cancel("x1", "o/1")),      # another principal's order
-    acc("pA", cancel("c1", "o/9")),      # no such order
-    acc("pA", cancel("c1", "o/1")),      # cancel before stage 1 runs
-    acc("pA", cancel("c1", "o/1")),      # identical re-send
-    acc("pA", cancel("c1", "o/2")),      # same key, different body
+    acc("pB", cancel("x1", "k1")),                   # another principal's key
+    acc("pB", cancel("x2", "zz")),                   # a key nobody has: same answer
+    acc("pA", cancel("c0", "zz")),                   # own key space, no such key
+    acc("pA", {"schema": "cancel-v1", "key": "c8", "orderId": "o/1"}),   # v1 envelope
+    acc("pA", cancel("c1", "k1")),                   # cancel before stage 1 runs -> c/2
+    acc("pA", cancel("c1", "k1")),                   # identical re-send
+    acc("pA", cancel("c1", "k2")),                   # same key, different body
+    acc("pA", cancel("c9", "c1")),                   # the target is a cancel, not a command
+    acc("pA", cancel("c5", "k1")),                   # k1's cancel is still pending
     tick(1),
-    acc("pA", cancel("c1", "o/1")),      # identical re-send after execution
-    acc("pA", cmd("k2", "A", "9", ("0", [TR("B", "1")]))),
+    acc("pA", cancel("c1", "k1")),                   # identical re-send after execution
+    acc("pA", cmd("k2", "A", "9", ("0", [TR("B", "1")]))),          # -> o/3
     tick(1),
-    acc("pA", cancel("c2", "o/3")),      # cancel after completion
-    acc("pA", cancel("c3", "o/1")),      # cancel of an already cancelled order
+    acc("pA", cancel("c2", "k2")),                   # cancel after completion
+    acc("pA", cancel("c3", "k1")),                   # cancel of a cancelled order
     tick(3),
-    acc("pA", cmd("k3", "A", "20", ("0", [TR("G", "1")]))),
-    acc("pA", cancel("c4", "o/6")),      # same tick as its target's acceptance
+    acc("pA", cmd("k3", "A", "20", ("0", [TR("G", "1")]))),         # -> o/4
+    acc("pA", cancel("c4", "k3")),                   # same tick as its target -> c/5;
+    tick(1),                                         # k3 completes first: already_terminal
+    # keys are per principal: pB's own k1, then pB's x1 (rejected above) again
+    acc("pB", cmd("k1", "B", "30", ("0", [TR("G", "1")]), ("2", [TR("G", "1")]))),  # -> o/6
     tick(1),
+    acc("pB", cancel("x1", "k1")),                   # now names pB's k1 -> c/7
+    tick(2),
 ])
 
 # ---- s7-move --------------------------------------------------------------------
-# Variant: seed ...02 gives cell (1,1) impassable ((0,1) and (2,1) passable);
-# principal pG -> G is added; lifespanEnd is 5.
-S7_SEED = "0" * 63 + "2"
+# Variant: seed ...06 gives cell (1,1) impassable ((0,1) and (2,1) passable) under the
+# g1 version 2 genDigest; principal pG -> G is added; lifespanEnd is 5.  m5 is sent one
+# tick later than the other single moves so that pA stays within 4 admissions per tick.
+S7_SEED = "0" * 63 + "6"
 S7_PARAMS = variant(lifespanEnd="5", principals={"pA": ["A"], "pB": ["B"], "pG": ["G"]})
 scenario("s7-move", [
     acc("pA", cmd("m1", "A", "20", ("0", [MV("2", "0")]))),     # straight, distance 2
     acc("pA", cmd("m2", "A", "20", ("0", [MV("-1", "0")]))),    # negative coordinate
     acc("pA", cmd("m3", "A", "20", ("0", [MV("1", "0")]))),     # adjacent: ok
     acc("pA", cmd("m4", "A", "20", ("0", [MV("2", "1")]))),     # diagonal, distance 2
-    acc("pA", cmd("m5", "A", "20", ("0", [MV("1", "1")]))),     # impassable cell
     acc("pG", cmd("g1", "G", "20", ("0", [MV("0", "0")]))),     # org has no body
     tick(1),
+    acc("pA", cmd("m5", "A", "20", ("0", [MV("1", "1")]))),     # impassable cell
     acc("pA", cmd("m6", "A", "20",
                   ("0", [MV("2", "0")]),
                   ("2", [MV("2", "1"), MV("2", "0")]),          # T=4: round trip
@@ -214,41 +248,56 @@ scenario("s8-idempotency", [
     acc("pA", K1_OTHER),
 ])
 
-# ---- x1-admission (extra, not one of the eight baseline scenarios) -----------------
+# ---- x1-admission: per-principal limits and the check order (S6.4) -------------------
+# Variant: pG -> G added, B funded, live orders 3 and admissions 2 per principal.
 X1_PARAMS = variant(principals={"pA": ["A"], "pB": ["B"], "pG": ["G"]},
-                    limits={"maxLiveOrdersWorld": "3", "maxLiveOrdersPerPrincipal": "2",
-                            "maxAdmissionsPerTick": "4"})
+                    balances={"A": "10", "B": "10", "G": "0"},
+                    limits={"maxLiveOrdersPerPrincipal": "3",
+                            "maxAdmissionsPerPrincipalPerTick": "2"})
 
 
-def waiting_order(key, actor, to, qty, expires="60"):
-    return cmd(key, actor, expires, ("0", [TR(to, qty)]), ("10", [TR(to, qty)]))
+def two_stage(key, actor, to, after, expires="60"):
+    return cmd(key, actor, expires, ("0", [TR(to, "1")]), (after, [TR(to, "1")]))
 
 
 scenario("x1-admission", [
-    # structural limits (INVALID_DECLARATION)
+    # tick 0: structural limits (INVALID_DECLARATION, nothing counted)
     acc("pA", cmd("s9", "A", "100", ("0", [TR("B", "1")]), *[("1", [TR("B", "1")])] * 8)),
     acc("pA", cmd("o9", "A", "100", ("0", [TR("B", "1")] * 9))),
     acc("pA", cmd("sp", "A", "100", ("0", [TR("B", "1")]), ("65", [TR("B", "1")]))),
     acc("pA", cmd("rb", "A", "100", ("0", [TR("B", "1")] * 8), *[("1", [TR("B", "1")] * 8)] * 7)),
-    # admission limits
-    acc("pA", waiting_order("w1", "A", "B", "1")),
-    acc("pA", waiting_order("w2", "A", "B", "1")),
-    acc("pA", waiting_order("w3", "A", "B", "1")),                 # per-principal limit
-    acc("pA", waiting_order("w3", "A", "B", "1", expires="1")),    # BUSY precedes reachability
-    acc("pB", waiting_order("v1", "B", "A", "5")),
-    acc("pG", cmd("u1", "G", "60", ("0", [TR("A", "1")]))),        # world limit
-    acc("pA", cancel("c1", "o/1")),                                # cancels use admissions only
-    acc("pA", cancel("c2", "o/2")),                                # admissions per tick
-    acc("pB", cancel("x1", "o/1")),                                # authority precedes BUSY
-    acc("pA", waiting_order("w1", "A", "B", "1")),                 # idempotency precedes BUSY
+    acc("pA", two_stage("w1", "A", "B", "3")),                    # -> o/1
+    acc("pA", two_stage("w2", "A", "B", "3")),                    # -> o/2; pA: 2 admissions
+    acc("pA", two_stage("w3", "A", "B", "5")),                    # admission limit alone
+    acc("pA", cancel("c1", "w1")),                                # cancels are limited too
+    acc("pA", cancel("c0", "zz")),                                # target check precedes BUSY
+    acc("pA", cmd("xb", "B", "60", ("0", [TR("A", "1")]))),       # authority precedes BUSY
+    acc("pA", two_stage("w1", "A", "B", "3")),                    # idempotency precedes BUSY
+    acc("pA", two_stage("w1", "A", "B", "4")),                    # ... KEY_REUSED as well
+    acc("pA", cmd("o9b", "A", "100", ("0", [TR("B", "1")] * 9))), # structure precedes all
+    acc("pB", two_stage("v1", "B", "G", "3")),                    # -> o/3: pB is not limited
+    acc("pB", two_stage("v2", "B", "G", "3")),                    # -> o/4   by pA's activity
+    acc("pG", cmd("u1", "G", "60", ("0", [TR("A", "1")]))),       # -> o/5
     tick(1),
-    acc("pG", cmd("u1", "G", "60", ("0", [TR("A", "1")]))),
-    acc("pA", waiting_order("w3", "A", "B", "1")),
-    acc("pA", waiting_order("w4", "A", "B", "1")),
-    acc("pB", cmd("v2", "B", "60", ("0", [TR("A", "1")]))),
-    tick(1),
-    acc("pB", cmd("v2", "B", "60", ("0", [TR("A", "1")]))),
-    tick(1),
+    # tick 1: admissions start again from 0; live orders carry over
+    acc("pA", two_stage("w3", "A", "B", "5")),                    # -> o/6; pA: 3 live orders
+    acc("pA", two_stage("w4", "A", "B", "3")),                    # live-order limit alone
+    acc("pA", two_stage("w9", "A", "B", "3", expires="5")),       # BUSY precedes reachability
+    acc("pA", cancel("c1", "w1")),                                # -> c/7: cancels are not
+    acc("pB", two_stage("v3", "B", "G", "3")),                    # -> o/8   limited by live orders
+    acc("pG", cmd("u2", "G", "60", ("0", [TR("B", "1")]))),       # -> o/9
+    tick(1),                                                      # c/7 cancels w1
+    acc("pA", two_stage("w4", "A", "B", "3")),                    # -> o/10: room again
+    acc("pA", two_stage("w5", "A", "B", "3")),                    # 3 live orders again: BUSY
+    tick(2),                                                      # tick 4 completes w2
+    acc("pA", cancel("c2", "w2")),                                # completed: NOT_AVAILABLE
+    acc("pA", cancel("c3", "w3")),                                # -> c/11
+    acc("pA", cancel("c4", "w3")),                                # w3's cancel is pending
+    acc("pA", cancel("c5", "w4")),                                # -> c/12: 2 admissions
+    acc("pA", two_stage("w5", "A", "B", "3")),                    # admission limit alone
+    tick(1),                                                      # tick 5 runs both cancels
+    acc("pA", two_stage("w5", "A", "B", "3")),                    # -> o/13
+    tick(2),
 ], params=X1_PARAMS)
 
 # ---- x2-intake: raw-input cap, invalid UTF-8, ids with a trailing newline -----------
@@ -266,7 +315,7 @@ def padded(text, size):
 
 
 def cancel_bytes(key_bytes):
-    return b'{"schema":"cancel-v1","key":"' + key_bytes + b'","orderId":"o/1"}'
+    return b'{"schema":"cancel-v2","key":"' + key_bytes + b'","targetKey":"k1"}'
 
 
 ONE_B = ("0", [TR("B", "1")])
@@ -285,7 +334,7 @@ scenario("x2-intake", [
     rawhex("pA", cancel_bytes(b"c1")),               # well-formed bytes -> c/2
     rawhex("pA", cancel_bytes(b"c1")),               # identical re-send
     acc("pA", cmd("k2\n", "A", "9", ONE_B)),         # Id with a trailing newline
-    acc("pA", cancel("c9", "o/1\n")),
+    acc("pA", cancel("c9", "k1\n")),
     acc("pA", cmd("k3", "A", "9\n", ONE_B)),         # IntString with a trailing newline
     acc("pA", cmd("k4", "A", "9", ("0", [TR("B", "1\n")]))),
     acc("pA", cmd("k" * 65, "A", "9", ONE_B)),       # 65-character Id
@@ -327,8 +376,8 @@ def switch(digest):
     return {"op": "switchRules", "rules": digest}
 
 
-V1 = mwref.RULES_DIGEST
-V2 = mwref.RULES_V2_DIGEST
+R1 = mwref.RULES_DIGEST          # r2 version 1
+R2 = mwref.RULES_ALIAS_DIGEST    # r2 version 2 (S11.1 test alias)
 scenario("x3-rules-decision", [
     adopt(envelope("d1")),                                        # resolved boolean
     adopt(envelope("d1")),                                        # same requestId again
@@ -348,21 +397,21 @@ scenario("x3-rules-decision", [
     tick(1),
     switch("zz"),                                                 # not Hex64
     switch("1" * 64),                                             # not registered
-    switch(V1),                                                   # already current
+    switch(R1),                                                   # already current
     acc("pA", K1),                                                # -> o/2
-    switch(V2),                                                   # o/2 is pending
+    switch(R2),                                                   # o/2 is pending
     tick(1),
-    switch(V2),                                                   # o/2 is waiting
+    switch(R2),                                                   # o/2 is waiting
     tick(4),
-    switch(V2),                                                   # quiescent
-    switch(V2),
-    acc("pA", cmd("k3", "A", "20", ("0", [TR("B", "1")]))),       # -> o/3, runs under v2
+    switch(R2),                                                   # quiescent
+    switch(R2),
+    acc("pA", cmd("k3", "A", "20", ("0", [TR("B", "1")]))),       # -> o/3, runs under the alias
     tick(1),
     adopt(envelope("d8", observed="7", deadline="8", allowed="score", result_type="score",
                    value="42")),                                  # t + 1 == deadlineTick
     adopt(envelope("d9", observed="7", deadline="7", allowed="score", result_type="score",
                    value="42")),
-    switch(V1),                                                   # back to version 1
+    switch(R1),                                                   # back to version 1
     tick(1),
 ], world_id=X3_WORLD)
 
@@ -416,6 +465,63 @@ scenario("x4-decision-ascii", [
     adopt(x4_envelope(x4_input(JA_TEXT))),                       # step 1 precedes duplicate lookup
     tick(1),
 ], world_id=X4_WORLD)
+
+# ---- x5-fairness (S6.4, S8.3, AC-14) ---------------------------------------------------
+# G1 as it is.  In each of four ticks pA sends the per-tick maximum (4): two
+# commands and a cancel for each of them, and a fifth command is BUSY; pB then sends
+# one command and is admitted every tick.  The tick budget (128) far exceeds the 20
+# units spent per tick (2 x 7 + 2 x 1 + 4), so nothing is deferred.  selfcheck.py re-runs the scenario
+# without pA's steps and compares pB's receipts.
+X5_ROUNDS = 4
+X5_STEPS = []
+for r in range(1, X5_ROUNDS + 1):
+    fa, fb = "f%da" % r, "f%db" % r
+    X5_STEPS += [
+        acc("pA", cmd(fa, "A", "60", ("0", [TR("G", "1")]), ("5", [TR("G", "1")]))),
+        acc("pA", cmd(fb, "A", "60", ("0", [TR("G", "1")]), ("5", [TR("G", "1")]))),
+        acc("pA", cancel("x%da" % r, fa)),
+        acc("pA", cancel("x%db" % r, fb)),
+        acc("pA", cmd("f%dc" % r, "A", "60", ("0", [TR("G", "1")]), ("5", [TR("G", "1")]))),
+        acc("pB", cmd("b%d" % r, "B", "60", ("0", [MV("0", "0") if r % 2 else MV("1", "0")]))),
+        tick(1),
+    ]
+X5_STEPS.append(tick(1))
+scenario("x5-fairness", X5_STEPS)
+
+# ---- x6-cancel-at-limit (S6.4 steps 3-4) ------------------------------------------------
+# Variant: 2 live orders and 3 admissions per principal.  pA fills its live-order limit,
+# is BUSY for a further command, still gets a cancel admitted, and once the cancel has run
+# a new command is admitted.  Cancels of a finished order (cancelled or completed) and a
+# second cancel while one is pending are NOT_AVAILABLE; a cancel over the admission limit
+# is BUSY.  A cancel of a pending single-stage order sent in the same tick still meets an
+# order that has already completed: already_terminal.
+X6_PARAMS = variant(limits={"maxLiveOrdersPerPrincipal": "2",
+                            "maxAdmissionsPerPrincipalPerTick": "3"})
+scenario("x6-cancel-at-limit", [
+    acc("pA", two_stage("a1", "A", "B", "3")),                    # -> o/1
+    acc("pA", two_stage("a2", "A", "B", "3")),                    # -> o/2: 2 live orders
+    acc("pA", two_stage("a3", "A", "B", "3")),                    # live-order limit: BUSY
+    acc("pA", cancel("x1", "a1")),                                # -> c/3: 3 admissions
+    acc("pA", cancel("x2", "a2")),                                # admission limit: BUSY
+    acc("pA", cancel("x9", "a1")),                                # a1's cancel is pending
+    acc("pB", cmd("b1", "B", "60", ("0", [MV("0", "0")]))),       # -> o/4: pB unaffected
+    tick(1),                                                      # c/3 cancels a1
+    acc("pA", two_stage("a3", "A", "B", "3")),                    # -> o/5: room again
+    acc("pA", cancel("x1", "a1")),                                # identical re-send
+    acc("pA", cancel("x4", "a1")),                                # a1 is cancelled
+    acc("pA", cancel("x5", "a2")),                                # -> c/6
+    acc("pA", cancel("x6", "a2")),                                # a2's cancel is pending
+    acc("pA", cmd("a4", "A", "60", ("0", [TR("B", "1")]))),       # still 2 live orders: BUSY
+    tick(1),                                                      # c/6 cancels a2
+    acc("pA", cmd("a4", "A", "60", ("0", [TR("B", "1")]))),       # -> o/7 (single stage)
+    tick(1),                                                      # a4 completes
+    acc("pA", cancel("x7", "a4")),                                # a4 is completed
+    acc("pA", cancel("x8", "a3")),                                # -> c/8
+    tick(1),                                                      # c/8 cancels a3
+    acc("pA", cmd("a5", "A", "60", ("0", [TR("B", "1")]))),       # -> o/9
+    acc("pA", cancel("x10", "a5")),                               # -> c/10, order still pending
+    tick(1),                                                      # a5 first: already_terminal
+], params=X6_PARAMS)
 
 
 def main():

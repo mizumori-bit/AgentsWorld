@@ -76,10 +76,10 @@ function evaluateStage(draft: StateDraft, order: OrderRow, plan: readonly Stage[
 }
 
 /**
- * Tick procedure of rule bundle r1 (profile §7). Always produces one
+ * Tick procedure of rule bundle r2 (profile §7). Always produces one
  * `kind:"tick"` commit, even when nothing was due.
  */
-export function tickR1(state: WorldState, env: Env): TickResult {
+export function tickR2(state: WorldState, env: Env): TickResult {
   assertEnvMatches(state, env);
   const limits = limitsOf(env.params);
   const draft = state.edit();

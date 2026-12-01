@@ -1,7 +1,7 @@
 // World creation and the "writer or port" entry used by one-shot CLI commands.
 import { randomUUID } from 'node:crypto';
 import { rawByteLength } from '@mw/canon';
-import { GEN_G1_DIGEST, RULES_R1_DIGEST, CANON_VERSION, RNG_VERSION, defaultRegistry, genesis, makeEnv } from '@mw/core';
+import { GEN_G1_DIGEST, RULES_R2_DIGEST, CANON_VERSION, RNG_VERSION, defaultRegistry, genesis, makeEnv } from '@mw/core';
 import type { Head, RuleRegistry } from '@mw/core';
 import { ARCHIVE_FORMAT, ENGINE_ABI, MANIFEST_SCHEMA, createWorld, openReader, parseInstant } from '@mw/store-sqlite';
 import type { FaultHook, SqlDriver, WorldManifest, WorldSeason } from '@mw/store-sqlite';
@@ -15,7 +15,7 @@ import type { AcceptRequest, AcceptResponse, StepResponse } from './types.ts';
 
 export type InitWorldOptions = {
   readonly seed: string;
-  /** A `g1-params-v1` value (validated; nothing is defaulted). */
+  /** A `g1-params-v2` value (validated; nothing is defaulted). */
   readonly params: unknown;
   /** Default: a random UUID. */
   readonly worldId?: string;
@@ -51,7 +51,7 @@ export function initWorld(dir: string, options: InitWorldOptions): { manifest: W
       seed: env.seed,
       params: env.params,
       gen: GEN_G1_DIGEST,
-      rules: RULES_R1_DIGEST,
+      rules: RULES_R2_DIGEST,
       canon: CANON_VERSION,
       rng: RNG_VERSION,
       engineAbi: ENGINE_ABI,

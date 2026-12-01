@@ -2,15 +2,17 @@ import { H, INT64_MAX, isHex64, isId, isIntString, parseIntString } from '@mw/ca
 import { InvalidParamsError } from './errors.ts';
 import type { Env, G1Limits, G1Params } from './types.ts';
 
-/** genDigest = H("gen-v1", {"id":"g1","version":"1"}) */
-export const GEN_G1_DIGEST: string = H('gen-v1', { id: 'g1', version: '1' });
-/** rulesDigest = H("rules-v1", {"id":"r1","version":"1"}) */
-export const RULES_R1_DIGEST: string = H('rules-v1', { id: 'r1', version: '1' });
+/** genDigest = H("gen-v1", {"id":"g1","version":"2"}) — generator g1 version 2 (profile §3). */
+export const GEN_G1_DIGEST: string = H('gen-v1', { id: 'g1', version: '2' });
+/** rulesDigest = H("rules-v1", {"id":"r2","version":"1"}) — the rule bundle every world is generated under. */
+export const RULES_R2_DIGEST: string = H('rules-v1', { id: 'r2', version: '1' });
 /**
- * Test-only alias bundle: H("rules-v1", {"id":"r1","version":"2"}) (profile §11.1).
- * Same meaning as r1 version 1; registered only by tests and reference tooling.
+ * Test-only alias bundle: H("rules-v1", {"id":"r2","version":"2"}) (profile §11.1).
+ * Same meaning as r2 version 1; registered only by tests and reference tooling.
  */
-export const RULES_R1V2_DIGEST: string = H('rules-v1', { id: 'r1', version: '2' });
+export const RULES_R2V2_DIGEST: string = H('rules-v1', { id: 'r2', version: '2' });
+/** Schema name of the Parameters this build implements (profile §4.1). */
+export const PARAMS_SCHEMA = 'g1-params-v2';
 export const CANON_VERSION = 'c1';
 export const RNG_VERSION = 'r1';
 
@@ -27,9 +29,8 @@ const LIMIT_FIELDS = [
   'maxCommandBytes',
   'rootBudget',
   'tickBudget',
-  'maxLiveOrdersWorld',
   'maxLiveOrdersPerPrincipal',
-  'maxAdmissionsPerTick',
+  'maxAdmissionsPerPrincipalPerTick',
 ] as const;
 
 const PARAM_FIELDS = ['schema', 'width', 'height', 'resource', 'balances', 'lifespanEnd', 'principals', 'limits'];
@@ -46,16 +47,16 @@ function hasExactKeys(o: Record<string, unknown>, keys: readonly string[]): bool
 }
 
 /**
- * Validate a `g1-params-v1` object (profile §4.1). Every field is required;
+ * Validate a `g1-params-v2` object (profile §4.1). Every field is required;
  * nothing is defaulted. Throws InvalidParamsError.
  */
 export function validateParams(v: unknown): G1Params {
   const bad = (msg: string): never => {
-    throw new InvalidParamsError(`g1-params-v1: ${msg}`);
+    throw new InvalidParamsError(`${PARAMS_SCHEMA}: ${msg}`);
   };
   if (!isPlainObject(v)) return bad('not an object');
   if (!hasExactKeys(v, PARAM_FIELDS)) return bad('unknown or missing field');
-  if (v['schema'] !== 'g1-params-v1') return bad('schema must be "g1-params-v1"');
+  if (v['schema'] !== PARAMS_SCHEMA) return bad(`schema must be "${PARAMS_SCHEMA}"`);
   if (!isIntString(v['width']) || BigInt(v['width']) < 2n) return bad('width must be an IntString >= 2');
   if (!isIntString(v['height']) || BigInt(v['height']) < 1n) return bad('height must be an IntString >= 1');
   if (BigInt(v['width']) * BigInt(v['height']) > MAX_CELLS) return bad('width x height must not exceed 65536');

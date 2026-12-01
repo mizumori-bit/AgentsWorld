@@ -4,12 +4,12 @@
 // committed boundary. Nothing here takes the writer lock or loads the whole
 // world into memory (except `inspect`, the developer dump).
 import { isId } from '@mw/canon';
-import { receiptOf } from '@mw/core';
-import type { AuthorityRow, Head, Key, Row } from '@mw/core';
+import { publicReceiptOf } from '@mw/core';
+import type { AuthorityRow, Head, Key, PublicReceipt, Row } from '@mw/core';
 import { META_UNICODE, openReader } from '@mw/store-sqlite';
 import type { ReadView, SqlDriver, WorldManifest, WorldReader } from '@mw/store-sqlite';
-import { NOT_AVAILABLE, publicReceipt } from './types.ts';
-import type { NotAvailable, PublicReceipt } from './types.ts';
+import { NOT_AVAILABLE } from './types.ts';
+import type { NotAvailable } from './types.ts';
 
 export type ObservedActor = {
   readonly actorId: string;
@@ -25,7 +25,7 @@ export type ObserveResponse =
       readonly tick: string;
       /** Actors the principal currently has machine authority over, by actorId. */
       readonly actors: readonly ObservedActor[];
-      /** Receipts of the principal's own commands and cancels, in acceptance order. */
+      /** Public receipts (profile v2 §8.3) of the principal's own commands and cancels, in its own acceptance order (principalSeq). */
       readonly receipts: readonly PublicReceipt[];
     }
   | NotAvailable;
@@ -84,10 +84,11 @@ function observeIn(view: ReadView, worldId: string, principalId: string, actorId
   const receipts: PublicReceipt[] = [];
   for (const entry of view.rowsWithKeyPrefix('inbox', principalId)) {
     if (entry.row.principalId !== principalId) continue;
-    const receipt = receiptOf(view, principalId, entry.row.key);
-    if (receipt !== undefined) receipts.push(publicReceipt(receipt));
+    const receipt = publicReceiptOf(view, principalId, entry.row.key);
+    if (receipt !== undefined) receipts.push(receipt);
   }
-  receipts.sort((a, b) => (BigInt(a.acceptSeq) < BigInt(b.acceptSeq) ? -1 : BigInt(a.acceptSeq) > BigInt(b.acceptSeq) ? 1 : 0));
+  // the principal's own acceptance order (principalSeq): independent of what anybody else did
+  receipts.sort((a, b) => (BigInt(a.principalSeq) < BigInt(b.principalSeq) ? -1 : BigInt(a.principalSeq) > BigInt(b.principalSeq) ? 1 : 0));
   return { code: 'OK', retryable: false, tick: clock.tick, actors, receipts };
 }
 
@@ -136,8 +137,8 @@ export class WorldView {
     return this.#reader.withReadSnapshot((view) => {
       if (view.readManifest().worldId !== request.worldId) return NOT_AVAILABLE;
       if (!isId(request.principalId) || !isId(request.key)) return NOT_AVAILABLE;
-      const receipt = receiptOf(view, request.principalId, request.key);
-      return receipt === undefined ? NOT_AVAILABLE : { code: 'OK', retryable: false, receipt: publicReceipt(receipt) };
+      const receipt = publicReceiptOf(view, request.principalId, request.key);
+      return receipt === undefined ? NOT_AVAILABLE : { code: 'OK', retryable: false, receipt };
     });
   }
 

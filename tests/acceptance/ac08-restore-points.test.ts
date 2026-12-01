@@ -19,7 +19,7 @@ describe('AC-08: atTick(4) versus the latest commit', () => {
     await ok('step', '--dir', W, '--count', '4');
     // tick 4 is committed; a new request arrives before tick 5, then the writer stops
     const late = await ok('submit', '--dir', W, '--as', 'pA', '--file', file('k3', K3));
-    expect(late).toMatchObject({ code: 'ACCEPTED', receipt: { acceptSeq: '3', eligibleTick: '5', orderId: 'o/3' } });
+    expect(late).toMatchObject({ code: 'ACCEPTED', receipt: { principalSeq: '3', eligibleTick: '5' } });
     const archiveDir = join(base, 'archive');
     expect(await ok('archive', '--dir', W, '--out', archiveDir)).toMatchObject({ lastCommitNo: '7', tick: '4' });
 

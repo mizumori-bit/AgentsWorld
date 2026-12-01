@@ -71,14 +71,14 @@ describe('request port of a running world (architecture §4.2)', () => {
   it('submit and status through the port; a second writer is impossible, so one-shot commands are forwarded', async () => {
     const { dir, engine, clock } = await runningWorld();
     const accepted = await submitViaPort(dir, req('pA', utf8(K1_TEXT)));
-    expect(accepted).toMatchObject({ code: 'ACCEPTED', retryable: false, receipt: { key: 'k1', acceptSeq: '1', eligibleTick: '1' } });
-    expect(await submitViaPort(dir, req('pA', utf8(K1_TEXT)))).toMatchObject({ code: 'DUPLICATE', receipt: { acceptSeq: '1' } });
+    expect(accepted).toMatchObject({ code: 'ACCEPTED', retryable: false, receipt: { key: 'k1', principalSeq: '1', eligibleTick: '1' } });
+    expect(await submitViaPort(dir, req('pA', utf8(K1_TEXT)))).toMatchObject({ code: 'DUPLICATE', receipt: { principalSeq: '1' } });
     expect(await submitViaPort(dir, req('pA', utf8(K1_TEXT.replace('"qty":"3"', '"qty":"9"'))))).toEqual({ code: 'KEY_REUSED', retryable: false });
     expect(await submitViaPort(dir, req('pB', utf8(K1_TEXT)))).toEqual(NOT_AVAILABLE);
     expect(await submitViaPort(dir, req('pA', utf8(K2_TEXT), 'w-other'))).toEqual(NOT_AVAILABLE);
 
     // the CLI path: this process cannot become the writer, so the request goes to the port
-    expect(await submitToWorld(dir, req('pA', utf8(K2_TEXT)), { fault: null })).toMatchObject({ code: 'ACCEPTED', receipt: { acceptSeq: '2' } });
+    expect(await submitToWorld(dir, req('pA', utf8(K2_TEXT)), { fault: null })).toMatchObject({ code: 'ACCEPTED', receipt: { principalSeq: '2' } });
     // step is never forwarded: the writer lock is taken, BUSY while the world runs
     expect(await stepWorld(dir, 1, { fault: null })).toEqual({ ...BUSY_LOCKED, ticks: '0', tickBefore: '0', tickAfter: '0' });
     expect(engine.head()).toMatchObject({ tick: '0', lastAccept: '2' });
@@ -123,7 +123,7 @@ describe('request port of a running world (architecture §4.2)', () => {
       submitToWorld(dir, req('pA', utf8(K1_TEXT)), { fault: null }),
     ]);
     expect(answers.map((a) => a.code).sort()).toEqual(['ACCEPTED', 'DUPLICATE', 'DUPLICATE', 'DUPLICATE']);
-    expect(new Set(answers.map((a) => ('receipt' in a ? a.receipt.acceptSeq : '?')))).toEqual(new Set(['1']));
+    expect(new Set(answers.map((a) => ('receipt' in a ? a.receipt.principalSeq : '?')))).toEqual(new Set(['1']));
     expect(engine.head()).toMatchObject({ commitNo: '1', lastAccept: '1', enqueueSeq: '1' });
   });
 
@@ -144,7 +144,7 @@ describe('request port of a running world (architecture §4.2)', () => {
     // whether or not the request made it before the hang-up, re-sending yields exactly one acceptance
     const again = await submitViaPort(dir, req('pA', utf8(K1_TEXT)));
     expect(['ACCEPTED', 'DUPLICATE']).toContain(again.code);
-    expect(again).toMatchObject({ receipt: { acceptSeq: '1' } });
+    expect(again).toMatchObject({ receipt: { principalSeq: '1' } });
     expect(engine.head()).toMatchObject({ commitNo: '1', lastAccept: '1' });
   });
 });
@@ -171,9 +171,9 @@ describe('raw command bytes cross the port unchanged', () => {
       { name: 'duplicate key', body: utf8(K1_TEXT.replace('{"schema"', '{"key":"k1","schema"')) },
       { name: 'empty', body: new Uint8Array(0) },
       { name: 'exactly maxCommandBytes of padding + 1', body: utf8(K1_TEXT + ' '.repeat(Number(G1_PARAMS.limits.maxCommandBytes) - K1_TEXT.length + 1)) },
-      { name: 'text with a lone surrogate', body: `{"schema":"cancel-v1","key":"\ud800","orderId":"o/1"}` },
+      { name: 'text with a lone surrogate', body: `{"schema":"cancel-v2","key":"\ud800","targetKey":"k1"}` },
       { name: 'text with a BOM', body: `${BOM}${K1_TEXT}` },
-      { name: 'text, non-ASCII', body: `{"schema":"cancel-v1","key":"é漢","orderId":"o/1"}` },
+      { name: 'text, non-ASCII', body: `{"schema":"cancel-v2","key":"é漢","targetKey":"k1"}` },
     ];
     for (const c of cases) {
       const viaPort = await submitViaPort(dir, req('pA', c.body));

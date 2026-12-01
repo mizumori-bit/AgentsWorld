@@ -4,7 +4,7 @@ import { DB_FILE, betterSqlite3Driver, openReader } from '@mw/store-sqlite';
 import { faultyDriver } from '../../store-sqlite/test/faulty-driver.ts';
 import { FakeClock, MAX_CONSECUTIVE_FAILURES } from '../src/index.ts';
 import type { WorldEngine } from '../src/index.ts';
-import { G1_PARAMS, K1_TEXT, K2_TEXT, initG1, onCleanup, openEngine, openView, req, transferCommand, WORLD } from './helpers.ts';
+import { G1_PARAMS, K1_TEXT, K2_TEXT, initG1, onCleanup, openEngine, openView, perPrincipalLimits, req, transferCommand, WORLD } from './helpers.ts';
 
 const UNAVAILABLE = { code: 'UNAVAILABLE', retryable: true };
 
@@ -38,7 +38,7 @@ function slowWorld(costs: { accept: number; tick: number }): { dir: string; cloc
     params: {
       ...G1_PARAMS,
       balances: { A: '1000', B: '0', G: '0' },
-      limits: { ...G1_PARAMS.limits, maxLiveOrdersPerPrincipal: '200', maxAdmissionsPerTick: '200' },
+      limits: { ...G1_PARAMS.limits, ...perPrincipalLimits('200') },
     },
   });
   const engine = openEngine(dir, {
@@ -183,7 +183,7 @@ describe('accepts between pulses', () => {
     const results = await Promise.all(answers);
     await engine.whenIdle();
     expect(results.map((r) => r.code)).toEqual(Array.from({ length: 14 }, () => 'ACCEPTED'));
-    expect(results.map((r) => (r.code === 'ACCEPTED' ? r.receipt.acceptSeq : ''))).toEqual(
+    expect(results.map((r) => (r.code === 'ACCEPTED' ? r.receipt.principalSeq : ''))).toEqual(
       Array.from({ length: 14 }, (_, i) => String(i + 1)),
     ); // served in arrival order
     // The fake clock moved only through the commits (300 ms each); deadlines at 1000, 2000, 3000, 4000, 5000:
@@ -225,8 +225,8 @@ describe('accepts between pulses', () => {
       engine.submit(req('pA', K1_TEXT)),
       engine.submit(req('pA', K1_TEXT.replace('"qty":"3"', '"qty":"4"'))),
     ]);
-    expect(a).toMatchObject({ code: 'ACCEPTED', receipt: { acceptSeq: '1' } });
-    expect(b).toMatchObject({ code: 'DUPLICATE', receipt: { acceptSeq: '1' } });
+    expect(a).toMatchObject({ code: 'ACCEPTED', receipt: { principalSeq: '1' } });
+    expect(b).toMatchObject({ code: 'DUPLICATE', receipt: { principalSeq: '1' } });
     expect(c).toEqual({ code: 'KEY_REUSED', retryable: false });
     expect(engine.head()).toMatchObject({ commitNo: '1', lastAccept: '1' });
     // a synchronous accept is allowed while running; a due tick still goes first
@@ -246,7 +246,7 @@ describe('accepts between pulses', () => {
     expect(results[3]).toEqual({ code: 'BUSY', retryable: true, reason: 'QUEUE_FULL' });
     expect(engine.head()).toMatchObject({ lastAccept: '3' }); // the refused ones left no trace
     // once the queue drained there is room again, and the refused request can simply be re-sent
-    expect(await engine.submit(req('pA', transferCommand('q3', 'A', 'B', 1, 99)))).toMatchObject({ code: 'ACCEPTED', receipt: { acceptSeq: '4' } });
+    expect(await engine.submit(req('pA', transferCommand('q3', 'A', 'B', 1, 99)))).toMatchObject({ code: 'ACCEPTED', receipt: { principalSeq: '4' } });
   });
 
   it('the default limit is 64 queued requests', async () => {

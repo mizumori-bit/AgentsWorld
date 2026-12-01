@@ -98,8 +98,8 @@ describe('AC-09: the writer process is killed inside a commit', () => {
         // --- and re-sending everything once more changes nothing
         const engine = WorldEngine.open(dir, { fault: null });
         onCleanup(() => engine.close());
-        expect(engine.accept(req('pA', K1_TEXT))).toMatchObject({ code: 'DUPLICATE', receipt: { acceptSeq: '1', deltaCount: '2' } });
-        expect(engine.accept(req('pA', K2_TEXT))).toMatchObject({ code: 'DUPLICATE', receipt: { acceptSeq: '2', deltaCount: '0' } });
+        expect(engine.accept(req('pA', K1_TEXT))).toMatchObject({ code: 'DUPLICATE', receipt: { principalSeq: '1', deltaCount: '2' } });
+        expect(engine.accept(req('pA', K2_TEXT))).toMatchObject({ code: 'DUPLICATE', receipt: { principalSeq: '2', deltaCount: '0' } });
         expect(engine.head()).toEqual(control.heads[8]);
       });
     }
@@ -168,10 +168,10 @@ describe('writer exclusivity and the request port across processes', () => {
       submitToWorld(dir, req('pA', utf8(K1_LONG)), { fault: null }),
     ]);
     expect([a.code, b.code].sort()).toEqual(['ACCEPTED', 'DUPLICATE']);
-    expect(a).toMatchObject({ receipt: { acceptSeq: '1' } });
-    expect(b).toMatchObject({ receipt: { acceptSeq: '1' } });
+    expect(a).toMatchObject({ receipt: { principalSeq: '1' } });
+    expect(b).toMatchObject({ receipt: { principalSeq: '1' } });
     const acceptedAtTick = 'receipt' in a ? Number(a.receipt.eligibleTick) - 1 : -1;
-    expect(await submitViaPort(dir, req('pA', utf8(K2_LONG)))).toMatchObject({ code: 'ACCEPTED', receipt: { acceptSeq: '2' } });
+    expect(await submitViaPort(dir, req('pA', utf8(K2_LONG)))).toMatchObject({ code: 'ACCEPTED', receipt: { principalSeq: '2' } });
 
     // ... and executes on the following pulses of the child's own clock
     const view = openView(dir);
@@ -204,7 +204,7 @@ describe('writer exclusivity and the request port across processes', () => {
     expect(await statusViaPort(dir, WORLD, { timeoutMs: 2000 })).toEqual(UNAVAILABLE);
     expect(await submitToWorld(dir, req('pA', utf8(K1_LONG)), { fault: null })).toMatchObject({
       code: 'DUPLICATE',
-      receipt: { acceptSeq: '1', status: 'completed', deltaCount: '2' },
+      receipt: { principalSeq: '1', status: 'completed', deltaCount: '2' },
     });
     const reader = openReader(dir);
     onCleanup(() => reader.close());

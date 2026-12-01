@@ -19,13 +19,16 @@ export class CorruptHistoryError extends Error {
   }
 }
 
-/** A rules digest that is not in the registry (profile §9: UNSUPPORTED_VERSION). */
+/**
+ * A rules digest that is not in the registry, or a generator digest this build
+ * does not implement (profile §9, §13.3: UNSUPPORTED_VERSION).
+ */
 export class UnsupportedVersionError extends Error {
   readonly code = 'UNSUPPORTED_VERSION';
   readonly digest: string;
 
-  constructor(digest: string) {
-    super(`no rule implementation registered for rules digest ${digest}`);
+  constructor(digest: string, message: string = `no rule implementation registered for rules digest ${digest}`) {
+    super(message);
     this.name = 'UnsupportedVersionError';
     this.digest = digest;
   }

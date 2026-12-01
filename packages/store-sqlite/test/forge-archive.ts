@@ -6,7 +6,7 @@
 // digest, and manifest.sha256 are all recomputed. Only Verify can tell.
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { canonicalize, compareUtf8 } from '@mw/canon';
+import { H, canonicalize, compareUtf8 } from '@mw/canon';
 import { commitHashOf, deltaDigestOf } from '@mw/core';
 import type { CommitRecord, DeltaRecord } from '@mw/core';
 import { MemoryHistory, replay, snapshotOf } from '@mw/verify';
@@ -52,14 +52,14 @@ export function mintOnLastCommit(dir: string, amount = 1_000_000n): { before: st
       cause: { jobId: 'j/1/0', orderId: 'o/1', stage: '0' },
       rules: last['record'].rules,
       ops: [],
-      changes: [{ table: 'balance', key: balKey, before: bal, after: minted }],
+      changes: [{ table: 'balance', key: balKey, beforeHash: H('row', 'balance', balKey, bal), after: minted }],
       rng: [],
     },
   ];
   // control diff: counters.deltaSeq follows the extra delta (on top of whatever the commit already changed)
   const ctr = last['record'].control.find((c: { table: string }) => c.table === 'counters');
   const newCounters = { ...counters, deltaSeq: newSeq };
-  if (ctr === undefined) last['record'].control.push({ table: 'counters', key: 'counters', before: counters, after: newCounters });
+  if (ctr === undefined) last['record'].control.push({ table: 'counters', key: 'counters', beforeHash: H('row', 'counters', 'counters', counters), after: newCounters });
   else ctr.after = newCounters;
   last['record'].control.sort(
     (a: { table: string; key: unknown }, b: { table: string; key: unknown }) => compareUtf8(a.table, b.table) || compareUtf8(canonicalize(a.key), canonicalize(b.key)),

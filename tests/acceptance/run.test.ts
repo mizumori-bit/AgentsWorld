@@ -30,10 +30,10 @@ describe('mw run (real clock, separate processes)', () => {
     const [a, b] = await Promise.all([mw('submit', '--dir', dir, '--as', 'pA', '--file', fK1), mw('submit', '--dir', dir, '--as', 'pA', '--file', fK1)]);
     expect([a.out['code'], b.out['code']].sort()).toEqual(['ACCEPTED', 'DUPLICATE']);
     expect([a.exit, b.exit]).toEqual([0, 0]);
-    expect(a.out['receipt'].acceptSeq).toBe('1');
+    expect(a.out['receipt'].principalSeq).toBe('1');
     const eligible = Number(a.out['receipt'].eligibleTick);
     expect(eligible).toBeGreaterThan(t0); // evaluated at a tick after the one that had been observed
-    expect((await ok('submit', '--dir', dir, '--as', 'pA', '--file', file('k2', k2('1000000'))))['receipt']).toMatchObject({ acceptSeq: '2' });
+    expect((await ok('submit', '--dir', dir, '--as', 'pA', '--file', file('k2', k2('1000000'))))['receipt']).toMatchObject({ principalSeq: '2' });
     const done = await eventually(async () => {
       const r = await ok('receipt', '--dir', dir, '--as', 'pA', '--key', 'k1');
       if (r['receipt'].status !== 'completed') throw new Error(`k1 is ${String(r['receipt'].status)}`);

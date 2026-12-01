@@ -16,14 +16,14 @@ import type {
 } from './types.ts';
 import type { RowReader } from './state.ts';
 
-/** deltaDigest = H("delta-v1", deltaRecord) */
+/** deltaDigest = H("delta-v2", deltaRecord) (profile §3) */
 export function deltaDigestOf(delta: DeltaRecord): string {
-  return H('delta-v1', delta);
+  return H('delta-v2', delta);
 }
 
-/** commitHash = H("commit-v1", prevHash, commitRecord) */
+/** commitHash = H("commit-v2", prevHash, commitRecord) (profile §3) */
 export function commitHashOf(prevHash: string, record: CommitRecord): string {
-  return H('commit-v1', prevHash, record);
+  return H('commit-v2', prevHash, record);
 }
 
 export function clockOf(r: RowReader): ClockRow {

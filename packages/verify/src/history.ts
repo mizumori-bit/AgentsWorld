@@ -1,5 +1,5 @@
 import { canonicalize, isHex64, isIntString } from '@mw/canon';
-import { CorruptHistoryError, DOMAIN_TABLES, WorldState, cloneC1, commitHashOf, isTableName } from '@mw/core';
+import { CorruptHistoryError, DOMAIN_TABLES, GEN_G1_DIGEST, WorldState, cloneC1, commitHashOf, isTableName } from '@mw/core';
 import type {
   CommitBundle,
   CommitRecord,
@@ -238,6 +238,30 @@ export class MemoryHistory implements HistorySource {
     const stored = this.#snapshots.get(commitNo);
     return stored === undefined ? undefined : cloneC1(stored);
   }
+}
+
+/**
+ * The generator digest a history names at its starting point when that is a
+ * Hex64 other than the generator this build implements (g1 version 2), else
+ * null: `record.input.gen` of commit 0, or the `gen` of the snapshot's rules
+ * row. Such a history (for example one made under profile v1) cannot be
+ * regenerated or evaluated here: UNSUPPORTED_VERSION (profile §13.3), not
+ * CORRUPT_HISTORY. Reads the raw source defensively; anything malformed is
+ * left to the regular checks.
+ */
+export function foreignGenerator(source: HistorySource, fromSnapshot: bigint | null): string | null {
+  let gen: unknown;
+  if (fromSnapshot === null) {
+    const input: unknown = (source.commit(0n)?.record as { input?: unknown } | undefined)?.input;
+    gen = typeof input === 'object' && input !== null ? (input as { gen?: unknown }).gen : undefined;
+  } else {
+    const control: unknown = source.snapshot(fromSnapshot)?.control;
+    const list: unknown = typeof control === 'object' && control !== null ? (control as { rules?: unknown }).rules : undefined;
+    const entry: unknown = Array.isArray(list) ? (list as unknown[])[0] : undefined;
+    const row: unknown = Array.isArray(entry) ? (entry as unknown[])[1] : undefined;
+    gen = typeof row === 'object' && row !== null ? (row as { gen?: unknown }).gen : undefined;
+  }
+  return isHex64(gen) && gen !== GEN_G1_DIGEST ? gen : null;
 }
 
 /** C1 text of a value, or null when it is not a C1 value (e.g. a tampered record holding a JSON number). */

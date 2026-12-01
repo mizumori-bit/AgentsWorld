@@ -1,7 +1,7 @@
 import { canonicalBytes, isId, isIntString, isSignedIntString } from '@mw/canon';
 import type { CValue } from '@mw/canon';
 import type { ParsedLimits } from '../params.ts';
-import type { CancelV1, CommandV1, Op, Payload, Stage } from '../types.ts';
+import type { CancelV2, CommandV1, Op, Payload, Stage } from '../types.ts';
 
 export type Validation<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly detail: string };
 
@@ -115,22 +115,23 @@ function validateCommand(v: { readonly [k: string]: CValue }, limits: ParsedLimi
   return { ok: true, value: command };
 }
 
-function validateCancel(v: { readonly [k: string]: CValue }): Validation<CancelV1> {
-  if (!hasExactKeys(v, ['schema', 'key', 'orderId'])) return fail('cancel-v1: unknown or missing fields');
-  if (!isId(v['key'])) return fail('cancel-v1: key must be an Id');
-  if (!isId(v['orderId'])) return fail('cancel-v1: orderId must be an Id');
-  return { ok: true, value: v as unknown as CancelV1 };
+function validateCancel(v: { readonly [k: string]: CValue }): Validation<CancelV2> {
+  if (!hasExactKeys(v, ['schema', 'key', 'targetKey'])) return fail('cancel-v2: unknown or missing fields');
+  if (!isId(v['key'])) return fail('cancel-v2: key must be an Id');
+  if (!isId(v['targetKey'])) return fail('cancel-v2: targetKey must be an Id');
+  return { ok: true, value: v as unknown as CancelV2 };
 }
 
 /**
  * Structural check of a strictly parsed body (profile §6.4 step 1): exact schema
- * match, size limit on C1(payload), and the command limits.
+ * match, size limit on C1(payload), and the command limits. The schemas are
+ * `command-v1` and `cancel-v2`; `cancel-v1` is an unknown schema (profile §6.2).
  */
 export function validatePayload(v: CValue, limits: ParsedLimits): Validation<Payload> {
   if (!isObject(v)) return fail('body must be a JSON object');
   if (BigInt(canonicalBytes(v).length) > limits.maxCommandBytes) return fail('body exceeds maxCommandBytes');
   const schema = v['schema'];
   if (schema === 'command-v1') return validateCommand(v, limits);
-  if (schema === 'cancel-v1') return validateCancel(v);
+  if (schema === 'cancel-v2') return validateCancel(v);
   return fail('unknown schema');
 }

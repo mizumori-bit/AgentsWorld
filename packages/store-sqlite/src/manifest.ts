@@ -1,6 +1,6 @@
 // World manifest `world-manifest-v1` (architecture §4.3). Outside the hash domain.
 import { canonicalize, isHex64, isId, isIntString, parseStrict } from '@mw/canon';
-import { CANON_VERSION, RNG_VERSION, validateParams } from '@mw/core';
+import { CANON_VERSION, GEN_G1_DIGEST, PARAMS_SCHEMA, RNG_VERSION, validateParams } from '@mw/core';
 import type { G1Params } from '@mw/core';
 import { StoreError, messageOf } from './errors.ts';
 
@@ -81,7 +81,10 @@ export function parseInstant(text: unknown): number | null {
   return normalized === text ? ms : null;
 }
 
-/** Validate a world-manifest-v1 value. Every field is required. Throws StoreError(INVALID_MANIFEST). */
+/**
+ * Validate a world-manifest-v1 value. Every field is required. Throws StoreError(INVALID_MANIFEST),
+ * or StoreError(UNSUPPORTED_WORLD) for a world made under another implementation profile.
+ */
 export function validateManifest(v: unknown): WorldManifest {
   const bad = (msg: string): never => {
     throw new StoreError('INVALID_MANIFEST', `${MANIFEST_SCHEMA}: ${msg}`);
@@ -89,6 +92,16 @@ export function validateManifest(v: unknown): WorldManifest {
   if (!isRecord(v)) return bad('not an object');
   if (!hasExactKeys(v, FIELDS)) return bad('unknown or missing field');
   if (v['schema'] !== MANIFEST_SCHEMA) return bad(`schema must be "${MANIFEST_SCHEMA}"`);
+  // A world of another implementation profile (profile v2 §13.3: v1 worlds and archives) is not
+  // malformed, it is a version this build does not implement: UNSUPPORTED_VERSION, never CORRUPT_HISTORY.
+  const params = v['params'];
+  const paramsSchema = isRecord(params) ? params['schema'] : undefined;
+  if (typeof paramsSchema === 'string' && paramsSchema !== PARAMS_SCHEMA) {
+    throw new StoreError('UNSUPPORTED_WORLD', `${MANIFEST_SCHEMA}: the world was made with Parameters ${paramsSchema}; this build implements ${PARAMS_SCHEMA} only`);
+  }
+  if (isHex64(v['gen']) && v['gen'] !== GEN_G1_DIGEST) {
+    throw new StoreError('UNSUPPORTED_WORLD', `${MANIFEST_SCHEMA}: the world was made by generator digest ${v['gen']}; this build implements generator g1 version 2 (${GEN_G1_DIGEST}) only`);
+  }
   if (!isId(v['worldId'])) return bad('worldId must be an Id');
   if (!isId(v['lineageId'])) return bad('lineageId must be an Id');
   if (!isIntString(v['generation']) || v['generation'] === '0') return bad('generation must be an IntString >= 1');

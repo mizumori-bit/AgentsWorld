@@ -1,8 +1,9 @@
-import { canonicalize, compareUtf8 } from '@mw/canon';
+import { H, canonicalize, compareUtf8 } from '@mw/canon';
 import {
   CorruptHistoryError,
+  GEN_G1_DIGEST,
   InvalidParamsError,
-  RULES_R1_DIGEST,
+  RULES_R2_DIGEST,
   UnsupportedVersionError,
   accept,
   adoptDecision,
@@ -13,7 +14,7 @@ import {
   tick,
 } from '@mw/core';
 import type { CommitBundle, DeltaRecord, Env, Head, Key, RowChange, RuleRegistry, TableName, WorldState } from '@mw/core';
-import { HistoryRangeError, c1OrNull, checkSnapshotAnchor, restoreSnapshot } from './history.ts';
+import { HistoryRangeError, c1OrNull, checkSnapshotAnchor, foreignGenerator, restoreSnapshot } from './history.ts';
 import type { HistorySource, RecordedCommit } from './history.ts';
 import { lastPoint, toCommitNo } from './replay.ts';
 import type { CommitNo } from './replay.ts';
@@ -81,33 +82,68 @@ export type VerifyResult =
 type Produced = { readonly state: WorldState; readonly commit: CommitBundle };
 type Reexecution =
   | { readonly kind: 'ok'; readonly produced: Produced }
-  | { readonly kind: 'rejected'; readonly detail: string; readonly table: TableName | null; readonly key: Key | null }
+  | {
+      readonly kind: 'rejected';
+      readonly detail: string;
+      readonly table: TableName | null;
+      readonly key: Key | null;
+      /** Record field the recorded input was taken from. */
+      readonly field: 'input' | 'control';
+    }
   | { readonly kind: 'unsupported'; readonly digest: string; readonly detail: string };
 
 function isRecordObject(v: unknown): v is { readonly [k: string]: unknown } {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
+/**
+ * The change items of an accept commit's control diff that create an inbox
+ * row (`beforeHash: null`, an after-image): profile §8.2 says the accepted
+ * body travels in exactly one of them. Null when the diff is not a list.
+ */
+function newInboxRows(control: unknown): RowChange[] | null {
+  if (!Array.isArray(control)) return null;
+  return (control as readonly unknown[]).filter(
+    (c): c is RowChange => isRecordObject(c) && c['table'] === 'inbox' && c['beforeHash'] === null && c['after'] !== null && c['after'] !== undefined,
+  );
+}
+
 /** Re-execute one recorded commit from its recorded input on the verifier's own state. */
 function reexecute(state: WorldState, env: Env, worldId: string, recorded: RecordedCommit): Reexecution {
-  const rejected = (detail: string, table: TableName | null = null, key: Key | null = null): Reexecution => ({
+  const rejected = (detail: string, table: TableName | null = null, key: Key | null = null, field: 'input' | 'control' = 'input'): Reexecution => ({
     kind: 'rejected',
     detail,
     table,
     key,
+    field,
   });
   const record = recorded.record;
   const input: unknown = record.input;
   switch (record.kind) {
     case 'accept': {
+      // profile §8.2: input = {principalId, payloadDigest}; the body is the after-image of the one new inbox row
       if (!isRecordObject(input) || typeof input['principalId'] !== 'string') return rejected('accept commit without a principal');
       const principalId = input['principalId'];
-      const body = c1OrNull(input['payload']);
-      if (body === null) return rejected('the recorded payload is not a C1 value');
-      const result = accept(state, env, principalId, body);
+      const payloadDigest = input['payloadDigest'];
+      if (typeof payloadDigest !== 'string') return rejected('accept commit without a payload digest');
+      const created = newInboxRows(record.control);
+      if (created === null) return rejected('the recorded control diff is not a list', null, null, 'control');
+      const carrier = created[0];
+      if (carrier === undefined) return rejected('the accept commit creates no inbox row, so it records no accepted body', 'inbox', null, 'control');
+      const extra = created[1];
+      if (extra !== undefined) {
+        return rejected(`the accept commit creates ${String(created.length)} inbox rows; an acceptance creates exactly one`, 'inbox', extra.key, 'control');
+      }
+      const after: unknown = carrier.after;
+      const body: unknown = isRecordObject(after) ? after['body'] : undefined;
+      const bodyText = body === undefined ? null : c1OrNull(body);
+      if (bodyText === null) return rejected('the new inbox row carries no body that is a C1 value', 'inbox', carrier.key, 'control');
+      if (H('request-v1', body) !== payloadDigest) {
+        return rejected('the body carried by the new inbox row does not hash to input.payloadDigest', 'inbox', carrier.key, 'input');
+      }
+      const result = accept(state, env, principalId, bodyText);
       if (result.code === 'ACCEPTED') return { kind: 'ok', produced: { state: result.state, commit: result.commit } };
-      const payload = input['payload'];
-      const unitKey = isRecordObject(payload) && typeof payload['key'] === 'string' ? [principalId, payload['key']] : null;
+      const unitKey = isRecordObject(body) && typeof body['key'] === 'string' ? [principalId, body['key']] : null;
       return rejected(`the rules answer ${result.code} to the recorded input, they do not accept it`, 'inbox', unitKey);
     }
     case 'tick': {
@@ -272,11 +308,16 @@ function scopeOf(basis: VerifyBasis, boundary: string | null): string {
  *
  * Genesis is regenerated from the manifest and compared with commit 0. Every
  * later commit is re-executed from its recorded input on the verifier's own
- * running state — accept → `core.accept`, tick → `core.tick`, rules →
- * `switchRules`, decision → `adoptDecision` — and the commit this produces
+ * running state — accept → `core.accept` on C1(body) of the one new inbox row
+ * of its control diff, after checking H("request-v1", body) against
+ * `input.payloadDigest` (profile §8.2); tick → `core.tick`; rules →
+ * `switchRules`; decision → `adoptDecision` — and the commit this produces
  * (hash, record, deltas) is compared with the recorded one. A history whose
- * before/after images, roots and hashes are all mutually consistent but which
- * the rules would not have produced is reported at its first such commit.
+ * beforeHashes, after-images, roots and hashes are all mutually consistent but
+ * which the rules would not have produced is reported at its first such commit.
+ *
+ * A history made by another generator version (profile §13.3: a v1 world) is
+ * UNSUPPORTED_VERSION naming that generator digest.
  *
  * Adopted decisions are read from their `decision` commits; no decision
  * provider is called (this package does not depend on any).
@@ -312,6 +353,16 @@ export function verify(source: HistorySource, registry: RuleRegistry, options: V
   const startMismatch = (what: 'snapshot' | 'manifest' | 'missing', commitNo: bigint, detail: string): VerifyResult =>
     corrupt({ commitNo: commitNo.toString(), kind: null, what, field: null, table: null, key: null, detail });
 
+  // a history made by another generator version (a profile v1 world, say) cannot be evaluated by this build
+  const foreign = foreignGenerator(source, fromSnapshot);
+  if (foreign !== null) {
+    return unsupported(
+      foreign,
+      fromSnapshot ?? 0n,
+      `the history was generated by generator digest ${foreign}; this build implements only generator g1 version 2 (${GEN_G1_DIGEST})`,
+    );
+  }
+
   const manifest = source.manifest();
   let env: Env;
   try {
@@ -325,8 +376,8 @@ export function verify(source: HistorySource, registry: RuleRegistry, options: V
   let state: WorldState;
   let at: bigint;
   if (fromSnapshot === null) {
-    if (!registry.has(RULES_R1_DIGEST)) {
-      return unsupported(RULES_R1_DIGEST, 0n, 'the world was generated under rule bundle r1 version 1, which is not registered');
+    if (!registry.has(RULES_R2_DIGEST)) {
+      return unsupported(RULES_R2_DIGEST, 0n, 'the world was generated under rule bundle r2 version 1, which is not registered');
     }
     const generated = genesis(env);
     const recorded = source.commit(0n);
@@ -386,7 +437,7 @@ export function verify(source: HistorySource, registry: RuleRegistry, options: V
         commitNo: commitNo.toString(),
         kind,
         what: 'reexecution',
-        field: 'input',
+        field: outcome.field,
         table: outcome.table,
         key: outcome.key,
         detail: outcome.detail,

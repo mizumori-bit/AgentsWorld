@@ -2,7 +2,7 @@
   "name": "x3-rules-decision",
   "seed": "0000000000000000000000000000000000000000000000000000000000000000",
   "params": {
-    "schema": "g1-params-v1",
+    "schema": "g1-params-v2",
     "width": "3",
     "height": "2",
     "resource": "grain",
@@ -27,9 +27,8 @@
       "maxCommandBytes": "8192",
       "rootBudget": "128",
       "tickBudget": "128",
-      "maxLiveOrdersWorld": "256",
       "maxLiveOrdersPerPrincipal": "16",
-      "maxAdmissionsPerTick": "16"
+      "maxAdmissionsPerPrincipalPerTick": "4"
     }
   },
   "steps": [
@@ -617,7 +616,7 @@
     },
     {
       "op": "switchRules",
-      "rules": "c51d02a0c207d71ac35b5db71e87531d0107b845b45f41dba30c517402e1ce64"
+      "rules": "63412c9ea0336c92d43ae76f5144843609fc2b744071331179f41d963a0bbf01"
     },
     {
       "op": "accept",
@@ -655,7 +654,7 @@
     },
     {
       "op": "switchRules",
-      "rules": "aad5fb7c20c94da461c685b240d444230a8e2934d119b35ce31a997eced89602"
+      "rules": "4198f2ffe1fe94a693d3db81b75e2174886d504036c6103428ce36d6aa18edd5"
     },
     {
       "op": "tick",
@@ -663,7 +662,7 @@
     },
     {
       "op": "switchRules",
-      "rules": "aad5fb7c20c94da461c685b240d444230a8e2934d119b35ce31a997eced89602"
+      "rules": "4198f2ffe1fe94a693d3db81b75e2174886d504036c6103428ce36d6aa18edd5"
     },
     {
       "op": "tick",
@@ -671,11 +670,11 @@
     },
     {
       "op": "switchRules",
-      "rules": "aad5fb7c20c94da461c685b240d444230a8e2934d119b35ce31a997eced89602"
+      "rules": "4198f2ffe1fe94a693d3db81b75e2174886d504036c6103428ce36d6aa18edd5"
     },
     {
       "op": "switchRules",
-      "rules": "aad5fb7c20c94da461c685b240d444230a8e2934d119b35ce31a997eced89602"
+      "rules": "4198f2ffe1fe94a693d3db81b75e2174886d504036c6103428ce36d6aa18edd5"
     },
     {
       "op": "accept",
@@ -784,7 +783,7 @@
     },
     {
       "op": "switchRules",
-      "rules": "c51d02a0c207d71ac35b5db71e87531d0107b845b45f41dba30c517402e1ce64"
+      "rules": "63412c9ea0336c92d43ae76f5144843609fc2b744071331179f41d963a0bbf01"
     },
     {
       "op": "tick",

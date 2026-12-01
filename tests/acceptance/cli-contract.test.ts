@@ -4,10 +4,12 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parseStrict } from '@mw/canon';
+import { canonicalize, parseStrict } from '@mw/canon';
+import { GEN_G1_DIGEST } from '@mw/core';
 import { WorldEngine } from '@mw/engine';
 import { betterSqlite3Driver } from '@mw/store-sqlite';
-import { G1_PARAMS, G1_SEED, commandFiles, k1, k2, mw, ok, tempDir, transferCommand } from './helpers.ts';
+import type { WorldManifest } from '@mw/store-sqlite';
+import { G1_PARAMS, G1_SEED, V1_GEN_DIGEST, V1_RULES_DIGEST, commandFiles, k1, k2, mw, ok, reseal, tempDir, transferCommand, v1ManifestOf } from './helpers.ts';
 
 async function expectExit(exit: number, code: string, ...args: string[]): Promise<Record<string, any>> {
   const r = await mw(...args);
@@ -190,7 +192,7 @@ describe('mw: completed requests (exit 0), temporary refusals (exit 3), verifica
   it('a receipt of a failed order is exit 0; BUSY is exit 3 with a retry tick', async () => {
     const dir = join(tempDir(), 'w');
     const file = commandFiles();
-    const params = file('params', JSON.stringify({ ...G1_PARAMS, limits: { ...G1_PARAMS.limits, maxAdmissionsPerTick: '1' } }));
+    const params = file('params', JSON.stringify({ ...G1_PARAMS, limits: { ...G1_PARAMS.limits, maxAdmissionsPerPrincipalPerTick: '1' } }));
     const created = await ok('init', '--dir', dir, '--seed', G1_SEED, '--params', params);
     expect(created['genesis'].paramsDigest).toMatch(/^[0-9a-f]{64}$/);
     await ok('submit', '--dir', dir, '--as', 'pA', '--file', file('k2', k2()));
@@ -232,7 +234,10 @@ describe('mw: completed requests (exit 0), temporary refusals (exit 3), verifica
       ['snapshot', '--dir', dir, '--out', join(tempDir(), 's.json')],
       ['archive', '--dir', dir, '--out', join(tempDir(), 'a')],
     ]) {
-      await expectExit(4, 'CORRUPT_HISTORY', ...args);
+      const out = await expectExit(4, 'CORRUPT_HISTORY', ...args);
+      // a principal is told the code, not the operator's diagnostics (the commit number, the row, the text)
+      if (args[0] === 'submit') expect(out).toEqual({ code: 'CORRUPT_HISTORY', retryable: false, reason: 'CORRUPT_HISTORY' });
+      else expect(out['detail'], args[0]).toContain('commit 3');
     }
     expect((await mw('verify', '--dir', dir)).exit).toBe(4);
     // the history itself is intact and can still be replayed to the last good state
@@ -254,6 +259,61 @@ describe('mw: completed requests (exit 0), temporary refusals (exit 3), verifica
     expect(v.out).toMatchObject({ code: 'CORRUPT_HISTORY', ok: false, mismatch: { commitNo: '2' } });
     const r = await mw('replay', '--dir', dir);
     expect({ exit: r.exit, code: r.out['code'], commitNo: r.out['commitNo'] }).toEqual({ exit: 4, code: 'CORRUPT_HISTORY', commitNo: '2' });
+  });
+});
+
+describe('mw: a world or archive of implementation profile v1 is UNSUPPORTED_VERSION (exit 4), never corruption, never a crash', () => {
+  it('every command refuses the world, and every command that reads an archive refuses the archive', async () => {
+    const dir = join(tempDir(), 'w');
+    const file = commandFiles();
+    await ok('init', '--fixture', 'G1', '--dir', dir, '--world-id', 'w-old');
+    await ok('submit', '--dir', dir, '--as', 'pA', '--file', file('k1', k1()));
+    await ok('step', '--dir', dir, '--count', '1');
+    const archive = join(tempDir(), 'archive');
+    await ok('archive', '--dir', dir, '--out', archive);
+    const snapshot = join(tempDir(), 's.json');
+    await ok('snapshot', '--dir', dir, '--out', snapshot);
+    // what a v1 world recorded in its manifest: generator g1 version 1, g1-params-v1, rule bundle r1
+    const conn = betterSqlite3Driver.open(join(dir, 'world.db'), { readOnly: false, mustExist: true, busyTimeoutMs: 1000 });
+    const manifest = JSON.parse(String(conn.prepare('SELECT v FROM meta WHERE k = ?').get('manifest')?.['v'])) as WorldManifest;
+    conn.prepare('UPDATE meta SET v = ? WHERE k = ?').run(canonicalize(v1ManifestOf(manifest)), 'manifest');
+    conn.close();
+    reseal(archive, (m) => {
+      m['world'] = v1ManifestOf(m['world']);
+      m['rulesDependencies'] = [V1_RULES_DIGEST];
+    });
+    writeFileSync(snapshot, readFileSync(snapshot, 'utf8').replace(`"gen":"${GEN_G1_DIGEST}"`, `"gen":"${V1_GEN_DIGEST}"`));
+
+    const v2 = join(tempDir(), 'v2');
+    await ok('init', '--fixture', 'G1', '--dir', v2);
+    const cases: string[][] = [
+      ['step', '--dir', dir, '--count', '1'],
+      ['submit', '--dir', dir, '--as', 'pA', '--file', file('k2', k2())],
+      ['receipt', '--dir', dir, '--as', 'pA', '--key', 'k1'],
+      ['observe', '--dir', dir, '--as', 'pA'],
+      ['inspect', '--dir', dir],
+      ['inspect', '--dir', dir, '--at-commit', '1'],
+      ['metrics', '--dir', dir],
+      ['snapshot', '--dir', dir, '--out', join(tempDir(), 's2.json')],
+      ['archive', '--dir', dir, '--out', join(tempDir(), 'a2')],
+      ['replay', '--dir', dir],
+      ['verify', '--dir', dir],
+      ['run', '--dir', dir, '--interval-ms', '1000'],
+      ['restore', '--archive', archive, '--into', join(tempDir(), 'restored')],
+      ['replay', '--archive', archive],
+      ['verify', '--archive', archive],
+      ['replay', '--dir', v2, '--from-snapshot', snapshot], // a v1 restore point offered to a v2 world
+    ];
+    for (const args of cases) {
+      const out = await expectExit(4, 'UNSUPPORTED_VERSION', ...args);
+      expect(out['retryable'], args.join(' ')).toBe(false);
+    }
+    // principal-facing commands name the reason and nothing else
+    expect(await expectExit(4, 'UNSUPPORTED_VERSION', 'observe', '--dir', dir, '--as', 'pA')).toEqual({
+      code: 'UNSUPPORTED_VERSION',
+      retryable: false,
+      reason: 'UNSUPPORTED_WORLD',
+    });
   });
 });
 

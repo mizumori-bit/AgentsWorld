@@ -9,7 +9,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { CommitBundle, Env, WorldState } from '../src/index.ts';
-import { expectIndexesMatchRows, expectRootsConsistent, indepC1 } from './helpers.ts';
+import { expectIndexesMatchRows, expectRootsConsistent, indepC1, indepRowHash } from './helpers.ts';
 import type { CommandJson, OpJson, StageJson } from './helpers.ts';
 import { drive, fcParams, scenarioArb } from './history.ts';
 import type { Scenario, Step } from './history.ts';
@@ -99,8 +99,54 @@ function worldView(state: WorldState, resource: string): { balances: Record<stri
   return { balances, positions };
 }
 
-function checkStructure(state: WorldState, ledger: Ledger): void {
+function checkStructure(state: WorldState, ledger: Ledger, env: Env): void {
   const head = state.head();
+  // per-principal sequence (profile §6.4 step 6): each principal's inbox rows carry 1..n in acceptance order,
+  // and its principal row holds n; the per-principal limits of step 4 are never exceeded
+  const inboxByPrincipal = new Map<string, { acceptSeq: bigint; principalSeq: string; eligibleTick: string }[]>();
+  for (const row of state.rows('inbox')) {
+    const list = inboxByPrincipal.get(row.principalId) ?? [];
+    list.push({ acceptSeq: BigInt(row.acceptSeq), principalSeq: row.principalSeq, eligibleTick: row.eligibleTick });
+    inboxByPrincipal.set(row.principalId, list);
+  }
+  for (const p of new Set([...inboxByPrincipal.keys(), ...state.rows('principal').map((r) => r.principalId)])) {
+    const list = (inboxByPrincipal.get(p) ?? []).sort((a, b) => (a.acceptSeq < b.acceptSeq ? -1 : 1));
+    expect(list.map((r) => r.principalSeq)).toEqual(list.map((_, i) => String(i + 1)));
+    expect(state.get('principal', p)?.seq, `principal row of ${p}`).toBe(String(list.length));
+    expect(BigInt(state.liveOrderCountOf(p)) <= BigInt(env.params.limits.maxLiveOrdersPerPrincipal)).toBe(true);
+    const perTick = new Map<string, number>();
+    for (const r of list) perTick.set(r.eligibleTick, (perTick.get(r.eligibleTick) ?? 0) + 1);
+    for (const n of perTick.values()) expect(BigInt(n) <= BigInt(env.params.limits.maxAdmissionsPerPrincipalPerTick)).toBe(true);
+  }
+  // pending cancel jobs (profile §6.4 step 3): at most one per order, always the issuer's own order, and
+  // one whose order has already ended exists only because the tick budget held it back (it is overdue)
+  const now = BigInt(head.tick);
+  const pendingCancelsOnLive = new Map<string, number>();
+  for (const job of state.rows('job')) {
+    if (job.kind !== 'cancel' || job.status !== 'pending') continue;
+    expect(state.pendingCancelCountFor(job.orderId), `pending cancels on ${job.orderId}`).toBe(1);
+    const target = state.get('order', job.orderId)!;
+    expect(target.issuer[0], 'a cancel targets its issuer\'s own order').toBe(job.issuer[0]);
+    if (target.status === 'pending' || target.status === 'waiting') {
+      pendingCancelsOnLive.set(job.issuer[0], (pendingCancelsOnLive.get(job.issuer[0]) ?? 0) + 1);
+    } else {
+      expect(BigInt(job.dueTick) <= now, `cancel ${job.jobId} outlived its order without being held back`).toBe(true);
+    }
+  }
+  for (const [p, n] of pendingCancelsOnLive) expect(n).toBeLessThanOrEqual(state.liveOrderCountOf(p));
+  // the bound of profile §6.4 (未処理の cancel job の上界), counted from the rows: at most
+  // maxAdmissionsPerPrincipalPerTick pending cancel jobs per principal, at most one per order
+  const pendingCancelsByIssuer = new Map<string, number>();
+  const pendingCancelsByOrder = new Map<string, number>();
+  for (const job of state.rows('job')) {
+    if (job.kind !== 'cancel' || job.status !== 'pending') continue;
+    pendingCancelsByIssuer.set(job.issuer[0], (pendingCancelsByIssuer.get(job.issuer[0]) ?? 0) + 1);
+    pendingCancelsByOrder.set(job.orderId, (pendingCancelsByOrder.get(job.orderId) ?? 0) + 1);
+  }
+  for (const [p, n] of pendingCancelsByIssuer) {
+    expect(BigInt(n), `pending cancel jobs of ${p}`).toBeLessThanOrEqual(BigInt(env.params.limits.maxAdmissionsPerPrincipalPerTick));
+  }
+  for (const [o, n] of pendingCancelsByOrder) expect(n, `pending cancel jobs on ${o}`).toBe(1);
   expect(head.lastAccept).toBe(String(ledger.acceptSeq));
   expect(head.lastDelta).toBe(String(ledger.deltaSeq));
   const jobs = state.rows('job');
@@ -128,11 +174,41 @@ function checkStructure(state: WorldState, ledger: Ledger): void {
   expect([...pending].sort()).toEqual([...expectedPending].sort());
 }
 
+/**
+ * Profile §6.4 steps 3–4 for a cancel, recomputed from the rows: the target is the caller's own command whose
+ * order is running and has no pending cancel. Such a cancel is never held to the live-order limit (a principal
+ * at that limit can still cancel); it is BUSY while one of the caller's cancels is deferred (dueTick <= t) or when
+ * the per-tick admission limit is reached.
+ */
+function checkCancelAcceptance(step: Extract<Step, { kind: 'accept' }>, env: Env): void {
+  const body = step.submission.body;
+  if (typeof body === 'string' || body.schema !== 'cancel-v2') return;
+  if (step.code === 'DUPLICATE' || step.code === 'KEY_REUSED' || step.code === 'INVALID_DECLARATION') return;
+  const as = step.submission.as;
+  const before = step.before;
+  const t = BigInt(before.head().tick);
+  const E = (t + 1n).toString();
+  const target = before.rows('order').find((o) => o.issuer[0] === as && o.issuer[1] === body.targetKey);
+  const authority = target === undefined ? undefined : before.get('authority', [as, target.actorId]);
+  const cancellable =
+    target !== undefined &&
+    (target.status === 'pending' || target.status === 'waiting') &&
+    !before.rows('job').some((j) => j.kind === 'cancel' && j.status === 'pending' && j.orderId === target.orderId) &&
+    authority !== undefined &&
+    authority.ops.includes('cancel');
+  const admissionsFull = BigInt(before.inboxCountOf(as, E)) >= BigInt(env.params.limits.maxAdmissionsPerPrincipalPerTick);
+  const deferredCancel = before.rows('job').some((j) => j.kind === 'cancel' && j.status === 'pending' && j.issuer[0] === as && BigInt(j.dueTick) <= t);
+  if (step.code === 'NOT_AVAILABLE') expect(cancellable).toBe(false);
+  else if (step.code === 'BUSY') expect([cancellable, deferredCancel || admissionsFull]).toEqual([true, true]);
+  else expect([step.code, cancellable, deferredCancel, admissionsFull]).toEqual(['ACCEPTED', true, false, false]);
+}
+
 function checkStep(step: Step, env: Env, ledger: Ledger): void {
   const resource = env.params.resource;
   const beforeRoots = { stateRoot: step.before.stateRoot, controlRoot: step.before.controlRoot };
 
   if (step.kind === 'accept') {
+    checkCancelAcceptance(step, env);
     if (step.code !== 'ACCEPTED') {
       // a rejected unit: no commit, the very same state
       expect(step.commit).toBeNull();
@@ -212,31 +288,22 @@ function checkStep(step: Step, env: Env, ledger: Ledger): void {
         rng: [],
       });
       expect(delta.ops).toEqual(order!.plan[stageNo]!.ops);
+      // change items (profile §8.0): the hash of the row before, the row after; the before-row is the ledger's
+      const bodyRow = (a: string, pos: string): object => ({ actorId: a, x: pos.split(',')[0], y: pos.split(',')[1], born: '0', end: env.params.lifespanEnd });
       const expectedChanges = [
         ...['A', 'B', 'G']
           .filter((a) => before.balances[a] !== after.balances[a])
           .map((a) => ({
             table: 'balance',
             key: [a, resource],
-            before: { actorId: a, resource, qty: before.balances[a] },
+            beforeHash: indepRowHash('balance', [a, resource], { actorId: a, resource, qty: before.balances[a] }),
             after: { actorId: a, resource, qty: after.balances[a] },
           })),
         ...['A', 'B']
           .filter((a) => before.positions[a] !== after.positions[a])
-          .map((a) => ({ table: 'body', key: a, x: after.positions[a]!.split(',')[0], y: after.positions[a]!.split(',')[1] })),
+          .map((a) => ({ table: 'body', key: a, beforeHash: indepRowHash('body', a, bodyRow(a, before.positions[a]!)), after: bodyRow(a, after.positions[a]!) })),
       ];
-      expect(delta.changes).toHaveLength(expectedChanges.length);
-      delta.changes.forEach((ch, i) => {
-        const want = expectedChanges[i]!;
-        expect(ch.table).toBe(want.table);
-        expect(ch.key).toEqual(want.key);
-        if ('before' in want) {
-          expect(ch.before).toEqual(want.before);
-          expect(ch.after).toEqual(want.after);
-        } else {
-          expect(ch.after).toMatchObject({ x: want.x, y: want.y });
-        }
-      });
+      expect(delta.changes).toEqual(expectedChanges);
     });
     expect(deltaIndex).toBe(commit.deltas.length);
     expect(spent <= BigInt(env.params.limits.tickBudget), 'tick budget respected').toBe(true);
@@ -259,7 +326,7 @@ function checkStep(step: Step, env: Env, ledger: Ledger): void {
   // actors and terrain never change in Phase 0
   expect(step.after.tableHash('actor')).toBe(step.before.tableHash('actor'));
   expect(step.after.tableHash('cell')).toBe(step.before.tableHash('cell'));
-  checkStructure(step.after, ledger);
+  checkStructure(step.after, ledger, env);
   // incremental hash tree == from-scratch recomputation, for the new state and (purity) still for the old one
   // (a rejection returns the very same state object, already checked above, so there is nothing new to hash)
   if (step.after !== step.before) {
@@ -302,13 +369,22 @@ describe('AC-15: world rows equal an independent integer ledger at every commit'
     const seen = new Set<string>();
     fc.assert(
       fc.property(scenarioArb, (scenario) => {
-        drive(scenario, (step) => {
+        drive(scenario, (step, env) => {
           if (step.kind !== 'tick') seen.add(`${step.kind}:${step.code}`);
           else {
             if (step.commit.record.executed.length === 0) seen.add('tick:empty');
             for (const e of step.commit.record.executed) seen.add(`exec:${e.outcome}:${e.reason ?? '-'}`);
             const pendingDue = step.after.rows('job').some((j) => j.status === 'pending' && BigInt(j.dueTick) <= BigInt(step.after.head().tick));
             if (pendingDue) seen.add('tick:deferred');
+            const live = (status: string | undefined): boolean => status === 'pending' || status === 'waiting';
+            const outlived = step.after.rows('job').some((j) => j.kind === 'cancel' && j.status === 'pending' && !live(step.after.get('order', j.orderId)?.status));
+            if (outlived) seen.add('tick:cancel-outlives-its-order');
+          }
+          if (step.kind === 'accept' && typeof step.submission.body !== 'string' && step.submission.body.schema === 'cancel-v2') {
+            const atLimit = BigInt(step.before.liveOrderCountOf(step.submission.as)) >= BigInt(env.params.limits.maxLiveOrdersPerPrincipal);
+            if (atLimit) seen.add(`cancel-at-live-limit:${step.code}`);
+            const t = BigInt(step.before.head().tick);
+            if (step.code === 'BUSY' && step.before.overdueCancelCountOf(step.submission.as, t) > 0) seen.add('cancel-behind-a-deferred-cancel:BUSY');
           }
         });
       }),
@@ -329,6 +405,9 @@ describe('AC-15: world rows equal an independent integer ledger at every commit'
       'exec:expired:EXPIRED',
       'exec:cancelled:-',
       'exec:already_terminal:-',
+      'cancel-at-live-limit:ACCEPTED',
+      'cancel-behind-a-deferred-cancel:BUSY',
+      'tick:cancel-outlives-its-order',
       'rules:RULES_SWITCHED',
       'rules:NO_CHANGE',
       'rules:NOT_QUIESCENT',

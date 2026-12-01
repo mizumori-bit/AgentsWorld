@@ -1,8 +1,8 @@
 {
   "name": "s7-move",
-  "seed": "0000000000000000000000000000000000000000000000000000000000000002",
+  "seed": "0000000000000000000000000000000000000000000000000000000000000006",
   "params": {
-    "schema": "g1-params-v1",
+    "schema": "g1-params-v2",
     "width": "3",
     "height": "2",
     "resource": "grain",
@@ -30,9 +30,8 @@
       "maxCommandBytes": "8192",
       "rootBudget": "128",
       "tickBudget": "128",
-      "maxLiveOrdersWorld": "256",
       "maxLiveOrdersPerPrincipal": "16",
-      "maxAdmissionsPerTick": "16"
+      "maxAdmissionsPerPrincipalPerTick": "4"
     }
   },
   "steps": [
@@ -126,28 +125,6 @@
     },
     {
       "op": "accept",
-      "as": "pA",
-      "payload": {
-        "schema": "command-v1",
-        "key": "m5",
-        "actor": "A",
-        "expiresTick": "20",
-        "plan": [
-          {
-            "after": "0",
-            "ops": [
-              {
-                "kind": "MOVE",
-                "toX": "1",
-                "toY": "1"
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "op": "accept",
       "as": "pG",
       "payload": {
         "schema": "command-v1",
@@ -171,6 +148,28 @@
     {
       "op": "tick",
       "count": "1"
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "m5",
+        "actor": "A",
+        "expiresTick": "20",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "MOVE",
+                "toX": "1",
+                "toY": "1"
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "op": "accept",

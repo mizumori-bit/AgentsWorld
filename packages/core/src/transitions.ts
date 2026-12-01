@@ -1,25 +1,25 @@
 import { InvalidParamsError } from './errors.ts';
 import { validateEnv, validateParams } from './params.ts';
-import { R1V2_RULES, R1_RULES } from './r1/index.ts';
+import { R2V2_RULES, R2_RULES } from './r2/index.ts';
 import { rulesRowOf } from './records.ts';
 import { RuleRegistry } from './registry.ts';
 import type { WorldState } from './state.ts';
 import type { AcceptResult, Env, TickResult } from './types.ts';
 
-/** A registry that knows rule bundle r1. */
+/** A registry that knows rule bundle r2 version 1 only. */
 export function defaultRegistry(): RuleRegistry {
-  return new RuleRegistry([R1_RULES]);
+  return new RuleRegistry([R2_RULES]);
 }
 
 /**
- * A registry for tests and reference tooling: r1 version 1 plus the test-only
- * alias r1 version 2 (profile §11.1). Never use it for a production world.
+ * A registry for tests and reference tooling: r2 version 1 plus the test-only
+ * alias r2 version 2 (profile §11.1). Never use it for a production world.
  */
 export function testRegistry(): RuleRegistry {
-  return new RuleRegistry([R1_RULES, R1V2_RULES]);
+  return new RuleRegistry([R2_RULES, R2V2_RULES]);
 }
 
-/** Validate seed and params and bundle them with a registry (default: r1 only). */
+/** Validate seed and params and bundle them with a registry (default: r2 version 1 only). */
 export function makeEnv(seed: string, params: unknown, registry: RuleRegistry = defaultRegistry()): Env {
   const env: Env = { seed, params: validateParams(params), registry };
   validateEnv(env);
@@ -32,7 +32,7 @@ function principalString(principalId: unknown): string {
 }
 
 /**
- * Accept one external unit (command-v1 or cancel-v1) under the rule bundle
+ * Accept one external unit (command-v1 or cancel-v2) under the rule bundle
  * currently active in `state`. Pure: `state` is not modified.
  * Throws UnsupportedVersionError when the active rules digest is not registered.
  */

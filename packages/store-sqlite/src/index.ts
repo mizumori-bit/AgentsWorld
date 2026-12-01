@@ -27,7 +27,7 @@ export {
   assertSqliteVersion,
   compareVersions,
 } from './schema.ts';
-export { ReadView, WorldReader, WorldWriter, createWorld, openReader, openWriter, runtimeUnicodeVersion } from './store.ts';
+export { ReadView, WorldReader, WorldWriter, createWorld, openReader, openWriter, runtimeUnicodeVersion, storedRowHash } from './store.ts';
 export { SqliteHistory } from './history.ts';
 export {
   ARCHIVE_BUNDLE,

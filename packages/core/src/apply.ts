@@ -3,7 +3,7 @@ import { CorruptHistoryError, InvariantError } from './errors.ts';
 import { clockOf, commitHashOf, deltaDigestOf, rulesRowOf } from './records.ts';
 import { cloneC1, domainOf, isTableName } from './state.ts';
 import type { StateDraft, WorldState } from './state.ts';
-import type { CommitBundle, Domain, Row, RowChange } from './types.ts';
+import type { CommitBundle, Domain, RowChange } from './types.ts';
 
 function applyChange(draft: StateDraft, change: RowChange, domain: Domain, commitNo: string): void {
   if (!isTableName(change.table) || domainOf(change.table) !== domain) {
@@ -12,14 +12,15 @@ function applyChange(draft: StateDraft, change: RowChange, domain: Domain, commi
     });
   }
   const where = { commitNo, table: change.table, key: change.key };
-  const current: Row | undefined = draft.get(change.table, change.key);
-  const have = current === undefined ? 'null' : canonicalize(current);
-  const want = change.before === null ? 'null' : canonicalize(change.before);
-  if (have !== want) {
-    throw new CorruptHistoryError(
-      `commit ${commitNo}: before-image mismatch at ${change.table} ${canonicalize(change.key)}`,
-      where,
-    );
+  const at = `${change.table} ${canonicalize(change.key)}`;
+  const beforeHash: unknown = change.beforeHash;
+  if (beforeHash !== null && !isHex64(beforeHash)) {
+    throw new CorruptHistoryError(`commit ${commitNo}: malformed record (beforeHash at ${at} is neither null nor a Hex64)`, where);
+  }
+  // profile §8.0: the current row must hash to beforeHash; null stands for "no row"
+  const have = draft.rowHashOf(change.table, change.key) ?? null;
+  if (have !== beforeHash) {
+    throw new CorruptHistoryError(`commit ${commitNo}: before-image mismatch at ${at} (the current row does not hash to beforeHash)`, where);
   }
   if (change.after === null) draft.delete(change.table, change.key);
   else draft.put(change.table, cloneC1(change.key), cloneC1(change.after)); // never freeze or alias the caller's bundle
@@ -27,8 +28,9 @@ function applyChange(draft: StateDraft, change: RowChange, domain: Domain, commi
 
 /**
  * Replay application of one recorded commit (architecture §3, §5): verifies the
- * chain position and hashes, checks every `before` against the current rows,
- * applies every `after`, and checks both roots. No rule is evaluated.
+ * chain position and hashes, checks every `beforeHash` against the rowHash of
+ * the current row (null for an absent row, profile §8.0), applies every
+ * `after`, and checks both roots. No rule is evaluated.
  *
  * Only hashed material is trusted: state changes are taken from `bundle.deltas`
  * (each checked against its digest in the record) and control changes from

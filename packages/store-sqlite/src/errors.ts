@@ -8,6 +8,9 @@
  *  UNSUPPORTED_SQLITE  the SQLite library is older than MIN_SQLITE_VERSION
  *  UNSUPPORTED_STORE   the physical schema version is not the one this code writes
  *  INVALID_MANIFEST    a world manifest that is not a valid world-manifest-v1
+ *  UNSUPPORTED_WORLD   a world manifest made under another implementation profile (a generator
+ *                      digest or Parameters schema this build does not implement, e.g. profile v1):
+ *                      public code UNSUPPORTED_VERSION, not corruption (profile v2 §13.3)
  *  INVALID_GENESIS     createWorld arguments that do not describe one consistent genesis
  *  STALE_HEAD          a commit that does not follow the stored head (nothing was written)
  *  COMMIT_FAILED       the transaction failed or its outcome could not be confirmed
@@ -26,6 +29,7 @@ export type StoreErrorCode =
   | 'UNSUPPORTED_SQLITE'
   | 'UNSUPPORTED_STORE'
   | 'INVALID_MANIFEST'
+  | 'UNSUPPORTED_WORLD'
   | 'INVALID_GENESIS'
   | 'STALE_HEAD'
   | 'COMMIT_FAILED'

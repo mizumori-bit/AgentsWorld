@@ -18,7 +18,7 @@ docs/design/            設計文書（アーキテクチャと規範プロフ�
 fixtures/               G1 の seed・params、相互照合シナリオ、参照実装が出力した期待値
 tools/refimpl/          Python の独立参照実装（期待値の生成元）
 packages/canon/         @mw/canon         厳格 JSON パーサ、正規化 C1、ハッシュ H、局所乱数 R1
-packages/core/          @mw/core          型、生成器 g1、規則 r1、ハッシュ木、純粋な状態遷移
+packages/core/          @mw/core          型、生成器 g1（version 2）、規則 r2、ハッシュ木、純粋な状態遷移
 packages/verify/        @mw/verify        Replay と Verify（保存方式を知らない）
 packages/decision/      @mw/decision      Decision Router と試験用スタブ
 packages/store-sqlite/  @mw/store-sqlite  SQLite 永続化、writer ロック、Snapshot/Archive/Restore
@@ -55,8 +55,8 @@ npm test
 |---|---|
 | 0 | 処理完了（命令が業務上 failed になった receipt の照会も 0） |
 | 2 | 不正な要求、またはアクセス拒否（同じフラグの二重指定、使えない出力先・復元先も含む） |
-| 3 | 一時的に不能（再試行可）。`BUSY`：何も行わずに断った（入場上限、writer ロックの競合、稼働中の世界の受付キュー満杯・接続数上限）。`UNAVAILABLE`：確定を確認できなかった |
-| 4 | 履歴・規則・互換性の検証失敗 |
+| 3 | 一時的に不能（再試行可）。`BUSY`：何も行わずに断った（自分の入場上限、writer ロックの競合、稼働中の世界の受付キュー満杯・接続数上限）。`UNAVAILABLE`：確定を確認できなかった |
+| 4 | 履歴・規則・互換性の検証失敗（プロファイル v1 で作った世界・アーカイブ・Snapshot は `UNSUPPORTED_VERSION`） |
 
 以下は実装仕様 §7 の基準履歴です。リポジトリ直下で、上から順にそのまま実行できます（bash の例。作業用ディレクトリ `./tmp/demo` を使います）。
 
@@ -102,6 +102,48 @@ npm run --silent mw -- verify --dir tmp/demo/world
 npm run --silent mw -- verify --dir tmp/demo/restored
 ```
 
+### 取消（`cancel-v2`）
+
+取消は `{"schema":"cancel-v2","key":…,"targetKey":…}` で、**自分が受理させた command をそのキーで**指します。
+他の主体の命令、存在しないキー、終端済みの命令、取消が処理待ちの命令はどれも区別せず `NOT_AVAILABLE`（終了値 2）です。
+プロファイル v1 の `cancel-v1 {key, orderId}` は未知の schema として `INVALID_DECLARATION` になります。
+
+```bash
+cat > tmp/demo/long.json <<'EOF'
+{"schema":"command-v1","key":"long","actor":"A","expiresTick":"40","plan":[{"after":"0","ops":[{"kind":"TRANSFER","to":"B","resource":"grain","qty":"1"}]},{"after":"20","ops":[{"kind":"TRANSFER","to":"B","resource":"grain","qty":"1"}]}]}
+EOF
+cat > tmp/demo/cancel-long.json <<'EOF'
+{"schema":"cancel-v2","key":"c-long","targetKey":"long"}
+EOF
+npm run --silent mw -- init --fixture G1 --dir tmp/demo/cancel
+npm run --silent mw -- submit --dir tmp/demo/cancel --as pA --file tmp/demo/long.json
+npm run --silent mw -- step --dir tmp/demo/cancel --count 1          # 初回 stage が成立（A は 9）、次の stage は tick 21
+npm run --silent mw -- submit --dir tmp/demo/cancel --as pA --file tmp/demo/cancel-long.json
+npm run --silent mw -- step --dir tmp/demo/cancel --count 1          # tick 2 で取消が実行される
+npm run --silent mw -- receipt --dir tmp/demo/cancel --as pA --key long     # status "cancelled", reason "CANCELLED"
+npm run --silent mw -- receipt --dir tmp/demo/cancel --as pA --key c-long   # status "completed", outcome "cancelled"
+```
+
+### 入場上限は主体ごと
+
+受理前の上限（Parameters の `limits`）は主体ごとにだけあり、世界全体の上限はありません。数えるのはその主体自身の行だけで、
+他の主体がどれだけ送っても自分の判定は変わりません（G1 の値は括弧内）。
+
+- `maxLiveOrdersPerPrincipal`（16）：進行中（pending／waiting）の自分の命令の数。command だけに適用し、取消は数えません。
+- `maxAdmissionsPerPrincipalPerTick`（4）：同じ tick に入場する自分の command と取消の合計。
+- 超えた要求は `BUSY` と `retryAfterTick`（次の tick。その tick での成功は保証しない）で断られ、何も記録されません（終了値 3）。
+- 進行中の命令が上限に達していても取消は受理されます（tick あたりの枠の範囲で）。取消が実行された次の tick から新しい命令が入ります。
+  ただし自分の取消が tick 予算の不足で延期されている間は、新しい取消も `BUSY` です（延期は世界で共有する tick 予算の混雑で起きるので、混雑時には取消が `BUSY` になり得ます）。
+
+### 主体に返す応答
+
+`submit`・`receipt`・`observe`（主体向けの応答）が返すのは、公開 receipt、現在の `tick`、その主体が権限を持つ actor の位置と残高だけです。
+公開 receipt は主体ごとの連番 `principalSeq`、`status`・`reason`・`resultTick`・`pc`・`stageCount`・`deltaCount`、取消なら `targetKey`・`outcome` を持ち、
+世界共通の連番や内部 ID（`acceptSeq`・`orderId`・`jobId`・`enqueueSeq`・`deltaSeq`）を持ちません。Head（`commitNo`・`lastAccept`・`lastDelta`・`enqueueSeq`・各 root・`logHead`）も載せません。
+これらの失敗応答は `code`・`retryable` と固定の `reason`（と自分の引数についての説明）だけで、commit 番号や行の位置などの運用者向けの診断は含みません。
+運用者向けのコマンド（`init`・`step`・`run`・`inspect`・`metrics`・`replay`・`verify`・`snapshot`・`archive`・`restore`）は Head や診断を返します。
+混雑は秘密ではないため、tick 予算の不足による延期（receipt の `status: "deferred"`）は他の主体の活動で起こり得ます。
+
 そのほかのコマンド：
 
 ```bash
@@ -132,6 +174,6 @@ npm run --silent soak -- --profile deltas --seconds 60 --interval-ms 1000
 ## 参照
 
 - [`docs/design/phase0-architecture.md`](docs/design/phase0-architecture.md) — 構成、採用判断、永続化、保存形式、CLI
-- [`docs/design/phase0-profile-v1.md`](docs/design/phase0-profile-v1.md) — バイト列・ハッシュ・状態遷移の規範定義
+- [`docs/design/phase0-profile-v2.md`](docs/design/phase0-profile-v2.md) — バイト列・ハッシュ・状態遷移の規範定義
 - [`tools/refimpl/`](tools/refimpl/README.md) — プロファイルだけから書いた Python の独立参照実装。`fixtures/golden/` の期待値はこれが出力したもので、TypeScript 実装の出力では上書きしません
 - 上位文書：`muse_world_design_checkpoint_v0.2.2.md`（概念設計）、`muse_world_implementation_spec_phase0_v0.1.1.md`（実装仕様）

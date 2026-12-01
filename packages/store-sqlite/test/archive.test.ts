@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { H, canonicalize } from '@mw/canon';
-import { RULES_R1V2_DIGEST, RULES_R1_DIGEST, accept, defaultRegistry, genesis, makeEnv, switchRules, testRegistry, tick } from '@mw/core';
+import { GEN_G1_DIGEST, RULES_R2V2_DIGEST, RULES_R2_DIGEST, accept, defaultRegistry, genesis, makeEnv, switchRules, testRegistry, tick } from '@mw/core';
 import type { CommitBundle, WorldState } from '@mw/core';
 import { replay, verify } from '@mw/verify';
 import {
@@ -23,7 +23,7 @@ import {
 } from '../src/index.ts';
 import { rebuildStaging } from '../src/archive.ts';
 import { archiveFiles, copyArchive, flipByte, readCommitLines, readManifestJson, reseal, writeCommitLines, writeManifestJson } from './archive-tools.ts';
-import { BASELINE_STEPS, G1_PARAMS, G1_SEED, K1_TEXT, controlRun, manifestFor, onCleanup, tempDir } from './helpers.ts';
+import { BASELINE_STEPS, G1_PARAMS, G1_SEED, K1_TEXT, V1_GEN_DIGEST, V1_RULES_DIGEST, controlRun, manifestFor, onCleanup, tempDir, v1ManifestOf } from './helpers.ts';
 import type { Control } from './helpers.ts';
 
 const control = controlRun(BASELINE_STEPS);
@@ -134,6 +134,10 @@ describe('snapshot file', () => {
     }
     writeFileSync(out, good.replace('mw-snapshot-v1', 'mw-snapshot-v9'));
     expect(archiveError(() => readSnapshotFile(out))).toMatchObject({ code: 'UNSUPPORTED_VERSION' });
+    // a restore point of a profile v1 world (its rules row names generator g1 v1): UNSUPPORTED_VERSION, not corruption
+    writeFileSync(out, good.replace(`"gen":"${GEN_G1_DIGEST}"`, `"gen":"${V1_GEN_DIGEST}"`));
+    expect(readFileSync(out, 'utf8')).toContain(V1_GEN_DIGEST);
+    expect(archiveError(() => readSnapshotFile(out))).toMatchObject({ code: 'UNSUPPORTED_VERSION', check: 'snapshot' });
     expect(archiveError(() => readSnapshotFile(join(tempDir(), 'missing.json')))).toMatchObject({ code: 'INVALID_DECLARATION' });
   });
 });
@@ -173,7 +177,7 @@ describe('archive (arch-v1.1)', () => {
       stateRoot: h.stateRoot,
       controlRoot: h.controlRoot,
       logHead: h.logHead,
-      rulesDependencies: [RULES_R1_DIGEST],
+      rulesDependencies: [RULES_R2_DIGEST],
     });
     for (const f of manifest['files'] as { path: string; bytes: string; sha256: string }[]) {
       const bytes = readFileSync(join(out, f.path));
@@ -199,8 +203,8 @@ describe('archive (arch-v1.1)', () => {
     const bundle = JSON.parse(readFileSync(join(out, 'rules/bundle.json'), 'utf8'));
     expect(bundle).toMatchObject({
       schema: 'rules-bundle-v1',
-      gen: { id: 'g1', version: '1', digest: manifest['world'].gen },
-      rules: [{ id: 'r1', version: '1', digest: RULES_R1_DIGEST }],
+      gen: { id: 'g1', version: '2', digest: manifest['world'].gen },
+      rules: [{ id: 'r2', version: '1', digest: RULES_R2_DIGEST }],
       canon: 'c1',
       rng: 'r1',
       engine: { abi: '1', storeSchema: 'mw-store-v1', archiveFormat: 'arch-v1.1', node: process.version, driver: 'better-sqlite3' },
@@ -418,7 +422,7 @@ describe('restore', () => {
         damage: (d) => {
           const c = readCommitLines(d);
           c[4]!['prevHash'] = c[2]!['hash'];
-          c[4]!['hash'] = H('commit-v1', c[4]!['prevHash'], c[4]!['record']);
+          c[4]!['hash'] = H('commit-v2', c[4]!['prevHash'], c[4]!['record']);
           writeCommitLines(d, c);
           reseal(d);
         },
@@ -480,6 +484,24 @@ describe('restore', () => {
           m['schema'] = 'arch-v9';
         }),
       },
+      {
+        // profile v2 §13.3: a v1 archive is not corrupt, it is a version this build does not implement
+        name: 'an archive of a profile v1 world (generator g1 v1, g1-params-v1, rules r1)',
+        check: 'manifest',
+        code: 'UNSUPPORTED_VERSION',
+        damage: (d) => reseal(d, (m) => {
+          m['world'] = v1ManifestOf(m['world']);
+          m['rulesDependencies'] = [V1_RULES_DIGEST];
+        }),
+      },
+      {
+        name: 'an archive whose world names only another generator',
+        check: 'manifest',
+        code: 'UNSUPPORTED_VERSION',
+        damage: (d) => reseal(d, (m) => {
+          m['world'].gen = V1_GEN_DIGEST;
+        }),
+      },
     ];
     for (const c of cases) {
       it(c.name, () => {
@@ -515,10 +537,10 @@ describe('restore', () => {
     const change = delta.changes.find((c: { key: string[] }) => c.key[0] === 'A');
     expect(change.after.qty).toBe('7');
     change.after.qty = '6';
-    commits[3]!['record'].deltas = [H('delta-v1', delta)];
+    commits[3]!['record'].deltas = [H('delta-v2', delta)];
     for (let n = 3; n < commits.length; n++) {
       commits[n]!['prevHash'] = commits[n - 1]!['hash'];
-      commits[n]!['hash'] = H('commit-v1', commits[n]!['prevHash'], commits[n]!['record']);
+      commits[n]!['hash'] = H('commit-v2', commits[n]!['prevHash'], commits[n]!['record']);
     }
     const logHead = commits.at(-1)!['hash'] as string;
     writeCommitLines(archiveDir, commits);
@@ -544,7 +566,7 @@ describe('restore', () => {
     expect(() => replay(openArchive(archiveDir).history, { resume: true })).toThrow(expect.objectContaining({ code: 'CORRUPT_HISTORY', commitNo: '3' }));
   });
 
-  it('the rebuild itself checks every commit as replay does (both roots, table domains), not only before-images and the chain', () => {
+  it('the rebuild itself checks every commit as replay does (both roots, table domains), not only beforeHashes and the chain', () => {
     // the rebuild step on its own, without the Verify that precedes it in restoreArchive
     const rebuild = (archiveDir: string): unknown => {
       const opened = openArchive(archiveDir);
@@ -562,11 +584,11 @@ describe('restore', () => {
     const archiveDir = join(tempDir(), 'gen');
     writeArchive(worldAt(6), archiveDir);
     const commits = readCommitLines(archiveDir);
-    commits[3]!['deltas'][0].changes.push({ table: 'clock', key: 'clock', before: { id: 'clock', tick: '1' }, after: { id: 'clock', tick: '1', x: 'y' } });
-    commits[3]!['record'].deltas = [H('delta-v1', commits[3]!['deltas'][0])];
+    commits[3]!['deltas'][0].changes.push({ table: 'clock', key: 'clock', beforeHash: H('row', 'clock', 'clock', { id: 'clock', tick: '1' }), after: { id: 'clock', tick: '1', x: 'y' } });
+    commits[3]!['record'].deltas = [H('delta-v2', commits[3]!['deltas'][0])];
     for (let n = 3; n < commits.length; n++) {
       commits[n]!['prevHash'] = commits[n - 1]!['hash'];
-      commits[n]!['hash'] = H('commit-v1', commits[n]!['prevHash'], commits[n]!['record']);
+      commits[n]!['hash'] = H('commit-v2', commits[n]!['prevHash'], commits[n]!['record']);
     }
     writeCommitLines(archiveDir, commits);
     const snapshotPath = join(archiveDir, 'snapshots/6.json');
@@ -584,7 +606,7 @@ describe('restore', () => {
   });
 
   it('needs every rule bundle the history used (UNSUPPORTED_VERSION names it)', () => {
-    // history: tick, switch to r1 v2, accept, tick
+    // history: tick, switch to r2 v2, accept, tick
     const env = makeEnv(G1_SEED, G1_PARAMS, testRegistry());
     const g = genesis(env);
     const commits: CommitBundle[] = [g.commit];
@@ -594,7 +616,7 @@ describe('restore', () => {
       commits.push(r.commit);
     };
     push(tick(state, env));
-    const switched = switchRules(state, env, RULES_R1V2_DIGEST);
+    const switched = switchRules(state, env, RULES_R2V2_DIGEST);
     if (switched.code !== 'RULES_SWITCHED') throw new Error(switched.code);
     push(switched);
     const accepted = accept(state, env, 'pA', K1_TEXT);
@@ -609,14 +631,14 @@ describe('restore', () => {
 
     const archiveDir = join(tempDir(), 'gen');
     const archived = writeArchive(dir, archiveDir, { registry: testRegistry() });
-    expect(archived.manifest.rulesDependencies).toEqual([RULES_R1_DIGEST, RULES_R1V2_DIGEST].sort());
+    expect(archived.manifest.rulesDependencies).toEqual([RULES_R2_DIGEST, RULES_R2V2_DIGEST].sort());
     expect(JSON.parse(readFileSync(join(archiveDir, 'rules/bundle.json'), 'utf8')).rules).toEqual(
-      [RULES_R1_DIGEST, RULES_R1V2_DIGEST].sort().map((digest) => ({ id: 'r1', version: digest === RULES_R1_DIGEST ? '1' : '2', digest })),
+      [RULES_R2_DIGEST, RULES_R2V2_DIGEST].sort().map((digest) => ({ id: 'r2', version: digest === RULES_R2_DIGEST ? '1' : '2', digest })),
     );
     const parent = tempDir();
-    const e = archiveError(() => restoreArchive(archiveDir, join(parent, 'restored'))); // default registry: r1 v1 only
+    const e = archiveError(() => restoreArchive(archiveDir, join(parent, 'restored'))); // default registry: r2 v1 only
     expect(e).toMatchObject({ code: 'UNSUPPORTED_VERSION', check: 'rules' });
-    expect(e.message).toContain(RULES_R1V2_DIGEST);
+    expect(e.message).toContain(RULES_R2V2_DIGEST);
     expect(readdirSync(parent)).toEqual([]);
     const restored = restoreArchive(archiveDir, join(parent, 'restored'), { registry: testRegistry() });
     expect(restored.head).toEqual(state.head());
@@ -624,7 +646,7 @@ describe('restore', () => {
     expect(verify(openArchive(archiveDir, { registry: testRegistry() }).history, defaultRegistry())).toMatchObject({
       ok: false,
       code: 'UNSUPPORTED_VERSION',
-      digest: RULES_R1V2_DIGEST,
+      digest: RULES_R2V2_DIGEST,
     });
   });
 });

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   GEN_G1_DIGEST,
   InvalidParamsError,
-  RULES_R1_DIGEST,
+  RULES_R2_DIGEST,
   RuleRegistry,
   UnsupportedVersionError,
   WorldState,
@@ -23,13 +23,13 @@ import { G1_PARAMS, G1_SEED, K1, expectRootsConsistent, indepC1, indepH, indepRo
 const sha = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
 
 // Digests derived by hand from the profile §3 definitions (C1 text written out literally).
-const GEN = sha('["gen-v1",{"id":"g1","version":"1"}]');
-const RULES = sha('["rules-v1",{"id":"r1","version":"1"}]');
+const GEN = sha('["gen-v1",{"id":"g1","version":"2"}]');
+const RULES = sha('["rules-v1",{"id":"r2","version":"1"}]');
 const G1_PARAMS_C1 =
   '{"balances":{"A":"10","B":"0","G":"0"},"height":"2","lifespanEnd":"1000",' +
-  '"limits":{"maxAdmissionsPerTick":"16","maxCommandBytes":"8192","maxLiveOrdersPerPrincipal":"16","maxLiveOrdersWorld":"256",' +
+  '"limits":{"maxAdmissionsPerPrincipalPerTick":"4","maxCommandBytes":"8192","maxLiveOrdersPerPrincipal":"16",' +
   '"maxOpsPerStage":"8","maxSpanTicks":"64","maxStages":"8","rootBudget":"128","tickBudget":"128"},' +
-  '"principals":{"pA":["A"],"pB":["B"]},"resource":"grain","schema":"g1-params-v1","width":"3"}';
+  '"principals":{"pA":["A"],"pB":["B"]},"resource":"grain","schema":"g1-params-v2","width":"3"}';
 
 /** Independent terrain rule: passable iff the lowest bit of the first 8 bytes of the draw is 0. */
 function passableByHand(seed: string, x: number, y: number): boolean {
@@ -41,7 +41,7 @@ function passableByHand(seed: string, x: number, y: number): boolean {
 describe('digests (profile §3)', () => {
   it('genDigest, rulesDigest and paramsDigest follow their definitions', () => {
     expect(GEN_G1_DIGEST).toBe(GEN);
-    expect(RULES_R1_DIGEST).toBe(RULES);
+    expect(RULES_R2_DIGEST).toBe(RULES);
     expect(paramsDigestOf(G1_PARAMS)).toBe(sha(`["params-v1",${G1_PARAMS_C1}]`));
   });
 
@@ -58,7 +58,7 @@ describe('genesis of G1 (profile §4, AC-01)', () => {
   it('generates exactly the rows of profile §4.2', () => {
     const dump = state.dump();
     expect(Object.keys(dump.state)).toEqual(['actor', 'balance', 'body', 'cell']);
-    expect(Object.keys(dump.control)).toEqual(['authority', 'clock', 'counters', 'decision', 'inbox', 'job', 'order', 'rules']);
+    expect(Object.keys(dump.control)).toEqual(['authority', 'clock', 'counters', 'decision', 'inbox', 'job', 'order', 'principal', 'rules']);
     expect(dump.state['actor']).toEqual([
       ['A', { actorId: 'A', kind: 'person', status: 'active', capabilities: ['move', 'transfer'] }],
       ['B', { actorId: 'B', kind: 'person', status: 'active', capabilities: ['move', 'transfer'] }],
@@ -86,6 +86,10 @@ describe('genesis of G1 (profile §4, AC-01)', () => {
     ]);
     expect(dump.control['clock']).toEqual([['clock', { id: 'clock', tick: '0' }]]);
     expect(dump.control['counters']).toEqual([['counters', { id: 'counters', acceptSeq: '0', enqueueSeq: '0', deltaSeq: '0' }]]);
+    expect(dump.control['principal']).toEqual([
+      ['pA', { principalId: 'pA', seq: '0' }],
+      ['pB', { principalId: 'pB', seq: '0' }],
+    ]);
     expect(dump.control['rules']).toEqual([
       ['rules', { id: 'rules', gen: GEN, rules: RULES, params: sha(`["params-v1",${G1_PARAMS_C1}]`), canon: 'c1', rng: 'r1', effectiveTick: '0' }],
     ]);
@@ -126,7 +130,7 @@ describe('genesis of G1 (profile §4, AC-01)', () => {
     };
     expect(commit.record).toEqual(expected);
     expect(commit.prevHash).toBe('0'.repeat(64));
-    expect(commit.hash).toBe(indepH('commit-v1', '0'.repeat(64), expected));
+    expect(commit.hash).toBe(indepH('commit-v2', '0'.repeat(64), expected));
     expect(commit.deltas).toEqual([]);
     expect(state.head()).toEqual({
       commitNo: '0',
@@ -147,7 +151,8 @@ describe('genesis of G1 (profile §4, AC-01)', () => {
       Object.values(part).reduce((n, rows) => n + rows.length, 0);
     expect(commit.stateChanges).toHaveLength(count(dump.state));
     expect(commit.controlChanges).toHaveLength(count(dump.control));
-    expect(commit.stateChanges.every((c) => c.before === null && c.after !== null)).toBe(true);
+    expect([...commit.stateChanges, ...commit.controlChanges].every((c) => c.beforeHash === null && c.after !== null)).toBe(true);
+    expect(Object.keys(commit.controlChanges[0]!).sort()).toEqual(['after', 'beforeHash', 'key', 'table']);
     const rebuilt = WorldState.fromRows(
       [...commit.stateChanges, ...commit.controlChanges].map((c) => ({ table: c.table, key: c.key, row: c.after! })),
     );
@@ -210,13 +215,18 @@ describe('genesis of G1 (profile §4, AC-01)', () => {
     expectRootsConsistent(bigger.state);
   });
 
-  it('params variants produce authority rows per (principal, actor) pair', () => {
+  it('params variants produce authority rows per (principal, actor) pair and one principal row per principal', () => {
     const g = genesis(makeEnv(G1_SEED, paramsWith({ principals: { pA: ['A'], pB: ['B'], pG: ['G', 'A'] } })));
     expect(g.state.entries('authority').map((e) => e.key)).toEqual([
       ['pA', 'A'],
       ['pB', 'B'],
       ['pG', 'A'],
       ['pG', 'G'],
+    ]);
+    expect(g.state.entries('principal')).toEqual([
+      { key: 'pA', row: { principalId: 'pA', seq: '0' } },
+      { key: 'pB', row: { principalId: 'pB', seq: '0' } },
+      { key: 'pG', row: { principalId: 'pG', seq: '0' } },
     ]);
     expect(g.state.stateRoot).toBe(state.stateRoot); // principals are control-domain only
     expect(g.state.controlRoot).not.toBe(state.controlRoot);
@@ -228,7 +238,13 @@ describe('params validation (profile §4.1): every field required, nothing defau
   const cases: [string, (p: Record<string, any>) => void][] = [
     ['missing field', (p) => delete p['lifespanEnd']],
     ['unknown field', (p) => (p['extra'] = '1')],
-    ['wrong schema', (p) => (p['schema'] = 'g1-params-v2')],
+    ['wrong schema', (p) => (p['schema'] = 'g1-params-v3')],
+    ['the v1 schema', (p) => (p['schema'] = 'g1-params-v1')],
+    ['a v1 limit (world-wide live orders)', (p) => (p['limits']['maxLiveOrdersWorld'] = '256')],
+    ['a v1 limit instead of a v2 one', (p) => (delete p['limits']['maxAdmissionsPerPrincipalPerTick'], (p['limits']['maxAdmissionsPerTick'] = '16'))],
+    ['maxLiveOrdersPerPrincipal of zero', (p) => (p['limits']['maxLiveOrdersPerPrincipal'] = '0')],
+    ['the draft name maxLiveUnitsPerPrincipal instead of maxLiveOrdersPerPrincipal', (p) => (delete p['limits']['maxLiveOrdersPerPrincipal'], (p['limits']['maxLiveUnitsPerPrincipal'] = '16'))],
+    ['maxAdmissionsPerPrincipalPerTick of zero', (p) => (p['limits']['maxAdmissionsPerPrincipalPerTick'] = '0')],
     ['numeric width', (p) => (p['width'] = 3)],
     ['width below 2', (p) => (p['width'] = '1')],
     ['height below 1', (p) => (p['height'] = '0')],
@@ -269,6 +285,7 @@ describe('params validation (profile §4.1): every field required, nothing defau
     }
     const noPrincipals = genesis(makeEnv(G1_SEED, { ...clone(), principals: {} }));
     expect(noPrincipals.state.size('authority')).toBe(0);
+    expect(noPrincipals.state.size('principal')).toBe(0);
   });
   it.each(cases)('rejects: %s', (_name, mutate) => {
     const p = clone();
@@ -286,10 +303,12 @@ describe('params validation (profile §4.1): every field required, nothing defau
 });
 
 describe('RuleRegistry', () => {
-  it('knows r1 by default; unregistered digests are UNSUPPORTED_VERSION', () => {
+  it('knows r2 version 1 by default; unregistered digests are UNSUPPORTED_VERSION', () => {
     const registry = defaultRegistry();
     expect(registry.has(RULES)).toBe(true);
-    expect(registry.get(RULES).id).toBe('r1');
+    expect(registry.get(RULES)).toMatchObject({ id: 'r2', version: '1' });
+    // the profile v1 bundle is gone (profile §13.3)
+    expect(registry.has(sha('["rules-v1",{"id":"r1","version":"1"}]'))).toBe(false);
     expect(registry.digests()).toEqual([RULES]);
     expect(() => registry.get('f'.repeat(64))).toThrow(UnsupportedVersionError);
   });

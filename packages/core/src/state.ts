@@ -200,13 +200,28 @@ function unorderedEntries(t: TableData): Entry[] {
 //  - malformedPending: job rows with status "pending" whose dueTick or enqueueSeq is
 //                      not an IntString (the rules never write one; only hand-built
 //                      rows or a forged history can contain one)
-//  - liveOrders:       order rows with status "pending" or "waiting" (profile §6.4 step 4)
+//  - liveOrders:       order rows with status "pending" or "waiting" (rule switching, profile §11.1)
 //  - liveByPrincipal:  the same per issuer principal (issuer[0]); zero counts are absent
-//  - latestInbox:      the largest IntString eligibleTick among inbox rows and the
-//                      number of inbox rows carrying it. Acceptance asks only for
-//                      E = tick + 1, and every inbox row the rules write has
-//                      eligibleTick <= tick + 1, so the newest tick is the only one
-//                      that is ever looked up; any other tick is counted directly.
+//                      (the live-order limit of profile §6.4 step 4)
+//  - pendingCancelsByPrincipal:
+//                      job rows with kind "cancel" and status "pending" per issuer
+//                      principal (issuer[0]); zero counts are absent (informational:
+//                      no admission limit counts them)
+//  - pendingCancelsByOrder:
+//                      the same per target order (the job's orderId); zero counts are
+//                      absent (profile §6.4 step 3: an order with a pending cancel
+//                      cannot be cancelled again)
+//  - pendingCancelDue: per issuer principal, the IntString dueTicks of its pending
+//                      cancel jobs with their counts (profile §6.4 step 4: a cancel is
+//                      BUSY while one of the principal's cancels is overdue, i.e.
+//                      deferred). A principal holds at most maxAdmissionsPerPrincipalPerTick
+//                      pending cancels in states the rules produce, so a lookup is cheap.
+//  - latestInbox:      per principal (the row's principalId), the largest IntString
+//                      eligibleTick among its inbox rows and the number of its rows
+//                      carrying it. Acceptance asks only for E = tick + 1, and every
+//                      inbox row the rules write has eligibleTick <= tick + 1, so the
+//                      newest tick of a principal is the only one that is ever looked
+//                      up; any other tick is counted directly from the rows.
 //                      (A full per-tick map would grow with the number of ticks.)
 // ---------------------------------------------------------------------------
 
@@ -222,7 +237,10 @@ type Indexes = {
   readonly malformedPending: ReadonlyMap<string, Key>;
   readonly liveOrders: number;
   readonly liveByPrincipal: ReadonlyMap<string, number>;
-  readonly latestInbox: LatestInbox | null;
+  readonly pendingCancelsByPrincipal: ReadonlyMap<string, number>;
+  readonly pendingCancelsByOrder: ReadonlyMap<string, number>;
+  readonly pendingCancelDue: ReadonlyMap<string, ReadonlyMap<string, number>>;
+  readonly latestInbox: ReadonlyMap<string, LatestInbox>;
 };
 
 const EMPTY_INDEXES: Indexes = Object.freeze({
@@ -230,7 +248,10 @@ const EMPTY_INDEXES: Indexes = Object.freeze({
   malformedPending: new Map<string, Key>(),
   liveOrders: 0,
   liveByPrincipal: new Map<string, number>(),
-  latestInbox: null,
+  pendingCancelsByPrincipal: new Map<string, number>(),
+  pendingCancelsByOrder: new Map<string, number>(),
+  pendingCancelDue: new Map<string, ReadonlyMap<string, number>>(),
+  latestInbox: new Map<string, LatestInbox>(),
 });
 
 function comparePending(a: PendingEntry, b: PendingEntry): number {
@@ -276,46 +297,99 @@ function pendingEntryOf(key: Key, keyC1: string, row: Row): PendingEntry | typeo
   return Object.freeze({ key, keyC1, dueTick: BigInt(dueTick), enqueueSeq: BigInt(enqueueSeq) });
 }
 
-/** For a live order row (pending/waiting), its issuer principal (null when the issuer is malformed); otherwise undefined. */
-function liveIssuerOf(row: Row): string | null | undefined {
-  const status = row['status'];
-  if (status !== 'pending' && status !== 'waiting') return undefined;
+/** issuer[0] of a row when it is a string, else null. */
+function issuerPrincipalOf(row: Row): string | null {
   const issuer = row['issuer'];
   if (!Array.isArray(issuer)) return null;
   const principal: unknown = issuer[0];
   return typeof principal === 'string' ? principal : null;
 }
 
-/** The eligibleTick an inbox row is counted under, or null when it is not an IntString. */
-function eligibleTickOf(row: Row): string | null {
-  const t = row['eligibleTick'];
-  return isIntString(t) ? t : null;
+/** For a live order row (pending/waiting), its issuer principal (null when the issuer is malformed); otherwise undefined. */
+function liveIssuerOf(row: Row): string | null | undefined {
+  const status = row['status'];
+  if (status !== 'pending' && status !== 'waiting') return undefined;
+  return issuerPrincipalOf(row);
 }
 
-function latestInboxOf(rows: Iterable<Row>): LatestInbox | null {
-  let latest: LatestInbox | null = null;
+/**
+ * For a pending cancel job row, its issuer principal; otherwise (including a
+ * malformed issuer, which no principal can own) undefined.
+ */
+function pendingCancelIssuerOf(row: Row): string | undefined {
+  if (row['kind'] !== 'cancel' || row['status'] !== 'pending') return undefined;
+  return issuerPrincipalOf(row) ?? undefined;
+}
+
+/** For a pending cancel job row with an issuer principal and an IntString dueTick, both; otherwise undefined. */
+function pendingCancelDueOf(row: Row): { readonly principal: string; readonly dueTick: string } | undefined {
+  const principal = pendingCancelIssuerOf(row);
+  const dueTick = row['dueTick'];
+  return principal !== undefined && isIntString(dueTick) ? { principal, dueTick } : undefined;
+}
+
+/** Add `by` to the count of (principal, dueTick); empty inner maps are removed. The inner map is replaced, never mutated. */
+function bumpDue(outer: Map<string, ReadonlyMap<string, number>>, slot: { readonly principal: string; readonly dueTick: string }, by: number): void {
+  const inner = new Map(outer.get(slot.principal) ?? []);
+  bumpIn(inner, slot.dueTick, by);
+  if (inner.size === 0) outer.delete(slot.principal);
+  else outer.set(slot.principal, inner);
+}
+
+/** For a pending cancel job row, the order it targets (its orderId when that is a string); otherwise undefined. */
+function pendingCancelTargetOf(row: Row): string | undefined {
+  if (row['kind'] !== 'cancel' || row['status'] !== 'pending') return undefined;
+  const orderId = row['orderId'];
+  return typeof orderId === 'string' ? orderId : undefined;
+}
+
+/** The (principal, eligibleTick) an inbox row is counted under, or null when either is malformed. */
+function inboxSlotOf(row: Row): { readonly principal: string; readonly tick: string } | null {
+  const principal = row['principalId'];
+  const tick = row['eligibleTick'];
+  return typeof principal === 'string' && isIntString(tick) ? { principal, tick } : null;
+}
+
+function latestInboxOf(rows: Iterable<Row>, only?: string): Map<string, LatestInbox> {
+  const out = new Map<string, LatestInbox>();
   for (const row of rows) {
-    const t = eligibleTickOf(row);
-    if (t === null) continue;
-    const value = BigInt(t);
-    if (latest === null || value > latest.value) latest = { eligibleTick: t, value, count: 1 };
-    else if (value === latest.value) latest = { eligibleTick: latest.eligibleTick, value, count: latest.count + 1 };
+    const slot = inboxSlotOf(row);
+    if (slot === null || (only !== undefined && slot.principal !== only)) continue;
+    const value = BigInt(slot.tick);
+    const latest = out.get(slot.principal);
+    if (latest === undefined || value > latest.value) out.set(slot.principal, { eligibleTick: slot.tick, value, count: 1 });
+    else if (value === latest.value) out.set(slot.principal, { eligibleTick: latest.eligibleTick, value, count: latest.count + 1 });
   }
-  return latest;
+  return out;
 }
 
 function rowsOf(t: TableData): Row[] {
   return unorderedEntries(t).map((e) => e.row);
 }
 
+function bumpIn(map: Map<string, number>, principal: string, by: number): void {
+  const n = (map.get(principal) ?? 0) + by;
+  if (n === 0) map.delete(principal);
+  else map.set(principal, n);
+}
+
 /** Every index, computed from the rows alone. */
 function deriveIndexes(tables: ReadonlyMap<TableName, TableData>): Indexes {
   const pending: PendingEntry[] = [];
   const malformedPending = new Map<string, Key>();
+  const pendingCancelsByPrincipal = new Map<string, number>();
+  const pendingCancelsByOrder = new Map<string, number>();
+  const pendingCancelDue = new Map<string, ReadonlyMap<string, number>>();
   for (const e of unorderedEntries(mustTable(tables, 'job'))) {
     const p = pendingEntryOf(e.key, e.keyC1, e.row);
     if (p === MALFORMED) malformedPending.set(e.keyC1, e.key);
     else if (p !== null) pending.push(p);
+    const issuer = pendingCancelIssuerOf(e.row);
+    if (issuer !== undefined) bumpIn(pendingCancelsByPrincipal, issuer, 1);
+    const target = pendingCancelTargetOf(e.row);
+    if (target !== undefined) bumpIn(pendingCancelsByOrder, target, 1);
+    const due = pendingCancelDueOf(e.row);
+    if (due !== undefined) bumpDue(pendingCancelDue, due, 1);
   }
   pending.sort(comparePending);
   let liveOrders = 0;
@@ -324,15 +398,26 @@ function deriveIndexes(tables: ReadonlyMap<TableName, TableData>): Indexes {
     const principal = liveIssuerOf(row);
     if (principal === undefined) continue;
     liveOrders += 1;
-    if (principal !== null) liveByPrincipal.set(principal, (liveByPrincipal.get(principal) ?? 0) + 1);
+    if (principal !== null) bumpIn(liveByPrincipal, principal, 1);
   }
   return {
     pending,
     malformedPending,
     liveOrders,
     liveByPrincipal,
+    pendingCancelsByPrincipal,
+    pendingCancelsByOrder,
+    pendingCancelDue,
     latestInbox: latestInboxOf(rowsOf(mustTable(tables, 'inbox'))),
   };
+}
+
+function countMapMismatch(name: string, have: ReadonlyMap<string, number>, want: ReadonlyMap<string, number>): string | null {
+  if (have.size !== want.size) return `${name}: different principals`;
+  for (const [p, n] of want) {
+    if (have.get(p) !== n) return `${name}[${p}]: ${String(have.get(p))}, rows give ${String(n)}`;
+  }
+  return null;
 }
 
 /** Description of the first difference between two index sets, or null. */
@@ -354,14 +439,22 @@ function indexMismatch(have: Indexes, want: Indexes): string | null {
   if (have.liveOrders !== want.liveOrders) {
     return `liveOrders: ${String(have.liveOrders)}, rows give ${String(want.liveOrders)}`;
   }
-  if (have.liveByPrincipal.size !== want.liveByPrincipal.size) return 'liveByPrincipal: different principals';
-  for (const [p, n] of want.liveByPrincipal) {
-    if (have.liveByPrincipal.get(p) !== n) return `liveByPrincipal[${p}]: ${String(have.liveByPrincipal.get(p))}, rows give ${String(n)}`;
+  const counts =
+    countMapMismatch('liveByPrincipal', have.liveByPrincipal, want.liveByPrincipal) ??
+    countMapMismatch('pendingCancelsByPrincipal', have.pendingCancelsByPrincipal, want.pendingCancelsByPrincipal) ??
+    countMapMismatch('pendingCancelsByOrder', have.pendingCancelsByOrder, want.pendingCancelsByOrder);
+  if (counts !== null) return counts;
+  if (have.pendingCancelDue.size !== want.pendingCancelDue.size) return 'pendingCancelDue: different principals';
+  for (const [p, inner] of want.pendingCancelDue) {
+    const problem = countMapMismatch(`pendingCancelDue[${p}]`, have.pendingCancelDue.get(p) ?? new Map<string, number>(), inner);
+    if (problem !== null) return problem;
   }
-  const a = have.latestInbox;
-  const b = want.latestInbox;
-  if ((a === null) !== (b === null) || (a !== null && b !== null && (a.eligibleTick !== b.eligibleTick || a.value !== b.value || a.count !== b.count))) {
-    return `latestInbox: ${JSON.stringify(a === null ? null : [a.eligibleTick, a.count])}, rows give ${JSON.stringify(b === null ? null : [b.eligibleTick, b.count])}`;
+  if (have.latestInbox.size !== want.latestInbox.size) return 'latestInbox: different principals';
+  for (const [p, b] of want.latestInbox) {
+    const a = have.latestInbox.get(p);
+    if (a === undefined || a.eligibleTick !== b.eligibleTick || a.value !== b.value || a.count !== b.count) {
+      return `latestInbox[${p}]: ${JSON.stringify(a === undefined ? null : [a.eligibleTick, a.count])}, rows give ${JSON.stringify([b.eligibleTick, b.count])}`;
+    }
   }
   return null;
 }
@@ -374,17 +467,23 @@ function orderedPending(ix: Indexes): readonly PendingEntry[] {
   return ix.pending;
 }
 
-function inboxCountIn(ix: Indexes, eligibleTick: string, inbox: TableData): number {
-  const latest = ix.latestInbox;
+function overdueIn(ix: Indexes, principalId: string, atTick: bigint): number {
+  let n = 0;
+  for (const [dueTick, count] of ix.pendingCancelDue.get(principalId) ?? []) if (BigInt(dueTick) <= atTick) n += count;
+  return n;
+}
+
+function inboxCountIn(ix: Indexes, principalId: string, eligibleTick: string, inbox: TableData): number {
   if (isIntString(eligibleTick)) {
-    if (latest === null) return 0;
+    const latest = ix.latestInbox.get(principalId);
+    if (latest === undefined) return 0;
     const value = BigInt(eligibleTick);
     if (value > latest.value) return 0;
     if (value === latest.value) return latest.count;
   }
   // an older tick (never asked for by the rules) or a value that is not an IntString: count the rows
   let n = 0;
-  for (const row of rowsOf(inbox)) if (row['eligibleTick'] === eligibleTick) n += 1;
+  for (const row of rowsOf(inbox)) if (row['principalId'] === principalId && row['eligibleTick'] === eligibleTick) n += 1;
   return n;
 }
 
@@ -398,14 +497,16 @@ class IndexEditor {
   #malformed: Map<string, Key> | null = null;
   #liveOrders: number;
   #byPrincipal: Map<string, number> | null = null;
-  #latest: LatestInbox | null;
-  /** The newest-tick count went to zero; recount from the rows when next needed. */
-  #latestStale = false;
+  #cancelsByPrincipal: Map<string, number> | null = null;
+  #cancelsByOrder: Map<string, number> | null = null;
+  #cancelDue: Map<string, ReadonlyMap<string, number>> | null = null;
+  #latest: Map<string, LatestInbox> | null = null;
+  /** Principals whose newest-tick count went to zero; recounted from the rows when next needed. */
+  readonly #staleInbox = new Set<string>();
 
   constructor(base: Indexes) {
     this.#base = base;
     this.#liveOrders = base.liveOrders;
-    this.#latest = base.latestInbox;
   }
 
   /** Row `before` at `key` of `table` was replaced by `after` (undefined = absent). */
@@ -417,16 +518,25 @@ class IndexEditor {
 
   /** The current indexes; arrays and maps may be this editor's working copies. */
   peek(inbox: TableData): Indexes {
-    if (this.#latestStale) {
-      this.#latest = latestInboxOf(rowsOf(inbox));
-      this.#latestStale = false;
+    if (this.#staleInbox.size > 0) {
+      const map = this.#latestMap();
+      const rows = rowsOf(inbox);
+      for (const p of this.#staleInbox) {
+        const latest = latestInboxOf(rows, p).get(p);
+        if (latest === undefined) map.delete(p);
+        else map.set(p, latest);
+      }
+      this.#staleInbox.clear();
     }
     return {
       pending: this.#pending ?? this.#base.pending,
       malformedPending: this.#malformed ?? this.#base.malformedPending,
       liveOrders: this.#liveOrders,
       liveByPrincipal: this.#byPrincipal ?? this.#base.liveByPrincipal,
-      latestInbox: this.#latest,
+      pendingCancelsByPrincipal: this.#cancelsByPrincipal ?? this.#base.pendingCancelsByPrincipal,
+      pendingCancelsByOrder: this.#cancelsByOrder ?? this.#base.pendingCancelsByOrder,
+      pendingCancelDue: this.#cancelDue ?? this.#base.pendingCancelDue,
+      latestInbox: this.#latest ?? this.#base.latestInbox,
     };
   }
 
@@ -438,6 +548,9 @@ class IndexEditor {
       ix.malformedPending === this.#base.malformedPending &&
       ix.liveOrders === this.#base.liveOrders &&
       ix.liveByPrincipal === this.#base.liveByPrincipal &&
+      ix.pendingCancelsByPrincipal === this.#base.pendingCancelsByPrincipal &&
+      ix.pendingCancelsByOrder === this.#base.pendingCancelsByOrder &&
+      ix.pendingCancelDue === this.#base.pendingCancelDue &&
       ix.latestInbox === this.#base.latestInbox
     ) {
       return this.#base;
@@ -447,6 +560,31 @@ class IndexEditor {
   }
 
   #job(key: Key, keyC1: string, before: Row | undefined, after: Row | undefined): void {
+    // pending cancel jobs per issuer
+    const oldCancel = before === undefined ? undefined : pendingCancelIssuerOf(before);
+    const nowCancel = after === undefined ? undefined : pendingCancelIssuerOf(after);
+    if (oldCancel !== nowCancel) {
+      this.#cancelsByPrincipal ??= new Map(this.#base.pendingCancelsByPrincipal);
+      if (oldCancel !== undefined) bumpIn(this.#cancelsByPrincipal, oldCancel, -1);
+      if (nowCancel !== undefined) bumpIn(this.#cancelsByPrincipal, nowCancel, 1);
+    }
+    // pending cancel jobs per target order
+    const oldTarget = before === undefined ? undefined : pendingCancelTargetOf(before);
+    const nowTarget = after === undefined ? undefined : pendingCancelTargetOf(after);
+    if (oldTarget !== nowTarget) {
+      this.#cancelsByOrder ??= new Map(this.#base.pendingCancelsByOrder);
+      if (oldTarget !== undefined) bumpIn(this.#cancelsByOrder, oldTarget, -1);
+      if (nowTarget !== undefined) bumpIn(this.#cancelsByOrder, nowTarget, 1);
+    }
+    // due ticks of pending cancel jobs per issuer
+    const oldDue = before === undefined ? undefined : pendingCancelDueOf(before);
+    const nowDue = after === undefined ? undefined : pendingCancelDueOf(after);
+    if (oldDue?.principal !== nowDue?.principal || oldDue?.dueTick !== nowDue?.dueTick) {
+      this.#cancelDue ??= new Map(this.#base.pendingCancelDue);
+      if (oldDue !== undefined) bumpDue(this.#cancelDue, oldDue, -1);
+      if (nowDue !== undefined) bumpDue(this.#cancelDue, nowDue, 1);
+    }
+    // pending jobs in tick order
     const old = before === undefined ? null : pendingEntryOf(key, keyC1, before);
     const now = after === undefined ? null : pendingEntryOf(key, keyC1, after);
     if (old === null && now === null) return;
@@ -480,26 +618,27 @@ class IndexEditor {
   }
 
   #inbox(before: Row | undefined, after: Row | undefined): void {
-    const old = before === undefined ? null : eligibleTickOf(before);
-    const now = after === undefined ? null : eligibleTickOf(after);
-    if (old === now || this.#latestStale) return;
-    if (old !== null) {
-      const latest = this.#latest;
-      if (latest === null) throw new InvariantError('inbox index has no entry for an existing row');
-      if (old === latest.eligibleTick) {
-        if (latest.count > 1) this.#latest = { eligibleTick: latest.eligibleTick, value: latest.value, count: latest.count - 1 };
+    const old = before === undefined ? null : inboxSlotOf(before);
+    const now = after === undefined ? null : inboxSlotOf(after);
+    if (old !== null && now !== null && old.principal === now.principal && old.tick === now.tick) return;
+    if (old !== null && !this.#staleInbox.has(old.principal)) {
+      const map = this.#latestMap();
+      const latest = map.get(old.principal);
+      if (latest === undefined) throw new InvariantError('inbox index has no entry for an existing row');
+      if (old.tick === latest.eligibleTick) {
+        if (latest.count > 1) map.set(old.principal, { eligibleTick: latest.eligibleTick, value: latest.value, count: latest.count - 1 });
         else {
-          this.#latest = null;
-          this.#latestStale = true;
-          return;
+          map.delete(old.principal);
+          this.#staleInbox.add(old.principal);
         }
       }
     }
-    if (now !== null) {
-      const value = BigInt(now);
-      const latest = this.#latest;
-      if (latest === null || value > latest.value) this.#latest = { eligibleTick: now, value, count: 1 };
-      else if (value === latest.value) this.#latest = { eligibleTick: now, value, count: latest.count + 1 };
+    if (now !== null && !this.#staleInbox.has(now.principal)) {
+      const map = this.#latestMap();
+      const value = BigInt(now.tick);
+      const latest = map.get(now.principal);
+      if (latest === undefined || value > latest.value) map.set(now.principal, { eligibleTick: now.tick, value, count: 1 });
+      else if (value === latest.value) map.set(now.principal, { eligibleTick: now.tick, value, count: latest.count + 1 });
     }
   }
 
@@ -513,11 +652,14 @@ class IndexEditor {
     return this.#malformed;
   }
 
+  #latestMap(): Map<string, LatestInbox> {
+    this.#latest ??= new Map(this.#base.latestInbox);
+    return this.#latest;
+  }
+
   #bump(principal: string, by: number): void {
     this.#byPrincipal ??= new Map(this.#base.liveByPrincipal);
-    const n = (this.#byPrincipal.get(principal) ?? 0) + by;
-    if (n === 0) this.#byPrincipal.delete(principal);
-    else this.#byPrincipal.set(principal, n);
+    bumpIn(this.#byPrincipal, principal, by);
   }
 }
 
@@ -677,13 +819,49 @@ export class WorldState implements RowReader {
     return this.#indexes.liveByPrincipal.get(principalId) ?? 0;
   }
 
+  /** Number of job rows with kind "cancel" and status "pending" whose issuer principal is `principalId`. */
+  pendingCancelCountOf(principalId: string): number {
+    return this.#indexes.pendingCancelsByPrincipal.get(principalId) ?? 0;
+  }
+
   /**
-   * Number of inbox rows whose eligibleTick equals `eligibleTick`. Constant
-   * time for the newest eligibleTick in the table and any later one (the only
+   * Number of job rows with kind "cancel" and status "pending" that target the
+   * order `orderId` (profile §6.4 step 3: a second cancel of it is NOT_AVAILABLE).
+   */
+  pendingCancelCountFor(orderId: string): number {
+    return this.#indexes.pendingCancelsByOrder.get(orderId) ?? 0;
+  }
+
+  /**
+   * Number of the principal's pending cancel jobs whose dueTick is <= `atTick`.
+   * With `atTick` = the current tick these are the deferred cancels of profile
+   * §6.4 step 4: while there is one, a new cancel of that principal is BUSY.
+   */
+  overdueCancelCountOf(principalId: string, atTick: bigint): number {
+    return overdueIn(this.#indexes, principalId, atTick);
+  }
+
+  /**
+   * The principal's pending/waiting orders plus its pending cancel jobs.
+   * Informational only: since the profile v2 revision no admission limit
+   * counts cancels (the live-order limit is `liveOrderCountOf`).
+   */
+  liveUnitCountOf(principalId: string): number {
+    return this.liveOrderCountOf(principalId) + this.pendingCancelCountOf(principalId);
+  }
+
+  /**
+   * Number of inbox rows with this principalId and this eligibleTick. Constant
+   * time for the principal's newest eligibleTick and any later one (the only
    * values acceptance asks for); older ticks are counted from the rows.
    */
-  inboxCountAt(eligibleTick: string): number {
-    return inboxCountIn(this.#indexes, eligibleTick, mustTable(this.#tables, 'inbox'));
+  inboxCountOf(principalId: string, eligibleTick: string): number {
+    return inboxCountIn(this.#indexes, principalId, eligibleTick, mustTable(this.#tables, 'inbox'));
+  }
+
+  /** rowHash(table, key, row) of the stored row (profile §5), or undefined when there is no such row. */
+  rowHashOf(table: TableName, key: Key): string | undefined {
+    return findEntry(mustTable(this.#tables, table), canonicalKey(key))?.rowHash;
   }
 
   /**
@@ -810,9 +988,34 @@ export class StateDraft implements RowReader {
     return this.#peekIndexes().liveByPrincipal.get(principalId) ?? 0;
   }
 
-  /** `WorldState.inboxCountAt` for the rows as edited so far. */
-  inboxCountAt(eligibleTick: string): number {
-    return inboxCountIn(this.#peekIndexes(), eligibleTick, mustTable(this.#tables, 'inbox'));
+  /** `WorldState.pendingCancelCountOf` for the rows as edited so far. */
+  pendingCancelCountOf(principalId: string): number {
+    return this.#peekIndexes().pendingCancelsByPrincipal.get(principalId) ?? 0;
+  }
+
+  /** `WorldState.overdueCancelCountOf` for the rows as edited so far. */
+  overdueCancelCountOf(principalId: string, atTick: bigint): number {
+    return overdueIn(this.#peekIndexes(), principalId, atTick);
+  }
+
+  /** `WorldState.pendingCancelCountFor` for the rows as edited so far. */
+  pendingCancelCountFor(orderId: string): number {
+    return this.#peekIndexes().pendingCancelsByOrder.get(orderId) ?? 0;
+  }
+
+  /** `WorldState.liveUnitCountOf` for the rows as edited so far. */
+  liveUnitCountOf(principalId: string): number {
+    return this.liveOrderCountOf(principalId) + this.pendingCancelCountOf(principalId);
+  }
+
+  /** `WorldState.inboxCountOf` for the rows as edited so far. */
+  inboxCountOf(principalId: string, eligibleTick: string): number {
+    return inboxCountIn(this.#peekIndexes(), principalId, eligibleTick, mustTable(this.#tables, 'inbox'));
+  }
+
+  /** `WorldState.rowHashOf` for the rows as edited so far. */
+  rowHashOf(table: TableName, key: Key): string | undefined {
+    return findEntry(mustTable(this.#tables, table), canonicalKey(key))?.rowHash;
   }
 
   /** Insert or replace a row. A put that leaves the row unchanged is a no-op. */
@@ -853,9 +1056,10 @@ export class StateDraft implements RowReader {
   }
 
   /**
-   * Net changes made through this draft in one domain: one element per row
-   * (first before, final after), unchanged rows omitted, ordered by
-   * (table byte order, C1(key) byte order) — profile §8.1 / §8.2.
+   * Net changes made through this draft in one domain, as change items of
+   * profile §8.0: one element per row (rowHash of the first before-row, final
+   * after-row), unchanged rows omitted, ordered by (table byte order, C1(key)
+   * byte order).
    */
   changes(domain: Domain): RowChange[] {
     const out: RowChange[] = [];
@@ -869,7 +1073,7 @@ export class StateDraft implements RowReader {
         if (first === undefined) continue;
         const now = findEntry(t, keyC1) ?? null;
         if ((first.before?.rowC1 ?? null) === (now?.rowC1 ?? null)) continue;
-        out.push({ table, key: first.key, before: first.before?.row ?? null, after: now?.row ?? null });
+        out.push({ table, key: first.key, beforeHash: first.before?.rowHash ?? null, after: now?.row ?? null });
       }
     }
     return out;

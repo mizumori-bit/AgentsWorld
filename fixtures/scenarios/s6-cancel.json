@@ -2,7 +2,7 @@
   "name": "s6-cancel",
   "seed": "0000000000000000000000000000000000000000000000000000000000000000",
   "params": {
-    "schema": "g1-params-v1",
+    "schema": "g1-params-v2",
     "width": "3",
     "height": "2",
     "resource": "grain",
@@ -27,9 +27,8 @@
       "maxCommandBytes": "8192",
       "rootBudget": "128",
       "tickBudget": "128",
-      "maxLiveOrdersWorld": "256",
       "maxLiveOrdersPerPrincipal": "16",
-      "maxAdmissionsPerTick": "16"
+      "maxAdmissionsPerPrincipalPerTick": "4"
     }
   },
   "steps": [
@@ -75,8 +74,35 @@
       "op": "accept",
       "as": "pB",
       "payload": {
-        "schema": "cancel-v1",
+        "schema": "cancel-v2",
         "key": "x1",
+        "targetKey": "k1"
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "cancel-v2",
+        "key": "x2",
+        "targetKey": "zz"
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "cancel-v2",
+        "key": "c0",
+        "targetKey": "zz"
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "cancel-v1",
+        "key": "c8",
         "orderId": "o/1"
       }
     },
@@ -84,36 +110,45 @@
       "op": "accept",
       "as": "pA",
       "payload": {
-        "schema": "cancel-v1",
+        "schema": "cancel-v2",
         "key": "c1",
-        "orderId": "o/9"
+        "targetKey": "k1"
       }
     },
     {
       "op": "accept",
       "as": "pA",
       "payload": {
-        "schema": "cancel-v1",
+        "schema": "cancel-v2",
         "key": "c1",
-        "orderId": "o/1"
+        "targetKey": "k1"
       }
     },
     {
       "op": "accept",
       "as": "pA",
       "payload": {
-        "schema": "cancel-v1",
+        "schema": "cancel-v2",
         "key": "c1",
-        "orderId": "o/1"
+        "targetKey": "k2"
       }
     },
     {
       "op": "accept",
       "as": "pA",
       "payload": {
-        "schema": "cancel-v1",
-        "key": "c1",
-        "orderId": "o/2"
+        "schema": "cancel-v2",
+        "key": "c9",
+        "targetKey": "c1"
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "cancel-v2",
+        "key": "c5",
+        "targetKey": "k1"
       }
     },
     {
@@ -124,9 +159,9 @@
       "op": "accept",
       "as": "pA",
       "payload": {
-        "schema": "cancel-v1",
+        "schema": "cancel-v2",
         "key": "c1",
-        "orderId": "o/1"
+        "targetKey": "k1"
       }
     },
     {
@@ -160,18 +195,18 @@
       "op": "accept",
       "as": "pA",
       "payload": {
-        "schema": "cancel-v1",
+        "schema": "cancel-v2",
         "key": "c2",
-        "orderId": "o/3"
+        "targetKey": "k2"
       }
     },
     {
       "op": "accept",
       "as": "pA",
       "payload": {
-        "schema": "cancel-v1",
+        "schema": "cancel-v2",
         "key": "c3",
-        "orderId": "o/1"
+        "targetKey": "k1"
       }
     },
     {
@@ -205,14 +240,65 @@
       "op": "accept",
       "as": "pA",
       "payload": {
-        "schema": "cancel-v1",
+        "schema": "cancel-v2",
         "key": "c4",
-        "orderId": "o/6"
+        "targetKey": "k3"
       }
     },
     {
       "op": "tick",
       "count": "1"
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "command-v1",
+        "key": "k1",
+        "actor": "B",
+        "expiresTick": "30",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "G",
+                "resource": "grain",
+                "qty": "1"
+              }
+            ]
+          },
+          {
+            "after": "2",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "G",
+                "resource": "grain",
+                "qty": "1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "1"
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "cancel-v2",
+        "key": "x1",
+        "targetKey": "k1"
+      }
+    },
+    {
+      "op": "tick",
+      "count": "2"
     }
   ]
 }

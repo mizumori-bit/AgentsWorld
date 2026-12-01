@@ -5,7 +5,7 @@
 // CommitBundle produced by @mw/core.
 import { existsSync, renameSync, rmSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { CanonError, canonicalize, compareUtf8, parseStrict, quoteString } from '@mw/canon';
+import { CanonError, canonicalize, compareUtf8, parseStrict, quoteString, sha256Hex } from '@mw/canon';
 import type { CValue } from '@mw/canon';
 import {
   CorruptHistoryError,
@@ -182,27 +182,53 @@ function asRowValue(value: CValue, table: TableName, key: Key): Row {
   return value;
 }
 
-/** Net effect of a commit's deltas on the state domain: first before, final after, no-ops dropped, in record order. */
-export function netStateChanges(deltas: readonly DeltaRecord[]): RowChange[] {
-  const first = new Map<string, { table: TableName; keyC1: string; key: Key; before: Row | null; after: Row | null }>();
-  for (const delta of deltas) {
-    for (const change of delta.changes) {
-      const keyC1 = canonicalize(change.key);
-      const id = `${change.table} ${keyC1}`;
-      const seen = first.get(id);
-      if (seen === undefined) {
-        first.set(id, { table: change.table, keyC1, key: change.key, before: change.before, after: change.after });
-      } else {
-        seen.after = change.after;
+/**
+ * rowHash(table, key, row) = H("row", table, key, row) (profile §5) computed from the stored
+ * canonical texts: with k = C1(key) and v = C1(row) the hashed string is
+ * `["row",C1(table),k,v]`. Stored texts are canonical, so no parse is needed.
+ */
+export function storedRowHash(table: TableName, keyC1: string, rowC1: string): string {
+  return sha256Hex(`["row",${quoteString(table)},${keyC1},${rowC1}]`);
+}
+
+/**
+ * Net effect of a commit's deltas on the state domain, in the change-item form of
+ * profile §8.0: the beforeHash of the first change of each row, the after-row of its
+ * last change, rows whose final after-row hashes to their first beforeHash dropped,
+ * ordered by (table, C1(key)) bytes. The chain inside the commit (each later
+ * beforeHash equal to the rowHash of the earlier after-row) is replay's to check.
+ * Throws CorruptHistoryError when a change item is malformed.
+ */
+export function netStateChanges(deltas: readonly DeltaRecord[], commitNo: string | null = null): RowChange[] {
+  try {
+    const first = new Map<string, { table: TableName; keyC1: string; key: Key; beforeHash: string | null; after: Row | null }>();
+    for (const delta of deltas) {
+      for (const change of delta.changes) {
+        if (!isTableName(change.table)) throw new CanonError('SYNTAX', 'change item names an unknown table');
+        const keyC1 = canonicalize(change.key);
+        const id = `${change.table} ${keyC1}`;
+        const seen = first.get(id);
+        if (seen === undefined) {
+          first.set(id, { table: change.table, keyC1, key: change.key, beforeHash: change.beforeHash, after: change.after });
+        } else {
+          seen.after = change.after;
+        }
       }
     }
+    const unchanged = (c: { table: TableName; keyC1: string; beforeHash: string | null; after: Row | null }): boolean =>
+      c.after === null ? c.beforeHash === null : c.beforeHash === storedRowHash(c.table, c.keyC1, canonicalize(c.after));
+    return [...first.values()]
+      .filter((c) => !unchanged(c))
+      .sort((a, b) => compareUtf8(a.table, b.table) || compareUtf8(a.keyC1, b.keyC1))
+      .map((c) => ({ table: c.table, key: c.key, beforeHash: c.beforeHash, after: c.after }));
+  } catch (e) {
+    if (e instanceof CanonError || e instanceof TypeError) {
+      throw new CorruptHistoryError(`${commitNo === null ? 'a commit' : `commit ${commitNo}`}: malformed change item in its deltas (${e.message})`, {
+        commitNo,
+      });
+    }
+    throw e;
   }
-  const same = (a: Row | null, b: Row | null): boolean =>
-    (a === null ? 'null' : canonicalize(a)) === (b === null ? 'null' : canonicalize(b));
-  return [...first.values()]
-    .filter((c) => !same(c.before, c.after))
-    .sort((a, b) => compareUtf8(a.table, b.table) || compareUtf8(a.keyC1, b.keyC1))
-    .map((c) => ({ table: c.table, key: c.key, before: c.before, after: c.after }));
 }
 
 // ---------------------------------------------------------------------------
@@ -241,7 +267,7 @@ const COMMIT_PAGE_BYTES = 4 * 1024 * 1024;
 /**
  * Read access to a world through one connection. All methods are synchronous.
  * Inside `withReadSnapshot` every call sees the same committed boundary.
- * A ReadView is also a core `RowReader`, so `receiptOf(view, principal, key)` works
+ * A ReadView is also a core `RowReader`, so `publicReceiptOf(view, principal, key)` works
  * without loading the world into memory.
  */
 export class ReadView implements RowReader {
@@ -289,6 +315,8 @@ export class ReadView implements RowReader {
     try {
       return parseManifest(text);
     } catch (e) {
+      // a world made under another profile (e.g. v1) is not corrupt: this build cannot interpret it
+      if (e instanceof StoreError && e.code === 'UNSUPPORTED_WORLD') throw e;
       throw new CorruptHistoryError(`stored world manifest is invalid (${messageOf(e)})`);
     }
   }
@@ -531,7 +559,7 @@ export class ReadView implements RowReader {
         hash: colText(c, 'hash'),
         prevHash: colText(c, 'prev_hash'),
         deltas,
-        stateChanges: genesis ? [] : netStateChanges(deltas),
+        stateChanges: genesis ? [] : netStateChanges(deltas, where.commitNo),
         controlChanges: genesis || !Array.isArray(typed.control) ? [] : typed.control,
       };
     });
@@ -623,37 +651,46 @@ export class ReadView implements RowReader {
 // Writing one commit (shared by createWorld and WorldWriter.commit)
 // ---------------------------------------------------------------------------
 
+/**
+ * Apply one change item (profile §8.0) to the stored rows. The before-image is checked by
+ * hash: `beforeHash: null` requires the row to be absent; otherwise the rowHash of the
+ * stored row must equal `beforeHash`. Any other state of the stored row is CORRUPT_HISTORY
+ * (nothing is repaired; the caller rolls the transaction back).
+ */
 function writeRowChange(view: ReadView, driver: SqlDriver, change: RowChange, commitNo: string): void {
   const domain = domainOf(change.table);
   const k = canonicalize(change.key);
   const where = { commitNo, table: change.table, key: change.key };
   const diverged = (): never => {
     throw new CorruptHistoryError(
-      `commit ${commitNo}: stored row ${change.table} ${k} does not match the before-image of the commit`,
+      `commit ${commitNo}: stored row ${change.table} ${k} does not match the beforeHash of the commit`,
       where,
     );
   };
-  if (change.after === null) {
-    if (change.before === null) return;
-    const r = view
-      .stmt('DELETE FROM "row" WHERE domain = ? AND tbl = ? AND k = ? AND v = ?')
-      .run(domain, change.table, k, canonicalize(change.before));
-    if (r.changes !== 1n) diverged();
-    return;
-  }
-  const v = canonicalize(change.after);
-  if (change.before === null) {
+  const after = change.after === null ? null : canonicalize(change.after);
+  if (change.beforeHash === null) {
+    if (after === null) {
+      // nothing before, nothing after: the row must simply be absent
+      if (view.stmt('SELECT 1 AS x FROM "row" WHERE domain = ? AND tbl = ? AND k = ?').get(domain, change.table, k) !== undefined) diverged();
+      return;
+    }
     try {
-      view.stmt('INSERT INTO "row"(domain, tbl, k, v) VALUES (?, ?, ?, ?)').run(domain, change.table, k, v);
+      view.stmt('INSERT INTO "row"(domain, tbl, k, v) VALUES (?, ?, ?, ?)').run(domain, change.table, k, after);
     } catch (e) {
       if (isConstraint(driver, e)) diverged();
       throw e;
     }
     return;
   }
-  const r = view
-    .stmt('UPDATE "row" SET v = ? WHERE domain = ? AND tbl = ? AND k = ? AND v = ?')
-    .run(v, domain, change.table, k, canonicalize(change.before));
+  const stored = view.stmt('SELECT v FROM "row" WHERE domain = ? AND tbl = ? AND k = ?').get(domain, change.table, k);
+  if (stored === undefined) return diverged();
+  const v = colText(stored, 'v');
+  if (storedRowHash(change.table, k, v) !== change.beforeHash) diverged();
+  // `AND v = ?` keeps the write tied to the row whose hash was just checked
+  const r =
+    after === null
+      ? view.stmt('DELETE FROM "row" WHERE domain = ? AND tbl = ? AND k = ? AND v = ?').run(domain, change.table, k, v)
+      : view.stmt('UPDATE "row" SET v = ? WHERE domain = ? AND tbl = ? AND k = ? AND v = ?').run(after, domain, change.table, k, v);
   if (r.changes !== 1n) diverged();
 }
 
@@ -899,7 +936,8 @@ export class WorldWriter extends WorldReader {
    *
    * Throws
    *  - StoreError(STALE_HEAD) when the bundle does not follow the stored head (nothing written);
-   *  - CorruptHistoryError when a stored row differs from the bundle's before-image (nothing written);
+   *  - CorruptHistoryError when the rowHash of a stored row is not the bundle's beforeHash,
+   *    or a row that must be absent exists (nothing written);
    *  - StoreError(COMMIT_FAILED) for any other failure. The transaction is rolled
    *    back when possible; whether the commit landed must then be decided by
    *    re-reading the head (`recover()`), never assumed.

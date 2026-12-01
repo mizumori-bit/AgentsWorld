@@ -2,7 +2,7 @@
   "name": "s4-overdraw",
   "seed": "0000000000000000000000000000000000000000000000000000000000000000",
   "params": {
-    "schema": "g1-params-v1",
+    "schema": "g1-params-v2",
     "width": "3",
     "height": "2",
     "resource": "grain",
@@ -27,9 +27,8 @@
       "maxCommandBytes": "8192",
       "rootBudget": "128",
       "tickBudget": "128",
-      "maxLiveOrdersWorld": "256",
       "maxLiveOrdersPerPrincipal": "16",
-      "maxAdmissionsPerTick": "16"
+      "maxAdmissionsPerPrincipalPerTick": "4"
     }
   },
   "steps": [

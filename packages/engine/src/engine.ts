@@ -23,7 +23,7 @@ import type { Clock } from './clock.ts';
 import { PortServer, lineLimitFor } from './port.ts';
 import type { PortRequest } from './port.ts';
 import { DEFAULT_INTERVAL_MS, Runner } from './runner.ts';
-import { EngineError, NOT_AVAILABLE, UNAVAILABLE, WORLD_CLOSED, busy, haltAnswer, publicReceipt, toEngineError } from './types.ts';
+import { EngineError, NOT_AVAILABLE, UNAVAILABLE, WORLD_CLOSED, busy, haltAnswer, toEngineError } from './types.ts';
 import type {
   AcceptRequest,
   AcceptResponse,
@@ -41,7 +41,7 @@ import type {
 } from './types.ts';
 
 export type EngineOptions = {
-  /** rulesDigest → implementation. Default: rule bundle r1 only. */
+  /** rulesDigest → implementation. Default: rule bundle r2 version 1 only. */
   readonly registry?: RuleRegistry;
   /** Default: the system clock. */
   readonly clock?: Clock;
@@ -114,10 +114,11 @@ export class WorldEngine {
    * Take the writer lock of the world in `dir`, load and verify its state
    * (both roots recomputed and compared with the head) and return the service.
    *
-   * Throws EngineError: UNAVAILABLE (reason WRITER_LOCKED) while another writer
+   * Throws EngineError: BUSY (reason WRITER_LOCKED) while another writer
    * lives, NOT_AVAILABLE (NO_WORLD) for a directory without a world,
-   * CORRUPT_HISTORY, UNSUPPORTED_VERSION (unknown rules digest, generator,
-   * engine ABI, store schema or too old SQLite).
+   * CORRUPT_HISTORY, UNSUPPORTED_VERSION (a world made under another
+   * implementation profile such as v1 — reason UNSUPPORTED_WORLD —, an unknown
+   * rules digest, generator, engine ABI, store schema or too old SQLite).
    */
   static open(dir: string, options: EngineOptions = {}): WorldEngine {
     const registry = options.registry ?? defaultRegistry();
@@ -302,7 +303,7 @@ export class WorldEngine {
       // A closed world takes no new input (spec §13.4), but an already accepted (principal, key, body)
       // still gets its receipt. Everything else (new keys, changed bodies, malformed input) is WORLD_CLOSED.
       return result.code === 'DUPLICATE'
-        ? { code: 'DUPLICATE', retryable: false, receipt: publicReceipt(result.receipt) }
+        ? { code: 'DUPLICATE', retryable: false, receipt: result.receipt }
         : WORLD_CLOSED;
     }
     switch (result.code) {
@@ -310,10 +311,10 @@ export class WorldEngine {
         const failure = this.#commit(result.commit, result.state);
         if (failure !== null) return failure;
         this.#accepts += 1;
-        return { code: 'ACCEPTED', retryable: false, receipt: publicReceipt(result.receipt) };
+        return { code: 'ACCEPTED', retryable: false, receipt: result.receipt };
       }
       case 'DUPLICATE':
-        return { code: 'DUPLICATE', retryable: false, receipt: publicReceipt(result.receipt) };
+        return { code: 'DUPLICATE', retryable: false, receipt: result.receipt };
       case 'INVALID_DECLARATION':
         return { code: 'INVALID_DECLARATION', retryable: false, detail: result.detail };
       case 'KEY_REUSED':

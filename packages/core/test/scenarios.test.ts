@@ -7,13 +7,13 @@
 // golden files are never produced or updated from here.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { RULES_R1V2_DIGEST, RULES_R1_DIGEST, defaultRegistry, runScenario } from '../src/index.ts';
-import { G1_PARAMS, G1_SEED, K1, K2, adoption } from './helpers.ts';
+import { RULES_R2V2_DIGEST, RULES_R2_DIGEST, defaultRegistry, runScenario } from '../src/index.ts';
+import { G1_PARAMS, G1_SEED, K1, K2, adoption, cancel, command, indepH, paramsWith, stage, transfer } from './helpers.ts';
 
 const SCENARIOS = new URL('../../../fixtures/scenarios/', import.meta.url);
 const GOLDEN = new URL('../../../fixtures/golden/', import.meta.url);
 
-/** The scenarios that must always be present (profile §10 baseline and additional scenarios). */
+/** The scenarios that must always be present: the 14 names of the profile v2 §10 table. */
 const REQUIRED = [
   's1-genesis',
   's2-baseline',
@@ -26,6 +26,9 @@ const REQUIRED = [
   'x1-admission',
   'x2-intake',
   'x3-rules-decision',
+  'x4-decision-ascii',
+  'x5-fairness',
+  'x6-cancel-at-limit',
 ];
 
 const jsonNames = (dir: URL): string[] =>
@@ -86,8 +89,8 @@ describe('scenario runner (profile §10 format)', () => {
       { op: 'accept', as: 'pA', payload: { ...K1, expiresTick: '10' } }, // KEY_REUSED
       { op: 'accept', as: 'pB', payload: { ...K1, key: 'k3' } }, // NOT_AVAILABLE
       { op: 'accept', as: 'pA', payload: { ...K1, key: 'k4', expiresTick: 9 } }, // number token
-      { op: 'acceptRaw', as: 'pA', utf8: '{"schema":"cancel-v1","key":"c","key":"c","orderId":"o/1"}' }, // duplicate key
-      { op: 'acceptRaw', as: 'pA', utf8: '{"schema":"cancel-v1","key":"c","orderId":"o/1","note":"e\u0301"}' }, // not NFC
+      { op: 'acceptRaw', as: 'pA', utf8: '{"schema":"cancel-v2","key":"c","key":"c","targetKey":"k1"}' }, // duplicate key
+      { op: 'acceptRaw', as: 'pA', utf8: '{"schema":"cancel-v2","key":"c","targetKey":"k1","note":"e\u0301"}' }, // not NFC
       { op: 'tick', count: '0' },
       { op: 'tick', count: '6' },
     ],
@@ -133,12 +136,19 @@ describe('scenario runner (profile §10 format)', () => {
   it('reports genesis digests and the final projection', () => {
     expect(Object.keys(out.genesis)).toEqual(['genDigest', 'rulesDigest', 'paramsDigest', 'stateRoot', 'controlRoot', 'logHead']);
     for (const v of Object.values(out.genesis)) expect(v).toMatch(/^[0-9a-f]{64}$/);
+    const receipt = { principalId: 'pA', kind: 'command', eligibleTick: '1', targetKey: null, outcome: null };
     expect(out.final).toEqual({
       balances: { A: '5', B: '3', G: '2' },
       bodies: { A: ['0', '0'], B: ['1', '0'] },
       orders: {
         'o/1': { status: 'completed', pc: '2', reason: null },
         'o/2': { status: 'failed', pc: '0', reason: 'INSUFFICIENT' },
+      },
+      receipts: {
+        pA: {
+          k1: { ...receipt, key: 'k1', payloadDigest: indepH('request-v1', K1), principalSeq: '1', status: 'completed', reason: null, resultTick: '5', pc: '2', stageCount: '2', deltaCount: '2' },
+          k2: { ...receipt, key: 'k2', payloadDigest: indepH('request-v1', K2), principalSeq: '2', status: 'failed', reason: 'INSUFFICIENT', resultTick: '1', pc: '0', stageCount: '1', deltaCount: '0' },
+        },
       },
     });
   });
@@ -152,8 +162,53 @@ describe('scenario runner (profile §10 format)', () => {
   it('a genesis-only scenario has no steps', () => {
     const g = runScenario({ name: 'g', seed: G1_SEED, params: G1_PARAMS, steps: [] });
     expect(g.steps).toEqual([]);
-    expect(g.final).toEqual({ balances: { A: '10', B: '0', G: '0' }, bodies: { A: ['0', '0'], B: ['1', '0'] }, orders: {} });
+    expect(g.final).toEqual({ balances: { A: '10', B: '0', G: '0' }, bodies: { A: ['0', '0'], B: ['1', '0'] }, orders: {}, receipts: {} });
     expect(g.genesis).toEqual(out.genesis);
+  });
+
+  it('final.receipts lists the public receipt of every inbox row by principal and key, cancels included', () => {
+    const params = paramsWith({ balances: { B: '4' }, principals: { pA: ['A'], pB: ['B'], constructor: ['A'] } });
+    const r = runScenario(
+      JSON.parse(
+        JSON.stringify({
+          name: 'r',
+          seed: G1_SEED,
+          params,
+          steps: [
+            { op: 'accept', as: 'pB', payload: command('b', 'B', 9, stage(0, transfer('A', 1))) },
+            { op: 'accept', as: 'pA', payload: K1 },
+            { op: 'accept', as: 'pA', payload: cancel('c1', 'k1') },
+            { op: 'accept', as: 'constructor', payload: command('constructor', 'A', 9, stage(0, transfer('G', 1))) },
+            { op: 'accept', as: 'pA', payload: cancel('c2', 'nope') }, // NOT_AVAILABLE: no receipt
+            { op: 'tick', count: '1' },
+          ],
+        }),
+      ),
+    );
+    expect(r.steps.map((s) => s.code)).toEqual(['ACCEPTED', 'ACCEPTED', 'ACCEPTED', 'ACCEPTED', 'NOT_AVAILABLE', 'TICKED']);
+    const receipts = r.final.receipts;
+    expect(Object.keys(receipts).sort()).toEqual(['constructor', 'pA', 'pB']);
+    expect(Object.keys(receipts['pA']!).sort()).toEqual(['c1', 'k1']);
+    expect(receipts['pA']!['c1']).toEqual({
+      principalId: 'pA',
+      key: 'c1',
+      kind: 'cancel',
+      payloadDigest: indepH('request-v1', cancel('c1', 'k1')),
+      principalSeq: '2',
+      eligibleTick: '1',
+      status: 'completed',
+      reason: null,
+      resultTick: null,
+      pc: null,
+      stageCount: null,
+      deltaCount: null,
+      targetKey: 'k1',
+      outcome: 'cancelled',
+    });
+    expect(receipts['pA']!['k1']).toMatchObject({ principalSeq: '1', status: 'cancelled', reason: 'CANCELLED', pc: '1', deltaCount: '1' });
+    expect(receipts['pB']!['b']).toMatchObject({ principalSeq: '1', status: 'completed' }); // its own sequence, although accepted first
+    expect(receipts['constructor']!['constructor']).toMatchObject({ principalSeq: '1', status: 'completed' });
+    expect(JSON.stringify(r)).not.toMatch(/acceptSeq|orderId|jobId|deltaSeq/);
   });
 
   it('rejects malformed scenario documents', () => {
@@ -176,12 +231,13 @@ describe('scenario runner: acceptRaw hex, switchRules and adopt steps', () => {
     const out = run([
       { op: 'acceptRaw', as: 'pA', hex: k1Hex },
       { op: 'acceptRaw', as: 'pA', hex: k1Hex }, // DUPLICATE
-      { op: 'acceptRaw', as: 'pA', hex: `${hexOf('{"schema":"cancel-v1","key":"c","orderId":"o/1","x":"')}ff${hexOf('"}')}` }, // invalid UTF-8
+      { op: 'acceptRaw', as: 'pA', hex: `${hexOf('{"schema":"cancel-v2","key":"c","targetKey":"k1","x":"')}ff${hexOf('"}')}` }, // invalid UTF-8
       { op: 'acceptRaw', as: 'pA', hex: `efbbbf${k1Hex}` }, // BOM
-      { op: 'acceptRaw', as: 'pA', hex: `${hexOf('{"schema":"cancel-v1","key":"c","orderId":"o/1","x":"e')}cc81${hexOf('"}')}` }, // e + U+0301: not NFC
+      { op: 'acceptRaw', as: 'pA', hex: `${hexOf('{"schema":"cancel-v2","key":"c","targetKey":"k1","x":"e')}cc81${hexOf('"}')}` }, // e + U+0301: not NFC
       { op: 'acceptRaw', as: 'pA', hex: '' },
-      { op: 'acceptRaw', as: 'pA', hex: hexOf('{"schema":"cancel-v1","key":"c1","orderId":"o/1"}\n') }, // trailing newline is JSON whitespace
-      { op: 'acceptRaw', as: 'pA', hex: hexOf('{"schema":"cancel-v1","key":"c2\\n","orderId":"o/1"}') }, // newline inside the Id
+      { op: 'acceptRaw', as: 'pA', hex: hexOf('{"schema":"cancel-v2","key":"c1","targetKey":"k1"}\n') }, // trailing newline is JSON whitespace
+      { op: 'acceptRaw', as: 'pA', hex: hexOf('{"schema":"cancel-v2","key":"c2\\n","targetKey":"k1"}') }, // newline inside the Id
+      { op: 'acceptRaw', as: 'pA', hex: hexOf('{"schema":"cancel-v1","key":"c3","orderId":"o/1"}') }, // the v1 cancel: unknown schema
     ]);
     expect(out.steps.map((s) => s.code)).toEqual([
       'ACCEPTED',
@@ -191,6 +247,7 @@ describe('scenario runner: acceptRaw hex, switchRules and adopt steps', () => {
       'INVALID_DECLARATION',
       'INVALID_DECLARATION',
       'ACCEPTED',
+      'INVALID_DECLARATION',
       'INVALID_DECLARATION',
     ]);
   });
@@ -210,11 +267,11 @@ describe('scenario runner: acceptRaw hex, switchRules and adopt steps', () => {
       { op: 'adopt', payload: adoption('d2', { worldId: 'w-other' }) },
       { op: 'switchRules', rules: 'zz' },
       { op: 'switchRules', rules: '1'.repeat(64) },
-      { op: 'switchRules', rules: RULES_R1_DIGEST },
+      { op: 'switchRules', rules: RULES_R2_DIGEST },
       { op: 'accept', as: 'pA', payload: K1 },
-      { op: 'switchRules', rules: RULES_R1V2_DIGEST },
+      { op: 'switchRules', rules: RULES_R2V2_DIGEST },
       { op: 'tick', count: '5' },
-      { op: 'switchRules', rules: RULES_R1V2_DIGEST },
+      { op: 'switchRules', rules: RULES_R2V2_DIGEST },
       { op: 'adopt', payload: adoption('d3', { observedTick: '5', deadlineTick: '5' }) },
     ];
     const out = run(steps);
@@ -242,8 +299,8 @@ describe('scenario runner: acceptRaw hex, switchRules and adopt steps', () => {
     expect(out.steps[13]!.stateRoot).toBe(out.steps[12]!.stateRoot);
     expect(out.steps[13]!.controlRoot).not.toBe(out.steps[12]!.controlRoot);
     expect(out.final.balances).toEqual({ A: '5', B: '3', G: '2' });
-    // the genesis block always reports the generating bundle, r1 version 1
-    expect(out.genesis.rulesDigest).toBe(RULES_R1_DIGEST);
+    // the genesis block always reports the generating bundle, r2 version 1
+    expect(out.genesis.rulesDigest).toBe(RULES_R2_DIGEST);
   });
 
   it('adoptRaw hands utf8 text or hex bytes to adoptDecision unchanged (no `as`), like acceptRaw', () => {
@@ -280,7 +337,7 @@ describe('scenario runner: acceptRaw hex, switchRules and adopt steps', () => {
 
   it('with a registry that lacks the test alias, switching to it is UNSUPPORTED_VERSION', () => {
     const out = runScenario(
-      { name: 'x', seed: G1_SEED, params: G1_PARAMS, steps: [{ op: 'switchRules', rules: RULES_R1V2_DIGEST }] },
+      { name: 'x', seed: G1_SEED, params: G1_PARAMS, steps: [{ op: 'switchRules', rules: RULES_R2V2_DIGEST }] },
       defaultRegistry(),
     );
     expect(out.steps.map((s) => s.code)).toEqual(['UNSUPPORTED_VERSION']);

@@ -34,7 +34,7 @@ describe('AC-20: two independent worlds built from the same fixture', () => {
       ok('receipt', '--dir', Y, '--as', 'pA', '--key', 'k1'),
     ]);
     expect(rx).toEqual(ry);
-    expect(rx).toMatchObject({ receipt: { acceptSeq: '1', status: 'waiting', pc: '1', deltaCount: '1' } });
+    expect(rx).toMatchObject({ receipt: { principalSeq: '1', status: 'waiting', pc: '1', deltaCount: '1' } });
 
     // ---- artefacts of both worlds
     const snapX = join(base, 'x.snapshot.json');
@@ -154,7 +154,7 @@ describe('AC-20: the season boundary and the wall clock', () => {
     expect((await ok('inspect', '--dir', dir))['head']).toEqual(before); // the tick did not advance by itself
 
     const again = await ok('submit', '--dir', dir, '--as', 'pA', '--file', fK1); // exit 0
-    expect(again).toMatchObject({ code: 'DUPLICATE', receipt: { key: 'k1', acceptSeq: '1', status: 'waiting', pc: '1', deltaCount: '1' } });
+    expect(again).toMatchObject({ code: 'DUPLICATE', receipt: { key: 'k1', principalSeq: '1', status: 'waiting', pc: '1', deltaCount: '1' } });
     const fresh = await mw('submit', '--dir', dir, '--as', 'pA', '--file', file('k2', k2()));
     expect({ exit: fresh.exit, out: fresh.out }).toEqual({ exit: 2, out: { code: 'WORLD_CLOSED', retryable: false } });
     const changed = await mw('submit', '--dir', dir, '--as', 'pA', '--file', file('k1b', k1().replace('"qty":"3"', '"qty":"4"')));

@@ -14,28 +14,24 @@ import { SqliteHistory, betterSqlite3Driver, createWorld, openArchive, openReade
 import type { SqlConnection, SqlDriver, SqlRow, SqlStatement, SqlValue } from '../src/index.ts';
 import { openArchiveWith } from '../src/archive.ts';
 import { readCommitLines, reseal } from './archive-tools.ts';
-import { BASELINE_STEPS, G1_SEED, controlRun, manifestFor, onCleanup, tempDir } from './helpers.ts';
+import { BASELINE_STEPS, G1_PARAMS, G1_SEED, controlRun, manifestFor, onCleanup, tempDir } from './helpers.ts';
 import type { Control, ControlStep } from './helpers.ts';
 
-/** Params that admit ~200 KB commands (like the reviewer's E11 world, smaller). */
+/**
+ * Params that admit ~200 KB commands (like the reviewer's E11 world, smaller): G1 with every
+ * limit raised (the per-principal admission limits included, whatever they are called).
+ */
 const BIG_PARAMS = {
-  schema: 'g1-params-v1',
-  width: '3',
-  height: '2',
-  resource: 'grain',
-  balances: { A: '10', B: '0', G: '0' },
-  lifespanEnd: '1000',
+  ...G1_PARAMS,
   principals: { pA: ['A'] },
   limits: {
+    ...Object.fromEntries(Object.keys(G1_PARAMS.limits).map((k) => [k, '100000'])),
     maxStages: '8',
     maxOpsPerStage: '20000',
     maxSpanTicks: '64',
     maxCommandBytes: '2000000',
     rootBudget: '1000000',
     tickBudget: '1000000',
-    maxLiveOrdersWorld: '100000',
-    maxLiveOrdersPerPrincipal: '100000',
-    maxAdmissionsPerTick: '100000',
   },
 } as unknown as G1Params;
 
@@ -93,7 +89,8 @@ function measuringDriver(): { driver: SqlDriver; maxBytes: () => number } {
 }
 
 describe('commits are read from a database in pages bounded by size, not only by count', () => {
-  const steps: ControlStep[] = Array.from({ length: 24 }, (_, i) => ({ accept: ['pA', bigCommand(i)] as const }));
+  // 40 commands of ~230 KB: profile v2 records each body once (in the inbox after-image), v1 recorded it twice
+  const steps: ControlStep[] = Array.from({ length: 40 }, (_, i) => ({ accept: ['pA', bigCommand(i)] as const }));
   const big = controlRun(steps, BIG_PARAMS, G1_SEED);
   const commitBytes = big.commits.slice(1).map((c) => Buffer.byteLength(canonicalize({ hash: c.hash, prevHash: c.prevHash, record: c.record, deltas: c.deltas })));
   const total = commitBytes.reduce((a, b) => a + b, 0);
@@ -106,7 +103,7 @@ describe('commits are read from a database in pages bounded by size, not only by
     const reader = openReader(dir, { driver: m.driver });
     onCleanup(() => reader.close());
     const result = reader.withReadSnapshot((view) => verify(new SqliteHistory(view), defaultRegistry()));
-    expect(result).toMatchObject({ ok: true, verifiedCommits: '25' });
+    expect(result).toMatchObject({ ok: true, verifiedCommits: '41' });
     expect(m.maxBytes()).toBeLessThanOrEqual(4 * 1024 * 1024 + 2 * largest);
   });
 
@@ -117,7 +114,7 @@ describe('commits are read from a database in pages bounded by size, not only by
     writeArchive(dir, out, { driver: m.driver });
     expect(m.maxBytes()).toBeLessThanOrEqual(4 * 1024 * 1024 + 2 * largest);
     const opened = openArchive(out);
-    expect(verify(opened.history, defaultRegistry())).toMatchObject({ ok: true, verifiedCommits: '25' });
+    expect(verify(opened.history, defaultRegistry())).toMatchObject({ ok: true, verifiedCommits: '41' });
     expect(restoreArchive(out, join(tempDir(), 'restored')).head).toEqual(big.heads.at(-1));
   });
 });

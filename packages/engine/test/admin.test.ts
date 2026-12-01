@@ -1,7 +1,7 @@
 // Admin transitions of profile §11 through the durable commit path:
 // switchRules and adoptDecision, and the decide-then-adopt helper.
 import { describe, expect, it } from 'vitest';
-import { RULES_R1V2_DIGEST, RULES_R1_DIGEST, defaultRegistry, testRegistry } from '@mw/core';
+import { RULES_R2V2_DIGEST, RULES_R2_DIGEST, defaultRegistry, testRegistry } from '@mw/core';
 import { ProviderRegistry, adoptionBody, buildRequest, ruleStub, unavailableStub } from '@mw/decision';
 import type { Provider } from '@mw/decision';
 import { openReader } from '@mw/store-sqlite';
@@ -43,17 +43,17 @@ describe('switchRules through the engine (profile §11.1)', () => {
     onCleanup(() => engine.close());
     expect(engine.switchRules('nope')).toMatchObject({ code: 'INVALID_DECLARATION', retryable: false });
     expect(engine.switchRules('a'.repeat(64))).toMatchObject({ code: 'UNSUPPORTED_VERSION', retryable: false });
-    expect(engine.switchRules(RULES_R1_DIGEST)).toMatchObject({ code: 'NO_CHANGE', retryable: false });
+    expect(engine.switchRules(RULES_R2_DIGEST)).toMatchObject({ code: 'NO_CHANGE', retryable: false });
     engine.accept(req('pA', K1_TEXT));
-    expect(engine.switchRules(RULES_R1V2_DIGEST)).toMatchObject({ code: 'NOT_QUIESCENT', retryable: false });
-    expect(engine.head()).toMatchObject({ commitNo: '1', rules: RULES_R1_DIGEST }); // rejections record nothing
+    expect(engine.switchRules(RULES_R2V2_DIGEST)).toMatchObject({ code: 'NOT_QUIESCENT', retryable: false });
+    expect(engine.head()).toMatchObject({ commitNo: '1', rules: RULES_R2_DIGEST }); // rejections record nothing
     engine.step(5); // k1 completes at tick 5
     const before = engine.head();
 
-    expect(engine.switchRules(RULES_R1V2_DIGEST)).toEqual({
+    expect(engine.switchRules(RULES_R2V2_DIGEST)).toEqual({
       code: 'RULES_SWITCHED',
       retryable: false,
-      head: { ...before, commitNo: '7', rules: RULES_R1V2_DIGEST, controlRoot: engine.head().controlRoot, logHead: engine.head().logHead },
+      head: { ...before, commitNo: '7', rules: RULES_R2V2_DIGEST, controlRoot: engine.head().controlRoot, logHead: engine.head().logHead },
     });
     expect(engine.head()).toMatchObject({ tick: '5', lastAccept: '1', lastDelta: '2', stateRoot: before.stateRoot });
     // durable: the commit is in the log, and the world reopens under the new bundle
@@ -61,12 +61,12 @@ describe('switchRules through the engine (profile §11.1)', () => {
     const reader = openReader(dir);
     onCleanup(() => reader.close());
     expect(reader.readCommits(7n, 7n)[0]).toMatchObject({
-      record: { kind: 'rules', input: { rules: RULES_R1V2_DIGEST }, tickBefore: '5', tickAfter: '5', deltas: [] },
+      record: { kind: 'rules', input: { rules: RULES_R2V2_DIGEST }, tickBefore: '5', tickAfter: '5', deltas: [] },
     });
     engine = WorldEngine.open(dir, { fault: null, registry: testRegistry() });
     expect(engine.accept(req('pA', transferCommand('after', 'A', 'B', 1, 20)))).toMatchObject({ code: 'ACCEPTED' });
     engine.tick();
-    expect(reader.readCommits(9n, 9n)[0]).toMatchObject({ record: { kind: 'tick', rules: RULES_R1V2_DIGEST } });
+    expect(reader.readCommits(9n, 9n)[0]).toMatchObject({ record: { kind: 'tick', rules: RULES_R2V2_DIGEST } });
     expect(reader.withReadSnapshot((v) => v.get('balance', ['B', 'grain']))).toMatchObject({ qty: '4' });
     engine.close();
     // an engine that lacks the bundle now in force refuses the world instead of guessing
@@ -79,10 +79,10 @@ describe('switchRules through the engine (profile §11.1)', () => {
     let fail = false;
     const engine = openEngine(initG1(), { registry: testRegistry(), driver: faultyDriver({ onCommit: () => (fail ? 'before' : null) }) });
     fail = true;
-    expect(engine.switchRules(RULES_R1V2_DIGEST)).toEqual({ code: 'UNAVAILABLE', retryable: true });
-    expect(engine.head()).toMatchObject({ commitNo: '0', rules: RULES_R1_DIGEST });
+    expect(engine.switchRules(RULES_R2V2_DIGEST)).toEqual({ code: 'UNAVAILABLE', retryable: true });
+    expect(engine.head()).toMatchObject({ commitNo: '0', rules: RULES_R2_DIGEST });
     fail = false;
-    expect(engine.switchRules(RULES_R1V2_DIGEST)).toMatchObject({ code: 'RULES_SWITCHED', head: { commitNo: '1' } });
+    expect(engine.switchRules(RULES_R2V2_DIGEST)).toMatchObject({ code: 'RULES_SWITCHED', head: { commitNo: '1' } });
   });
 });
 
@@ -180,16 +180,16 @@ describe('adoptDecision through the engine (profile §11.2, architecture §6)', 
     const request = buildRequest({ ...question('rq/1'), worldId: WORLD, observedTick: '0' });
     const body = adoptionBody(request, { ...decideAndAdopt(engine, question('rq/0'), providers, POLICY).result, requestId: 'rq/1' });
     const before = engine.head();
-    // the principal-facing entrance knows command-v1 and cancel-v1 only
+    // the principal-facing entrance knows command-v1 and cancel-v2 only
     for (const principal of ['pA', 'sys/router']) {
       expect(engine.accept(req(principal, body))).toMatchObject({ code: 'INVALID_DECLARATION' });
     }
-    expect(engine.accept(req('pA', `{"schema":"rules-switch-v1","rules":"${RULES_R1V2_DIGEST}"}`))).toMatchObject({ code: 'INVALID_DECLARATION' });
+    expect(engine.accept(req('pA', `{"schema":"rules-switch-v1","rules":"${RULES_R2V2_DIGEST}"}`))).toMatchObject({ code: 'INVALID_DECLARATION' });
     await engine.run({ intervalMs: 1000 });
     expect(await submitViaPort(dir, req('sys/router', body))).toMatchObject({ code: 'INVALID_DECLARATION' });
     const malformed = { code: 'INVALID_DECLARATION', retryable: false, detail: 'malformed port request' };
     for (const op of ['adopt', 'adoptDecision', 'switchRules', 'rules', 'tick', 'step', 'checkpoint']) {
-      expect(await callPort(dir, { op, worldId: WORLD, rules: RULES_R1V2_DIGEST, bodyText: body }), op).toEqual(malformed);
+      expect(await callPort(dir, { op, worldId: WORLD, rules: RULES_R2V2_DIGEST, bodyText: body }), op).toEqual(malformed);
     }
     expect(engine.head()).toEqual(before);
   });

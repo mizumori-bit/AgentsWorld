@@ -13,7 +13,7 @@ import type { RecordedCommit, Snapshot } from '../src/index.ts';
 
 // Writable, loosely typed mirrors of the record types.
 export type LooseRow = Record<string, unknown>;
-export type LooseChange = { table: TableName; key: Key; before: LooseRow | null; after: LooseRow | null };
+export type LooseChange = { table: TableName; key: Key; beforeHash: string | null; after: LooseRow | null };
 export type LooseDelta = {
   deltaSeq: string;
   tick: string;
@@ -56,7 +56,7 @@ export function reseal(commit: LooseCommit, prevHash: string = commit.prevHash):
 
 /**
  * Put a commit on top of `base` so that it is fully consistent with it: every
- * after-image is applied (before-images are NOT checked), both roots, the
+ * after-image is applied (beforeHashes are kept from the template and NOT checked), both roots, the
  * delta digests, commitNo, prevHash and the hash are recomputed.
  */
 export function forgeOn(base: WorldState, template: LooseCommit): { commit: LooseCommit; state: WorldState } {

@@ -91,7 +91,7 @@ describe('one request per connection at a time', () => {
     };
     sample();
     client.socket.write(
-      Array.from({ length: n }, (_, i) => `${submitLine(String(i), 'pNobody', `{"schema":"cancel-v1","key":"c${String(i)}","orderId":"o/1"}`)}\n`).join(''),
+      Array.from({ length: n }, (_, i) => `${submitLine(String(i), 'pNobody', `{"schema":"cancel-v2","key":"c${String(i)}","targetKey":"k1"}`)}\n`).join(''),
     );
     const answers = await client.waitFor(n);
     sampling = false;
@@ -168,7 +168,7 @@ async function rssOf(child: Child): Promise<number> {
   return Number(child.lines.filter((l) => l.startsWith('rss ')).at(-1)!.slice(4));
 }
 
-const FLOOD_LINE = `${submitLine('x', 'pNobody', '{"schema":"cancel-v1","key":"zz","orderId":"o/424242"}')}\n`;
+const FLOOD_LINE = `${submitLine('x', 'pNobody', '{"schema":"cancel-v2","key":"zz","targetKey":"k424242"}')}\n`;
 
 /** One connection that writes submit lines and never reads an answer. `lines` = Infinity: keep the pipe full until stopped. */
 async function flood(dir: string, lines: number): Promise<() => void> {
@@ -216,7 +216,7 @@ async function floodScenario(lines: number, floodMs: number): Promise<void> {
   const rssAfter = await rssOf(child);
   stop();
 
-  expect(legit).toMatchObject({ code: 'ACCEPTED', receipt: { acceptSeq: '1' } });
+  expect(legit).toMatchObject({ code: 'ACCEPTED', receipt: { principalSeq: '1' } });
   // "a tick or two": generous for a loaded test machine, far below what an unbounded queue gives
   expect(latencyMs).toBeLessThan(10 * intervalMs);
   expect(status.code).toBe('OK');

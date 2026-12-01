@@ -54,7 +54,7 @@ if (mode === 'baseline') {
     ['k2', K2_TEXT],
   ] as const) {
     const r = engine.accept({ worldId, principalId: 'pA', rawBody: body });
-    say(`accept ${key} ${r.code} ${'receipt' in r ? r.receipt.acceptSeq : '-'}`);
+    say(`accept ${key} ${r.code} ${'receipt' in r ? r.receipt.principalSeq : '-'}`);
   }
   while (BigInt(engine.head().tick) < 6n) {
     const r = engine.tick();

@@ -5,7 +5,9 @@ import {
   InvalidParamsError,
   UnsupportedVersionError,
 } from '@mw/core';
-import type { Head, Receipt } from '@mw/core';
+import type { Head, PublicReceipt } from '@mw/core';
+
+export type { PublicReceipt } from '@mw/core';
 import { ArchiveError, StoreError } from '@mw/store-sqlite';
 
 export type AcceptRequest = {
@@ -54,33 +56,14 @@ export function haltAnswer(halt: Halt): Unavailable | Fatal {
 }
 
 /**
- * The receipt shape handed to principals (architecture §7, ruling on public
- * receipts): profile §8.3 without `deltaSeqs` (world-wide delta sequence
- * numbers would let a principal watch everybody else's activity) and with the
- * count `deltaCount` instead (null for a cancel, like `deltaSeqs` was).
- * `acceptSeq` and `orderId` stay in Phase 0. `inspect` shows the full rows.
+ * Principal-facing responses (profile v2 §8.3 "主体向けの応答"): `submit` (direct or
+ * through the request port), `receipt` and `observe` carry only the public receipt
+ * (core's `publicReceiptOf`: per-principal `principalSeq`, no acceptSeq / orderId /
+ * jobId / enqueueSeq / deltaSeq), the current tick, and position / balances of the
+ * principal's own actors — never a Head field (commitNo, lastAccept, lastDelta,
+ * enqueueSeq, roots, logHead), which would expose world-wide activity. Refusals
+ * carry fixed texts only. Operator answers (tick, step, status, admin) keep the Head.
  */
-export type PublicReceipt = Omit<Receipt, 'deltaSeqs'> & { readonly deltaCount: string | null };
-
-export function publicReceipt(receipt: Receipt): PublicReceipt {
-  return {
-    principalId: receipt.principalId,
-    key: receipt.key,
-    kind: receipt.kind,
-    payloadDigest: receipt.payloadDigest,
-    acceptSeq: receipt.acceptSeq,
-    eligibleTick: receipt.eligibleTick,
-    status: receipt.status,
-    reason: receipt.reason,
-    resultTick: receipt.resultTick,
-    orderId: receipt.orderId,
-    pc: receipt.pc,
-    stageCount: receipt.stageCount,
-    deltaCount: receipt.deltaSeqs === null ? null : String(receipt.deltaSeqs.length),
-    outcome: receipt.outcome,
-  };
-}
-
 export type AcceptResponse =
   | { readonly code: 'ACCEPTED' | 'DUPLICATE'; readonly retryable: false; readonly receipt: PublicReceipt }
   | { readonly code: 'INVALID_DECLARATION'; readonly retryable: false; readonly detail: string }
@@ -251,6 +234,7 @@ export function toEngineError(error: unknown): EngineError {
         return new EngineError('INVALID_DECLARATION', code, message, error);
       case 'UNSUPPORTED_SQLITE':
       case 'UNSUPPORTED_STORE':
+      case 'UNSUPPORTED_WORLD': // a world of another implementation profile (v1): profile v2 §13.3
         return new EngineError('UNSUPPORTED_VERSION', code, message, error);
       case 'WRITER_LOCKED':
         // writer-lock contention: nothing was attempted (profile §9, architecture §11)

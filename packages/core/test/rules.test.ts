@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { g1Cell, receiptOf } from '../src/index.ts';
+import { g1Cell, publicReceiptOf as receiptOf } from '../src/index.ts';
 import type { CommitBundle, WorldState } from '../src/index.ts';
 import {
   G1_PARAMS,
@@ -9,6 +9,7 @@ import {
   command,
   expectRootsConsistent,
   indepC1,
+  indepRowHash,
   move,
   paramsWith,
   stage,
@@ -59,7 +60,7 @@ describe('AC-02: MOVE', () => {
         {
           table: 'body',
           key: 'A',
-          before: { actorId: 'A', x: '0', y: '0', born: '0', end: '1000' },
+          beforeHash: indepRowHash('body', 'A', { actorId: 'A', x: '0', y: '0', born: '0', end: '1000' }),
           after: { actorId: 'A', x: '1', y: '0', born: '0', end: '1000' },
         },
       ],
@@ -78,7 +79,7 @@ describe('AC-02: MOVE', () => {
     expect(c!.record.executed.map((e) => e.outcome)).toEqual(['ok', 'ok']);
     expect(c!.deltas).toHaveLength(2);
     expect(c!.deltas[0]!.changes).toHaveLength(1); // one element per row: first before, final after
-    expect(c!.deltas[0]!.changes[0]).toMatchObject({ before: { x: '0', y: '0' }, after: { x: '2', y: '0' } });
+    expect(c!.deltas[0]!.changes[0]).toMatchObject({ beforeHash: indepRowHash('body', 'A', { actorId: 'A', x: '0', y: '0', born: '0', end: '1000' }), after: { x: '2', y: '0' } });
     expect(c!.deltas[1]!.changes).toEqual([]); // B went out and back: before == after is not listed
     expect(c!.deltas[1]!.ops).toHaveLength(2);
     expect(w.state.head().lastDelta).toBe('2');
@@ -252,7 +253,7 @@ describe('AC-06: whole-plan validation', () => {
     // Params cap the total at 2^63-1 (profile §4.1), and transfers conserve it, so a credit can never
     // overflow in a generated world. The overflow rule is therefore exercised on a test-only edited state.
     expect(() => new World(paramsWith({ balances: { A: '10', B: max, G: '0' } }))).toThrow(/sum of balances/);
-    const w = new World(paramsWith({ balances: { A: '10', B: '0', G: '0' }, principals: { pA: ['A'], pB: ['B'], pG: ['G'] } }));
+    const w = new World(paramsWith({ balances: { A: '10', B: '0', G: '0' }, principals: { pA: ['A'], pB: ['B'], pG: ['G'] }, limits: { maxAdmissionsPerPrincipalPerTick: '8' } }));
     const edit = w.state.edit();
     edit.put('balance', ['B', 'grain'], { actorId: 'B', resource: 'grain', qty: max });
     w.state = edit.build();
@@ -367,7 +368,7 @@ describe('AC-07: tick budget and deferral', () => {
     w.mustAccept('pA', twoStage('a', 'A', 'G')); // cost 7
     w.mustAccept('pB', twoStage('b', 'B', 'G')); // cost 7 → does not fit in the remaining 5
     w.mustAccept('pA', command('small', 'A', 20, stage(0, transfer('G', 1)))); // cost 4 → would fit, but is behind
-    w.mustAccept('pA', cancel('c', 'o/1')); // cost 1 → also behind
+    w.mustAccept('pA', cancel('c', 'a')); // cost 1 → also behind
     const before = w.state;
     const [c] = w.tick();
     expect(c!.record.executed.map((e) => e.jobId)).toEqual(['j/1/0']);
@@ -443,8 +444,8 @@ describe('AC-13: cancel, expiry and later-stage failure', () => {
     const w = new World();
     w.mustAccept('pA', K1);
     w.tick(); // tick 1: stage 0 → 7/3/0
-    const receipt = w.mustAccept('pA', cancel('c1', 'o/1'));
-    expect(receipt).toMatchObject({ kind: 'cancel', status: 'accepted', orderId: 'o/1', outcome: null, eligibleTick: '2' });
+    const receipt = w.mustAccept('pA', cancel('c1', 'k1'));
+    expect(receipt).toMatchObject({ kind: 'cancel', status: 'accepted', targetKey: 'k1', outcome: null, eligibleTick: '2' });
     const [c] = w.tick(); // tick 2: the cancel job
     expect(c!.record.executed).toEqual([{ jobId: 'c/2', outcome: 'cancelled', reason: null, deltaSeq: null }]);
     expect(c!.deltas).toEqual([]);
@@ -452,7 +453,7 @@ describe('AC-13: cancel, expiry and later-stage failure', () => {
     expect(w.job('j/1/1')).toMatchObject({ status: 'cancelled', outcome: null, dueTick: '5' });
     expect(w.job('c/2')).toMatchObject({ status: 'done', outcome: 'cancelled' });
     expect(receiptOf(w.state, 'pA', 'c1')).toMatchObject({ status: 'completed', outcome: 'cancelled' });
-    expect(receiptOf(w.state, 'pA', 'k1')).toMatchObject({ status: 'cancelled', reason: 'CANCELLED', pc: '1', deltaSeqs: ['1'] });
+    expect(receiptOf(w.state, 'pA', 'k1')).toMatchObject({ status: 'cancelled', reason: 'CANCELLED', pc: '1', deltaCount: '1' });
     const [, , c5] = w.tick(3); // tick 5 arrives: nothing runs
     expect(c5!.record.executed).toEqual([]);
     expect(w.abg()).toBe('7/3/0');
@@ -463,7 +464,7 @@ describe('AC-13: cancel, expiry and later-stage failure', () => {
   it('a cancel accepted in the same tick as its order runs after stage 0 and stops the rest', () => {
     const w = new World();
     w.mustAccept('pA', K1);
-    w.mustAccept('pA', cancel('c1', 'o/1'));
+    w.mustAccept('pA', cancel('c1', 'k1'));
     const [c] = w.tick();
     expect(c!.record.executed).toEqual([
       { jobId: 'j/1/0', outcome: 'ok', reason: null, deltaSeq: '1' },
@@ -480,7 +481,7 @@ describe('AC-13: cancel, expiry and later-stage failure', () => {
     const w = new World();
     w.mustAccept('pA', command('a', 'A', 20, stage(0, transfer('B', 1)), stage(1, transfer('B', 1))));
     w.tick(); // tick 1: stage 0; j/1/1 due 2 (enqueueSeq 2)
-    w.mustAccept('pA', cancel('c', 'o/1')); // c/2 due 2 (enqueueSeq 3) → ordered after j/1/1
+    w.mustAccept('pA', cancel('c', 'a')); // c/2 due 2 (enqueueSeq 3) → ordered after j/1/1
     const [c] = w.tick();
     expect(c!.record.executed.map((e) => [e.jobId, e.outcome])).toEqual([
       ['j/1/1', 'ok'],
@@ -491,7 +492,7 @@ describe('AC-13: cancel, expiry and later-stage failure', () => {
     v.mustAccept('pA', command('a', 'A', 20, stage(0, transfer('B', 1)), stage(3, transfer('B', 1))));
     v.tick(); // j/1/1 due 4
     v.tick(2); // tick 3
-    v.mustAccept('pA', cancel('c', 'o/1')); // due 4, enqueueSeq 3 > 2 → still after j/1/1
+    v.mustAccept('pA', cancel('c', 'a')); // due 4, enqueueSeq 3 > 2 → still after j/1/1
     const [c4] = v.tick();
     expect(c4!.record.executed.map((e) => [e.jobId, e.outcome])).toEqual([
       ['j/1/1', 'ok'],
@@ -502,7 +503,7 @@ describe('AC-13: cancel, expiry and later-stage failure', () => {
     d.mustAccept('pA', command('a', 'A', 20, stage(0, transfer('G', 1)), stage(2, transfer('G', 1)))); // o/1, cost 7 then 2
     d.tick(); // tick 1: o/1 stage 0; j/1/1 due 3 (seq 2)
     d.mustAccept('pB', command('b', 'B', 20, stage(0, transfer('G', 1), transfer('G', 1)), stage(5, transfer('G', 1)))); // cost 1+2+1+3+2 = 9: the whole budget
-    d.mustAccept('pA', cancel('c', 'o/1')); // c/3, due 2, seq 4
+    d.mustAccept('pA', cancel('c', 'a')); // c/3, due 2, seq 4
     const [d2] = d.tick(); // tick 2: j/2/0 uses all 9 → c/3 deferred
     expect(d2!.record.executed.map((e) => e.jobId)).toEqual(['j/2/0']);
     const [d3] = d.tick(); // tick 3: c/3 (due 2) precedes j/1/1 (due 3) → the stage job is cancelled, not run
@@ -512,45 +513,69 @@ describe('AC-13: cancel, expiry and later-stage failure', () => {
     expect(d.abg()).toBe('9/8/3');
   });
 
-  it('cancel after completion: already_terminal, the order is unchanged', () => {
+  it('a cancel of an order that already ended (completed, failed, cancelled) is NOT_AVAILABLE at acceptance', () => {
     const w = new World();
     w.mustAccept('pA', command('one', 'A', 9, stage(0, transfer('B', 2))));
-    w.tick();
-    const done = w.order('o/1');
-    expect(done.status).toBe('completed');
-    w.mustAccept('pA', cancel('c1', 'o/1'));
-    const [c] = w.tick();
-    expect(c!.record.executed).toEqual([{ jobId: 'c/2', outcome: 'already_terminal', reason: null, deltaSeq: null }]);
-    expect(w.order('o/1')).toEqual(done);
-    expect(w.abg()).toBe('8/2/0');
-    expect(receiptOf(w.state, 'pA', 'c1')).toMatchObject({ status: 'completed', outcome: 'already_terminal' });
-    // cancelling a failed order and cancelling twice are terminal too
     w.mustAccept('pA', command('bad', 'A', 9, stage(0, transfer('B', 99))));
     w.tick();
-    w.mustAccept('pA', cancel('c2', 'o/3'));
-    w.mustAccept('pA', cancel('c3', 'o/3'));
-    const [c2] = w.tick();
-    expect(c2!.record.executed.map((e) => e.outcome)).toEqual(['already_terminal', 'already_terminal']);
-    expect(w.order('o/3')).toMatchObject({ status: 'failed', reason: 'INSUFFICIENT' });
+    expect([w.order('o/1').status, w.order('o/2').status]).toEqual(['completed', 'failed']);
+    const missing = w.accept('pA', cancel('c0', 'nope'));
+    expect(missing.code).toBe('NOT_AVAILABLE');
+    expect(w.accept('pA', cancel('c1', 'one'))).toEqual(missing); // indistinguishable from "no such command"
+    expect(w.accept('pA', cancel('c2', 'bad'))).toEqual(missing);
+    w.mustAccept('pA', K1);
+    w.mustAccept('pA', cancel('c3', 'k1'));
+    w.tick(); // k1 stage 0 runs, then c3 stops it
+    expect(w.order('o/3').status).toBe('cancelled');
+    expect(w.accept('pA', cancel('c4', 'k1'))).toEqual(missing);
+    expect(w.state.head().lastAccept).toBe('4'); // none of the refused cancels took a sequence number
+  });
+
+  it('already_terminal remains possible: the order ends between the cancel\'s acceptance and its execution', () => {
+    // same tick: a single-stage command runs before its cancel (profile §12, 取消は対象の stage 0 より先に走れない)
+    const w = new World();
+    w.mustAccept('pA', command('one', 'A', 9, stage(0, transfer('B', 2))));
+    w.mustAccept('pA', cancel('c1', 'one')); // the order is still pending: accepted
+    const [c] = w.tick();
+    expect(c!.record.executed).toEqual([
+      { jobId: 'j/1/0', outcome: 'ok', reason: null, deltaSeq: '1' },
+      { jobId: 'c/2', outcome: 'already_terminal', reason: null, deltaSeq: null },
+    ]);
+    expect(w.order('o/1')).toMatchObject({ status: 'completed', pc: '1' });
+    expect(w.abg()).toBe('8/2/0');
+    expect(receiptOf(w.state, 'pA', 'c1')).toMatchObject({ status: 'completed', outcome: 'already_terminal' });
+    // deferral: the cancel is held back by the tick budget while its order completes; it runs later and finds it terminal
+    const d = new World(paramsWith({ limits: { tickBudget: '4' } }));
+    d.mustAccept('pA', command('one', 'A', 9, stage(0, transfer('B', 2)))); // cost 4: the whole budget
+    d.mustAccept('pA', cancel('c1', 'one'));
+    d.tick();
+    expect(d.order('o/1').status).toBe('completed');
+    expect(receiptOf(d.state, 'pA', 'c1')).toMatchObject({ status: 'deferred', outcome: null });
+    const [d2] = d.tick();
+    expect(d2!.record.executed).toEqual([{ jobId: 'c/2', outcome: 'already_terminal', reason: null, deltaSeq: null }]);
   });
 
   it('cancel re-send is DUPLICATE; the cancel is applied once', () => {
     const w = new World();
     w.mustAccept('pA', K1);
     w.tick();
-    const first = w.mustAccept('pA', cancel('c1', 'o/1'));
-    const again = w.accept('pA', cancel('c1', 'o/1'));
+    const first = w.mustAccept('pA', cancel('c1', 'k1'));
+    const again = w.accept('pA', cancel('c1', 'k1'));
     expect(again).toEqual({ code: 'DUPLICATE', receipt: first });
-    expect(w.accept('pA', cancel('c1', 'o/2')).code).toBe('KEY_REUSED');
+    expect(w.accept('pA', cancel('c1', 'k2')).code).toBe('KEY_REUSED');
     expect(w.state.rows('job').filter((j) => j.kind === 'cancel')).toHaveLength(1);
     w.tick();
-    const after = w.accept('pA', cancel('c1', 'o/1'));
+    const after = w.accept('pA', cancel('c1', 'k1'));
     expect(after).toMatchObject({ code: 'DUPLICATE', receipt: { status: 'completed', outcome: 'cancelled' } });
     expect(w.state.rows('job').filter((j) => j.kind === 'cancel')).toHaveLength(1);
-    // a second cancel under a new key finds the order already terminal
-    w.mustAccept('pA', cancel('c2', 'o/1'));
-    const [c] = w.tick();
-    expect(c!.record.executed).toEqual([{ jobId: 'c/3', outcome: 'already_terminal', reason: null, deltaSeq: null }]);
+    // a second cancel under a new key: while the first is pending it is refused, and so it is once the order is cancelled
+    expect(w.accept('pA', cancel('c2', 'k1')).code).toBe('NOT_AVAILABLE');
+    const v = new World();
+    v.mustAccept('pA', K1);
+    v.tick();
+    v.mustAccept('pA', cancel('c1', 'k1'));
+    expect(v.accept('pA', cancel('c2', 'k1')).code).toBe('NOT_AVAILABLE'); // a cancel is already pending for it
+    expect(v.state.rows('job').filter((j) => j.kind === 'cancel')).toHaveLength(1);
   });
 
   it('expiry is exclusive: a unit deferred until T == expiresTick expires; one tick earlier it runs', () => {
@@ -634,7 +659,7 @@ describe('AC-13: cancel, expiry and later-stage failure', () => {
     expect(w.abg()).toBe('0/10/0');
     expect(stateRows(w.state)).toBe(stateRows(before));
     expect(w.state.head().lastDelta).toBe('2'); // k1 stage 0 and the drain; nothing for the failed stage
-    expect(receiptOf(w.state, 'pA', 'k1')).toMatchObject({ status: 'failed', reason: 'INSUFFICIENT', deltaSeqs: ['1'] });
+    expect(receiptOf(w.state, 'pA', 'k1')).toMatchObject({ status: 'failed', reason: 'INSUFFICIENT', deltaCount: '1' });
   });
 
   it('machine authority lapsing before a later stage: NOT_AVAILABLE, untilTick exclusive', () => {
@@ -664,7 +689,7 @@ describe('AC-13: cancel, expiry and later-stage failure', () => {
   it('a cancel whose authority lapsed before it runs: not_available, the order continues', () => {
     const w = new World();
     w.mustAccept('pA', K1);
-    w.mustAccept('pA', cancel('c1', 'o/1'));
+    w.mustAccept('pA', cancel('c1', 'k1'));
     const d = w.state.edit();
     d.put('authority', ['pA', 'A'], { principalId: 'pA', actorId: 'A', ops: ['command'], fromTick: '0', untilTick: null, revision: '1' });
     w.state = d.build();

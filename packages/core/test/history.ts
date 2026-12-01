@@ -1,6 +1,6 @@
 // Shared generators and a driver for random histories (AC-15, replay, verify, purity).
 import fc from 'fast-check';
-import { RULES_R1V2_DIGEST, RULES_R1_DIGEST, accept, adoptDecision, genesis, makeEnv, switchRules, testRegistry, tick } from '../src/index.ts';
+import { RULES_R2V2_DIGEST, RULES_R2_DIGEST, accept, adoptDecision, genesis, makeEnv, switchRules, testRegistry, tick } from '../src/index.ts';
 import type { CommitBundle, DecisionResultType, DecisionStatus, DecisionUse, Env, G1Params, WorldState } from '../src/index.ts';
 import { WORLD_ID, adoption, cancel, command, move, paramsWith, stage, transfer } from './helpers.ts';
 import type { AdoptionJson, CancelJson, CommandJson, OpJson, StageJson } from './helpers.ts';
@@ -10,7 +10,8 @@ import type { AdoptionJson, CancelJson, CommandJson, OpJson, StageJson } from '.
  * world so that a useful share of the units is actually accepted:
  *  - command.slack: expiresTick = currentTick + 1 + (sum of after) + slack
  *    (slack 1 is the tightest reachable expiry; 0 is unreachable), null keeps body.expiresTick;
- *  - cancel.pick: which existing order to target, and whether to act as its issuer;
+ *  - cancel.pick: which existing order to target (named by its issuer's key, cancel-v2); `as` null acts
+ *    as the issuer, another principal names the same key in its own inbox;
  *  - adopt: observedTick and deadlineTick are placed relative to the current tick.
  */
 export type Action =
@@ -133,10 +134,11 @@ const rawArb: fc.Arbitrary<Action> = fc
       '',
       '{',
       '{"schema":"command-v1","key":"k0","actor":"A","expiresTick":9,"plan":[]}',
-      '{"schema":"cancel-v1","key":"k0","key":"k0","orderId":"o/1"}',
-      '{"schema":"cancel-v1","key":"k0","orderId":"o/1","extra":null}',
+      '{"schema":"cancel-v2","key":"k0","key":"k0","targetKey":"k1"}',
+      '{"schema":"cancel-v2","key":"k0","targetKey":"k1","extra":null}',
+      '{"schema":"cancel-v1","key":"k0","orderId":"o/1"}', // the v1 cancel is an unknown schema now
       '{"schema":"other-v1"}',
-      `${BOM}{"schema":"cancel-v1","key":"k0","orderId":"o/1"}`,
+      `${BOM}{"schema":"cancel-v2","key":"k0","targetKey":"k1"}`,
     ),
   )
   .map(([as, text]) => ({ t: 'raw', as, text }));
@@ -197,9 +199,8 @@ export const paramsArb: fc.Arbitrary<G1Params> = fc
   .record({
     balances: balancesArb,
     tickBudget: fc.constantFrom('7', '12', '12', '12', '20', '20', '128', '128'),
-    maxAdmissionsPerTick: fc.constantFrom('3', '16'),
-    maxLiveOrdersPerPrincipal: fc.constantFrom('2', '16'),
-    maxLiveOrdersWorld: fc.constantFrom('3', '256'),
+    maxAdmissionsPerPrincipalPerTick: fc.constantFrom('2', '4'),
+    maxLiveOrdersPerPrincipal: fc.constantFrom('2', '3', '16'),
     lifespanEnd: fc.constantFrom('6', '1000', '1000', '1000'),
     wide: fc.boolean(),
   })
@@ -211,9 +212,8 @@ export const paramsArb: fc.Arbitrary<G1Params> = fc
       ...(p.wide ? { width: '4', height: '3' } : {}),
       limits: {
         tickBudget: p.tickBudget,
-        maxAdmissionsPerTick: p.maxAdmissionsPerTick,
+        maxAdmissionsPerPrincipalPerTick: p.maxAdmissionsPerPrincipalPerTick,
         maxLiveOrdersPerPrincipal: p.maxLiveOrdersPerPrincipal,
-        maxLiveOrdersWorld: p.maxLiveOrdersWorld,
       },
     }),
   );
@@ -275,9 +275,10 @@ function resolve(action: Extract<Action, { t: 'command' | 'cancel' | 'raw' }>, s
   // prefer an order that can still be stopped; every third pick may hit a terminal one
   const orders = live.length > 0 && action.pick % 3 !== 0 ? live : all;
   const target = action.missing || orders.length === 0 ? undefined : orders[action.pick % orders.length];
-  const orderId = target === undefined ? `o/${String(900 + (action.pick % 9))}` : target.orderId;
+  // cancel-v2 names the target by the key its issuer used; a missing target is a key nobody used
+  const targetKey = target === undefined ? `k${String(900 + (action.pick % 9))}` : target.issuer[1];
   const as = action.as ?? target?.issuer[0] ?? 'pA';
-  return { as, body: cancel(action.key, orderId) };
+  return { as, body: cancel(action.key, targetKey) };
 }
 
 const VALUES: { readonly [T in DecisionResultType]: string | boolean } = { boolean: true, choice: 'option-a', score: '42', nli: 'neutral' };
@@ -305,11 +306,11 @@ export function adoptionText(action: Extract<Action, { t: 'adopt' }>, tick: bigi
   return JSON.stringify(envelope);
 }
 
-const SWITCH_TARGET = { v1: RULES_R1_DIGEST, v2: RULES_R1V2_DIGEST, unknown: 'e'.repeat(64), malformed: 'not-a-digest' } as const;
+const SWITCH_TARGET = { v1: RULES_R2_DIGEST, v2: RULES_R2V2_DIGEST, unknown: 'e'.repeat(64), malformed: 'not-a-digest' } as const;
 
 /**
  * Drive a scenario through the pure transitions, reporting every step to
- * `onStep`. The registry knows r1 v1 and the test alias v2; adoptions are
+ * `onStep`. The registry knows r2 v1 and the test alias v2; adoptions are
  * checked against the world id "w-test".
  */
 export function drive(

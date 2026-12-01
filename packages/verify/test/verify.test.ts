@@ -1,17 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  R1V2_RULES,
-  R1_RULES,
-  RULES_R1V2_DIGEST,
-  RULES_R1_DIGEST,
+  R2V2_RULES,
+  R2_RULES,
+  RULES_R2V2_DIGEST,
+  RULES_R2_DIGEST,
   RuleRegistry,
+  UnsupportedVersionError,
   accept,
   defaultRegistry,
   testRegistry,
   tick,
 } from '../../core/src/index.ts';
 import type { WorldState } from '../../core/src/index.ts';
-import { G1_SEED, K1, K2, WORLD_ID, World, cancel, command, indepC1, paramsWith, stage, transfer } from '../../core/test/helpers.ts';
+import { G1_PARAMS, G1_SEED, K1, K2, WORLD_ID, World, cancel, command, indepC1, indepH, indepRowHash, paramsWith, stage, transfer } from '../../core/test/helpers.ts';
 // Test-only use of the decision package: @mw/verify itself must not depend on it (see structure.test.ts).
 import { ProviderRegistry, adoptionBody, buildRequest, decide, ruleStub, swapStub, unavailableStub } from '../../decision/src/index.ts';
 import { HistoryRangeError, MemoryHistory, replay, snapshotOf, verify } from '../src/index.ts';
@@ -151,11 +152,34 @@ describe('AC-10 (1): verify localises an alteration to commit, table and key', (
     hash.put(asRecorded(c4));
     expectMismatch(verify(hash, defaultRegistry()), { commitNo: '4', what: 'hash', field: 'hash' });
 
-    const input = historyOf(w);
-    const c5 = loose(input.commit(1n)!);
-    c5.record.input!['payload'].plan[0].ops[0].qty = '4'; // the recorded request no longer matches the recorded inbox row
-    input.put(asRecorded(reseal(c5)));
-    expectMismatch(verify(input, defaultRegistry()), { commitNo: '1', what: 'control', table: 'inbox', key: ['pA', 'k1'] });
+    // profile §8.2: the accepted body is the after-image of the new inbox row; input carries only its digest
+    const inboxOf = (c: ReturnType<typeof loose>): Record<string, any> => c.record.control.find((ch) => ch.table === 'inbox')!.after!;
+    const body = historyOf(w);
+    const c5 = loose(body.commit(1n)!);
+    inboxOf(c5)['body'].plan[0].ops[0].qty = '4'; // the carried body no longer hashes to input.payloadDigest
+    body.put(asRecorded(reseal(c5)));
+    const bodyResult = verify(body, defaultRegistry());
+    expectMismatch(bodyResult, { commitNo: '1', what: 'reexecution', field: 'input', table: 'inbox', key: ['pA', 'k1'] });
+    if (!bodyResult.ok && bodyResult.code === 'CORRUPT_HISTORY') expect(bodyResult.mismatch.detail).toMatch(/does not hash to input\.payloadDigest/);
+    const digest = historyOf(w);
+    const c5b = loose(digest.commit(1n)!);
+    c5b.record.input!['payloadDigest'] = 'ab'.repeat(32); // the digest altered instead of the body
+    digest.put(asRecorded(reseal(c5b)));
+    expectMismatch(verify(digest, defaultRegistry()), { commitNo: '1', what: 'reexecution', field: 'input', table: 'inbox', key: ['pA', 'k1'] });
+    // body and input digest replaced consistently, but the inbox row's own payloadDigest field left: the row is not what the rules write
+    const both = historyOf(w);
+    const c5c = loose(both.commit(1n)!);
+    inboxOf(c5c)['body'].plan[0].ops[0].qty = '4';
+    c5c.record.input!['payloadDigest'] = indepH('request-v1', inboxOf(c5c)['body']);
+    both.put(asRecorded(reseal(c5c)));
+    expectMismatch(verify(both, defaultRegistry()), { commitNo: '1', what: 'control', table: 'inbox', key: ['pA', 'k1'] });
+    // a forged principalSeq (row and counter agree with each other, not with the rules)
+    const seq = historyOf(w);
+    const c5d = loose(seq.commit(1n)!);
+    inboxOf(c5d)['principalSeq'] = '7';
+    c5d.record.control.find((ch) => ch.table === 'principal')!.after!['seq'] = '7';
+    seq.put(asRecorded(reseal(c5d)));
+    expectMismatch(verify(seq, defaultRegistry()), { commitNo: '1', what: 'control', table: 'inbox', key: ['pA', 'k1'] });
 
     const number = historyOf(w);
     const c6 = loose(number.commit(3n)!);
@@ -202,11 +226,21 @@ describe('AC-10 (2): internally consistent forgeries pass replay and fail verify
       execIndex: '1',
       class: 'V',
       cause: { jobId: 'j/2/0', orderId: 'o/2', stage: '0' },
-      rules: RULES_R1_DIGEST,
+      rules: RULES_R2_DIGEST,
       ops: [{ kind: 'TRANSFER', to: 'B', resource: 'grain', qty: '8' }],
       changes: [
-        { table: 'balance', key: ['A', 'grain'], before: { actorId: 'A', resource: 'grain', qty: '7' }, after: { actorId: 'A', resource: 'grain', qty: '-1' } },
-        { table: 'balance', key: ['B', 'grain'], before: { actorId: 'B', resource: 'grain', qty: '3' }, after: { actorId: 'B', resource: 'grain', qty: '11' } },
+        {
+          table: 'balance',
+          key: ['A', 'grain'],
+          beforeHash: indepRowHash('balance', ['A', 'grain'], { actorId: 'A', resource: 'grain', qty: '7' }),
+          after: { actorId: 'A', resource: 'grain', qty: '-1' },
+        },
+        {
+          table: 'balance',
+          key: ['B', 'grain'],
+          beforeHash: indepRowHash('balance', ['B', 'grain'], { actorId: 'B', resource: 'grain', qty: '3' }),
+          after: { actorId: 'B', resource: 'grain', qty: '11' },
+        },
       ],
       rng: [],
     });
@@ -284,19 +318,80 @@ describe('AC-10 (2): internally consistent forgeries pass replay and fail verify
     expectMismatch(verify(h2, defaultRegistry()), { commitNo: '2', what: 'delta', table: 'balance', key: ['A', 'grain'] });
   });
 
+  it('a forged accept whose carried body does not match payloadDigest: replay applies it, verify refuses it', () => {
+    const w = new World();
+    const honest = w.accept('pA', K1);
+    if (honest.code !== 'ACCEPTED') throw new Error(honest.code);
+    // The forger swaps the carried body for a bigger transfer (A→B 8 instead of 3), keeping input.payloadDigest,
+    // and keeps every root and hash consistent; the inbox row's payloadDigest field is the honest one.
+    const forged = loose(honest.commit);
+    (forged.record.control.find((ch) => ch.table === 'inbox')!.after as Record<string, any>)['body'].plan[0].ops[0].qty = '8';
+    const c1 = forgeOn(w.genesisState, forged);
+    const t = forgeOn(c1.state, loose(tick(c1.state, w.env).commit));
+    const h = new MemoryHistory(MANIFEST, [w.commits[0]!, asRecorded(c1.commit), asRecorded(t.commit)]);
+    expect(replay(h, { resume: true }).state.get('balance', ['B', 'grain'])?.qty).toBe('8'); // the tick ran the carried body
+    const result = verify(h, defaultRegistry());
+    expectMismatch(result, { commitNo: '1', what: 'reexecution', field: 'input', table: 'inbox', key: ['pA', 'k1'] });
+    expect(result).toMatchObject({ verifiedCommits: '1' });
+  });
+
+  it('a forged accept with two new inbox rows (or none): replay applies it, verify refuses it', () => {
+    const w = new World();
+    const honest = w.accept('pA', K1);
+    if (honest.code !== 'ACCEPTED') throw new Error(honest.code);
+    // a second, unpaid-for unit smuggled into the same accept commit
+    const two = loose(honest.commit);
+    const inbox = two.record.control.find((ch) => ch.table === 'inbox')!;
+    const smuggled = JSON.parse(JSON.stringify(inbox)) as typeof inbox;
+    smuggled.key = ['pA', 'k9'];
+    smuggled.after!['key'] = 'k9';
+    smuggled.after!['body'] = { ...K2, key: 'k9' };
+    smuggled.after!['payloadDigest'] = indepH('request-v1', { ...K2, key: 'k9' });
+    two.record.control.splice(two.record.control.indexOf(inbox) + 1, 0, smuggled);
+    const forgedTwo = forgeOn(w.genesisState, two);
+    const h2 = new MemoryHistory(MANIFEST, [w.commits[0]!, asRecorded(forgedTwo.commit)]);
+    expect(replay(h2, { resume: true }).state.get('inbox', ['pA', 'k9'])).toBeDefined();
+    const r2 = verify(h2, defaultRegistry());
+    expectMismatch(r2, { commitNo: '1', what: 'reexecution', field: 'control', table: 'inbox', key: ['pA', 'k9'] });
+    if (!r2.ok && r2.code === 'CORRUPT_HISTORY') expect(r2.mismatch.detail).toMatch(/creates 2 inbox rows/);
+    // the same with the smuggled row listed first: still refused, the other row is named
+    const swapped = loose(honest.commit);
+    swapped.record.control.splice(swapped.record.control.findIndex((ch) => ch.table === 'inbox'), 0, smuggled);
+    expectMismatch(verify(new MemoryHistory(MANIFEST, [w.commits[0]!, asRecorded(forgeOn(w.genesisState, swapped).commit)]), defaultRegistry()), {
+      commitNo: '1',
+      what: 'reexecution',
+      field: 'control',
+      table: 'inbox',
+      key: ['pA', 'k1'],
+    });
+    // an accept commit that creates no inbox row records no body at all
+    const none = loose(honest.commit);
+    none.record.control = none.record.control.filter((ch) => ch.table !== 'inbox');
+    const r0 = verify(new MemoryHistory(MANIFEST, [w.commits[0]!, asRecorded(forgeOn(w.genesisState, none).commit)]), defaultRegistry());
+    expectMismatch(r0, { commitNo: '1', what: 'reexecution', field: 'control', table: 'inbox', key: null });
+    // an inbox row that is modified rather than created does not count as the carrier
+    const modified = loose(honest.commit);
+    modified.record.control.find((ch) => ch.table === 'inbox')!.beforeHash = 'cd'.repeat(32);
+    expectMismatch(verify(new MemoryHistory(MANIFEST, [w.commits[0]!, asRecorded(forgeOn(w.genesisState, modified).commit)]), defaultRegistry()), {
+      commitNo: '1',
+      what: 'reexecution',
+      field: 'control',
+    });
+  });
+
   it('a forged rules switch in the middle of a live order', () => {
     const w = new World();
     w.mustAccept('pA', K1);
     w.tick(); // o/1 is waiting
-    expect(w.switchRules(RULES_R1V2_DIGEST).code).toBe('NOT_QUIESCENT');
+    expect(w.switchRules(RULES_R2V2_DIGEST).code).toBe('NOT_QUIESCENT');
     // take a legitimate switch from a quiescent world and transplant it here
     const quiet = new World();
     quiet.tick();
-    const legit = quiet.switchRules(RULES_R1V2_DIGEST);
+    const legit = quiet.switchRules(RULES_R2V2_DIGEST);
     if (legit.code !== 'RULES_SWITCHED') throw new Error(legit.code);
     const forged = forgeOn(w.state, loose(legit.commit));
     const h = new MemoryHistory(MANIFEST, [...w.commits, asRecorded(forged.commit)]);
-    expect(replay(h, { resume: true }).head.rules).toBe(RULES_R1V2_DIGEST);
+    expect(replay(h, { resume: true }).head.rules).toBe(RULES_R2V2_DIGEST);
     const result = verify(h, testRegistry());
     expectMismatch(result, { commitNo: '3', what: 'reexecution', table: 'rules', key: 'rules' });
     if (!result.ok && result.code === 'CORRUPT_HISTORY') expect(result.mismatch.detail).toMatch(/NOT_QUIESCENT/);
@@ -435,14 +530,14 @@ describe('AC-10 (3) / AC-19: recorded decisions are read from the history, never
 });
 
 describe('AC-11: rule versions', () => {
-  /** r1v1 … switch to r1v2 at a quiescent point … more work … */
+  /** r2v1 … switch to r2v2 at a quiescent point … more work … */
   function switched(): World {
     const w = new World();
     w.mustAccept('pA', command('a', 'A', 9, stage(0, transfer('B', 1)), stage(1, transfer('G', 1))));
     w.tick(2); // commits 2, 3 under v1
-    expect(w.switchRules(RULES_R1V2_DIGEST).code).toBe('RULES_SWITCHED'); // commit 4
+    expect(w.switchRules(RULES_R2V2_DIGEST).code).toBe('RULES_SWITCHED'); // commit 4
     w.mustAccept('pA', command('b', 'A', 20, stage(0, transfer('B', 2)))); // commit 5 under v2
-    w.mustAccept('pA', cancel('c', 'o/1'));
+    w.mustAccept('pA', cancel('c', 'b')); // same tick as b: b runs first and ends, the cancel finds it terminal
     w.tick(2);
     return w;
   }
@@ -451,25 +546,25 @@ describe('AC-11: rule versions', () => {
     const w = switched();
     const result = verify(historyOf(w), testRegistry());
     expect(result).toMatchObject({ ok: true, verifiedCommits: String(w.commits.length), head: w.state.head() });
-    expect(w.state.head().rules).toBe(RULES_R1V2_DIGEST);
+    expect(w.state.head().rules).toBe(RULES_R2V2_DIGEST);
     // old deltas keep the old digest, new ones carry the new one
-    expect(w.commits.flatMap((c) => c.deltas.map((d) => d.rules))).toEqual([RULES_R1_DIGEST, RULES_R1_DIGEST, RULES_R1V2_DIGEST]);
+    expect(w.commits.flatMap((c) => c.deltas.map((d) => d.rules))).toEqual([RULES_R2_DIGEST, RULES_R2_DIGEST, RULES_R2V2_DIGEST]);
     expect(replay(historyOf(w), { resume: true }).head).toEqual(w.state.head());
   });
 
   it('with the new bundle missing, verify stops at the switch and names it', () => {
     const w = switched();
-    const result = verify(historyOf(w), new RuleRegistry([R1_RULES]));
-    expect(result).toMatchObject({ ok: false, code: 'UNSUPPORTED_VERSION', digest: RULES_R1V2_DIGEST, commitNo: '4', verifiedCommits: '4', basis: 'genesis' });
+    const result = verify(historyOf(w), new RuleRegistry([R2_RULES]));
+    expect(result).toMatchObject({ ok: false, code: 'UNSUPPORTED_VERSION', digest: RULES_R2V2_DIGEST, commitNo: '4', verifiedCommits: '4', basis: 'genesis' });
     // the part of the history before the switch still verifies with the old bundle alone
-    expect(verify(historyOf(w), new RuleRegistry([R1_RULES]), { throughCommit: 3n })).toMatchObject({ ok: true, verifiedCommits: '4' });
+    expect(verify(historyOf(w), new RuleRegistry([R2_RULES]), { throughCommit: 3n })).toMatchObject({ ok: true, verifiedCommits: '4' });
   });
 
   it('with the old bundle missing, verify stops at the first commit that needs it and names it', () => {
     const w = switched();
-    const result = verify(historyOf(w), new RuleRegistry([R1V2_RULES]));
-    expect(result).toMatchObject({ ok: false, code: 'UNSUPPORTED_VERSION', digest: RULES_R1_DIGEST, commitNo: '0', verifiedCommits: '0' });
-    expect(verify(historyOf(w), new RuleRegistry())).toMatchObject({ ok: false, code: 'UNSUPPORTED_VERSION', digest: RULES_R1_DIGEST, commitNo: '0' });
+    const result = verify(historyOf(w), new RuleRegistry([R2V2_RULES]));
+    expect(result).toMatchObject({ ok: false, code: 'UNSUPPORTED_VERSION', digest: RULES_R2_DIGEST, commitNo: '0', verifiedCommits: '0' });
+    expect(verify(historyOf(w), new RuleRegistry())).toMatchObject({ ok: false, code: 'UNSUPPORTED_VERSION', digest: RULES_R2_DIGEST, commitNo: '0' });
   });
 
   it('from a snapshot taken after the switch, only the new bundle is needed; before it, the old one is', () => {
@@ -477,31 +572,31 @@ describe('AC-11: rule versions', () => {
     const afterSwitch = replay(historyOf(w), { atCommit: 4n }).state;
     const beforeSwitch = replay(historyOf(w), { atCommit: 2n }).state;
     const h = historyOf(w, [snapshotOf(afterSwitch), snapshotOf(beforeSwitch)]);
-    expect(verify(h, new RuleRegistry([R1V2_RULES]), { fromSnapshot: 4n })).toMatchObject({ ok: true, basis: 'trusted-boundary', trustedBoundary: '4' });
-    expect(verify(h, new RuleRegistry([R1V2_RULES]), { fromSnapshot: 2n })).toMatchObject({
+    expect(verify(h, new RuleRegistry([R2V2_RULES]), { fromSnapshot: 4n })).toMatchObject({ ok: true, basis: 'trusted-boundary', trustedBoundary: '4' });
+    expect(verify(h, new RuleRegistry([R2V2_RULES]), { fromSnapshot: 2n })).toMatchObject({
       ok: false,
       code: 'UNSUPPORTED_VERSION',
-      digest: RULES_R1_DIGEST,
+      digest: RULES_R2_DIGEST,
       commitNo: '3', // the tick at commit 3 is the first commit after the boundary that runs under v1
       basis: 'trusted-boundary',
     });
-    expect(verify(h, new RuleRegistry([R1_RULES]), { fromSnapshot: 4n })).toMatchObject({ ok: false, code: 'UNSUPPORTED_VERSION', digest: RULES_R1V2_DIGEST, commitNo: '5' });
+    expect(verify(h, new RuleRegistry([R2_RULES]), { fromSnapshot: 4n })).toMatchObject({ ok: false, code: 'UNSUPPORTED_VERSION', digest: RULES_R2V2_DIGEST, commitNo: '5' });
   });
 
   it('a switch back and forth verifies; a switch to the active bundle or with a malformed digest does not', () => {
     const w = new World();
-    w.switchRules(RULES_R1V2_DIGEST);
+    w.switchRules(RULES_R2V2_DIGEST);
     w.tick();
-    w.switchRules(RULES_R1_DIGEST);
+    w.switchRules(RULES_R2_DIGEST);
     w.mustAccept('pA', K2);
     w.tick();
     expect(verify(historyOf(w), testRegistry())).toMatchObject({ ok: true, verifiedCommits: '6' });
     // a recorded "switch" to the bundle that is already active
     const legit = loose(w.commits[1]!);
     const noop = historyOf(w);
-    legit.record.input = { rules: RULES_R1_DIGEST };
+    legit.record.input = { rules: RULES_R2_DIGEST };
     legit.record.control = [];
-    legit.record.rules = RULES_R1_DIGEST;
+    legit.record.rules = RULES_R2_DIGEST;
     legit.record.tickBefore = '2';
     legit.record.tickAfter = '2';
     legit.record.cutoff = '1';
@@ -516,5 +611,50 @@ describe('AC-11: rule versions', () => {
     const w = switched();
     expect(G1_SEED).toBe('0'.repeat(64));
     expect(verify(historyOf(w, [], 'another-world'), testRegistry()).ok).toBe(true); // no decision commit: world id is not consulted
+  });
+});
+
+describe('profile §13.3: a history of generator g1 version 1 (profile v1) is UNSUPPORTED_VERSION, not CORRUPT_HISTORY', () => {
+  // A profile v1 world as its archive would hold it: g1-params-v1 in the manifest, commit 0 naming g1 v1 / r1 v1,
+  // hashed with commit-v1. This build implements none of it.
+  const GEN_V1 = indepH('gen-v1', { id: 'g1', version: '1' });
+  const RULES_V1 = indepH('rules-v1', { id: 'r1', version: '1' });
+  const paramsV1 = {
+    ...G1_PARAMS,
+    schema: 'g1-params-v1',
+    limits: { ...G1_PARAMS.limits, maxLiveOrdersWorld: '256', maxLiveOrdersPerPrincipal: '16', maxAdmissionsPerTick: '16' },
+  } as Record<string, any>;
+  delete paramsV1['limits']['maxAdmissionsPerPrincipalPerTick'];
+  const v2 = new World();
+  const record = { ...loose(v2.commits[0]!).record, input: { seed: G1_SEED, params: paramsV1, gen: GEN_V1, rules: RULES_V1 }, rules: RULES_V1 };
+  const genesisV1 = { record, prevHash: '0'.repeat(64), hash: indepH('commit-v1', '0'.repeat(64), record), deltas: [] };
+  const h = new MemoryHistory({ worldId: WORLD_ID, seed: G1_SEED, params: paramsV1 as never }, [genesisV1 as never]);
+
+  it('verify names the generator digest at commit 0', () => {
+    const result = verify(h, testRegistry());
+    expect(result).toMatchObject({ ok: false, code: 'UNSUPPORTED_VERSION', digest: GEN_V1, commitNo: '0', verifiedCommits: '0' });
+  });
+
+  it('replay throws UnsupportedVersionError instead of CorruptHistoryError', () => {
+    let error: unknown;
+    try {
+      replay(h, { resume: true });
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(UnsupportedVersionError);
+    expect(error).toMatchObject({ code: 'UNSUPPORTED_VERSION', digest: GEN_V1 });
+  });
+
+  it('a snapshot whose rules row names generator g1 version 1 is refused the same way', () => {
+    const snap = JSON.parse(JSON.stringify(snapshotOf(v2.state))) as { control: { rules: [string, Record<string, string>][] } };
+    snap.control.rules[0]![1]['gen'] = GEN_V1;
+    const hs = new MemoryHistory({ worldId: WORLD_ID, seed: G1_SEED, params: paramsV1 as never }, [], [snap as never]);
+    expect(verify(hs, testRegistry(), { fromSnapshot: 0n })).toMatchObject({ ok: false, code: 'UNSUPPORTED_VERSION', digest: GEN_V1, commitNo: '0' });
+    expect(() => replay(hs, { resume: true, fromSnapshot: 0n })).toThrow(UnsupportedVersionError);
+  });
+
+  it('a v2 history is not affected: its generator is g1 version 2', () => {
+    expect(verify(historyOf(v2), defaultRegistry())).toMatchObject({ ok: true });
   });
 });

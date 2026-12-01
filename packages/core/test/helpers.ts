@@ -13,7 +13,7 @@ import type {
   G1Params,
   JobRow,
   OrderRow,
-  Receipt,
+  PublicReceipt,
   RuleRegistry,
   StateDump,
   SwitchRulesResult,
@@ -61,7 +61,7 @@ export type OpJson =
   | { kind: 'MOVE'; toX: string; toY: string };
 export type StageJson = { after: string; ops: OpJson[] };
 export type CommandJson = { schema: 'command-v1'; key: string; actor: string; expiresTick: string; plan: StageJson[] };
-export type CancelJson = { schema: 'cancel-v1'; key: string; orderId: string };
+export type CancelJson = { schema: 'cancel-v2'; key: string; targetKey: string };
 
 export const transfer = (to: string, qty: string | number, resource = 'grain'): OpJson => ({
   kind: 'TRANSFER',
@@ -78,7 +78,8 @@ export const command = (key: string, actor: string, expiresTick: string | number
   expiresTick: String(expiresTick),
   plan,
 });
-export const cancel = (key: string, orderId: string): CancelJson => ({ schema: 'cancel-v1', key, orderId });
+/** cancel-v2: stop the command the same principal had accepted under `targetKey` (profile §6.2). */
+export const cancel = (key: string, targetKey: string): CancelJson => ({ schema: 'cancel-v2', key, targetKey });
 
 /** The spec §7 commands. */
 export const K1_TEXT =
@@ -230,22 +231,55 @@ export function expectIndexesMatchRows(state: WorldState, extraPrincipals: reado
       expect(view(state.duePendingJobs(t))).toEqual(want.filter((w) => w.due <= t).map((w) => [w.key, w.due, w.seq]));
     }
   }
-  // live orders, world-wide and per issuer principal
+  // live orders, world-wide and per issuer principal; pending cancel jobs per issuer principal
   const live = control['order']!.filter(([, row]) => row['status'] === 'pending' || row['status'] === 'waiting');
   expect(state.liveOrderCount()).toBe(live.length);
   const issuerOf = (row: Record<string, unknown>): unknown => (Array.isArray(row['issuer']) ? (row['issuer'] as unknown[])[0] : undefined);
-  const principals = new Set<string>(['pA', 'pB', 'pG', 'pX', ...extraPrincipals]);
-  for (const [, row] of control['order']!) if (typeof issuerOf(row) === 'string') principals.add(issuerOf(row) as string);
-  for (const p of principals) expect(state.liveOrderCountOf(p), `live orders of ${p}`).toBe(live.filter(([, row]) => issuerOf(row) === p).length);
-  // inbox rows per eligibleTick, for every tick present, the next ones, and a malformed value
+  const cancels = control['job']!.filter(([, row]) => row['kind'] === 'cancel' && row['status'] === 'pending');
   const inbox = control['inbox']!;
+  const principals = new Set<string>(['pA', 'pB', 'pG', 'pX', ...extraPrincipals]);
+  for (const [, row] of [...control['order']!, ...cancels]) if (typeof issuerOf(row) === 'string') principals.add(issuerOf(row) as string);
+  for (const [, row] of inbox) if (typeof row['principalId'] === 'string') principals.add(row['principalId']);
+  for (const p of principals) {
+    const orders = live.filter(([, row]) => issuerOf(row) === p).length;
+    const pendingCancels = cancels.filter(([, row]) => issuerOf(row) === p).length;
+    expect(state.liveOrderCountOf(p), `live orders of ${p}`).toBe(orders);
+    expect(state.pendingCancelCountOf(p), `pending cancel jobs of ${p}`).toBe(pendingCancels);
+    expect(state.liveUnitCountOf(p), `live units of ${p}`).toBe(orders + pendingCancels);
+  }
+  // overdue pending cancel jobs per issuer principal (dueTick <= t), for every due tick present, the one before, and the current tick
+  const dueTicks = new Set<bigint>([0n]);
+  const clock = state.get('clock', 'clock'); // bare test states may have no clock row
+  if (clock !== undefined && isIntText(clock.tick)) dueTicks.add(BigInt(clock.tick));
+  for (const [, row] of cancels) if (isIntText(row['dueTick'])) for (const d of [BigInt(row['dueTick']), BigInt(row['dueTick']) - 1n]) if (d >= 0n) dueTicks.add(d);
+  for (const p of principals) {
+    for (const t of dueTicks) {
+      const want = cancels.filter(([, row]) => issuerOf(row) === p && isIntText(row['dueTick']) && BigInt(row['dueTick']) <= t).length;
+      expect(state.overdueCancelCountOf(p, t), `overdue cancels of ${p} at ${t.toString()}`).toBe(want);
+    }
+  }
+  // pending cancel jobs per target order, for every order and every target named by a cancel job
+  const targets = new Set<string>(['o/none']);
+  for (const [key] of control['order']!) if (typeof key === 'string') targets.add(key);
+  for (const [, row] of control['job']!) if (row['kind'] === 'cancel' && typeof row['orderId'] === 'string') targets.add(row['orderId']);
+  for (const o of targets) {
+    expect(state.pendingCancelCountFor(o), `pending cancel jobs on ${o}`).toBe(cancels.filter(([, row]) => row['orderId'] === o).length);
+  }
+  // inbox rows per (principal, eligibleTick), for every tick present, the next ones, and malformed values
   const ticks = new Set<string>(['0', '1', 'x', '01']);
   for (const [, row] of inbox) {
     if (typeof row['eligibleTick'] === 'string') ticks.add(row['eligibleTick']);
     if (isIntText(row['eligibleTick'])) ticks.add((BigInt(row['eligibleTick']) + 1n).toString());
   }
-  for (const t of ticks) expect(state.inboxCountAt(t), `inbox rows at ${t}`).toBe(inbox.filter(([, row]) => row['eligibleTick'] === t).length);
+  for (const p of principals) {
+    for (const t of ticks) {
+      expect(state.inboxCountOf(p, t), `inbox rows of ${p} at ${t}`).toBe(inbox.filter(([, row]) => row['principalId'] === p && row['eligibleTick'] === t).length);
+    }
+  }
 }
+
+/** rowHash(table, key, row) computed independently (profile §5): the beforeHash of a change item. */
+export const indepRowHash = (table: string, key: unknown, row: unknown): string => indepH('row', table, key, row);
 
 // ---------------------------------------------------------------------------
 // A small driver that keeps the live state and the recorded history
@@ -256,7 +290,7 @@ export class World {
   state: WorldState;
   readonly commits: CommitBundle[] = [];
 
-  /** Uses `testRegistry()` (r1 v1 + the test alias v2) unless a registry is given. */
+  /** Uses `testRegistry()` (r2 v1 + the test alias v2) unless a registry is given. */
   constructor(params: G1Params = G1_PARAMS, seed: string = G1_SEED, registry: RuleRegistry = testRegistry()) {
     this.env = makeEnv(seed, params, registry);
     const g = genesis(this.env);
@@ -280,7 +314,7 @@ export class World {
   }
 
   /** Submit and require ACCEPTED; returns the receipt. */
-  mustAccept(as: string, payload: object | string): Receipt {
+  mustAccept(as: string, payload: object | string): PublicReceipt {
     const result = this.accept(as, payload);
     if (result.code !== 'ACCEPTED') throw new Error(`expected ACCEPTED, got ${JSON.stringify(result)}`);
     return result.receipt;

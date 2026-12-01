@@ -2,10 +2,10 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
-  R1V2_RULES,
-  R1_RULES,
-  RULES_R1V2_DIGEST,
-  RULES_R1_DIGEST,
+  R2V2_RULES,
+  R2_RULES,
+  RULES_R2V2_DIGEST,
+  RULES_R2_DIGEST,
   RuleRegistry,
   UnsupportedVersionError,
   adoptionShapeProblem,
@@ -13,7 +13,7 @@ import {
   defaultRegistry,
   genesis,
   makeEnv,
-  receiptOf,
+  publicReceiptOf as receiptOf,
   testRegistry,
 } from '../src/index.ts';
 import type { AdoptResult, SwitchRulesResult } from '../src/index.ts';
@@ -30,6 +30,7 @@ import {
   expectRootsConsistent,
   indepC1,
   indepH,
+  indepRowHash,
   paramsWith,
   snapshotOf,
   stage,
@@ -37,8 +38,8 @@ import {
 } from './helpers.ts';
 
 const sha = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
-const V1 = sha('["rules-v1",{"id":"r1","version":"1"}]');
-const V2 = sha('["rules-v1",{"id":"r1","version":"2"}]');
+const V1 = sha('["rules-v1",{"id":"r2","version":"1"}]');
+const V2 = sha('["rules-v1",{"id":"r2","version":"2"}]');
 
 /** Run an operation that must be rejected and assert that nothing at all happened. */
 function expectNothingRecorded<T extends SwitchRulesResult | AdoptResult>(w: World, run: () => T, code: T['code']): T {
@@ -56,21 +57,22 @@ function expectNothingRecorded<T extends SwitchRulesResult | AdoptResult>(w: Wor
 }
 
 describe('rule bundle digests and registries', () => {
-  it('r1 version 2 is the test-only alias H("rules-v1", {"id":"r1","version":"2"})', () => {
-    expect(RULES_R1_DIGEST).toBe(V1);
-    expect(RULES_R1V2_DIGEST).toBe(V2);
-    expect(R1V2_RULES).toMatchObject({ id: 'r1', version: '2', digest: V2 });
+  it('r2 version 2 is the test-only alias H("rules-v1", {"id":"r2","version":"2"})', () => {
+    expect(RULES_R2_DIGEST).toBe(V1);
+    expect(RULES_R2V2_DIGEST).toBe(V2);
+    expect(R2V2_RULES).toMatchObject({ id: 'r2', version: '2', digest: V2 });
+    expect(R2_RULES).toMatchObject({ id: 'r2', version: '1', digest: V1 });
     // same implementation behind both digests
-    const impl = (r: typeof R1_RULES): unknown[] => [Reflect.get(r, 'accept'), Reflect.get(r, 'tick')];
-    expect(impl(R1V2_RULES)[0]).toBe(impl(R1_RULES)[0]);
-    expect(impl(R1V2_RULES)[1]).toBe(impl(R1_RULES)[1]);
+    const impl = (r: typeof R2_RULES): unknown[] => [Reflect.get(r, 'accept'), Reflect.get(r, 'tick')];
+    expect(impl(R2V2_RULES)[0]).toBe(impl(R2_RULES)[0]);
+    expect(impl(R2V2_RULES)[1]).toBe(impl(R2_RULES)[1]);
   });
 
   it('the alias can be registered but is not part of defaultRegistry()', () => {
     expect(defaultRegistry().digests()).toEqual([V1]);
     expect(defaultRegistry().has(V2)).toBe(false);
     expect(testRegistry().digests()).toEqual([V1, V2].sort());
-    expect(new RuleRegistry().register(R1_RULES).register(R1V2_RULES).has(V2)).toBe(true);
+    expect(new RuleRegistry().register(R2_RULES).register(R2V2_RULES).has(V2)).toBe(true);
   });
 });
 
@@ -102,18 +104,24 @@ describe('switchRules (profile §11.1)', () => {
   });
 
   it('terminal orders (failed, cancelled, expired) do not block; pending cancel jobs do not either', () => {
-    const w = new World();
-    w.mustAccept('pA', command('one', 'A', 9, stage(0, transfer('B', 1)))); // completes
-    w.mustAccept('pA', command('bad', 'A', 9, stage(0, transfer('B', 99)))); // fails
-    w.mustAccept('pA', K1);
-    w.mustAccept('pA', cancel('c1', 'o/3')); // cancels k1 after its first stage
+    const w = new World(paramsWith({ limits: { tickBudget: '16' } }));
+    w.mustAccept('pA', command('one', 'A', 9, stage(0, transfer('B', 1)))); // completes (cost 4)
+    w.mustAccept('pA', command('bad', 'A', 9, stage(0, transfer('B', 99)))); // fails (cost 4)
+    w.mustAccept('pA', K1); // cost 7
+    w.mustAccept('pA', cancel('c1', 'k1')); // cancels k1 after its first stage (cost 1): 16 in all
     w.tick();
     expect(w.state.rows('order').map((o) => o.status)).toEqual(['completed', 'failed', 'cancelled']);
-    w.mustAccept('pA', cancel('c2', 'o/1')); // a pending cancel job is not an order
-    expect(w.pendingJobs()).toEqual(['c/5']);
+    // a cancel job left pending after its order ended: two orders of cost 8 use the whole budget, the cancel is deferred
+    const three = stage(0, transfer('B', 1), transfer('B', 1), transfer('B', 1));
+    w.mustAccept('pA', command('last', 'A', 9, three));
+    w.mustAccept('pA', command('last2', 'A', 9, three));
+    w.mustAccept('pA', cancel('c2', 'last'));
+    w.tick();
+    expect(w.state.rows('order').map((o) => o.status)).toEqual(['completed', 'failed', 'cancelled', 'completed', 'completed']);
+    expect(w.pendingJobs()).toEqual(['c/7']); // a pending cancel job is not an order
     expect(w.switchRules(V2).code).toBe('RULES_SWITCHED');
     const [c] = w.tick(); // the cancel job is processed under the new bundle
-    expect(c!.record.executed).toEqual([{ jobId: 'c/5', outcome: 'already_terminal', reason: null, deltaSeq: null }]);
+    expect(c!.record.executed).toEqual([{ jobId: 'c/7', outcome: 'already_terminal', reason: null, deltaSeq: null }]);
     expect(c!.record.rules).toBe(V2);
   });
 
@@ -138,7 +146,7 @@ describe('switchRules (profile §11.1)', () => {
         {
           table: 'rules',
           key: 'rules',
-          before: rulesBefore,
+          beforeHash: indepRowHash('rules', 'rules', rulesBefore),
           after: { ...rulesBefore, rules: V2, effectiveTick: '4' },
         },
       ],
@@ -147,7 +155,7 @@ describe('switchRules (profile §11.1)', () => {
       rules: V2,
     };
     expect(result.commit.record).toEqual(expectedRecord);
-    expect(result.commit.hash).toBe(indepH('commit-v1', before.logHead, expectedRecord));
+    expect(result.commit.hash).toBe(indepH('commit-v2', before.logHead, expectedRecord));
     expect(result.commit.prevHash).toBe(before.logHead);
     expect(result.commit.deltas).toEqual([]);
     expect(result.commit.stateChanges).toEqual([]);
@@ -165,7 +173,7 @@ describe('switchRules (profile §11.1)', () => {
     expect(result.state.controlRoot).not.toBe(before.controlRoot);
     expectRootsConsistent(result.state);
     // only the rules table differs
-    for (const t of ['authority', 'clock', 'counters', 'decision', 'inbox', 'job', 'order'] as const) {
+    for (const t of ['authority', 'clock', 'counters', 'decision', 'inbox', 'job', 'order', 'principal'] as const) {
       expect(result.state.tableHash(t)).toBe(before.tableHash(t));
     }
   });
@@ -267,18 +275,18 @@ describe('adoptDecision (profile §11.2)', () => {
       input: { principalId: 'sys/router', payload: envelope },
       executed: [],
       deltas: [],
-      control: [{ table: 'decision', key: 'd1', before: null, after: row }],
+      control: [{ table: 'decision', key: 'd1', beforeHash: null, after: row }],
       stateRoot: before.stateRoot,
       controlRoot: result.state.controlRoot,
       rules: V1,
     };
     expect(result.commit.record).toEqual(expectedRecord);
-    expect(result.commit.hash).toBe(indepH('commit-v1', before.logHead, expectedRecord));
+    expect(result.commit.hash).toBe(indepH('commit-v2', before.logHead, expectedRecord));
     expect(result.commit.deltas).toEqual([]);
     expect(result.commit.stateChanges).toEqual([]);
     expect(result.state.rows('decision')).toEqual([row]);
     expect(result.state.head()).toEqual({ ...before.head(), commitNo: '4', controlRoot: result.state.controlRoot, logHead: result.commit.hash });
-    for (const t of ['authority', 'clock', 'counters', 'inbox', 'job', 'order', 'rules'] as const) {
+    for (const t of ['authority', 'clock', 'counters', 'inbox', 'job', 'order', 'principal', 'rules'] as const) {
       expect(result.state.tableHash(t)).toBe(before.tableHash(t));
     }
     expectRootsConsistent(result.state);

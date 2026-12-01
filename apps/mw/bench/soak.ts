@@ -47,8 +47,11 @@ const base = values.dir ?? mkdtempSync(join(tmpdir(), 'mw-soak-'));
 const dir = join(base, 'world');
 const archiveDir = join(base, 'archive-mid');
 
+// Per-principal limits (profile v2 §6.4) at 16 so that the deltas profile's 5 commands per
+// principal per pulse are all admitted, as they were under v1's world-wide limit of 16 per tick:
+// the load, and therefore the record volume, stays comparable between the profiles.
 const PARAMS = {
-  schema: 'g1-params-v1',
+  schema: 'g1-params-v2',
   width: '3',
   height: '2',
   resource: 'grain',
@@ -62,9 +65,8 @@ const PARAMS = {
     maxCommandBytes: '8192',
     rootBudget: '128',
     tickBudget: '128',
-    maxLiveOrdersWorld: '256',
     maxLiveOrdersPerPrincipal: '16',
-    maxAdmissionsPerTick: '16',
+    maxAdmissionsPerPrincipalPerTick: '16',
   },
 };
 
@@ -193,7 +195,7 @@ const ticks = Number(after.head.tick);
 const perTick = (a: string | number, b: string | number): number => (ticks === 0 ? 0 : Math.round(((Number(a) - Number(b)) / ticks) * 100) / 100);
 const group = (m: typeof after, tables: readonly string[]): number => tables.reduce((sum, t) => sum + Number(m.logicalBytes.tables[t] ?? '0'), 0);
 const STATE = ['actor', 'balance', 'body', 'cell'];
-const CONTROL = ['authority', 'clock', 'counters', 'decision', 'inbox', 'job', 'order', 'rules'];
+const CONTROL = ['authority', 'clock', 'counters', 'decision', 'inbox', 'job', 'order', 'principal', 'rules'];
 
 const verifyStarted = performance.now();
 const reader = openReader(dir);

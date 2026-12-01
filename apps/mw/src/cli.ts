@@ -598,6 +598,27 @@ function failure(e: unknown): CliOutcome {
   return done({ code: f.code, retryable: f.retryable, reason: f.reason, ...local, detail });
 }
 
+/**
+ * Commands whose answer goes to a principal (profile v2 §8.3 "主体向けの応答"). Their documents carry
+ * only the public receipt, the current tick and the principal's own actors: never a Head field
+ * (commitNo, lastAccept, lastDelta, enqueueSeq, roots, logHead), which would expose world-wide activity.
+ */
+export const PRINCIPAL_FACING: ReadonlySet<string> = new Set(['submit', 'receipt', 'observe']);
+
+/**
+ * The failure document of a principal-facing command: the public code and its fixed reason only.
+ * The operator's diagnostics of `failure` (a commit number, the table and key of a corrupt row, the
+ * archive check, free-text detail from the store) are left out — they can name world-wide positions.
+ * A usage error stays explained: it is about the caller's own arguments.
+ */
+function principalFailure(e: unknown): CliOutcome {
+  if (e instanceof Refusal) return done(e.output);
+  if (e instanceof UsageError) return done({ code: 'INVALID_DECLARATION', retryable: false, detail: e.message });
+  if (e instanceof ArchiveError && e.code === 'NOT_AVAILABLE') return done(NOT_AVAILABLE);
+  const f = failureOf(e);
+  return done({ code: f.code, retryable: f.retryable, reason: f.reason });
+}
+
 /** Run one `mw` invocation. Never throws: every outcome is a document and an exit value. */
 export async function runCli(argv: readonly string[]): Promise<CliOutcome> {
   const [name, ...rest] = argv;
@@ -611,7 +632,7 @@ export async function runCli(argv: readonly string[]): Promise<CliOutcome> {
     if (command === undefined) throw new UsageError(`unknown command ${name} (known: ${COMMAND_NAMES.join(', ')})`);
     return await command(rest);
   } catch (e) {
-    return failure(e);
+    return name !== undefined && PRINCIPAL_FACING.has(name) ? principalFailure(e) : failure(e);
   }
 }
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { RULES_R1_DIGEST, receiptOf, rootCost, stageCost } from '../src/index.ts';
+import { RULES_R2_DIGEST, publicReceiptOf as receiptOf, rootCost, stageCost } from '../src/index.ts';
 import type { Stage } from '../src/index.ts';
-import { K1, K1_TEXT, K2, World, expectRootsConsistent, indepH, indepRoots } from './helpers.ts';
+import { K1, K1_TEXT, K2, World, expectRootsConsistent, indepH, indepRoots, indepRowHash } from './helpers.ts';
 
 const K1_DIGEST = '5d251be1ff2c11f2c2865d2a230fb10334f82f6e6e48275cd108dc3187f496a9';
 
@@ -25,18 +25,19 @@ describe('spec §7 baseline history, in memory', () => {
       key: 'k1',
       kind: 'command',
       payloadDigest: K1_DIGEST,
-      acceptSeq: '1',
+      principalSeq: '1',
       eligibleTick: '1',
       status: 'accepted',
-      orderId: 'o/1',
       pc: '0',
       stageCount: '2',
-      deltaSeqs: [],
+      deltaCount: '0',
+      targetKey: null,
     });
     const r2 = w.accept('pA', K2);
     expect(r2.code).toBe('ACCEPTED');
     if (r2.code !== 'ACCEPTED') return;
-    expect(r2.receipt).toMatchObject({ key: 'k2', acceptSeq: '2', orderId: 'o/2', status: 'accepted' });
+    expect(r2.receipt).toMatchObject({ key: 'k2', principalSeq: '2', status: 'accepted' });
+    expect(w.order('o/2').issuer).toEqual(['pA', 'k2']);
 
     expect(w.abg()).toBe('10/0/0');
     expect(w.state.head()).toMatchObject({ commitNo: '2', tick: '0', lastAccept: '2', lastDelta: '0', enqueueSeq: '2' });
@@ -46,7 +47,7 @@ describe('spec §7 baseline history, in memory', () => {
     expectRootsConsistent(w.state);
   });
 
-  it('the accept commit records exactly the created rows (profile §6.4, §8.2)', () => {
+  it('the accept commit records exactly the created rows as change items; the body travels only in the inbox row (profile §6.4, §8.0, §8.2)', () => {
     const c = w.commits[1]!;
     const roots = indepRoots(w.genesisState.edit().build().dump());
     const payload = JSON.parse(K1_TEXT);
@@ -55,25 +56,25 @@ describe('spec §7 baseline history, in memory', () => {
       {
         table: 'counters',
         key: 'counters',
-        before: { id: 'counters', acceptSeq: '0', enqueueSeq: '0', deltaSeq: '0' },
+        beforeHash: indepRowHash('counters', 'counters', { id: 'counters', acceptSeq: '0', enqueueSeq: '0', deltaSeq: '0' }),
         after: { id: 'counters', acceptSeq: '1', enqueueSeq: '1', deltaSeq: '0' },
       },
       {
         table: 'inbox',
         key: issuer,
-        before: null,
-        after: { principalId: 'pA', key: 'k1', kind: 'command', payloadDigest: K1_DIGEST, acceptSeq: '1', eligibleTick: '1', body: payload },
+        beforeHash: null,
+        after: { principalId: 'pA', key: 'k1', kind: 'command', payloadDigest: K1_DIGEST, principalSeq: '1', acceptSeq: '1', eligibleTick: '1', body: payload },
       },
       {
         table: 'job',
         key: 'j/1/0',
-        before: null,
+        beforeHash: null,
         after: { jobId: 'j/1/0', kind: 'stage', orderId: 'o/1', stage: '0', issuer, dueTick: '1', enqueueSeq: '1', status: 'pending', outcome: null },
       },
       {
         table: 'order',
         key: 'o/1',
-        before: null,
+        beforeHash: null,
         after: {
           orderId: 'o/1',
           issuer,
@@ -88,6 +89,12 @@ describe('spec §7 baseline history, in memory', () => {
           deltaSeqs: [],
         },
       },
+      {
+        table: 'principal',
+        key: 'pA',
+        beforeHash: indepRowHash('principal', 'pA', { principalId: 'pA', seq: '0' }),
+        after: { principalId: 'pA', seq: '1' },
+      },
     ];
     expect(c.record.control).toEqual(expectedControl);
     expect(c.record).toMatchObject({
@@ -96,17 +103,19 @@ describe('spec §7 baseline history, in memory', () => {
       tickBefore: '0',
       tickAfter: '0',
       cutoff: '1',
-      input: { principalId: 'pA', payload },
+      input: { principalId: 'pA', payloadDigest: K1_DIGEST },
       executed: [],
       deltas: [],
       stateRoot: roots.stateRoot,
-      rules: RULES_R1_DIGEST,
+      rules: RULES_R2_DIGEST,
     });
+    expect(c.record.input).toEqual({ principalId: 'pA', payloadDigest: K1_DIGEST });
+    expect(indepH('request-v1', expectedControl[1]?.after['body'])).toBe(K1_DIGEST);
     expect(Object.keys(c.record).sort()).toEqual(
       ['commitNo', 'kind', 'tickBefore', 'tickAfter', 'cutoff', 'input', 'executed', 'deltas', 'control', 'stateRoot', 'controlRoot', 'rules'].sort(),
     );
     expect(c.prevHash).toBe(w.commits[0]!.hash);
-    expect(c.hash).toBe(indepH('commit-v1', c.prevHash, c.record));
+    expect(c.hash).toBe(indepH('commit-v2', c.prevHash, c.record));
     expect(c.controlChanges).toEqual(expectedControl);
     expect(c.stateChanges).toEqual([]);
     expect(w.commits[2]!.record.cutoff).toBe('2');
@@ -141,8 +150,8 @@ describe('spec §7 baseline history, in memory', () => {
     // k2: terminal, no delta
     expect(w.order('o/2')).toMatchObject({ pc: '0', status: 'failed', reason: 'INSUFFICIENT', resultTick: '1', budgetUsed: '4', deltaSeqs: [] });
     expect(w.job('j/2/0')).toMatchObject({ status: 'done', outcome: 'failed' });
-    expect(receiptOf(w.state, 'pA', 'k2')).toMatchObject({ status: 'failed', reason: 'INSUFFICIENT', resultTick: '1', deltaSeqs: [] });
-    expect(receiptOf(w.state, 'pA', 'k1')).toMatchObject({ status: 'waiting', pc: '1', deltaSeqs: ['1'] });
+    expect(receiptOf(w.state, 'pA', 'k2')).toMatchObject({ status: 'failed', reason: 'INSUFFICIENT', resultTick: '1', deltaCount: '0' });
+    expect(receiptOf(w.state, 'pA', 'k1')).toMatchObject({ status: 'waiting', pc: '1', deltaCount: '1' });
 
     expect(w.state.head()).toMatchObject({ commitNo: '3', tick: '1', lastAccept: '2', lastDelta: '1', enqueueSeq: '3' });
     expectRootsConsistent(w.state);
@@ -157,27 +166,27 @@ describe('spec §7 baseline history, in memory', () => {
       execIndex: '0',
       class: 'V',
       cause: { jobId: 'j/1/0', orderId: 'o/1', stage: '0' },
-      rules: RULES_R1_DIGEST,
+      rules: RULES_R2_DIGEST,
       ops: [{ kind: 'TRANSFER', to: 'B', resource: 'grain', qty: '3' }],
       changes: [
         {
           table: 'balance',
           key: ['A', 'grain'],
-          before: { actorId: 'A', resource: 'grain', qty: '10' },
+          beforeHash: indepRowHash('balance', ['A', 'grain'], { actorId: 'A', resource: 'grain', qty: '10' }),
           after: { actorId: 'A', resource: 'grain', qty: '7' },
         },
         {
           table: 'balance',
           key: ['B', 'grain'],
-          before: { actorId: 'B', resource: 'grain', qty: '0' },
+          beforeHash: indepRowHash('balance', ['B', 'grain'], { actorId: 'B', resource: 'grain', qty: '0' }),
           after: { actorId: 'B', resource: 'grain', qty: '3' },
         },
       ],
       rng: [],
     });
     expect(c.record).toMatchObject({ commitNo: '3', kind: 'tick', tickBefore: '0', tickAfter: '1', cutoff: '2', input: null });
-    expect(c.record.deltas).toEqual([indepH('delta-v1', delta)]);
-    expect(c.hash).toBe(indepH('commit-v1', w.commits[2]!.hash, c.record));
+    expect(c.record.deltas).toEqual([indepH('delta-v2', delta)]);
+    expect(c.hash).toBe(indepH('commit-v2', w.commits[2]!.hash, c.record));
     expect(c.stateChanges).toEqual(delta.changes);
     // control changes: table byte order, then C1(key) byte order
     expect(c.record.control.map((ch) => [ch.table, ch.key])).toEqual([
@@ -189,9 +198,11 @@ describe('spec §7 baseline history, in memory', () => {
       ['order', 'o/1'],
       ['order', 'o/2'],
     ]);
-    expect(c.record.control[1]).toMatchObject({
-      before: { acceptSeq: '2', enqueueSeq: '2', deltaSeq: '0' },
-      after: { acceptSeq: '2', enqueueSeq: '3', deltaSeq: '1' },
+    expect(c.record.control[1]).toEqual({
+      table: 'counters',
+      key: 'counters',
+      beforeHash: indepRowHash('counters', 'counters', { id: 'counters', acceptSeq: '2', enqueueSeq: '2', deltaSeq: '0' }),
+      after: { id: 'counters', acceptSeq: '2', enqueueSeq: '3', deltaSeq: '1' },
     });
     expect(c.record.stateRoot).toBe(w.state.stateRoot);
     expect(c.record.controlRoot).toBe(w.state.controlRoot);
@@ -260,7 +271,7 @@ describe('spec §7 baseline history, in memory', () => {
     w.commits.forEach((c, i) => {
       expect(c.record.commitNo).toBe(String(i));
       expect(c.prevHash).toBe(i === 0 ? '0'.repeat(64) : w.commits[i - 1]!.hash);
-      expect(c.hash).toBe(indepH('commit-v1', c.prevHash, c.record));
+      expect(c.hash).toBe(indepH('commit-v2', c.prevHash, c.record));
     });
     expect(w.state.logHead).toBe(w.commits.at(-1)!.hash);
   });
@@ -287,8 +298,10 @@ describe('AC-04: both acceptance orders of k1 and k2', () => {
 
   it('k2 then k1: the 8 moves; the following 3 is insufficient', () => {
     const w = new World();
-    expect(w.mustAccept('pA', K2).orderId).toBe('o/1');
-    expect(w.mustAccept('pA', K1).orderId).toBe('o/2');
+    expect(w.mustAccept('pA', K2).principalSeq).toBe('1');
+    expect(w.mustAccept('pA', K1).principalSeq).toBe('2');
+    expect(w.order('o/1').issuer).toEqual(['pA', 'k2']);
+    expect(w.order('o/2').issuer).toEqual(['pA', 'k1']);
     const [c] = w.tick();
     expect(w.abg()).toBe('2/8/0');
     expect(c!.record.executed).toEqual([
@@ -330,12 +343,17 @@ describe('AC-04: both acceptance orders of k1 and k2', () => {
       w.mustAccept('pA', first);
       w.mustAccept('pA', second);
       w.tick(6);
+      // the before-rows are not recorded: follow the balance rows from Genesis and check each beforeHash against them
+      const rows = new Map(w.genesisState.entries('balance').map((e) => [JSON.stringify(e.key), e.row as { qty: string }]));
       for (const c of w.commits) {
         for (const d of c.deltas) {
           let net = 0n;
           for (const ch of d.changes) {
             expect(ch.table).toBe('balance');
-            net += BigInt((ch.after as { qty: string }).qty) - BigInt((ch.before as { qty: string }).qty);
+            const before = rows.get(JSON.stringify(ch.key))!;
+            expect(ch.beforeHash).toBe(indepRowHash('balance', ch.key, before));
+            net += BigInt((ch.after as { qty: string }).qty) - BigInt(before.qty);
+            rows.set(JSON.stringify(ch.key), ch.after as { qty: string });
           }
           expect(net).toBe(0n);
           expect(d.changes).toHaveLength(2);

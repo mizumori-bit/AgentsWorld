@@ -1,9 +1,11 @@
-"""Muse World Phase 0 profile v1 -- independent reference implementation.
+"""Muse World Phase 0 profile v2 -- independent reference implementation.
 
-Derived from docs/design/phase0-profile-v1.md only.  Python >= 3.10, stdlib only.
+Derived from docs/design/phase0-profile-v2.md only.  Python >= 3.10, stdlib only.
 Clarity over speed: both hash roots are recomputed from scratch at every commit.
 
-Section references (S1 .. S10) are to the profile.
+Section references (S1 .. S13) are to the profile.  There are no v1 code paths
+(profile S13.3): g1 version 1, r1, cancel-v1 and the world-wide admission
+limits are gone.
 """
 import hashlib
 import re
@@ -18,6 +20,9 @@ RE_INT = re.compile(r"(0|[1-9][0-9]*)")
 RE_SINT = re.compile(r"(0|-?[1-9][0-9]*)")
 RE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}")
 RE_HEX64 = re.compile(r"[0-9a-f]{64}")
+
+INV = "INVALID_DECLARATION"
+NA = "NOT_AVAILABLE"
 
 
 class StrictError(ValueError):
@@ -351,13 +356,16 @@ def draw_bit(seed_hex, rule_digest, stream, entity, tick, draw_index):
 # S3 digests
 # --------------------------------------------------------------------------
 
-GEN_DIGEST = H("gen-v1", {"id": "g1", "version": "1"})
-RULES_DIGEST = H("rules-v1", {"id": "r1", "version": "1"})
-# S11.1 test alias: same semantics as r1 version 1, different digest.
-RULES_V2_DIGEST = H("rules-v1", {"id": "r1", "version": "2"})
-DEFAULT_REGISTRY = (RULES_DIGEST, RULES_V2_DIGEST)
+GEN_DIGEST = H("gen-v1", {"id": "g1", "version": "2"})
+RULES_DIGEST = H("rules-v1", {"id": "r2", "version": "1"})
+# S11.1 test alias: same semantics as r2 version 1, different digest.  Registered
+# only in tests and in the reference implementation (so: in every scenario run).
+RULES_ALIAS_DIGEST = H("rules-v1", {"id": "r2", "version": "2"})
+DEFAULT_REGISTRY = (RULES_DIGEST, RULES_ALIAS_DIGEST)
 DEFAULT_WORLD_ID = "w-test"
 ROUTER_PRINCIPAL = "sys/router"
+DELTA_DOMAIN = "delta-v2"
+COMMIT_DOMAIN = "commit-v2"
 
 
 def params_digest(params):
@@ -368,15 +376,24 @@ def payload_digest(payload):
     return H("request-v1", payload)
 
 
+def row_hash(table, key, row):
+    return H("row", table, key, row)
+
+
+def delta_digest(delta):
+    return H(DELTA_DOMAIN, delta)
+
+
 # --------------------------------------------------------------------------
-# S4.1 Parameters
+# S4.1 Parameters g1-params-v2
 # --------------------------------------------------------------------------
 
+PARAMS_SCHEMA = "g1-params-v2"
 PARAM_KEYS = {"schema", "width", "height", "resource", "balances",
               "lifespanEnd", "principals", "limits"}
 LIMIT_KEYS = {"maxStages", "maxOpsPerStage", "maxSpanTicks", "maxCommandBytes",
-              "rootBudget", "tickBudget", "maxLiveOrdersWorld",
-              "maxLiveOrdersPerPrincipal", "maxAdmissionsPerTick"}
+              "rootBudget", "tickBudget",
+              "maxLiveOrdersPerPrincipal", "maxAdmissionsPerPrincipalPerTick"}
 ACTORS = ("A", "B", "G")
 MAX_CELLS = 65536
 
@@ -385,7 +402,7 @@ def validate_params(p):
     check_value(p)
     if not isinstance(p, dict) or set(p) != PARAM_KEYS:
         raise DeclError("params: field set mismatch")
-    if p["schema"] != "g1-params-v1":
+    if p["schema"] != PARAMS_SCHEMA:
         raise DeclError("params: unknown schema")
     for f in ("width", "height", "lifespanEnd"):
         if not is_int_string(p[f]):
@@ -430,12 +447,12 @@ def validate_params(p):
 
 
 # --------------------------------------------------------------------------
-# Tables and S5 hash tree
+# Tables, S5 hash tree, S8.0 change items
 # --------------------------------------------------------------------------
 
 STATE_TABLES = ("actor", "balance", "body", "cell")
 CONTROL_TABLES = ("authority", "clock", "counters", "decision",
-                  "inbox", "job", "order", "rules")
+                  "inbox", "job", "order", "principal", "rules")
 
 
 class Tables:
@@ -474,7 +491,7 @@ def table_hash(table, rows):
     buckets = {}
     for kb, (key, row) in rows.items():
         buckets.setdefault(bucket_index(table, key), []).append(
-            (kb, key, H("row", table, key, row)))
+            (kb, key, row_hash(table, key, row)))
     bucket_hashes = []
     for i in range(256):
         b = "%02x" % i
@@ -489,8 +506,12 @@ def domain_root(domain, tables):
              [[name, table_hash(name, tables.t[name])] for name in sorted(tables.t)])
 
 
-def diff_tables(before, after):
-    """Row changes, sorted by (table bytes, C1(key) bytes); unchanged rows omitted."""
+def change_items(before, after):
+    """S8.0 change items {table, key, beforeHash, after} between two snapshots of
+    one domain: sorted by (table bytes, C1(key) bytes), one item per row (the
+    first before and the final after), rows whose before and after are equal
+    (as C1 bytes, absent == absent) omitted.  beforeHash is the rowHash of the
+    row before the change, or null when there was no row."""
     out = []
     for name in sorted(after.t):
         b_rows = before.t[name]
@@ -500,10 +521,14 @@ def diff_tables(before, after):
             a = a_rows.get(kb)
             b_row = b[1] if b is not None else None
             a_row = a[1] if a is not None else None
-            if b_row == a_row:
+            if b_row is None and a_row is None:
+                continue
+            if b_row is not None and a_row is not None and c1(b_row) == c1(a_row):
                 continue
             key = (a if a is not None else b)[0]
-            out.append({"table": name, "key": key, "before": b_row, "after": a_row})
+            out.append({"table": name, "key": key,
+                        "beforeHash": row_hash(name, key, b_row) if b_row is not None else None,
+                        "after": a_row})
     return out
 
 
@@ -552,12 +577,13 @@ def check_structure(payload, limits):
     if len(c1(payload)) > int(limits["maxCommandBytes"]):
         raise DeclError("payload exceeds maxCommandBytes")
     schema = payload["schema"]
-    if schema == "cancel-v1":
-        _exact(payload, ("schema", "key", "orderId"), "cancel-v1")
-        if not (is_id(payload["key"]) and is_id(payload["orderId"])):
-            raise DeclError("cancel-v1: key/orderId must be Id")
+    if schema == "cancel-v2":
+        _exact(payload, ("schema", "key", "targetKey"), "cancel-v2")
+        if not (is_id(payload["key"]) and is_id(payload["targetKey"])):
+            raise DeclError("cancel-v2: key/targetKey must be Id")
         return "cancel"
     if schema != "command-v1":
+        # cancel-v1 included (S6.2): an unknown schema in v2
         raise DeclError("unknown schema")
     _exact(payload, ("schema", "key", "actor", "expiresTick", "plan"), "command-v1")
     if not (is_id(payload["key"]) and is_id(payload["actor"])):
@@ -627,8 +653,8 @@ def _printable_ascii(s):
 
 
 def check_adoption_ascii(v):
-    """S11.2 (profile v1): every string and every object key anywhere in an
-    adoption envelope, request.input included, is printable ASCII 0x20..0x7E.
+    """S11.2: every string and every object key anywhere in an adoption
+    envelope, request.input included, is printable ASCII 0x20..0x7E.
     Applied to the parsed value, i.e. after escapes are resolved ("\\u0007"
     is seven ASCII bytes on the wire but a control character in the string)."""
     if isinstance(v, str):
@@ -700,6 +726,12 @@ def authority_ok(row, op_name, at_tick):
 
 LIVE = ("pending", "waiting")
 
+# S8.3: the public receipt, in this field order.  Never carries acceptSeq,
+# orderId, jobId, enqueueSeq or deltaSeq(s).
+PUBLIC_RECEIPT_KEYS = ("principalId", "key", "kind", "payloadDigest", "principalSeq",
+                       "eligibleTick", "status", "reason", "resultTick", "pc", "stageCount",
+                       "deltaCount", "targetKey", "outcome")
+
 
 # --------------------------------------------------------------------------
 # World: S4 genesis, S6.4 accept, S7 tick, S8 records
@@ -708,10 +740,10 @@ LIVE = ("pending", "waiting")
 class World:
     def __init__(self, seed, params, cell_order=None, world_id=DEFAULT_WORLD_ID,
                  registry=DEFAULT_REGISTRY):
-        """Create the G1-generator world.  cell_order (optional) is only a test
-        hook: a permutation of the (x, y) generation order; it must not change
-        any digest.  world_id is outside both hash domains; registry is the set
-        of rule-bundle digests this engine can evaluate (S11.1)."""
+        """Create the G1-generator (version 2) world.  cell_order (optional) is
+        only a test hook: a permutation of the (x, y) generation order; it must
+        not change any digest.  world_id is outside both hash domains; registry
+        is the set of rule-bundle digests this engine can evaluate (S11.1)."""
         if not is_hex64(seed):
             raise DeclError("seed must be 64 lowercase hex characters")
         validate_params(params)
@@ -766,6 +798,7 @@ class World:
                 self.control.put("authority", [pid, a], {
                     "principalId": pid, "actorId": a, "ops": ["cancel", "command"],
                     "fromTick": "0", "untilTick": None, "revision": "0"})
+            self.control.put("principal", pid, {"principalId": pid, "seq": "0"})
         self.control.put("clock", "clock", {"id": "clock", "tick": "0"})
         self.control.put("counters", "counters", {
             "id": "counters", "acceptSeq": "0", "enqueueSeq": "0", "deltaSeq": "0"})
@@ -810,7 +843,7 @@ class World:
                 "logHead": self.log_head}
 
     def _append_commit(self, record):
-        self.log_head = H("commit-v1", self.log_head, record)
+        self.log_head = H(COMMIT_DOMAIN, self.log_head, record)
         self.commits.append(record)
         self.commit_hashes.append(self.log_head)
 
@@ -831,68 +864,108 @@ class World:
         try:
             data = c1(payload)
         except StrictError:
-            return {"code": "INVALID_DECLARATION"}
+            return {"code": INV, "detail": "payload is outside the C1 domain"}
         return self.accept_raw(principal, data)
 
+    def live_orders(self, principal):
+        """S6.4 step 4 (commands only): p's orders that are pending/waiting.
+        Only p's own rows are counted; cancels are not counted."""
+        return sum(1 for _, o in self.control.rows("order")
+                   if o["issuer"][0] == principal and o["status"] in LIVE)
+
+    def pending_cancels(self, principal):
+        """p's cancel jobs that have not run yet (not a limit; used by the checks)."""
+        return sum(1 for _, j in self.control.rows("job")
+                   if j["kind"] == "cancel" and j["issuer"][0] == principal
+                   and j["status"] == "pending")
+
+    def deferred_cancels(self, principal, t):
+        """S6.4 step 4(b): p's cancel jobs still pending with dueTick <= t (deferred)."""
+        return sum(1 for _, j in self.control.rows("job")
+                   if j["kind"] == "cancel" and j["issuer"][0] == principal
+                   and j["status"] == "pending" and int(j["dueTick"]) <= t)
+
+    def _cancel_pending_for(self, order_id):
+        """S6.4 step 3: is there a pending cancel job whose target is order_id?"""
+        return any(j["kind"] == "cancel" and j["orderId"] == order_id and j["status"] == "pending"
+                   for _, j in self.control.rows("job"))
+
+    def admissions(self, principal, eligible_tick):
+        """S6.4 step 4: p's inbox rows with eligibleTick == E (commands and cancels)."""
+        return sum(1 for _, r in self.control.rows("inbox")
+                   if r["principalId"] == principal and int(r["eligibleTick"]) == eligible_tick)
+
     def accept_raw(self, principal, data):
+        """S6.4.  The response carries only the code, a detail about the input
+        itself (INVALID_DECLARATION), retryAfterTick (BUSY) and the requester's
+        own public receipt (ACCEPTED / DUPLICATE): never another principal's
+        name or activity and never an internal identifier (S9)."""
         t = self.tick_now
         E = t + 1
+        lim = self.limits
         # 1. structure (the raw length is checked before parsing)
-        if len(data) > int(self.limits["maxCommandBytes"]):
-            return {"code": "INVALID_DECLARATION", "detail": "raw input exceeds maxCommandBytes"}
+        if len(data) > int(lim["maxCommandBytes"]):
+            return {"code": INV, "detail": "raw input exceeds maxCommandBytes"}
         try:
             payload = strict_parse(data)
-            kind = check_structure(payload, self.limits)
+            kind = check_structure(payload, lim)
         except (StrictError, DeclError) as e:
-            return {"code": "INVALID_DECLARATION", "detail": str(e)}
+            return {"code": INV, "detail": str(e)}
+        if not is_id(principal):
+            # a malformed principal owns no inbox row and no authority row (S12)
+            return {"code": NA}
         key = payload["key"]
         digest = payload_digest(payload)
-        if not is_id(principal):
-            # a malformed principal owns no inbox row and no authority row
-            return {"code": "NOT_AVAILABLE"}
         # 2. idempotency
         existing = self.control.get("inbox", [principal, key])
         if existing is not None:
             if existing["payloadDigest"] == digest:
                 return {"code": "DUPLICATE", "receipt": self.receipt(principal, key)}
             return {"code": "KEY_REUSED"}
-        # 3. machine authority
+        # 3. machine authority.  A cancel names a command of the same principal whose
+        # order is still pending/waiting and has no pending cancel job yet; not found,
+        # no authority and "cannot be cancelled" are one and the same answer.
         if kind == "command":
-            auth = self.control.get("authority", [principal, payload["actor"]])
-            if not authority_ok(auth, "command", E):
-                return {"code": "NOT_AVAILABLE"}
+            actor_id, op_name, target_order_id = payload["actor"], "command", None
         else:
-            target = self.control.get("order", payload["orderId"])
-            if target is None:
-                return {"code": "NOT_AVAILABLE"}
-            auth = self.control.get("authority", [principal, target["actorId"]])
-            if not authority_ok(auth, "cancel", E):
-                return {"code": "NOT_AVAILABLE"}
-        # 4. admission limits
-        if kind == "command":
-            live = [row for _, row in self.control.rows("order") if row["status"] in LIVE]
-            if len(live) >= int(self.limits["maxLiveOrdersWorld"]):
-                return {"code": "BUSY", "retryAfterTick": str(E)}
-            mine = [row for row in live if row["issuer"][0] == principal]
-            if len(mine) >= int(self.limits["maxLiveOrdersPerPrincipal"]):
-                return {"code": "BUSY", "retryAfterTick": str(E)}
-        admitted = [row for _, row in self.control.rows("inbox")
-                    if int(row["eligibleTick"]) == E]
-        if len(admitted) >= int(self.limits["maxAdmissionsPerTick"]):
-            return {"code": "BUSY", "retryAfterTick": str(E)}
+            target = self.control.get("inbox", [principal, payload["targetKey"]])
+            if target is None or target["kind"] != "command":
+                return {"code": NA}
+            target_order_id = "o/" + target["acceptSeq"]
+            order = self.control.get("order", target_order_id)
+            if order["status"] not in LIVE or self._cancel_pending_for(target_order_id):
+                return {"code": NA}
+            actor_id = order["actorId"]
+            op_name = "cancel"
+        if not authority_ok(self.control.get("authority", [principal, actor_id]), op_name, E):
+            return {"code": NA}
+        # 4. admission limits, p's own rows only, in this order: (a) live orders (commands
+        # only; cancels never count), (b) a deferred cancel of p (cancels only),
+        # (c) admissions for tick E (commands and cancels)
+        if kind == "command" and self.live_orders(principal) >= int(lim["maxLiveOrdersPerPrincipal"]):
+            return {"code": "BUSY", "retryAfterTick": istr(E)}
+        if kind == "cancel" and self.deferred_cancels(principal, t) >= 1:
+            return {"code": "BUSY", "retryAfterTick": istr(E)}
+        if self.admissions(principal, E) >= int(lim["maxAdmissionsPerPrincipalPerTick"]):
+            return {"code": "BUSY", "retryAfterTick": istr(E)}
         # 5. reachability
         if kind == "command":
             span = sum(int(st["after"]) for st in payload["plan"])
             if not E + span < int(payload["expiresTick"]):
-                return {"code": "INVALID_DECLARATION", "detail": "unreachable before expiresTick"}
+                return {"code": INV, "detail": "unreachable before expiresTick"}
         # 6. accept
         before = self.control.copy()
         accept_seq, enqueue_seq = self._bump("acceptSeq", "enqueueSeq")
+        prow = self.control.get("principal", principal)
+        if prow is None:
+            prow = {"principalId": principal, "seq": "0"}
+        principal_seq = istr(int(prow["seq"]) + 1)
+        self.control.put("principal", principal, dict(prow, seq=principal_seq))
         issuer = [principal, key]
         self.control.put("inbox", issuer, {
             "principalId": principal, "key": key, "kind": kind,
-            "payloadDigest": digest, "acceptSeq": accept_seq,
-            "eligibleTick": istr(E), "body": payload})
+            "payloadDigest": digest, "principalSeq": principal_seq,
+            "acceptSeq": accept_seq, "eligibleTick": istr(E), "body": payload})
         if kind == "command":
             order_id = "o/" + accept_seq
             self.control.put("order", order_id, {
@@ -909,20 +982,20 @@ class World:
         else:
             job_id = "c/" + accept_seq
             self.control.put("job", job_id, {
-                "jobId": job_id, "kind": "cancel", "orderId": payload["orderId"],
+                "jobId": job_id, "kind": "cancel", "orderId": target_order_id,
                 "stage": None, "issuer": issuer, "dueTick": istr(E),
                 "enqueueSeq": enqueue_seq, "status": "pending", "outcome": None})
         record = {
             "commitNo": str(len(self.commits)), "kind": "accept",
             "tickBefore": str(t), "tickAfter": str(t), "cutoff": accept_seq,
-            "input": {"principalId": principal, "payload": payload},
+            # S8.2: the body travels in the new inbox row's after-image only
+            "input": {"principalId": principal, "payloadDigest": digest},
             "executed": [], "deltas": [],
-            "control": diff_tables(before, self.control),
+            "control": change_items(before, self.control),
             "stateRoot": self.state_root(), "controlRoot": self.control_root(),
             "rules": self.rules}
         self._append_commit(record)
-        return {"code": "ACCEPTED", "acceptSeq": accept_seq,
-                "receipt": self.receipt(principal, key)}
+        return {"code": "ACCEPTED", "receipt": self.receipt(principal, key)}
 
     # ---- S7 op semantics (on a working copy of the state domain) -----------
 
@@ -931,24 +1004,24 @@ class World:
         actor = work.get("actor", actor_id)
         if op["kind"] == "MOVE":
             if actor is None or "move" not in actor["capabilities"]:
-                return "NOT_AVAILABLE"
+                return NA
             body = work.get("body", actor_id)
             if body is None:
-                return "NOT_AVAILABLE"
+                return NA
             tx, ty = int(op["toX"]), int(op["toY"])
             if abs(tx - int(body["x"])) + abs(ty - int(body["y"])) != 1:
-                return "NOT_AVAILABLE"
+                return NA
             cell = work.get("cell", op["toX"] + "," + op["toY"])
             if cell is None or cell["passable"] is not True:
-                return "NOT_AVAILABLE"
+                return NA
             work.put("body", actor_id, dict(body, x=op["toX"], y=op["toY"]))
             return None
         # TRANSFER
         if actor is None or "transfer" not in actor["capabilities"]:
-            return "NOT_AVAILABLE"
+            return NA
         to = op["to"]
         if work.get("actor", to) is None or to == actor_id:
-            return "NOT_AVAILABLE"
+            return NA
         res = op["resource"]
         qty = int(op["qty"])
         src = work.get("balance", [actor_id, res])
@@ -957,7 +1030,7 @@ class World:
         dst = work.get("balance", [to, res])
         dst_qty = int(dst["qty"]) if dst is not None else 0
         if dst_qty + qty > INT64_MAX:
-            return "NOT_AVAILABLE"
+            return NA
         work.put("balance", [actor_id, res], dict(src, qty=istr(int(src["qty"]) - qty)))
         if dst is None:
             dst = {"actorId": to, "resource": res, "qty": "0"}
@@ -1010,7 +1083,7 @@ class World:
             "commitNo": str(len(self.commits)), "kind": "tick",
             "tickBefore": str(t), "tickAfter": str(T), "cutoff": cutoff,
             "input": None, "executed": executed, "deltas": delta_digests,
-            "control": diff_tables(before, self.control),
+            "control": change_items(before, self.control),
             "stateRoot": self.state_root(), "controlRoot": self.control_root(),
             "rules": self.rules}
         self._append_commit(record)
@@ -1025,7 +1098,7 @@ class World:
             outcome, reason = "expired", "EXPIRED"
         elif not authority_ok(                                           # 2
                 self.control.get("authority", [J["issuer"][0], actor_id]), "command", T):
-            outcome, reason = "failed", "NOT_AVAILABLE"
+            outcome, reason = "failed", NA
         else:
             actor = self.state.get("actor", actor_id)                    # 3
             alive = actor is not None and actor["status"] == "active"
@@ -1033,7 +1106,7 @@ class World:
                 body = self.state.get("body", actor_id)
                 alive = body is not None and T < int(body["end"])
             if not alive:
-                outcome, reason = "failed", "NOT_AVAILABLE"
+                outcome, reason = "failed", NA
             else:
                 if s == 0:                                               # 4
                     sim = self.state.copy()
@@ -1053,10 +1126,10 @@ class World:
                 "cause": {"jobId": J["jobId"], "orderId": O["orderId"], "stage": istr(s)},
                 "rules": self.rules,
                 "ops": plan[s]["ops"],
-                "changes": diff_tables(self.state, work),
+                "changes": change_items(self.state, work),
                 "rng": []}
             self.deltas.append(delta)
-            delta_digests.append(H("delta-v1", delta))
+            delta_digests.append(delta_digest(delta))
             self.state = work
             O = dict(O, pc=istr(s + 1), deltaSeqs=O["deltaSeqs"] + [delta_seq])
             if s + 1 < len(plan):
@@ -1098,9 +1171,12 @@ class World:
         executed.append({"jobId": J["jobId"], "outcome": outcome,
                          "reason": None, "deltaSeq": None})
 
-    # ---- S8.3 receipt (projection) -------------------------------------------
+    # ---- S8.3 public receipt (projection) --------------------------------------
 
     def receipt(self, principal, key):
+        """The public receipt of principal's input `key`, or None if there is none.
+        Derived from the inbox row and the order row (command) or the job row
+        (cancel); "deferred" is a display state, never stored."""
         if not is_id(principal) or not is_id(key):
             return None
         inbox = self.control.get("inbox", [principal, key])
@@ -1108,36 +1184,37 @@ class World:
             return None
         now = self.tick_now
         out = {"principalId": principal, "key": key, "kind": inbox["kind"],
-               "payloadDigest": inbox["payloadDigest"], "acceptSeq": inbox["acceptSeq"],
+               "payloadDigest": inbox["payloadDigest"],
+               "principalSeq": inbox["principalSeq"],
                "eligibleTick": inbox["eligibleTick"]}
         if inbox["kind"] == "command":
             order = self.control.get("order", "o/" + inbox["acceptSeq"])
             status = "accepted" if order["status"] == "pending" else order["status"]
             for _, job in self.control.rows("job"):
-                if (job["orderId"] == order["orderId"] and job["kind"] == "stage"
+                if (job["kind"] == "stage" and job["orderId"] == order["orderId"]
                         and job["status"] == "pending" and int(job["dueTick"]) <= now):
                     status = "deferred"
             out.update({"status": status, "reason": order["reason"],
-                        "resultTick": order["resultTick"], "orderId": order["orderId"],
-                        "pc": order["pc"], "stageCount": order["stageCount"],
-                        "deltaSeqs": order["deltaSeqs"], "outcome": None})
+                        "resultTick": order["resultTick"], "pc": order["pc"],
+                        "stageCount": order["stageCount"],
+                        "deltaCount": istr(len(order["deltaSeqs"])),
+                        "targetKey": None, "outcome": None})
         else:
             job = self.control.get("job", "c/" + inbox["acceptSeq"])
             if job["status"] == "pending":
                 status = "deferred" if int(job["dueTick"]) <= now else "accepted"
             else:
                 status = "completed"
-            # fields a cancel has no source row for are null (deltaSeqs: empty)
             out.update({"status": status, "reason": None, "resultTick": None,
-                        "orderId": job["orderId"], "pc": None, "stageCount": None,
-                        "deltaSeqs": [], "outcome": job["outcome"]})
-        return out
+                        "pc": None, "stageCount": None, "deltaCount": None,
+                        "targetKey": inbox["body"]["targetKey"], "outcome": job["outcome"]})
+        return {k: out[k] for k in PUBLIC_RECEIPT_KEYS}
 
     # ---- S11.1 switchRules ---------------------------------------------------
 
     def switch_rules(self, new_digest):
         if not is_hex64(new_digest):                                      # 1
-            return {"code": "INVALID_DECLARATION"}
+            return {"code": INV}
         if new_digest not in self.registry:                               # 2
             return {"code": "UNSUPPORTED_VERSION"}
         row = self.control.get("rules", "rules")
@@ -1155,7 +1232,7 @@ class World:
             "tickBefore": str(t), "tickAfter": str(t),
             "cutoff": self.counters()["acceptSeq"],
             "input": {"rules": new_digest}, "executed": [], "deltas": [],
-            "control": diff_tables(before, self.control),
+            "control": change_items(before, self.control),
             "stateRoot": self.state_root(), "controlRoot": self.control_root(),
             "rules": self.rules}
         self._append_commit(record)
@@ -1168,7 +1245,7 @@ class World:
         try:
             data = c1(envelope)
         except StrictError:
-            return {"code": "INVALID_DECLARATION"}
+            return {"code": INV, "detail": "envelope is outside the C1 domain"}
         return self.adopt_raw(data, world_id)
 
     def adopt_raw(self, data, world_id=None):
@@ -1177,15 +1254,15 @@ class World:
             world_id = self.world_id
         t = self.tick_now
         if len(data) > int(self.limits["maxCommandBytes"]):                # 1
-            return {"code": "INVALID_DECLARATION", "detail": "raw input exceeds maxCommandBytes"}
+            return {"code": INV, "detail": "raw input exceeds maxCommandBytes"}
         try:
             env = strict_parse(data)
             check_adoption(env)
         except (StrictError, DeclError) as e:
-            return {"code": "INVALID_DECLARATION", "detail": str(e)}
+            return {"code": INV, "detail": str(e)}
         req, res = env["request"], env["result"]
         if not (req["worldId"] == res["worldId"] == world_id):             # 2
-            return {"code": "NOT_AVAILABLE"}
+            return {"code": NA}
         if not (res["requestId"] == req["requestId"]                       # 3
                 and res["inputDigest"] == req["inputDigest"]
                 == H("decision-input-v1", req["input"])
@@ -1214,7 +1291,7 @@ class World:
             "cutoff": self.counters()["acceptSeq"],
             "input": {"principalId": ROUTER_PRINCIPAL, "payload": env},
             "executed": [], "deltas": [],
-            "control": diff_tables(before, self.control),
+            "control": change_items(before, self.control),
             "stateRoot": self.state_root(), "controlRoot": self.control_root(),
             "rules": self.rules}
         self._append_commit(record)
@@ -1235,4 +1312,8 @@ class World:
         for key, row in sorted(self.control.rows("order"),
                                key=lambda kr: int(kr[0].split("/")[1])):
             orders[key] = {"status": row["status"], "pc": row["pc"], "reason": row["reason"]}
-        return {"balances": balances, "bodies": bodies, "orders": orders}
+        receipts = {}
+        for (pid, key), _ in self.control.rows("inbox"):   # C1([p, k]) order == (p, k) order
+            receipts.setdefault(pid, {})[key] = self.receipt(pid, key)
+        return {"balances": balances, "bodies": bodies, "orders": orders,
+                "receipts": receipts}

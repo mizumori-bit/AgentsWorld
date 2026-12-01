@@ -15,6 +15,7 @@ export const CONTROL_TABLES = [
   'inbox',
   'job',
   'order',
+  'principal',
   'rules',
 ] as const;
 
@@ -28,7 +29,7 @@ export type Row = { readonly [field: string]: CValue };
 export type Key = string | readonly string[];
 
 // ---------------------------------------------------------------------------
-// Parameters (g1-params-v1) and environment
+// Parameters (g1-params-v2) and environment
 // ---------------------------------------------------------------------------
 
 export type G1Limits = {
@@ -38,13 +39,12 @@ export type G1Limits = {
   readonly maxCommandBytes: string;
   readonly rootBudget: string;
   readonly tickBudget: string;
-  readonly maxLiveOrdersWorld: string;
   readonly maxLiveOrdersPerPrincipal: string;
-  readonly maxAdmissionsPerTick: string;
+  readonly maxAdmissionsPerPrincipalPerTick: string;
 };
 
 export type G1Params = {
-  readonly schema: 'g1-params-v1';
+  readonly schema: 'g1-params-v2';
   readonly width: string;
   readonly height: string;
   readonly resource: string;
@@ -122,8 +122,12 @@ export type CommandV1 = {
   readonly expiresTick: string;
   readonly plan: readonly Stage[];
 };
-export type CancelV1 = { readonly schema: 'cancel-v1'; readonly key: string; readonly orderId: string };
-export type Payload = CommandV1 | CancelV1;
+/**
+ * `cancel-v2` (profile §6.2): names the command to stop by the key under which
+ * the same principal had it accepted. Another principal's order cannot be named.
+ */
+export type CancelV2 = { readonly schema: 'cancel-v2'; readonly key: string; readonly targetKey: string };
+export type Payload = CommandV1 | CancelV2;
 
 export type Issuer = readonly [principalId: string, key: string];
 
@@ -132,10 +136,16 @@ export type InboxRow = {
   readonly key: string;
   readonly kind: 'command' | 'cancel';
   readonly payloadDigest: string;
+  /** Per-principal acceptance counter (profile §6.4 step 6); the only sequence number that is public. */
+  readonly principalSeq: string;
+  /** World-wide acceptance counter: internal, never public (profile §6.4, §8.3). */
   readonly acceptSeq: string;
   readonly eligibleTick: string;
   readonly body: Payload;
 };
+
+/** Row of the `principal` control table (profile §4.2): the principal's own acceptance counter. */
+export type PrincipalRow = { readonly principalId: string; readonly seq: string };
 
 export type OrderStatus = 'pending' | 'waiting' | 'completed' | 'failed' | 'expired' | 'cancelled';
 
@@ -180,6 +190,7 @@ export type TableRows = {
   readonly inbox: InboxRow;
   readonly job: JobRow;
   readonly order: OrderRow;
+  readonly principal: PrincipalRow;
   readonly rules: RulesRow;
 };
 
@@ -187,10 +198,15 @@ export type TableRows = {
 // Records (profile §8)
 // ---------------------------------------------------------------------------
 
+/**
+ * One change item (profile §8.0): `beforeHash` is rowHash(table, key, row) of
+ * the row before the change (null when the row did not exist), `after` the
+ * row after it (null when it was deleted). The before-row itself is not recorded.
+ */
 export type RowChange = {
   readonly table: TableName;
   readonly key: Key;
-  readonly before: Row | null;
+  readonly beforeHash: string | null;
   readonly after: Row | null;
 };
 
@@ -233,9 +249,12 @@ export type CommitRecord = {
 /**
  * One committed unit. `record`, `hash`, `prevHash` and `deltas` are the hashed
  * history. `stateChanges` / `controlChanges` are the net row changes of the
- * commit (first before, final after) for the storage layer; for a genesis
- * commit they list every generated row with `before: null`, even though
- * `record.control` is empty by rule (profile §4.3).
+ * whole commit for the storage layer, in the change-item form of profile §8.0
+ * (`beforeHash` of the row before the commit, final `after`; unchanged rows
+ * omitted; table then C1(key) byte order). `controlChanges` equals
+ * `record.control`; `stateChanges` is the net of all delta changes. For a
+ * genesis commit they list every generated row with `beforeHash: null`, even
+ * though `record.control` is empty by rule (profile §4.3).
  */
 export type CommitBundle = {
   readonly record: CommitRecord;
@@ -272,32 +291,55 @@ export type ReceiptStatus =
   | 'cancelled'
   | 'deferred';
 
-export type Receipt = {
+/**
+ * Public receipt (profile §8.3): what the requesting principal is told about
+ * one of its own units. It carries no world-wide sequence number or internal
+ * id (no acceptSeq, orderId, jobId, enqueueSeq or deltaSeq), so its content
+ * does not depend on what other principals did.
+ */
+export type PublicReceipt = {
   readonly principalId: string;
   readonly key: string;
   readonly kind: 'command' | 'cancel';
   readonly payloadDigest: string;
-  readonly acceptSeq: string;
+  readonly principalSeq: string;
   readonly eligibleTick: string;
   readonly status: ReceiptStatus;
-  /** Terminal reason of the order (command), null otherwise. */
+  /** command: terminal reason of the order; cancel: null. */
   readonly reason: string | null;
+  /** command: tick at which the order ended; cancel: null. */
   readonly resultTick: string | null;
-  /** command: the order created by this command. cancel: the targeted order. */
-  readonly orderId: string;
   /** command only (null for cancel). */
   readonly pc: string | null;
   readonly stageCount: string | null;
-  readonly deltaSeqs: readonly string[] | null;
-  /** cancel only: outcome of the cancel job once processed (null for command or while pending). */
+  /** command: number of deltas the order produced so far (IntString); cancel: null. */
+  readonly deltaCount: string | null;
+  /** cancel: the key of the command it names; command: null. */
+  readonly targetKey: string | null;
+  /** cancel: outcome of the cancel job once processed (null while pending); command: null. */
   readonly outcome: JobOutcome | null;
+};
+
+/**
+ * Developer-only receipt for `inspect` (profile §8.3 last line): the public
+ * receipt plus the internal ids and world-wide sequence numbers. Never hand it
+ * to a principal.
+ */
+export type InternalReceipt = PublicReceipt & {
+  readonly acceptSeq: string;
+  /** command: the order created by this command. cancel: the order resolved at acceptance. */
+  readonly orderId: string;
+  /** command: the order's current (or last) stage job; cancel: the cancel job. */
+  readonly jobId: string;
+  /** command: the deltaSeqs of the order; cancel: null. */
+  readonly deltaSeqs: readonly string[] | null;
 };
 
 export type RejectCode = 'INVALID_DECLARATION' | 'NOT_AVAILABLE' | 'KEY_REUSED';
 
 export type AcceptResult =
-  | { readonly code: 'ACCEPTED'; readonly state: WorldState; readonly commit: CommitBundle; readonly receipt: Receipt }
-  | { readonly code: 'DUPLICATE'; readonly receipt: Receipt }
+  | { readonly code: 'ACCEPTED'; readonly state: WorldState; readonly commit: CommitBundle; readonly receipt: PublicReceipt }
+  | { readonly code: 'DUPLICATE'; readonly receipt: PublicReceipt }
   | { readonly code: RejectCode; readonly detail: string }
   | { readonly code: 'BUSY'; readonly retryAfterTick: string; readonly detail: string };
 
