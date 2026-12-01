@@ -1,32 +1,32 @@
 {
   "name": "g2-terrain-d",
   "genesis": {
-    "genDigest": "7ef6b676a04db0e811cd6c7358da741312b04606a2ee3b03dc1e7af432f2e228",
-    "rulesDigest": "6547040f4fec655cb63479fb23f0f2b8adb94ef16c7418b2816333c07ef621e2",
-    "paramsDigest": "7b06979fb1890e262643f8b3b146c5bb538460a9c09fc49a4e90e7cb18f210fa",
-    "stateRoot": "99b8285547c875c40c029f0cb14555dfa7991c0bd218fd25b0dd4b236963d575",
-    "controlRoot": "27237e7212db43e504cecec9165d84d6c808d06dec4272b27a0e8c076efa7780",
-    "logHead": "051f68e3782a541c5b3d0f79b7874bc6c7931676ce2e95f7822d4b35550815d0",
+    "genDigest": "de56be6a525a0056b337a3920feb286b7fec6fbae62e0e3b30b5efedfe8f1e07",
+    "rulesDigest": "f75d65f3c40b1c5237296373258bdc55db619285c99f4ec10384185469bbf204",
+    "paramsDigest": "f583ff2cab63c59dee180720737dfec72d8baa520e4a847675904b7ab47c5f01",
+    "stateRoot": "6f1914142649e5cbe989092cd792680bb4dc0b6940fafac437aa8a4469091e31",
+    "controlRoot": "e7ed062cd4359a95e92cf367403b4062c57e9247bd839ea8ac2e46168cbdae6c",
+    "logHead": "f0a14eb5f9b35e7e70aaf70c53d19c8c46affc058f021c81107cdf23173acf79",
     "cells": [
-      "wwwwwwwwfff",
-      "wwwwwwwwfff",
-      "ffwwwwwwffp",
-      "ffwwwwwpffw",
-      "ffppwwwwpfw",
-      "hppppwwwwww",
-      "hhppppwwwww",
-      "hppppwwwwww",
-      "hffwwwwwwwp",
-      "hffwwwfwwwp"
+      "mhfwffppfww",
+      "hpfwfppffff",
+      "pppppppffff",
+      "pppppwwffmh",
+      "pppppppphmh",
+      "hhhhhpphmmm",
+      "mmmmmmmmmmm",
+      "mmmmmhpphhh",
+      "mmmmhpppfff",
+      "mmmmppwwwwf"
     ],
     "settlements": [
       [
-        "5",
-        "6"
+        "1",
+        "2"
       ],
       [
-        "1",
-        "7"
+        "5",
+        "4"
       ]
     ]
   },
@@ -78,20 +78,20 @@
     },
     "bodies": {
       "n/0/0": [
-        "5",
-        "6"
+        "1",
+        "2"
       ],
       "n/0/1": [
-        "5",
-        "6"
+        "1",
+        "2"
       ],
       "n/1/0": [
-        "1",
-        "7"
+        "5",
+        "4"
       ],
       "n/1/1": [
-        "1",
-        "7"
+        "5",
+        "4"
       ]
     },
     "orders": {},
@@ -191,36 +191,36 @@
         "home": "s/0",
         "controller": "external",
         "traits": {
-          "caution": "7",
+          "caution": "2",
           "diligence": "2",
-          "thrift": "2"
+          "thrift": "9"
         }
       },
       "n/0/1": {
         "home": "s/0",
         "controller": "internal",
         "traits": {
-          "caution": "8",
-          "diligence": "0",
-          "thrift": "2"
+          "caution": "3",
+          "diligence": "6",
+          "thrift": "7"
         }
       },
       "n/1/0": {
         "home": "s/1",
         "controller": "internal",
         "traits": {
-          "caution": "7",
-          "diligence": "5",
-          "thrift": "2"
+          "caution": "5",
+          "diligence": "8",
+          "thrift": "7"
         }
       },
       "n/1/1": {
         "home": "s/1",
         "controller": "internal",
         "traits": {
-          "caution": "5",
-          "diligence": "7",
-          "thrift": "1"
+          "caution": "2",
+          "diligence": "4",
+          "thrift": "3"
         }
       }
     },
@@ -238,14 +238,14 @@
     "settlements": {
       "s/0": {
         "settlementId": "s/0",
-        "x": "5",
-        "y": "6",
+        "x": "1",
+        "y": "2",
         "radius": "1"
       },
       "s/1": {
         "settlementId": "s/1",
-        "x": "1",
-        "y": "7",
+        "x": "5",
+        "y": "4",
         "radius": "1"
       }
     },
@@ -277,8 +277,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "5",
-          "y": "6"
+          "x": "1",
+          "y": "2"
         }
       },
       "n/1/0": {
@@ -290,8 +290,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "1",
-          "y": "7"
+          "x": "5",
+          "y": "4"
         }
       },
       "n/1/1": {
@@ -303,10 +303,33 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "1",
-          "y": "7"
+          "x": "5",
+          "y": "4"
         }
       }
-    }
+    },
+    "population": {
+      "s/0": {
+        "settlementId": "s/0",
+        "count": "0",
+        "hungerDays": "0",
+        "birthAcc": "0",
+        "births": "0",
+        "deaths": "0",
+        "migratedIn": "0",
+        "migratedOut": "0"
+      },
+      "s/1": {
+        "settlementId": "s/1",
+        "count": "0",
+        "hungerDays": "0",
+        "birthAcc": "0",
+        "births": "0",
+        "deaths": "0",
+        "migratedIn": "0",
+        "migratedOut": "0"
+      }
+    },
+    "boards": {}
   }
 }

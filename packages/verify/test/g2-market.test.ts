@@ -4,11 +4,10 @@
 // about a market the NPC cannot see, an altered remembered depth, a trade intent
 // nobody chose and a price move outside the daily job are caught even when every
 // root, hash and ledger total is consistent.
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { testRegistry } from '../../core/src/index.ts';
-import type { G2Params, WorldState } from '../../core/src/index.ts';
-import { G2World, G2_PARAMS, G2_SEED, M_PARAMS, buy, sell } from '../../core/test/g2-helpers.ts';
+import type { WorldState } from '../../core/src/index.ts';
+import { BELIEF_PARAMS, BELIEF_SEED, G2World, G2_PARAMS, G2_SEED, M_PARAMS, buy, sell } from '../../core/test/g2-helpers.ts';
 import { indepC1 } from '../../core/test/helpers.ts';
 import { replay, verify } from '../src/index.ts';
 import type { VerifyResult } from '../src/index.ts';
@@ -176,7 +175,7 @@ describe('learning forgeries (phase1-rules-m3 §7.2 失敗からの学習)', () 
   // the g2-belief world (sight radius 1; n/0/1 works two cells from the centre): find a think of an NPC out of
   // sight of its home market whose last order did not fail MARKET_EMPTY (nothing to learn), then zero a depth of
   // that belief as if it had
-  const scenario = JSON.parse(readFileSync(new URL('../../../fixtures/scenarios/g2-belief.json', import.meta.url), 'utf8')) as { seed: string; params: G2Params };
+  const scenario = { seed: BELIEF_SEED, params: BELIEF_PARAMS };
   const sight = BigInt(scenario.params.laws.sightRadius);
   const w = new G2World(scenario.params, scenario.seed);
   const states: WorldState[] = [w.state];

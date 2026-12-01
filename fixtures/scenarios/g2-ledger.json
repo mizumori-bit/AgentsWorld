@@ -1,11 +1,11 @@
 {
   "name": "g2-ledger",
-  "seed": "00000000000000000000000000000000000000000000000000000000000284f6",
+  "seed": "00000000000000000000000000000000000000000000000000000000000d2eaa",
   "params": {
-    "schema": "g2-params-v3",
+    "schema": "g2-params-v4",
     "map": {
-      "width": "12",
-      "height": "10",
+      "width": "10",
+      "height": "8",
       "lattice": "3"
     },
     "calendar": {
@@ -101,6 +101,21 @@
       "ore": "1",
       "tools": "1",
       "wood": "2"
+    },
+    "population": {
+      "start": "0",
+      "max": "100000",
+      "grainPerMille": "40",
+      "birthPerMille": "20",
+      "birthEveryDays": "30",
+      "starveDays": "3",
+      "deathPerMille": "50",
+      "migrateDays": "5",
+      "migratePerMille": "100"
+    },
+    "tax": "0",
+    "rumour": {
+      "cellsPerDay": "10"
     }
   },
   "steps": [
@@ -118,12 +133,12 @@
             "ops": [
               {
                 "kind": "MOVE",
-                "toX": "7",
-                "toY": "3"
+                "toX": "4",
+                "toY": "6"
               },
               {
                 "kind": "WORK",
-                "site": "7,3"
+                "site": "4,6"
               }
             ]
           }
@@ -144,12 +159,12 @@
             "ops": [
               {
                 "kind": "MOVE",
-                "toX": "7",
-                "toY": "1"
+                "toX": "4",
+                "toY": "4"
               },
               {
                 "kind": "WORK",
-                "site": "7,1"
+                "site": "4,4"
               }
             ]
           }
@@ -170,12 +185,12 @@
             "ops": [
               {
                 "kind": "MOVE",
-                "toX": "10",
-                "toY": "1"
+                "toX": "7",
+                "toY": "4"
               },
               {
                 "kind": "WORK",
-                "site": "10,1"
+                "site": "7,4"
               }
             ]
           }
@@ -196,12 +211,12 @@
             "ops": [
               {
                 "kind": "MOVE",
-                "toX": "9",
-                "toY": "2"
+                "toX": "6",
+                "toY": "5"
               },
               {
                 "kind": "WORK",
-                "site": "9,2"
+                "site": "6,5"
               }
             ]
           }
@@ -230,17 +245,17 @@
             "ops": [
               {
                 "kind": "MOVE",
-                "toX": "7",
-                "toY": "2"
+                "toX": "4",
+                "toY": "5"
               },
               {
                 "kind": "MOVE",
-                "toX": "6",
-                "toY": "2"
+                "toX": "3",
+                "toY": "5"
               },
               {
                 "kind": "WORK",
-                "site": "6,2"
+                "site": "3,5"
               }
             ]
           }
@@ -284,8 +299,8 @@
             "ops": [
               {
                 "kind": "MOVE",
-                "toX": "10",
-                "toY": "2"
+                "toX": "7",
+                "toY": "5"
               }
             ]
           },
@@ -344,8 +359,8 @@
             "ops": [
               {
                 "kind": "MOVE",
-                "toX": "7",
-                "toY": "2"
+                "toX": "4",
+                "toY": "5"
               },
               {
                 "kind": "CRAFT",
@@ -370,7 +385,7 @@
             "ops": [
               {
                 "kind": "WORK",
-                "site": "9,2"
+                "site": "6,5"
               }
             ]
           }
@@ -560,7 +575,7 @@
     },
     {
       "op": "switchRules",
-      "rules": "463d909dbba88c35283f3308b3e2e4bcf312e590941f99ba246b4d28d6604036"
+      "rules": "556f6ac7aa385dc5ef55da987bfc25b73c2ff4c73d643d9033afa890fd19b347"
     },
     {
       "op": "accept",
@@ -576,17 +591,17 @@
             "ops": [
               {
                 "kind": "MOVE",
-                "toX": "7",
-                "toY": "2"
+                "toX": "4",
+                "toY": "5"
               },
               {
                 "kind": "MOVE",
-                "toX": "8",
-                "toY": "2"
+                "toX": "5",
+                "toY": "5"
               },
               {
                 "kind": "WORK",
-                "site": "8,2"
+                "site": "5,5"
               }
             ]
           }
@@ -611,12 +626,12 @@
             "ops": [
               {
                 "kind": "MOVE",
-                "toX": "7",
-                "toY": "3"
+                "toX": "4",
+                "toY": "6"
               },
               {
                 "kind": "WORK",
-                "site": "7,3"
+                "site": "4,6"
               }
             ]
           }
@@ -625,7 +640,7 @@
     },
     {
       "op": "switchRules",
-      "rules": "6547040f4fec655cb63479fb23f0f2b8adb94ef16c7418b2816333c07ef621e2"
+      "rules": "f75d65f3c40b1c5237296373258bdc55db619285c99f4ec10384185469bbf204"
     },
     {
       "op": "tick",
@@ -633,7 +648,7 @@
     },
     {
       "op": "switchRules",
-      "rules": "6547040f4fec655cb63479fb23f0f2b8adb94ef16c7418b2816333c07ef621e2"
+      "rules": "f75d65f3c40b1c5237296373258bdc55db619285c99f4ec10384185469bbf204"
     },
     {
       "op": "tick",
@@ -686,12 +701,12 @@
             "ops": [
               {
                 "kind": "MOVE",
-                "toX": "10",
-                "toY": "1"
+                "toX": "7",
+                "toY": "4"
               },
               {
                 "kind": "WORK",
-                "site": "10,1"
+                "site": "7,4"
               }
             ]
           }

@@ -8,7 +8,7 @@ import type { RowReader } from '../state.ts';
 import type { G2Env, LedgerRow, SiteRow, VitalRow } from '../types.ts';
 import { availableStock, dayOf } from './calendar.ts';
 
-// Ops of rule bundle r5 (phase1-rules-m1 §6, phase1-rules-m2 §4, phase1-rules-m3 §5).
+// Ops of rule bundle r6 (phase1-rules-m1 §6, phase1-rules-m2 §4, phase1-rules-m3 §5).
 // MOVE and TRANSFER are r2's; WORK, CRAFT, SELL and BUY are checked in the order of
 // their tables, on the working copy. A successful WORK or CRAFT tires the actor
 // (fatigue + 1); SELL and BUY do not.
@@ -241,8 +241,8 @@ function trade(
   return null;
 }
 
-/** The op semantics of r5 during tick T; `reader` is the state of the tick (for the settlement table). */
-export function r5OpsAt(env: G2Env, T: bigint, reader: RowReader & SettlementRows): OpApplier {
+/** The op semantics of r6 during tick T; `reader` is the state of the tick (for the settlement table). */
+export function r6OpsAt(env: G2Env, T: bigint, reader: RowReader & SettlementRows): OpApplier {
   const n = g2Numbers(env.params);
   const day = dayOf(n, T);
   // settlement rows never change, so the centres are read once per tick, when the first CRAFT / SELL / BUY needs them

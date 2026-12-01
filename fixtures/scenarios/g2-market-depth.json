@@ -1,8 +1,8 @@
 {
   "name": "g2-market-depth",
-  "seed": "0000000000000000000000000000000000000000000000000000000000000001",
+  "seed": "000000000000000000000000000000000000000000000000000000000000005f",
   "params": {
-    "schema": "g2-params-v3",
+    "schema": "g2-params-v4",
     "map": {
       "width": "8",
       "height": "8",
@@ -29,7 +29,7 @@
       "fieldGrowth": "0",
       "timberCap": "0",
       "timberGrowth": "0",
-      "oreMin": "2",
+      "oreMin": "0",
       "oreSpan": "1",
       "yieldField": "2",
       "yieldWood": "2",
@@ -91,6 +91,21 @@
       "ore": "1",
       "tools": "1",
       "wood": "2"
+    },
+    "population": {
+      "start": "0",
+      "max": "100000",
+      "grainPerMille": "40",
+      "birthPerMille": "20",
+      "birthEveryDays": "30",
+      "starveDays": "3",
+      "deathPerMille": "50",
+      "migrateDays": "5",
+      "migratePerMille": "100"
+    },
+    "tax": "0",
+    "rumour": {
+      "cellsPerDay": "10"
     }
   },
   "steps": [

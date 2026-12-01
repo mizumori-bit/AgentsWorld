@@ -1,11 +1,11 @@
 {
   "name": "g2-craft",
-  "seed": "00000000000000000000000000000000000000000000000000000000000284f6",
+  "seed": "00000000000000000000000000000000000000000000000000000000000d2eaa",
   "params": {
-    "schema": "g2-params-v3",
+    "schema": "g2-params-v4",
     "map": {
-      "width": "12",
-      "height": "10",
+      "width": "10",
+      "height": "8",
       "lattice": "3"
     },
     "calendar": {
@@ -100,6 +100,21 @@
       "ore": "1",
       "tools": "1",
       "wood": "2"
+    },
+    "population": {
+      "start": "0",
+      "max": "100000",
+      "grainPerMille": "40",
+      "birthPerMille": "20",
+      "birthEveryDays": "30",
+      "starveDays": "3",
+      "deathPerMille": "50",
+      "migrateDays": "5",
+      "migratePerMille": "100"
+    },
+    "tax": "0",
+    "rumour": {
+      "cellsPerDay": "10"
     }
   },
   "steps": [
@@ -159,17 +174,17 @@
             "ops": [
               {
                 "kind": "MOVE",
-                "toX": "8",
-                "toY": "2"
+                "toX": "5",
+                "toY": "5"
               },
               {
                 "kind": "MOVE",
-                "toX": "8",
-                "toY": "3"
+                "toX": "5",
+                "toY": "6"
               },
               {
                 "kind": "WORK",
-                "site": "8,3"
+                "site": "5,6"
               }
             ]
           }
@@ -190,12 +205,12 @@
             "ops": [
               {
                 "kind": "MOVE",
-                "toX": "9",
-                "toY": "2"
+                "toX": "6",
+                "toY": "5"
               },
               {
                 "kind": "WORK",
-                "site": "9,2"
+                "site": "6,5"
               }
             ]
           }
@@ -220,16 +235,16 @@
             "ops": [
               {
                 "kind": "MOVE",
-                "toX": "6",
-                "toY": "2"
+                "toX": "3",
+                "toY": "5"
               },
               {
                 "kind": "WORK",
-                "site": "6,2"
+                "site": "3,5"
               },
               {
                 "kind": "WORK",
-                "site": "6,2"
+                "site": "3,5"
               }
             ]
           }
@@ -271,8 +286,8 @@
             "ops": [
               {
                 "kind": "MOVE",
-                "toX": "10",
-                "toY": "2"
+                "toX": "7",
+                "toY": "5"
               },
               {
                 "kind": "CRAFT",
@@ -301,17 +316,17 @@
             "ops": [
               {
                 "kind": "MOVE",
-                "toX": "6",
-                "toY": "1"
+                "toX": "3",
+                "toY": "4"
               },
               {
                 "kind": "MOVE",
-                "toX": "7",
-                "toY": "1"
+                "toX": "4",
+                "toY": "4"
               },
               {
                 "kind": "WORK",
-                "site": "7,1"
+                "site": "4,4"
               }
             ]
           }
@@ -357,8 +372,8 @@
             "ops": [
               {
                 "kind": "MOVE",
-                "toX": "7",
-                "toY": "2"
+                "toX": "4",
+                "toY": "5"
               },
               {
                 "kind": "CRAFT",
@@ -437,22 +452,22 @@
             "ops": [
               {
                 "kind": "MOVE",
-                "toX": "8",
-                "toY": "2"
+                "toX": "5",
+                "toY": "5"
               },
               {
                 "kind": "MOVE",
-                "toX": "9",
-                "toY": "2"
+                "toX": "6",
+                "toY": "5"
               },
               {
                 "kind": "WORK",
-                "site": "9,2"
+                "site": "6,5"
               },
               {
                 "kind": "MOVE",
-                "toX": "10",
-                "toY": "2"
+                "toX": "7",
+                "toY": "5"
               },
               {
                 "kind": "CRAFT",
@@ -477,8 +492,8 @@
             "ops": [
               {
                 "kind": "MOVE",
-                "toX": "10",
-                "toY": "2"
+                "toX": "7",
+                "toY": "5"
               },
               {
                 "kind": "CRAFT",
@@ -511,8 +526,8 @@
             "ops": [
               {
                 "kind": "MOVE",
-                "toX": "10",
-                "toY": "2"
+                "toX": "7",
+                "toY": "5"
               },
               {
                 "kind": "CRAFT",

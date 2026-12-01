@@ -1,0 +1,216 @@
+// Replay and Verify of histories with background populations, head tax and rumours
+// (phase1-rules-m4): the daily job's new rows replay like any other, and Verify
+// re-executes them, so a birth outside the birth interval, a migration towards less
+// grain, a board row written outside the daily job, a belief taken from a board out
+// of sight, a price above what the market can pay for its shortfall and a carrier that
+// rests while committed are caught even when every root, hash and ledger total is consistent.
+import { describe, expect, it } from 'vitest';
+import { testRegistry } from '../../core/src/index.ts';
+import type { BoardRow, WorldState } from '../../core/src/index.ts';
+import { G2World, G2_PARAMS, G2_SEED, buy, g2With } from '../../core/test/g2-helpers.ts';
+import { G2_SMALL_SEEDS } from '../../core/test/g2-history.ts';
+import { indepC1 } from '../../core/test/helpers.ts';
+import { replay, verify } from '../src/index.ts';
+import type { VerifyResult } from '../src/index.ts';
+import { asRecorded, forgeOn, historyOf, loose } from './forge.ts';
+import type { LooseChange, LooseCommit } from './forge.ts';
+
+function expectMismatch(result: VerifyResult, expected: { commitNo: string; what: string; table?: string; key?: unknown }): void {
+  expect(result.ok).toBe(false);
+  if (result.ok || result.code !== 'CORRUPT_HISTORY') throw new Error(`expected CORRUPT_HISTORY, got ${JSON.stringify(result)}`);
+  expect(result.mismatch).toMatchObject(expected);
+}
+
+// the G2 fixture over three days: populations of 100 eat 4 market grain a day, 24 persons pay 1 coin a day,
+// the boards fill as the rumour reaches each pair of settlements
+const w = new G2World(G2_PARAMS, G2_SEED);
+const states: WorldState[] = [w.state];
+for (let i = 0; i < 3 * 144 + 10; i++) {
+  w.tick();
+  states.push(w.state);
+}
+const forgeAt = (index: number, change: (c: LooseCommit) => void): ReturnType<typeof historyOf> => {
+  const c = loose(w.commits[index]!);
+  change(c);
+  const forged = forgeOn(states[index - 1]!, c);
+  return historyOf({ commits: w.commits.slice(0, index), env: w.env }).put(asRecorded(forged.commit));
+};
+const changeOf = (changes: LooseChange[], table: string, key: unknown): LooseChange | undefined => changes.find((ch) => ch.table === table && indepC1(ch.key) === indepC1(key));
+const day1 = 144; // commit 144 is the tick T = 144 that starts day 1
+
+describe('verify and replay a history with tax, populations and rumours', () => {
+  it('verifies from Genesis and replays to the last state; the day-1 delta holds the tax and the meals', () => {
+    expect(verify(historyOf(w), testRegistry())).toMatchObject({ ok: true, verifiedCommits: String(w.commits.length) });
+    expect(replay(historyOf(w), { resume: true }).head).toEqual(w.state.head());
+    const daily = w.commits[day1]!.deltas[0]!;
+    expect(daily.cause.jobId).toBe('sys/day/1');
+    expect(changeOf(daily.changes as never, 'balance', ['s/0', 'grain'])?.after).toMatchObject({ qty: '36' }); // 40 − 100·40 div 1000
+    expect(BigInt((changeOf(daily.changes as never, 'balance', ['s/0', 'coin'])?.after as { qty: string }).qty)).toBeGreaterThan(200n); // the tax arrived
+    expect(w.state.size('board')).toBeGreaterThan(0);
+  });
+});
+
+describe('population and rumour forgeries', () => {
+  it('a birth outside the birth interval (day 1 of birthEveryDays 30), count and births both raised: replay accepts it, verify does not', () => {
+    const h = forgeAt(day1, (c) => {
+      const d = c.deltas[0]!;
+      const before = states[day1 - 1]!.get('population', 's/1')!;
+      const born = { ...before, count: String(BigInt(before.count) + 2n), births: '2' };
+      const existing = changeOf(d.changes, 'population', 's/1');
+      if (existing === undefined) d.changes.push({ table: 'population', key: 's/1', before: JSON.parse(JSON.stringify(before)), after: born });
+      else existing.after = born;
+      d.changes.sort((a, b) => (a.table < b.table ? -1 : a.table > b.table ? 1 : indepC1(a.key) < indepC1(b.key) ? -1 : 1));
+    });
+    const replayed = replay(h, { resume: true }).state;
+    expect(replayed.get('population', 's/1')).toMatchObject({ count: '102', births: '2' });
+    // the population invariant still holds: Σ count = Σ start + Σ births − Σ deaths
+    let sum = 0n;
+    for (const p of replayed.rows('population')) sum += BigInt(p.count) - BigInt(p.births) + BigInt(p.deaths);
+    expect(sum).toBe(300n);
+    expectMismatch(verify(h, testRegistry()), { commitNo: String(day1), what: 'delta', table: 'population', key: 's/1' });
+  });
+
+  it('a migration from s/0 to the settlement with the least grain (in and out balanced): replay accepts it, verify does not', () => {
+    const base = states[day1 - 1]!;
+    const grain = (s: string): bigint => BigInt(base.get('balance', [s, 'grain'])!.qty);
+    const poorest = ['s/1', 's/2'].sort((a, b) => (grain(a) < grain(b) ? -1 : grain(a) > grain(b) ? 1 : a < b ? -1 : 1))[0]!;
+    const h = forgeAt(day1, (c) => {
+      const d = c.deltas[0]!;
+      const move = (id: string, by: bigint, field: 'migratedIn' | 'migratedOut'): void => {
+        const before = base.get('population', id)!;
+        const after = { ...before, count: String(BigInt(before.count) + by), [field]: String(by < 0n ? -by : by) };
+        const existing = changeOf(d.changes, 'population', id);
+        if (existing === undefined) d.changes.push({ table: 'population', key: id, before: JSON.parse(JSON.stringify(before)), after });
+        else existing.after = after;
+      };
+      move('s/0', -10n, 'migratedOut');
+      move(poorest, 10n, 'migratedIn');
+      d.changes.sort((a, b) => (a.table < b.table ? -1 : a.table > b.table ? 1 : indepC1(a.key) < indepC1(b.key) ? -1 : 1));
+    });
+    const replayed = replay(h, { resume: true }).state;
+    let moved = 0n;
+    for (const p of replayed.rows('population')) moved += BigInt(p.migratedIn) - BigInt(p.migratedOut);
+    expect(moved).toBe(0n);
+    expectMismatch(verify(h, testRegistry()), { commitNo: String(day1), what: 'delta', table: 'population', key: 's/0' });
+  });
+
+  it('a board row written outside the daily job (a mid-day tick): replay accepts it, verify does not', () => {
+    const index = day1 + 5;
+    const T = w.commits[index]!.record.tickAfter;
+    const board = states[index - 1]!.rows('board')[0]!;
+    const h = forgeAt(index, (c) => {
+      c.record.control.push({
+        table: 'board',
+        key: [board.host, board.about],
+        before: JSON.parse(JSON.stringify(board)),
+        after: { ...JSON.parse(JSON.stringify(board)), seenAt: T },
+      });
+    });
+    expect(replay(h, { resume: true }).state.get('board', [board.host, board.about])?.seenAt).toBe(T);
+    expectMismatch(verify(h, testRegistry()), { commitNo: String(index), what: 'control', table: 'board', key: [board.host, board.about] });
+  });
+
+  it('a belief taken from a board out of the NPC\'s sight: replay accepts it, verify does not', () => {
+    // a think after day 1 by an NPC whose window holds no board of the host, about a market it does not know
+    const reach = (a: string, b: string): bigint => (BigInt(a) > BigInt(b) ? BigInt(a) - BigInt(b) : BigInt(b) - BigInt(a));
+    const sight = BigInt(G2_PARAMS.laws.sightRadius);
+    let found: { index: number; actorId: string; board: BoardRow } | null = null;
+    for (let index = day1 + 1; index < w.commits.length && found === null; index++) {
+      const after = states[index]!;
+      for (const ch of w.commits[index]!.record.control) {
+        if (ch.table !== 'mind' || found !== null) continue;
+        const actorId = ch.key as string;
+        const body = after.get('body', actorId)!;
+        for (const b of states[index - 1]!.rows('board')) {
+          const host = after.get('settlement', b.host)!;
+          const inSight = reach(host.x, body.x) <= sight && reach(host.y, body.y) <= sight;
+          if (inSight || after.get('belief', [actorId, b.about]) !== undefined) continue;
+          found = { index, actorId, board: b };
+          break;
+        }
+      }
+    }
+    expect(found).not.toBeNull();
+    const { index, actorId, board } = found!;
+    const h = forgeAt(index, (c) => {
+      const { host: _h, about, ...told } = JSON.parse(JSON.stringify(board)) as Record<string, unknown>;
+      c.record.control.push({ table: 'belief', key: [actorId, about as string], before: null, after: { actorId, settlementId: about, ...told } });
+    });
+    expect(replay(h, { resume: true }).state.get('belief', [actorId, board.about])).toBeDefined();
+    expectMismatch(verify(h, testRegistry()), { commitNo: String(index), what: 'control', table: 'belief', key: [actorId, board.about] });
+  });
+});
+
+describe('price-cap and carrier forgeries (phase1-rules-m4 §8a, §8b)', () => {
+  it('a price above what the market can pay for its shortfall (day 1, grain at s/0): replay accepts it, verify does not', () => {
+    const daily = w.commits[day1]!.deltas[0]!;
+    const coin = BigInt((changeOf(daily.changes as never, 'balance', ['s/0', 'coin'])?.after as { qty: string }).qty);
+    const grain = BigInt((changeOf(daily.changes as never, 'balance', ['s/0', 'grain'])?.after as { qty: string }).qty);
+    const shortfall = BigInt(G2_PARAMS.market.target.grain) - grain;
+    expect(shortfall > 0n).toBe(true);
+    // the cap of §8a, worked out here: (coin div shortfall) × 1000 div bidPerMille
+    const bpm = BigInt(G2_PARAMS.market.bidPerMille);
+    const cap = ((coin / shortfall) * 1000n) / bpm;
+    // the first price above the cap whose bid the market cannot pay for the shortfall
+    let forgedPrice = cap + 1n;
+    while (((forgedPrice * bpm) / 1000n) * shortfall <= coin) forgedPrice += 1n;
+    const h = forgeAt(day1, (c) => {
+      const market = changeOf(c.deltas[0]!.changes, 'market', 's/0')!;
+      (market.after as { prices: Record<string, string> }).prices['grain'] = String(forgedPrice);
+    });
+    const replayed = replay(h, { resume: true }).state;
+    expect(replayed.get('market', 's/0')?.prices.grain).toBe(String(forgedPrice));
+    expectMismatch(verify(h, testRegistry()), { commitNo: String(day1), what: 'delta', table: 'market', key: 's/0' });
+  });
+
+  it('a carrier resting while committed (order and job removed, thinkAt = T + restTicks, intent kept): replay accepts it, verify does not', () => {
+    // two settlements in sight of each other; pB buys up s/1's wood, its price climbs, and NPCs of s/0 carry wood there
+    const params = g2With({
+      map: { width: '16', height: '12', lattice: '4' },
+      settlements: { count: '2', radius: '2', minSpacing: '5' },
+      npcsPerSettlement: '4',
+      principals: { pB: ['n/1/0', 'n/1/1'] },
+      start: { coin: '40', grain: '9' },
+      laws: { sightRadius: '8', stepCost: '0' },
+      population: { start: '0' },
+      tax: '0',
+    });
+    const c = new G2World(params, G2_SMALL_SEEDS[1]);
+    c.order('pB', 'n/1/0', buy('wood', 10));
+    c.order('pB', 'n/1/1', buy('wood', 10));
+    const seen: WorldState[] = [];
+    let found: { index: number; actorId: string } | null = null;
+    for (let i = 0; i < 144 * 4 && found === null; i++) {
+      const before = c.state;
+      seen.push(before);
+      const [commit] = c.tick();
+      for (const ch of commit!.record.control) {
+        if (ch.table !== 'mind' || ch.before === null) continue;
+        const intent = (ch.before as { intent: { resource: string; untilTick: string } | null }).intent;
+        const actorId = ch.key as string;
+        const T = commit!.record.tickAfter;
+        const held = BigInt(c.state.get('balance', [actorId, intent?.resource ?? 'coin'])?.qty ?? '0');
+        if (intent === null || held === 0n || BigInt(T) > BigInt(intent.untilTick)) continue;
+        if (c.state.get('order', `m/${T}/${actorId}`) === undefined) continue;
+        found = { index: c.commits.length - 1, actorId };
+        break;
+      }
+    }
+    expect(found).not.toBeNull();
+    const { index, actorId } = found!;
+    const T = BigInt(c.commits[index]!.record.tickAfter);
+    const forged = loose(c.commits[index]!);
+    const orderId = `m/${T.toString()}/${actorId}`;
+    forged.record.control = forged.record.control.filter((ch) => !(ch.table === 'order' && ch.key === orderId) && !(ch.table === 'job' && ch.key === `${orderId}/0`));
+    const mind = forged.record.control.find((ch) => ch.table === 'mind' && ch.key === actorId)!;
+    (mind.after as Record<string, unknown>)['thinkAt'] = String(T + BigInt(params.laws.restTicks));
+    (mind.after as Record<string, unknown>)['lastOrder'] = null;
+    const base = seen[seen.length - 1]!;
+    const out = forgeOn(base, forged);
+    const h = historyOf({ commits: c.commits.slice(0, index), env: c.env }).put(asRecorded(out.commit));
+    const replayed = replay(h, { resume: true }).state;
+    expect(replayed.get('order', orderId)).toBeUndefined();
+    expect(replayed.get('mind', actorId)?.intent).not.toBeNull();
+    expectMismatch(verify(h, testRegistry()), { commitNo: String(index), what: 'control' });
+  });
+});

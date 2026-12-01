@@ -1,22 +1,23 @@
-# Muse World Phase 0 + Phase 1 (M1, M2, M3) — reference implementation (Python)
+# Muse World Phase 0 + Phase 1 (M1–M4) — reference implementation (Python)
 
 An independent implementation of `docs/design/phase0-profile-v2.md` (generator g1 version 2,
-rules r2) and of `docs/design/phase1-rules-m1.md`, `docs/design/phase1-rules-m2.md` and
-`docs/design/phase1-rules-m3.md` (generator g2 version 3, rules r5), written from the text alone. It exists so that its digests
+rules r2) and of `docs/design/phase1-rules-m1.md`, `-m2.md`, `-m3.md` and `-m4.md` (generator
+g2 version 4, rules r6), written from the text alone. It exists so that its digests
 can be compared with the production implementation: agreement means the documents are
 unambiguous and both sides follow them. There are no profile v1 code paths (profile §13.3) and
-no M1 or M2 (g2 versions 1 and 2, r3 and r4) code paths (M3 preamble); earlier versions are in
-git history.
+no code paths for g2 versions 1–3 (r3, r4, r5; M4 preamble); earlier versions are in git
+history.
 
 Requires Python 3.10 or newer, standard library only. Run everything from the repository root.
 
 | File | Purpose |
 |---|---|
-| `mwref.py` | C1 canonical JSON, strict parser, `H`, R1 draws, G1 and G2 genesis, tables and hash tree, change items, accept, tick (daily system job with prices, mind orders, think phase), WORK/CRAFT/SELL/BUY, the NPC Controller with beliefs, delta and commit records, public receipt |
+| `mwref.py` | C1 canonical JSON, strict parser, `H`, R1 draws, G1 and G2 genesis, tables and hash tree, change items, accept, tick (daily system job with meals, head tax, background population, prices and rumour boards; mind orders; think phase), WORK/CRAFT/SELL/BUY, the NPC Controller with beliefs, delta and commit records, public receipt |
 | `run_scenario.py` | Runs one scenario file and prints or writes the golden document |
 | `make_scenarios.py` | Writes the scenario inputs `fixtures/scenarios/*.json` |
 | `make_golden.py` | Runs every scenario and writes `fixtures/golden/*.json` (`--check` only compares) |
 | `selfcheck.py` | Known vector, parser and canon checks, hand-derived expectations for every scenario |
+| `expect_g2.py` | Expectations of the g2 Controller / market / population / tax / rumour scenarios from a second whole-world model written from the documents (not from `mwref`); used by `selfcheck.py` next to its hand derivations |
 
 ## Running
 
@@ -50,7 +51,8 @@ row, as principal → key.
   change the code that is wrong.
 - The expectations in `selfcheck.py` are reasoned from the profile. Do not update them by
   pasting this implementation's output; a failing expectation means the code or the
-  reasoning has to be re-examined.
+  reasoning has to be re-examined. The same holds for `expect_g2.py`: it is the output of a
+  second model of the documents, never of `mwref`.
 - This code must stay independent: it does not import, read or copy anything from
   `packages/`, `apps/` or `tests/`.
 - `fixtures/g1/params.json` is maintained outside this directory. The scenarios embed the
@@ -126,37 +128,48 @@ The rule-bundle registry of this implementation holds r2 version 1 and the §11.
 r2 version 2 (`H("rules-v1", {"id":"r2","version":"2"})`, identical semantics); `x3-rules-decision`
 switches to the alias and back, so any implementation running the scenarios must register it.
 
-## Phase 1: generator g2 version 3, rules r5 (M1 + M2 + M3)
+## Phase 1: generator g2 version 4, rules r6 (M1 + M2 + M3 + M4)
 
-`params.schema` selects the generator: `g2-params-v3` is g2 version 3 (rules r5); any other
-`g2-params-*` schema (the M1 `g2-params-v1`, the M2 `g2-params-v2`) is rejected with stage
-`params`; anything else is g1 (rules r2, profile v2). No M1 or M2 code path is kept (M3
-preamble): g2 versions 1 and 2, r3 and r4 are not registered. The registry is chosen by the
-generator: a g1 world registers r2 v1 and r2 v2, a g2 world r5 v1 and the M3 test alias r5 v2
-(`H("rules-v1", {"id":"r5","version":"2"})`); `switchRules` to any other digest is
-`UNSUPPORTED_VERSION`.
+`params.schema` selects the generator: `g2-params-v4` is g2 version 4 (rules r6); any other
+`g2-params-*` schema (`-v1` … `-v3`) is rejected with stage `params`; anything else is g1
+(rules r2, profile v2). No code path of g2 versions 1–3 is kept (M4 preamble): r3, r4 and r5
+are not registered. The registry is chosen by the generator: a g1 world registers r2 v1 and
+r2 v2, a g2 world r6 v1 and the M4 test alias r6 v2 (`H("rules-v1", {"id":"r6","version":"2"})`);
+`switchRules` to any other digest is `UNSUPPORTED_VERSION`.
 
 What Phase 1 adds, in `mwref.py`: `validate_params_g2` (M1 §2, §10; M2 §2; M3 §2 market, keep,
-stepCost), `g2_terrain` / `g2_settlements` (M1 §3.1, §3.3), `World._genesis_g2` (M1 §3.2–§3.7,
+stepCost; M4 §2 population with `max`, tax, rumour; death and migration per mille ≤ 1000,
+`start ≤ max`, `count × max × max(grainPerMille, birthPerMille, 1000)` in range, `cellsPerDay`
+0 switching rumours off),
+`g2_terrain` / `g2_settlements` (M1 §3.1, §3.3), `World._genesis_g2` (M1 §3.2–§3.7,
 M2 §3: `settlement`, `npc` with traits, `vital.fatigue`, control table `mind`; M3 §3: org
 capabilities `["trade","transfer"]` and the market's stock and coin as org balances, person
 capability `trade`, state table `market`, control table `belief` with the genesis depth, the
-`mind` row's `intent` and `lastOrder`), `Calendar` (M1 §4),
+`mind` row's `intent` and `lastOrder`; M4 §3: state table `population` with `birthAcc`,
+control table `board`, empty at genesis), `Calendar` (M1 §4),
 `site_avail` (M1 §5), `_apply_work` / `_apply_craft` (M1 §6, fatigue M2 §4), `_apply_trade`
-(M3 §5 SELL / BUY; `bid_of` and `depth_of`, M3 §4), `_run_daily` (M1 §7, fatigue recovery M2 §4, price
-adjustment M3 §6), mind orders in `tick` / `_run_stage` (M2 §5) and the Controller `perceive`
-/ `bfs` / `map_bfs` / `desires` / `candidates` / `mind_draw` / `think` / `_think_phase` (M2 §6,
-M3 §7, `learn_from_failure` §7.2). `World.think(state, actor, T, rules, beliefs, intent,
-last_order)` reads `state` only through `perceive` and receives the actor's own memory: its
-belief rows (`own_beliefs(control, actor)`), its `mind` row's intent and the row of the mind
-order named by `mind.lastOrder`, so the selfcheck can call it on perturbed copies.
+(M3 §5 SELL / BUY; `bid_of` and `depth_of`, M3 §4), `_run_daily` (M4 §4 order: meals M1 §7,
+fatigue recovery M2 §4, head tax M4 §5, `_run_population` M4 §6 (need rounded up, births
+accumulated in `birthAcc` and capped at `max − count`, migration capped at `max − u.count`), price
+adjustment M3 §6 held at the affordable price of M4 §8a, `_run_rumours` M4 §7 with
+`centre_distance`), mind orders in `tick` / `_run_stage` (M2 §5) and the Controller `perceive` /
+`bfs` / `map_bfs` / `desires` / `candidates` / `mind_draw` / `think` / `_think_phase` (M2 §6, M3
+§7, `learn_from_failure` §7.2 with `seenAt = T` of M4 §8c, board learning M4 §8, the carrier
+commitment of M4 §8b).
+`World.think(state, actor, T, rules, beliefs, intent, last_order, boards)` reads `state` only
+through `perceive` and receives the actor's own memory (its belief rows `own_beliefs(control,
+actor)`, its `mind` row's intent, the row of the mind order named by `mind.lastOrder`) and the
+board rows (`boards(control)`), of which `perceive` reads only those whose host's centre is in
+the window, so the selfcheck can call it on perturbed copies.
 
 Golden files of g2 scenarios add `genesis.cells` (one string of terrain letters
 `w`/`p`/`f`/`h`/`m` per row `y`) and `genesis.settlements`, and `final.ledger`,
 `final.sites`, `final.vital` (with `fatigue`), `final.npc`, `final.mind`,
-`final.settlements`, `final.markets` (settlementId → `{prices}`) and `final.beliefs`
+`final.settlements`, `final.markets` (settlementId → `{prices}`), `final.beliefs`
 (actorId → settlementId → `{prices, seenAt, x, y}`; M3 §8: depth, intent and `lastOrder` are
-not in `final`, only in the control root); `final.balances` is actor → resource →
+not in `final`, only in the control root), `final.population` (settlementId → the whole
+`population` row) and `final.boards` (host → about → `{prices, seenAt}`; M4 §9: a board's
+`x`, `y` and depth are only in the control root); `final.balances` is actor → resource →
 qty (a market's stock and coin are its org's rows) and `final.orders` includes the mind
 orders. A scenario whose Parameters are rejected has the golden
 `{"name", "genesisError": "INVALID_PARAMS", "stage"}` only; its scenario file has `"steps": []`.
@@ -178,6 +191,23 @@ fixture's stock = target) are implemented as written there:
   `sys/`; a successful switch cancels every live mind order (`RULES_SWITCHED`) and its pending
   stage jobs and sets that NPC's `mind.thinkAt = tick + 1`.
 
+M4 (`phase1-rules-m4.md`, with its §12 rulings) is implemented as written. Readings where
+the text is still silent:
+
+- **Whole births beyond `max`.** §6.3 sets `birthAcc = birthAcc mod 1000` after
+  `b = min(birthAcc div 1000, max − count)`: whole births that do not fit are discarded, not
+  kept for later.
+- **A full destination.** §6.4 picks the destination by grain, then caps `m` at `max − u.count`;
+  if that is 0, nobody moves (the next destination is not tried) and the row is rewritten with
+  `+0`.
+- **The affordable price per resource.** §8a uses the market's whole coin for each resource's
+  cap separately (the caps of several short resources together can exceed the coin).
+- **A committed sale that truncates to nothing** is a rest that keeps the intent (no order).
+- **A learned zero with `seenAt = T`** keeps the prices observed earlier (§8c): `seenAt` no
+  longer says when the prices were seen.
+- **An empty settlement.** `need = 0` gives `eat = need`, so `hungerDays` becomes 0; no birth
+  (count 0). With `grainPerMille` 0 a population of any size needs nothing.
+
 ### M3 readings where the text is still silent
 
 1. **Which market a failure teaches.** M3 §7.2 names "the centre at the plan's final position".
@@ -195,70 +225,102 @@ fixture's stock = target) are implemented as written there:
 
 | Scenario | Parameters | What it pins |
 |---|---|---|
-| `g2-genesis` | G2 (`fixtures/g2`) | M1 §3, M2 §3, M3 §3 at full size: centres (36,7) (12,21) (5,6), 293 sites, settlement / npc / mind / market / belief rows |
+| `g2-genesis` | G2 (`fixtures/g2`) | M1 §3, M2 §3, M3 §3, M4 §3 at full size: centres (11,25) (26,9) (12,5), 331 sites, settlement / npc / mind / market / belief / population rows, no board |
 | `g2-terrain-a`…`d` | 8×8 L2, 12×9 L4, 9×12 L3, 11×10 L3 | lattice that does / does not divide the size, width ≠ height, centre at `x == radius`, picks at exactly `minSpacing` and skips below it |
-| `g2-terrain-fail` | 12×9 L4, 2 settlements, spacing 5 | 6 candidates, none 5 apart: stage `settlements` |
+| `g2-terrain-fail` | 12×9 L4, 2 settlements, spacing 5 | 19 candidates, none 5 apart: stage `settlements` |
 | `g2-terrain-params` | as `-b` with `minSpacing = 2·radius` | stage `params` |
 | `g2-work` | 10×10, `ticksPerDay` 4, toolLife 3, inert market | field / woodlot / mine, with and without a tool, tool worn out, DEPLETED (dry run, stage 1, same day, mine), malformed sites, fatigue and recovery |
 | `g2-growth` | `ticksPerDay` 2, 6-day year, seasons 0 and 2 grow | growth across a non-growing season and a year boundary, caps, unacted sites never rewritten, dry run at the current tick |
 | `g2-daily` | `ticksPerDay` 3, `hungerMax` 2, `tickBudget` 4 | meals, hunger to the cap and back, the daily job first and outside the budget, an empty daily delta |
 | `g2-craft` | two settlements 3 apart | CRAFT at the own and the other centre (settlement table), not at a centre, wood < 2, ore < 1, all-or-nothing `[CRAFT, CRAFT]`, cross-settlement WORK |
-| `g2-ledger` | two settlements, 42 ticks, all persons external | harvest, craft, transfer, meals, wear, a cancel, `switchRules` to r2 refused, to the r5 alias and back, a `gold` transfer |
+| `g2-ledger` | two settlements, 42 ticks, all persons external | harvest, craft, transfer, meals, wear, a cancel, `switchRules` to r2 refused, to the r6 alias and back, a `gold` transfer; boards every day (centres 3 apart) |
 | `g2-mind-basic` | one internal NPC, sight 2 | harvest, chop, mine, craft and rest each chosen; the first `sell` candidate |
-| `g2-mind-path` | sight 2, `maxStages` 3 | detour around water, a move-only order and re-thinking, out-of-window mines not candidates |
-| `g2-mind-tie` | sight 1 | an exact tie (602) decided by the draw against byte order |
-| `g2-mind-tie-alias` | switch to the r5 alias at tick 0 | an exact tie (637) decided by the alias's draw (r5 v1 would choose the other) |
+| `g2-mind-path` | sight 2, `maxStages` 3 | detour around water, a move-only order and re-thinking, an out-of-window mine not a candidate |
+| `g2-mind-tie` | sight 1 | an exact tie (572) decided by the draw against byte order |
+| `g2-mind-tie-alias` | switch to the r6 alias at tick 0 | an exact tie (592) decided by the alias's draw (r6 v1 would choose the other) |
 | `g2-mind-fail` | two internal NPCs, `tickBudget` 14 | congestion makes both mind orders expire; both re-think, choose the same woodlot, the later fails DEPLETED and re-thinks |
 | `g2-mind-external` | the `-basic` world | an external body moved by its principal only; no authority over the internal NPC; two `switchRules` cancel the live mind orders |
 | `g2-mind-limits` / `-span` / `-rest` | `tickBudget` 6 / `ticksPerStep` 5 and `maxSpanTicks` 5 / `tickBudget` 3 | plans cut to one stage / three-stage plans lose their last stage / every plan cut to a rest |
 | `g2-market-basic` | external persons at the centre, market coin 20 | SELL at the bid and BUY at the ask, `INSUFFICIENT` before `MARKET_EMPTY`, `MARKET_EMPTY` for stock and for coin, `NOT_AVAILABLE` away from a centre, `coin` / `gold` / qty 0 / qty > `maxTradeQty` refused at acceptance |
 | `g2-market-price` | `ticksPerDay` 2, priceMin 1, priceMax 50 | prices rise under the target, fall over it, stop at `priceMin` / `priceMax`, stay at the target; two BUYs of one tick at the same price |
-| `g2-belief` | sight 1, ore under its target, market coin 56 | the belief (prices and depth) changes only at thinks with the centre in the window; the NPC decides to sell 5 ore on a belief ten ticks old (bid 7, bidDepth 8); on arrival the price is 14 (bid 12) and 5 × 12 = 60 > 56: `MARKET_EMPTY`; its think there learns bidDepth 4 and it sells 4 |
-| `g2-market-learn` | the `g2-belief` world; n/0/0 sells its last 2 grain at T=12 (market coin 56 → 42) | at T=14 n/0/1 decides to sell 5 ore on its stale belief; the stage-0 dry run at T=15 fails `MARKET_EMPTY` (5 × 11 > 42) before any MOVE; the think at T=15 learns bidDepth ore 0 for s/0 (seenAt kept) and rests at T=15 and T=21 instead of rebuilding the plan. The selfcheck shows that without the learning the T=15 think rebuilds the T=14 plan from the same view, and every rebuilt plan would fail |
+| `g2-belief` | sight 1, ore 8 under its target 10, market coin 40 | the belief (prices and depth) changes only at thinks with the centre in the window; the NPC decides at T=18 to sell 3 ore on a belief eight ticks old (bid 9, bidDepth 4); on arrival the price is 17 (bid 15) and 3 × 15 = 45 > 40: `MARKET_EMPTY` (the affordable price covers the shortfall of 2, not 3); its think there learns bidDepth 2 and it sells 2 |
+| `g2-market-learn` | the `g2-belief` world; n/0/0 sells its tool at T=15 (bid 19; market coin 40 → 21; ore price held at the affordable 11 from T=16) | at T=18 n/0/1 decides to sell 3 ore on its stale belief; the stage-0 dry run at T=19 fails `MARKET_EMPTY` (3 × 9 > 21) before any MOVE; the think at T=19 learns bidDepth ore 0 for s/0 with seenAt 19 (M4 §8c) and rests at T=19 and T=25 instead of rebuilding the plan. The selfcheck shows that without the learning the T=19 think rebuilds the same plan, which would fail at every tick |
 | `g2-market-depth` | market coin 4, grain surplus 10 | the NPC sells 4 (bidDepth 4), not 10; with bidDepth 0 it has no sell candidate and rests; after another person's purchase brings 4 coin it sells 4 more. The selfcheck shows that the Controller before §11 builds SELL grain 10 (10 > 4: `MARKET_EMPTY`) from the same view twice: it would retry every tick |
 | `g2-mind-trade` | one internal NPC with coin, no tool | `buytools`, `buygrain`, then chopping and `sell` of the surplus |
-| `g2-arbitrage` | two settlements 4 apart, sight 3, stepCost 25, market coin 300 | n/0/1 learns s/1's higher wood price on the way, buys 10 wood at s/0 for 400 (intent: wood to s/1, untilTick 22 + 2 + 1 × 6 = 30), carries all 10 four steps and sells them at s/1 for 670. Without the intent, selling 8 back at s/0 (304) would beat carrying them (284) |
-| `g2-year-small` | 6 internal NPCs, no principal, 96 ticks, markets with stock = target | an autonomous year: 8 sales, 3 tool and 2 grain purchases, 3 trade choices (12 trades executed), one `MARKET_EMPTY` that is learned from and not rebuilt, one intent open at the end |
+| `g2-arbitrage` | two settlements 5 apart, sight 3, stepCost 25, market coin 300, a tired NPC (fatigueRecovery 0, restTicks 10) | at T=13 n/0/1 buys 10 wood at s/0 for 400 (U 430 > rest 425; intent: wood to s/1, untilTick 13 + 2 + 2 × 6 = 27); at T=15 rest (425) would beat the sale at s/1 (355), but committed (M4 §8b) the sale is its only candidate: it sells all 10 at s/1 at T=21 (bid 54). The selfcheck shows that under M3 §7.5 it rests at T=15, thinks next at T=25 after the old untilTick 21, and never delivers |
+| `g2-price-cap` | one settlement, no wood (target 4) priced 100, market coin 80 | the affordable price 80 div 4 = 20 → 22 replaces the M3 rise to 110 (lowered at T=4, held at 22 after); an internal NPC sells 4 wood into it at T=14 (bidDepth 80 div 19 = 4). Under M3 §6 alone the bid (99, 108, …) exceeds the coin: bidDepth 0, no sale |
+| `g2-pop-basic` | two settlements, population 5 each (max 10), grainPerMille 100, births 150 per mille every 2nd day, deaths from the 2nd hungry day | 5 people need 1 grain a day (rounded up); s/0's grain is bought away: deaths of the minimum 1 a day down to the last 1 of 1 (T=12), then an empty settlement (hungerDays 0, no birth); s/1's births accumulate in `birthAcc` (750 → 0 born, then 1500 → 1, …) up to `max` 10, where a whole birth is lost. The selfcheck shows that the earlier floors (need 0, births 0) froze both at 5 |
+| `g2-pop-migrate` | three settlements, population 10 each, migration 200 per mille from the 2nd hungry day | s/0's grain is bought away: 2 migrate to s/1 on a tie at 80 grain (settlementId order) and do not eat there that day; then 1 a day to s/2 (more grain); from day 10 hungry s/1 and s/2 have no destination |
+| `g2-tax` | tax 1, three persons with 2 coin | a person with no coin pays nothing (no debt), the internal and the external person pay until their coin is gone; coin moves to the home org without a ledger change |
+| `g2-rumour` | three settlements, s/2 unreachable, cellsPerDay 3 (boards every 2nd day) | no board of a pair with s/2; s/0's coin is gone, so n/0/1 learns s/1 from s/0's board at T=8 (its window never held s/1), sets out at T=13 and sells 6 wood at s/1 at T=20, where s/1's board teaches it s/0 |
+| `g2-year-small` | 6 internal NPCs, no principal, 96 ticks, population 75 each, tax 1, boards every day | an autonomous year with markets, population, tax and rumours: 159 thinks (3 sales, 1 trade choice, 1 tool purchase), deaths in both settlements (75 → 48 each), no migration |
 
 The M1 ports (`g2-work` … `g2-ledger`) use an inert market (no coin, no stock, every price
 1 = `priceMin` = `priceMax`), so their histories are those of M2. `g2-market-basic`,
-`g2-belief` and `g2-mind-trade` keep the earlier stock (half the targets) on purpose.
+`g2-belief` and `g2-mind-trade` keep the earlier stock (half the targets) on purpose. Every
+scenario except the M4 ones and `g2-year-small` has `population.start` 0 and `tax` 0 (M4 §10),
+so its histories are those of M3 plus the rumour boards. The maps of g2 v4 differ from v3
+(new `genDigest`); the seeds were chosen so that each scenario keeps its M3 intent
+(`g2-craft` / `g2-ledger` lie at the M3 positions moved by (−3, +3)).
 
-`selfcheck.py` derives the terrain a second time without `mwref` (`IndepMap`) and every think
-a second time without `mwref` (`indep_think`: view, beliefs, window and whole-map BFS, desires,
-utilities with `stepCost`, the M3 candidates, draw, order, truncation). After every commit of
+`selfcheck.py` derives the terrain a second time without `mwref` (`IndepMap`), every think
+a second time without `mwref` (`indep_think`: view, beliefs with failure and board learning,
+window and whole-map BFS, desires, utilities with `stepCost`, the M3 candidates, draw, order,
+truncation) and every daily job a second time (`daily_indep`: meals, head tax, population
+meals / deaths / births / migration, prices from the stock after them, boards with
+whole-map distances and the depth after tax and population; itself pinned to a hand-computed
+toy day). After every commit of
 every g2 scenario (on the replayed rows) it checks the ledger invariant of M1 §3.6 for all five
-resources (coin included); no negative balance (markets included); stock caps,
+resources (coin included, population meals in `grain.sinks.eat`); the population invariant
+of M4 §3 (`Σcount = Σstart + Σbirths − Σdeaths`, `ΣmigratedIn = ΣmigratedOut`, no field below
+0, `birthAcc < 1000`, `count ≤ max`, no population of 1 or more with need 0); at a day start
+the affordability of M4 §8a (below the target, `bid × (G − I) ≤ coin` unless the price is at
+`priceMin`) and that the daily delta's balances, the `eat` increment, the population rows, the
+prices and the boards equal `daily_indep` of the previous commit's rows, and at any other
+commit no price, population or board row changes; no negative balance (markets included); stock caps,
 `toolWear < toolLife`, `hunger ≤ hungerMax`, `fatigue ≥ 0`; every price within
 `[priceMin, priceMax]`, equal to an independent M3 §6 adjustment of the previous prices and
 stock at a day start and unchanged otherwise; every belief `seenAt ≤ T`, held by an internal
-NPC, rewritten only by its own think and exactly for the markets in its window, the others
-untouched; one mind row per internal NPC, at most one live mind order per NPC and none for an
+NPC, rewritten only by its own think and exactly for the markets in its window, the market of
+a failure and the markets learned from boards (each such row equal to a board of a host whose
+centre is in the window, and newer than the belief it replaced), the others untouched; one mind
+row per internal NPC, at most one live mind order per NPC and none for an
 external NPC, none beyond `maxStages`, `tickBudget`, `rootBudget` or `maxSpanTicks`; that
 exactly the NPCs allowed by M2 §6.1 think, that each think (order and belief update) equals
 `indep_think`, and that the engine's `think` on copies in which everything outside the NPC's
 view differs (other actors' balances, including the stock and coin of markets outside the
 window, whose depth is not perceived; vitals, bodies, npc and actor rows; other NPCs' beliefs
 and intents plus a belief of a non-existent NPC; sites, market rows and settlement rows outside
-the window; settlement radii; the ledger; unperceived own body fields) gives the same order,
-the same beliefs (depth included) and the same intent (M2 §9, M3 §10). Each think's intent is
-the M3 §7.5 rule typed out (set by a trade choice with `untilTick = T + 2 × ticksPerDay`, ended
-when the resource is gone or `T > untilTick`, otherwise kept); every intent in a `mind` row
+the window; settlement radii; the ledger; every population row; the boards of hosts whose
+centre is outside the window; unperceived own body fields) gives the same order,
+the same beliefs (depth included) and the same intent (M2 §9, M3 §10, M4 §11). Each think's
+intent is the M3 §7.5 / M4 §8b rule typed out (set by a trade choice with `untilTick = T +
+ticksPerDay + (ticksPerStep + 1) × (travel(s) + D(s,u))`, ended when the resource is gone or `T >
+untilTick`, dropped when `sell:r:to` cannot be formed, otherwise kept, and then the committed
+sale is the only candidate); every intent in a `mind` row
 comes from a recorded trade choice that made an order; with an intent in force no candidate
 sells that resource anywhere but at `to` and there is no trade candidate at all, and an order
 selling it ends at `to`'s centre. `lastOrder` names the order just made (or is null) and has
 ended when its NPC thinks; a belief rewritten outside the window only learns a depth of 0 from a
-`MARKET_EMPTY` order (seenAt kept), exactly as typed out; only a think changes `intent` or
+`MARKET_EMPTY` order (with `seenAt = T`, M4 §8c), exactly as typed out; only a think changes `intent` or
 `lastOrder`. After the replay, no NPC builds the same failing market order in two consecutive
-thinks from an unchanged view (M3 §11, §11.1). On the records: market rows change
-only in the daily delta, and a delta of MOVE / TRANSFER / SELL / BUY changes balances and
-bodies only (no ledger, no fatigue). Every g2 history is replayed from its before-rows and
-re-executed from its records.
+thinks from an unchanged view (M3 §11, §11.1). On the records: market and population rows
+change only in the daily delta (which moves only grain and coin, and of the ledger only
+grain's `eat`), board, belief and mind rows only in tick commits, and a delta of MOVE /
+TRANSFER / SELL / BUY changes balances and bodies only (no ledger, no fatigue). Every g2
+history is replayed from its before-rows and re-executed from its records. Planted boards
+check that a board of a host outside the window is never read, a board of the market in the
+window teaches its whole row, and only when newer.
 
-`g2-year-small` was also predicted by a separate whole-world model written from the documents
-(156 thinks, 8 sales, 3 tool and 2 grain purchases, 3 trade choices, 12 trades, one
-`MARKET_EMPTY`, the final prices and intent); the selfcheck pins those numbers.
+The Controller, market and M4 scenarios are also compared, think by think (all candidates),
+order by order, tick by tick (executed lists) and in their final rows (depth, intent and
+population included), with a separate whole-world model written from the documents
+(`expect_g2.py`); the scenario functions add the hand derivations of what each scenario is
+about (the utilities of the deciding thinks, the population day by day, the head tax day by
+day) and the counterfactuals: without depth, without learning from failure, without the
+commitment (the carrier rests), without the affordable price (bidDepth 0), with the earlier
+floors (a frozen population), without boards.
 
-The M3 §10 determinism test over a full G2 year (51,840 ticks) is not part of the selfcheck:
+The M4 §11 determinism test over a full G2 year (51,840 ticks) is not part of the selfcheck:
 this implementation recomputes both roots from scratch at every commit. One G2 world day
 (144 ticks) run twice gives identical roots at every tick.

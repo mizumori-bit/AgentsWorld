@@ -5,7 +5,7 @@
 // prices 2 / 6 / 30 / 4, bid = max(1, ask · 900 div 1000), maxTradeQty 10.
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { adjustedPrice, bidOf, publicReceiptOf } from '../src/index.ts';
+import { adjustedPrice, affordablePrice, bidOf, publicReceiptOf } from '../src/index.ts';
 import { G2World, G2_CENTRES, M_PARAMS, buy, g2Command, g2Stage, g2With, movesAlong, nearestSite, sell, work } from './g2-helpers.ts';
 import { expectIndexesMatchRows, expectRootsConsistent, transfer } from './helpers.ts';
 
@@ -151,6 +151,24 @@ describe('the daily price adjustment (§6)', () => {
     // one delta, its rows in table order: balance (meals), ledger, market, vital
     const tables = daily.changes.map((ch) => ch.table);
     expect(tables).toEqual([...tables].sort());
+  });
+
+  it('phase1-rules-m4 §8a: below its target a price is held at what the market can pay for the shortfall', () => {
+    const n = { priceMin: 1n, priceMax: 1000n, bidPerMille: 900n };
+    // c = 200 div 4 = 50; 50·1000 div 900 = 55
+    expect(affordablePrice(n, 200n, 4n)).toBe(55n);
+    expect(affordablePrice(n, 0n, 4n)).toBe(1n); // no coin: priceMin
+    expect(affordablePrice(n, 10n ** 9n, 1n)).toBe(1000n); // priceMax
+    expect(affordablePrice({ priceMin: 7n, priceMax: 1000n, bidPerMille: 1000n }, 3n, 1n)).toBe(7n);
+    // a market with 10 coin, short of 20 grain and 2 tools: grain 2 → 3 by M3 §6, capped at max(1, (10 div 20)·1000 div 900) = 1;
+    // tools 30 → 31, capped at (10 div 2)·1000 div 900 = 5; ore and wood likewise
+    const w = new G2World(g2With({ market: { coin: '10' } }, M_PARAMS));
+    w.tickTo(4);
+    const prices = w.state.get('market', 's/0')!.prices;
+    expect(prices).toEqual({ grain: '1', ore: '2', tools: '5', wood: '1' }); // ore: (10 div 5)·1000 div 900 = 2; wood: (10 div 10)·1000 div 900 = 1
+    // bid × shortfall never exceeds the coin, unless the price is at priceMin
+    expect(bidOf(5n, 900n) * 2n <= 10n).toBe(true);
+    expect(bidOf(2n, 900n) * 5n <= 10n).toBe(true);
   });
 
   it('property: prices stay within [priceMin, priceMax] over many days and stocks', () => {

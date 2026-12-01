@@ -41,6 +41,20 @@ export type ViewMarket = {
   readonly bidDepth: TradedAmounts;
   readonly askDepth: TradedAmounts;
 };
+/**
+ * A row of the market board of a settlement whose centre is in the window
+ * (phase1-rules-m4 §3, §8.1): what the rumour brought `host` about `about`.
+ */
+export type ViewBoard = {
+  readonly host: string;
+  readonly about: string;
+  readonly x: string;
+  readonly y: string;
+  readonly prices: TradedAmounts;
+  readonly bidDepth: TradedAmounts;
+  readonly askDepth: TradedAmounts;
+  readonly seenAt: string;
+};
 /** One remembered market (a belief row without its actorId, phase1-rules-m3 §3, §7.2). */
 export type ViewBelief = {
   readonly settlementId: string;
@@ -67,9 +81,10 @@ export type MapView = {
 /**
  * Everything an NPC perceives when it thinks at tick T (phase1-rules-m2 §6.2,
  * phase1-rules-m3 §7.1), as plain strings: itself (holdings, vital, position,
- * home, traits, its own beliefs), the sight window (cells, sites with avail(T),
- * settlement centres, their markets' current prices), the whole map's terrain
- * and the calendar. Nothing else.
+ * home, traits, its own beliefs, intent and last order), the sight window
+ * (cells, sites with avail(T), settlement centres, their markets' current
+ * prices and depth, their market boards), the whole map's terrain and the
+ * calendar. Nothing else.
  */
 export type PerceptionView = {
   readonly actorId: string;
@@ -91,6 +106,8 @@ export type PerceptionView = {
   readonly markets: readonly ViewMarket[];
   /** The NPC's own beliefs, in settlement-id byte order (other NPCs' beliefs are not perceived). */
   readonly beliefs: readonly ViewBelief[];
+  /** The board rows of the settlements whose centre is in the window, by (host, about) byte order (phase1-rules-m4 §8.1). */
+  readonly boards: readonly ViewBoard[];
   /** The NPC's own trade intent (its mind row, phase1-rules-m3 §7.5), before this think. */
   readonly intent: TradeIntent | null;
   /**
@@ -292,6 +309,14 @@ function mapDistance(search: MapSearch, x: string, y: string): bigint | null {
   return d < 0 ? null : BigInt(d);
 }
 
+/**
+ * The whole-map steps between two cells of a state (phase1-rules-m3 §7.3; the rumour's
+ * `dist`, phase1-rules-m4 §7), or null when `to` cannot be reached from `from`.
+ */
+export function mapSteps(reader: WorldState | StateDraft, from: { readonly x: string; readonly y: string }, to: { readonly x: string; readonly y: string }): bigint | null {
+  return mapDistance(searchMap(mapOf(reader), from.x, from.y), to.x, to.y);
+}
+
 /** "x,y" of a cell index. */
 function keyOfIndex(at: number, width: number): string {
   let y = 0;
@@ -360,11 +385,30 @@ export function perceive(reader: WorldState | StateDraft, env: G2Env, actorId: s
   const centres: { x: string; y: string }[] = [];
   const markets: ViewMarket[] = [];
   const beliefs: ViewBelief[] = [];
-  for (const s of reader.rows('settlement')) {
+  const boards: ViewBoard[] = [];
+  const settlements = reader.rows('settlement');
+  for (const s of settlements) {
     const dx = BigInt(s.x) - px;
     const dy = BigInt(s.y) - py;
     if ((dx < 0n ? -dx : dx) <= R && (dy < 0n ? -dy : dy) <= R) {
       centres.push(Object.freeze({ x: s.x, y: s.y }));
+      // its market board (phase1-rules-m4 §8.1): every row board[s, u]
+      for (const u of settlements) {
+        const board = reader.get('board', [s.settlementId, u.settlementId]);
+        if (board === undefined) continue;
+        boards.push(
+          Object.freeze({
+            host: board.host,
+            about: board.about,
+            x: board.x,
+            y: board.y,
+            prices: Object.freeze({ ...board.prices }),
+            bidDepth: Object.freeze({ ...board.bidDepth }),
+            askDepth: Object.freeze({ ...board.askDepth }),
+            seenAt: board.seenAt,
+          }),
+        );
+      }
       const market = must(reader.get('market', s.settlementId), `the market of ${s.settlementId}`);
       const depth = marketDepth((r) => BigInt(reader.get('balance', [s.settlementId, r])?.qty ?? '0'), market.prices, n.bidPerMille);
       markets.push(
@@ -409,6 +453,7 @@ export function perceive(reader: WorldState | StateDraft, env: G2Env, actorId: s
     centres: Object.freeze(centres),
     markets: Object.freeze(markets),
     beliefs: Object.freeze(beliefs),
+    boards: Object.freeze(boards),
     intent: (() => {
       const intent = reader.get('mind', actorId)?.intent ?? null;
       return intent === null ? null : Object.freeze({ ...intent });
@@ -449,13 +494,17 @@ function lastFailureOf(reader: WorldState | StateDraft, actorId: string, body: {
 }
 
 /**
- * The beliefs after the update of phase1-rules-m3 §7.2: first the NPC learns
- * from its last order — a market op that failed MARKET_EMPTY sets the believed
- * bidDepth (SELL) or askDepth (BUY) of that resource at that settlement to "0",
- * seenAt unchanged (no row is created) — then every market in the window is
- * remembered as it is now (seenAt = T, created if new), overwriting what was
- * learnt; beliefs about other settlements stay as they were. Settlement-id
- * byte order.
+ * The beliefs after the update of phase1-rules-m4 §8.2: (1) the NPC learns
+ * from its last order (phase1-rules-m3 §7.2) — a market op that failed
+ * MARKET_EMPTY sets the believed bidDepth (SELL) or askDepth (BUY) of that
+ * resource at that settlement to "0", seenAt = T (phase1-rules-m4 §8c; no row
+ * is created);
+ * (2) it learns from the boards in its window, host by host and row by row in
+ * (host, about) order: a board row about u replaces the belief about u when
+ * there is none or the board was seen later (board.seenAt > belief.seenAt);
+ * (3) every market in the window is remembered as it is now (seenAt = T,
+ * created if new), overwriting what was learnt. Beliefs about other
+ * settlements stay as they were. Settlement-id byte order.
  */
 export function beliefsAfter(view: PerceptionView): ViewBelief[] {
   const out = new Map<string, ViewBelief>(view.beliefs.map((b) => [b.settlementId, b]));
@@ -463,10 +512,18 @@ export function beliefsAfter(view: PerceptionView): ViewBelief[] {
   const failed = failure === null ? undefined : out.get(failure.settlementId);
   if (failure !== null && failed !== undefined) {
     const zero = (depth: TradedAmounts): TradedAmounts => ({ ...depth, [failure.resource]: '0' });
+    // dated now (phase1-rules-m4 §8c), so that a board written before the failure cannot undo it
     out.set(
       failure.settlementId,
-      failure.side === 'SELL' ? { ...failed, bidDepth: zero(failed.bidDepth) } : { ...failed, askDepth: zero(failed.askDepth) },
+      failure.side === 'SELL'
+        ? { ...failed, bidDepth: zero(failed.bidDepth), seenAt: view.tick }
+        : { ...failed, askDepth: zero(failed.askDepth), seenAt: view.tick },
     );
+  }
+  for (const b of view.boards) {
+    const known = out.get(b.about);
+    if (known !== undefined && BigInt(b.seenAt) <= BigInt(known.seenAt)) continue;
+    out.set(b.about, { settlementId: b.about, x: b.x, y: b.y, prices: b.prices, bidDepth: b.bidDepth, askDepth: b.askDepth, seenAt: b.seenAt });
   }
   for (const m of view.markets) {
     out.set(m.settlementId, { settlementId: m.settlementId, x: m.x, y: m.y, prices: m.prices, bidDepth: m.bidDepth, askDepth: m.askDepth, seenAt: view.tick });
@@ -573,13 +630,38 @@ export function intentAtThinking(view: PerceptionView): TradeIntent | null {
 }
 
 /**
+ * The carrier's only candidate (phase1-rules-m4 §8b): with a live intent whose
+ * resource it holds, the NPC may only take it to "to" and sell it there, all of
+ * it (keep is not held back): "sell:r:to" with q = min(hold_r, maxTradeQty,
+ * bidDepth_b(to, r)). Null when that sale is impossible — no belief about "to",
+ * "to" unreachable, or q = 0 — and the intent is then dropped.
+ */
+export function committedSale(view: PerceptionView, k: MindConstants, beliefs: readonly ViewBelief[], intent: TradeIntent): Candidate | null {
+  const b = beliefs.find((x) => x.settlementId === intent.to);
+  if (b === undefined || !(TRADED as readonly string[]).includes(intent.resource)) return null;
+  const r = intent.resource as Traded;
+  const travel = mapDistance(searchMap(view.map, view.position.x, view.position.y), b.x, b.y);
+  if (travel === null) return null;
+  const held = BigInt(view.holdings[r]);
+  const q = min(min(held, k.maxTradeQty), BigInt(b.bidDepth[r]));
+  if (q < 1n) return null;
+  return {
+    key: `sell:${r}:${b.settlementId}`,
+    utility: 150n + divNonNeg(bidOf(BigInt(b.prices[r]), k.bidPerMille) * q, 2n) + 10n * BigInt(view.traits.thrift) - k.stepCost * travel,
+    goal: `${b.x},${b.y}`,
+    op: { kind: 'SELL', resource: r, qty: q.toString() },
+    route: 'map',
+  };
+}
+
+/**
  * Every candidate of the view with its utility, in no particular order:
  * harvest, chop, mine and craft through the window, sell / buygrain / buytools
  * / trade towards believed markets over the whole map (quantities capped by the
  * believed depth, phase1-rules-m3 §7.4), and rest. `beliefs` are the updated
- * beliefs (`beliefsAfter`), `intent` the trade intent at the start of thinking:
- * its resource is sold only at its destination, without keeping anything back,
- * and while it lasts nothing is bought for resale (one cargo at a time, §7.5).
+ * beliefs (`beliefsAfter`), `intent` the trade intent at the start of thinking.
+ * A carrier (phase1-rules-m4 §8b) has a single candidate, its committed sale;
+ * when that sale is impossible its intent is dropped and it chooses as anyone.
  */
 export function candidatesOf(
   view: PerceptionView,
@@ -588,6 +670,10 @@ export function candidatesOf(
   beliefs: readonly ViewBelief[],
   intent: TradeIntent | null = intentAtThinking(view),
 ): Candidate[] {
+  if (intent !== null) {
+    const sale = committedSale(view, k, beliefs, intent);
+    if (sale !== null) return [sale];
+  }
   const { F, W } = desiresOf(view);
   const hold: Record<Traded | 'coin', bigint> = {
     coin: BigInt(view.holdings.coin),
@@ -638,15 +724,8 @@ export function candidatesOf(
     const goal = `${b.x},${b.y}`;
     const s = b.settlementId;
     for (const r of TRADED) {
-      let q: bigint;
-      if (intent !== null && intent.resource === r) {
-        // cargo bought for resale: sold only at its destination, all of it (§7.5)
-        if (s !== intent.to) continue;
-        q = min(min(hold[r], k.maxTradeQty), bidDepth(b, r));
-      } else {
-        if (hold[r] <= k.keep[r]) continue;
-        q = min(min(hold[r] - k.keep[r], k.maxTradeQty), bidDepth(b, r));
-      }
+      if (hold[r] <= k.keep[r]) continue;
+      const q = min(min(hold[r] - k.keep[r], k.maxTradeQty), bidDepth(b, r));
       if (q < 1n) continue;
       out.push({
         key: `sell:${r}:${s}`,
@@ -663,7 +742,6 @@ export function candidatesOf(
     if (hold.tools === 0n && hold.coin >= ask(b, 'tools') && askDepth(b, 'tools') >= 1n) {
       out.push({ key: `buytools:${s}`, utility: 700n - step * travel, goal, op: { kind: 'BUY', resource: 'tools', qty: '1' }, route: 'map' });
     }
-    if (intent !== null) continue; // one cargo at a time: no trade while an intent lasts (§7.5)
     const fromS = searchMap(view.map, b.x, b.y);
     for (const u of beliefs) {
       if (u.settlementId === s) continue;
@@ -679,7 +757,8 @@ export function candidatesOf(
           goal,
           op: { kind: 'BUY', resource: r, qty: q.toString() },
           route: 'map',
-          intent: { resource: r, from: s, to: u.settlementId, untilTick: toIntString(BigInt(view.tick) + k.ticksPerDay + k.ticksPerStep * (travel + D)) },
+          // the walk plus one think per stage-bounded order on the way (phase1-rules-m4 §8b)
+          intent: { resource: r, from: s, to: u.settlementId, untilTick: toIntString(BigInt(view.tick) + k.ticksPerDay + (k.ticksPerStep + 1n) * (travel + D)) },
         });
       }
     }
@@ -737,8 +816,11 @@ export function truncatePlan(plan: readonly Stage[], k: Pick<MindConstants, 'tic
 export function decide(view: PerceptionView, k: MindConstants): Decision {
   const T = BigInt(view.tick);
   const { dist, parent } = searchWindow(view);
-  const intent = intentAtThinking(view);
-  const winner = choose(view, k, candidatesOf(view, dist, k, beliefsAfter(view), intent));
+  const beliefs = beliefsAfter(view);
+  // a carrier keeps its intent only while its committed sale is possible (phase1-rules-m4 §8b)
+  const live = intentAtThinking(view);
+  const intent = live !== null && committedSale(view, k, beliefs, live) !== null ? live : null;
+  const winner = choose(view, k, candidatesOf(view, dist, k, beliefs, intent));
   const rest = (truncatedFrom: string | null): Decision => ({
     kind: 'rest',
     key: 'rest',
@@ -794,8 +876,9 @@ function sliceLength(stages: bigint): number {
  * The think phase of tick T (phase1-rules-m2 §6.1, phase1-rules-m3 §7.2):
  * every active person whose npc row says "internal", in actorId byte order,
  * whose mind.thinkAt <= T and who has no live mind order, perceives, updates
- * its beliefs (phase1-rules-m3 §7.2: what its last order taught, then the
- * markets in its window, written with x, y, current prices, depths, seenAt = T),
+ * its beliefs (phase1-rules-m4 §8.2: what its last order taught, what the
+ * boards in its window tell, then the markets in its window, written with x, y,
+ * current prices, depths, seenAt = T),
  * and decides. Rest: thinkAt = T + restTicks. Otherwise a mind order
  * "m/T/actorId" with its plan, its first job "m/T/actorId/0" due at T + 1
  * (enqueueSeq issued here), and thinkAt = T + 1. The mind row keeps the intent
@@ -813,7 +896,7 @@ export function thinkPhase(draft: StateDraft, env: G2Env, T: bigint, rulesDigest
     if (BigInt(mind.thinkAt) > T) continue;
     if (draft.liveOrderCountOfIssuer(MIND_ISSUER, actor.actorId) > 0) continue;
     const view = perceive(draft, env, actor.actorId, T);
-    // phase1-rules-m3 §7.2: what the last order taught, then the markets in the window
+    // phase1-rules-m4 §8.2: what the last order taught, the boards in the window, then the markets in the window
     const before = new Map(view.beliefs.map((b) => [b.settlementId, canonicalize(b)]));
     for (const b of beliefsAfter(view)) {
       if (before.get(b.settlementId) === canonicalize(b)) continue;

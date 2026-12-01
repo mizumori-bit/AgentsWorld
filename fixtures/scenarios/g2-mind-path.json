@@ -1,8 +1,8 @@
 {
   "name": "g2-mind-path",
-  "seed": "00000000000000000000000000000000000000000000000000000000000001cf",
+  "seed": "0000000000000000000000000000000000000000000000000000000000000058",
   "params": {
-    "schema": "g2-params-v3",
+    "schema": "g2-params-v4",
     "map": {
       "width": "12",
       "height": "10",
@@ -91,6 +91,21 @@
       "ore": "1",
       "tools": "1",
       "wood": "2"
+    },
+    "population": {
+      "start": "0",
+      "max": "100000",
+      "grainPerMille": "40",
+      "birthPerMille": "20",
+      "birthEveryDays": "30",
+      "starveDays": "3",
+      "deathPerMille": "50",
+      "migrateDays": "5",
+      "migratePerMille": "100"
+    },
+    "tax": "0",
+    "rumour": {
+      "cellsPerDay": "10"
     }
   },
   "steps": [

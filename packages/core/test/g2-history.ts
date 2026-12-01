@@ -8,7 +8,7 @@
 // Actions are resolved against the live world by the driver so that a useful
 // share of the WORK / CRAFT ops can succeed.
 import fc from 'fast-check';
-import { RULES_R2_DIGEST, RULES_R5V2_DIGEST, RULES_R5_DIGEST, accept, g2Layout, genesis, makeWorldEnv, switchRules, testRegistry, tick } from '../src/index.ts';
+import { RULES_R2_DIGEST, RULES_R6V2_DIGEST, RULES_R6_DIGEST, accept, g2Layout, genesis, makeWorldEnv, switchRules, testRegistry, tick } from '../src/index.ts';
 import type { CommitBundle, G2Params, WorldEnv, WorldState } from '../src/index.ts';
 import { g2With, movesAlong, pathTo } from './g2-helpers.ts';
 import type { G2CommandJson, G2OpJson, G2StageJson } from './g2-helpers.ts';
@@ -80,6 +80,19 @@ export const g2ParamsArb: fc.Arbitrary<G2Params> = fc
     bidPerMille: fc.constantFrom('500', '900', '1000'),
     maxTradeQty: fc.constantFrom('1', '4', '10'),
     keep: fc.record({ grain: small(0, 8), ore: small(0, 2), tools: small(0, 1), wood: small(0, 3) }),
+    // phase1-rules-m4 §2: populations that may go hungry within a few days, tax, rumour speed
+    population: fc.record({
+      start: fc.constantFrom('0', '5', '30', '100'),
+      grainPerMille: fc.constantFrom('0', '40', '500', '1000'),
+      birthPerMille: fc.constantFrom('0', '100', '500'),
+      birthEveryDays: fc.constantFrom('1', '2', '30'),
+      starveDays: fc.constantFrom('1', '2', '3'),
+      deathPerMille: fc.constantFrom('0', '50', '300'),
+      migrateDays: fc.constantFrom('1', '2', '5'),
+      migratePerMille: fc.constantFrom('0', '100', '500'),
+    }),
+    tax: fc.constantFrom('0', '1', '3'),
+    cellsPerDay: fc.constantFrom('1', '3', '10'),
   })
   .map((p) =>
     g2With(
@@ -121,6 +134,9 @@ export const g2ParamsArb: fc.Arbitrary<G2Params> = fc
           ...(p.pricing === 'tight' ? { priceMin: '2', priceMax: '8', price: { grain: '2', ore: '6', tools: '8', wood: '4' } } : {}),
         },
         keep: p.keep,
+        population: p.population,
+        tax: p.tax,
+        rumour: { cellsPerDay: p.cellsPerDay },
       },
       SMALL,
     ),
@@ -250,7 +266,8 @@ function resolve(action: Exclude<G2Action, { t: 'tick' | 'resend' | 'switch' }>,
   if (action.t === 'raw') return { as: PRINCIPALS[action.as]!, body: action.text };
   if (action.t === 'cancel') {
     const orders = state.rows('order');
-    const live = orders.filter((o) => o.status === 'pending' || o.status === 'waiting');
+    // live principal orders (a mind order's issuer is a reserved sys/ principal: its cancel is refused at acceptance)
+    const live = orders.filter((o) => (o.status === 'pending' || o.status === 'waiting') && !o.issuer[0].startsWith('sys/'));
     const pool = live.length > 0 && action.pick % 3 !== 0 ? live : orders;
     const target = pool.length === 0 ? undefined : pool[action.pick % pool.length];
     keyCounter += 1;
@@ -328,7 +345,7 @@ function resolve(action: Exclude<G2Action, { t: 'tick' | 'resend' | 'switch' }>,
   return commandFor(state, as, actor, stagesOf(ops, action.split));
 }
 
-const SWITCH_TARGET = { v1: RULES_R5_DIGEST, v2: RULES_R5V2_DIGEST, r2: RULES_R2_DIGEST } as const;
+const SWITCH_TARGET = { v1: RULES_R6_DIGEST, v2: RULES_R6V2_DIGEST, r2: RULES_R2_DIGEST } as const;
 
 /** Drive a g2 scenario through the pure transitions (testRegistry), reporting every step. */
 export function driveG2(

@@ -20,12 +20,13 @@ export const CONTROL_TABLES = [
   'principal',
   'rules',
 ] as const;
-/** State tables of generator g2 version 3 (phase1-rules-m2 §3.5, phase1-rules-m3 §3), ascending byte order. */
-export const G2_STATE_TABLES = ['actor', 'balance', 'body', 'cell', 'ledger', 'market', 'npc', 'settlement', 'site', 'vital'] as const;
-/** Control tables of generator g2 version 3: g1's plus `belief` and `mind` (phase1-rules-m3 §3), ascending byte order. */
+/** State tables of generator g2 version 4 (phase1-rules-m2 §3.5, phase1-rules-m3 §3, phase1-rules-m4 §3), ascending byte order. */
+export const G2_STATE_TABLES = ['actor', 'balance', 'body', 'cell', 'ledger', 'market', 'npc', 'population', 'settlement', 'site', 'vital'] as const;
+/** Control tables of generator g2 version 4: g1's plus `belief`, `board` and `mind` (phase1-rules-m3 §3, phase1-rules-m4 §3), ascending byte order. */
 export const G2_CONTROL_TABLES = [
   'authority',
   'belief',
+  'board',
   'clock',
   'counters',
   'decision',
@@ -124,7 +125,7 @@ export type G2Laws = {
 /** The four traded resources (phase1-rules-m3 §2), each to an IntString. */
 export type TradedAmounts = { readonly grain: string; readonly ore: string; readonly tools: string; readonly wood: string };
 
-/** `market` of `g2-params-v3` (phase1-rules-m3 §2). */
+/** `market` of `g2-params-v3` and `-v4` (phase1-rules-m3 §2). */
 export type G2Market = {
   readonly coin: string;
   readonly stock: TradedAmounts;
@@ -136,9 +137,23 @@ export type G2Market = {
   readonly maxTradeQty: string;
 };
 
-/** Parameters `g2-params-v3` (phase1-rules-m1 §2, phase1-rules-m2 §2, phase1-rules-m3 §2). */
+/** `population` of `g2-params-v4` (phase1-rules-m4 §2): the background population of every settlement. */
+export type G2Population = {
+  readonly start: string;
+  /** The most people a settlement can hold (births and arrivals stop there). */
+  readonly max: string;
+  readonly grainPerMille: string;
+  readonly birthPerMille: string;
+  readonly birthEveryDays: string;
+  readonly starveDays: string;
+  readonly deathPerMille: string;
+  readonly migrateDays: string;
+  readonly migratePerMille: string;
+};
+
+/** Parameters `g2-params-v4` (phase1-rules-m1 §2, phase1-rules-m2 §2, phase1-rules-m3 §2, phase1-rules-m4 §2). */
 export type G2Params = {
-  readonly schema: 'g2-params-v3';
+  readonly schema: 'g2-params-v4';
   readonly map: { readonly width: string; readonly height: string; readonly lattice: string };
   readonly calendar: { readonly ticksPerDay: string; readonly daysPerYear: string; readonly daysPerSeason: string };
   readonly settlements: { readonly count: string; readonly radius: string; readonly minSpacing: string };
@@ -149,6 +164,12 @@ export type G2Params = {
   readonly limits: G1Limits;
   readonly market: G2Market;
   readonly keep: TradedAmounts;
+  /** phase1-rules-m4 §2. */
+  readonly population: G2Population;
+  /** phase1-rules-m4 §2: the daily head tax in coin. */
+  readonly tax: string;
+  /** phase1-rules-m4 §2: cellsPerDay 0 switches the rumour off. */
+  readonly rumour: { readonly cellsPerDay: string };
 };
 
 /** Environment of a g2 world. */
@@ -201,6 +222,35 @@ export type BeliefRow = {
   readonly y: string;
   readonly prices: TradedAmounts;
   /** The market's published depth when seen (phase1-rules-m3 §4): how much it could buy / sell. */
+  readonly bidDepth: TradedAmounts;
+  readonly askDepth: TradedAmounts;
+  readonly seenAt: string;
+};
+/**
+ * Row of the g2 `population` state table (phase1-rules-m4 §3), key settlementId:
+ * the settlement's background population and its running totals.
+ */
+export type PopulationRow = {
+  readonly settlementId: string;
+  readonly count: string;
+  readonly hungerDays: string;
+  /** Births carried over, per mille (always < 1000 after a birth day). */
+  readonly birthAcc: string;
+  readonly births: string;
+  readonly deaths: string;
+  readonly migratedIn: string;
+  readonly migratedOut: string;
+};
+/**
+ * Row of the g2 `board` control table (phase1-rules-m4 §3, §7), key [host, about]:
+ * what the rumour last brought to the market board of `host` about `about`.
+ */
+export type BoardRow = {
+  readonly host: string;
+  readonly about: string;
+  readonly x: string;
+  readonly y: string;
+  readonly prices: TradedAmounts;
   readonly bidDepth: TradedAmounts;
   readonly askDepth: TradedAmounts;
   readonly seenAt: string;
@@ -272,7 +322,7 @@ export type TransferOp = {
 export type WorkOp = { readonly kind: 'WORK'; readonly site: string };
 /** r3 only (phase1-rules-m1 §6): make one tool at a settlement centre. */
 export type CraftOp = { readonly kind: 'CRAFT'; readonly recipe: 'tools' };
-/** r5 only (phase1-rules-m3 §5): sell to / buy from the market of the settlement the actor stands at. */
+/** r6 only (phase1-rules-m3 §5): sell to / buy from the market of the settlement the actor stands at. */
 export type SellOp = { readonly kind: 'SELL'; readonly resource: string; readonly qty: string };
 export type BuyOp = { readonly kind: 'BUY'; readonly resource: string; readonly qty: string };
 /** Ops of every bundle; r2 admits MOVE and TRANSFER only (anything else is INVALID_DECLARATION). */
@@ -352,11 +402,13 @@ export type TableRows = {
   readonly ledger: LedgerRow;
   readonly market: MarketRow;
   readonly npc: NpcRow;
+  readonly population: PopulationRow;
   readonly settlement: SettlementRow;
   readonly site: SiteRow;
   readonly vital: VitalRow;
   readonly authority: AuthorityRow;
   readonly belief: BeliefRow;
+  readonly board: BoardRow;
   readonly mind: MindRow;
   readonly clock: ClockRow;
   readonly counters: CountersRow;

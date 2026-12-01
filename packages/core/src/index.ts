@@ -19,7 +19,7 @@ export {
 } from './params.ts';
 export type { ParsedLimits } from './params.ts';
 export { SYSTEM_PRINCIPAL_PREFIX, isSystemPrincipal } from './params-common.ts';
-export { GENERATORS, GEN_G2_DIGEST, RULES_R5V2_DIGEST, RULES_R5_DIGEST, generatorOf } from './digests.ts';
+export { GENERATORS, GEN_G2_DIGEST, RULES_R6V2_DIGEST, RULES_R6_DIGEST, generatorOf } from './digests.ts';
 export {
   BUCKET_HEX,
   DOMAIN_TABLES,
@@ -37,7 +37,7 @@ export type { KeyedRow, PendingJobRef, RowReader, StateDump } from './state.ts';
 export { RuleRegistry } from './registry.ts';
 export type { RuleSet } from './registry.ts';
 export { R2V2_RULES, R2_RULES } from './r2/index.ts';
-export { R5V2_RULES, R5_RULES, isMindOrder } from './r5/index.ts';
+export { R6V2_RULES, R6_RULES, isMindOrder } from './r6/index.ts';
 export {
   MIND_ISSUER,
   beliefsAfter,
@@ -45,7 +45,9 @@ export {
   choose,
   decide,
   desiresOf,
+  committedSale,
   intentAtThinking,
+  mapSteps,
   mindConstants,
   mindDraw,
   perceive,
@@ -53,8 +55,8 @@ export {
   searchWindow,
   thinkPhase,
   truncatePlan,
-} from './r5/mind.ts';
-export type { Candidate, Decision, MapView, MarketFailure, MindConstants, PerceptionView, ViewBelief, ViewCell, ViewMarket, ViewSite } from './r5/mind.ts';
+} from './r6/mind.ts';
+export type { Candidate, Decision, MapView, MarketFailure, MindConstants, PerceptionView, ViewBelief, ViewBoard, ViewCell, ViewMarket, ViewSite } from './r6/mind.ts';
 export { CANCEL_COST, rootCost, stageCost } from './r2/schema.ts';
 export { G2_PARAMS_SCHEMA, G2_RESOURCES, TRADED, g2Numbers, validateG2Params } from './g2/params.ts';
 export type { G2Numbers, G2Resource, Traded } from './g2/params.ts';
@@ -72,10 +74,10 @@ export {
   traitsOf,
 } from './g2/generate.ts';
 export type { G2Layout, SettlementCentre, Terrain } from './g2/generate.ts';
-export { availableStock, dayOf, growingDays, isDayStart, seasonOf } from './r5/calendar.ts';
-export { adjustedPrice, dailyJobId } from './r5/daily.ts';
-export { bidOf, settlementAt, settlementCentres } from './r5/ops.ts';
-export { isSiteRef } from './r5/schema.ts';
+export { availableStock, dayOf, growingDays, isDayStart, seasonOf } from './r6/calendar.ts';
+export { adjustedPrice, affordablePrice, dailyJobId } from './r6/daily.ts';
+export { bidOf, settlementAt, settlementCentres } from './r6/ops.ts';
+export { isSiteRef } from './r6/schema.ts';
 export { g1Cell, g1Rows, genesis } from './genesis.ts';
 export type { GenesisRow } from './genesis.ts';
 export { accept, defaultRegistry, makeEnv, makeWorldEnv, simulate, testRegistry, tick } from './transitions.ts';

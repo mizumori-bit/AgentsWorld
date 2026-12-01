@@ -1,8 +1,8 @@
 {
   "name": "g2-market-learn",
-  "seed": "000000000000000000000000000000000000000000000000000000000000008e",
+  "seed": "0000000000000000000000000000000000000000000000000000000000000013",
   "params": {
-    "schema": "g2-params-v3",
+    "schema": "g2-params-v4",
     "map": {
       "width": "10",
       "height": "10",
@@ -62,10 +62,10 @@
       "maxAdmissionsPerPrincipalPerTick": "4"
     },
     "market": {
-      "coin": "56",
+      "coin": "40",
       "stock": {
         "grain": "20",
-        "ore": "5",
+        "ore": "8",
         "tools": "2",
         "wood": "10"
       },
@@ -91,12 +91,27 @@
       "ore": "1",
       "tools": "1",
       "wood": "0"
+    },
+    "population": {
+      "start": "0",
+      "max": "100000",
+      "grainPerMille": "40",
+      "birthPerMille": "20",
+      "birthEveryDays": "30",
+      "starveDays": "3",
+      "deathPerMille": "50",
+      "migrateDays": "5",
+      "migratePerMille": "100"
+    },
+    "tax": "0",
+    "rumour": {
+      "cellsPerDay": "10"
     }
   },
   "steps": [
     {
       "op": "tick",
-      "count": "11"
+      "count": "14"
     },
     {
       "op": "accept",
@@ -112,8 +127,8 @@
             "ops": [
               {
                 "kind": "SELL",
-                "resource": "grain",
-                "qty": "2"
+                "resource": "tools",
+                "qty": "1"
               }
             ]
           }
@@ -122,7 +137,7 @@
     },
     {
       "op": "tick",
-      "count": "13"
+      "count": "12"
     }
   ]
 }

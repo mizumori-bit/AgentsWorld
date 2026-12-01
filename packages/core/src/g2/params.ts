@@ -3,8 +3,8 @@ import { InvalidParamsError } from '../errors.ts';
 import { LIMIT_FIELDS, hasExactKeys, isPlainObject, isSystemPrincipal } from '../params-common.ts';
 import type { G2Params } from '../types.ts';
 
-/** Schema name of the g2 Parameters (phase1-rules-m3 §2; g2-params-v1 and -v2 are not accepted any more). */
-export const G2_PARAMS_SCHEMA = 'g2-params-v3';
+/** Schema name of the g2 Parameters (phase1-rules-m4 §2; g2-params-v1 to -v3 are not accepted any more). */
+export const G2_PARAMS_SCHEMA = 'g2-params-v4';
 
 /** The five resources of g2, in ascending byte order (phase1-rules-m1 §3.5). */
 export const G2_RESOURCES = ['coin', 'grain', 'ore', 'tools', 'wood'] as const;
@@ -14,7 +14,24 @@ export const TRADED = ['grain', 'ore', 'tools', 'wood'] as const;
 export type Traded = (typeof TRADED)[number];
 const MARKET_FIELDS = ['coin', 'stock', 'target', 'price', 'priceMin', 'priceMax', 'bidPerMille', 'maxTradeQty'];
 
-const FIELDS = ['schema', 'map', 'calendar', 'settlements', 'npcsPerSettlement', 'start', 'laws', 'principals', 'limits', 'market', 'keep'];
+const POPULATION_FIELDS = ['start', 'max', 'grainPerMille', 'birthPerMille', 'birthEveryDays', 'starveDays', 'deathPerMille', 'migrateDays', 'migratePerMille'] as const;
+
+const FIELDS = [
+  'schema',
+  'map',
+  'calendar',
+  'settlements',
+  'npcsPerSettlement',
+  'start',
+  'laws',
+  'principals',
+  'limits',
+  'market',
+  'keep',
+  'population',
+  'tax',
+  'rumour',
+];
 const MAP_FIELDS = ['width', 'height', 'lattice'];
 const CALENDAR_FIELDS = ['ticksPerDay', 'daysPerYear', 'daysPerSeason'];
 const SETTLEMENT_FIELDS = ['count', 'radius', 'minSpacing'];
@@ -55,8 +72,8 @@ export function parsePersonId(id: string): { readonly k: bigint; readonly i: big
 }
 
 /**
- * Validate a `g2-params-v3` object (phase1-rules-m1 §2, §10; phase1-rules-m2 §2;
- * phase1-rules-m3 §2): every field required,
+ * Validate a `g2-params-v4` object (phase1-rules-m1 §2, §10; phase1-rules-m2 §2;
+ * phase1-rules-m3 §2; phase1-rules-m4 §2): every field required,
  * exact field sets at every level, every constraint of §2. Settlement placement
  * (which also depends on the seed) is checked by generation. Throws
  * InvalidParamsError with stage "params".
@@ -194,6 +211,29 @@ export function validateG2Params(v: unknown): G2Params {
     ['wood', count * stock.wood],
   ];
   for (const [r, total] of totals) if (total > INT64_MAX) return bad(`the genesis total of ${r} must not exceed 2^63-1`);
+
+  // background population, head tax, rumour (phase1-rules-m4 §2)
+  const population = section(v, 'population', POPULATION_FIELDS);
+  const popStart = int(population, 'population', 'start');
+  const popMax = int(population, 'population', 'max');
+  if (popStart > popMax) return bad('population.start must not exceed population.max');
+  const grainPerMille = int(population, 'population', 'grainPerMille');
+  const birthPerMille = int(population, 'population', 'birthPerMille');
+  int(population, 'population', 'birthEveryDays', 1n);
+  int(population, 'population', 'starveDays', 1n);
+  const deathPerMille = int(population, 'population', 'deathPerMille');
+  if (deathPerMille > 1000n) return bad('population.deathPerMille must be <= 1000');
+  int(population, 'population', 'migrateDays', 1n);
+  const migratePerMille = int(population, 'population', 'migratePerMille');
+  if (migratePerMille > 1000n) return bad('population.migratePerMille must be <= 1000');
+  // every product of the daily population arithmetic stays storable (phase1-rules-m4 §2)
+  let perMille = 1000n;
+  if (grainPerMille > perMille) perMille = grainPerMille;
+  if (birthPerMille > perMille) perMille = birthPerMille;
+  if (count * popMax * perMille > INT64_MAX) return bad('settlements.count x population.max x max(grainPerMille, birthPerMille, 1000) must not exceed 2^63-1');
+  int(v, 'params', 'tax');
+  const rumour = section(v, 'rumour', ['cellsPerDay']);
+  int(rumour, 'rumour', 'cellsPerDay');
   return v as G2Params;
 }
 
@@ -238,6 +278,18 @@ export type G2Numbers = {
   readonly bidPerMille: bigint;
   readonly maxTradeQty: bigint;
   readonly keep: Readonly<Record<Traded, bigint>>;
+  /** phase1-rules-m4 §2. */
+  readonly popStart: bigint;
+  readonly popMax: bigint;
+  readonly grainPerMille: bigint;
+  readonly birthPerMille: bigint;
+  readonly birthEveryDays: bigint;
+  readonly starveDays: bigint;
+  readonly deathPerMille: bigint;
+  readonly migrateDays: bigint;
+  readonly migratePerMille: bigint;
+  readonly tax: bigint;
+  readonly cellsPerDay: bigint;
   /** growingSeasons as integers, ascending. */
   readonly growingSeasons: readonly bigint[];
 };
@@ -294,6 +346,17 @@ export function g2Numbers(params: G2Params): G2Numbers {
       bidPerMille: BigInt(params.market.bidPerMille),
       maxTradeQty: BigInt(params.market.maxTradeQty),
       keep: tradedOf(params.keep),
+      popStart: BigInt(params.population.start),
+      popMax: BigInt(params.population.max),
+      grainPerMille: BigInt(params.population.grainPerMille),
+      birthPerMille: BigInt(params.population.birthPerMille),
+      birthEveryDays: BigInt(params.population.birthEveryDays),
+      starveDays: BigInt(params.population.starveDays),
+      deathPerMille: BigInt(params.population.deathPerMille),
+      migrateDays: BigInt(params.population.migrateDays),
+      migratePerMille: BigInt(params.population.migratePerMille),
+      tax: BigInt(params.tax),
+      cellsPerDay: BigInt(params.rumour.cellsPerDay),
       growingSeasons: laws.growingSeasons.map((s) => BigInt(s)),
     };
     numbersMemo.set(params, n);

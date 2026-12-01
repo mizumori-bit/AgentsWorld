@@ -15,10 +15,10 @@ import type { OpJson } from './helpers.ts';
 export const G2_PARAMS = JSON.parse(readFileSync(new URL('../../../fixtures/g2/params.json', import.meta.url), 'utf8')) as G2Params;
 export const G2_SEED = readFileSync(new URL('../../../fixtures/g2/seed.txt', import.meta.url), 'utf8').trim();
 
-/** Digests derived by hand from phase1-rules-m3 §1. */
-export const GEN_G2 = indepH('gen-v1', { id: 'g2', version: '3' });
-export const RULES_R5 = indepH('rules-v1', { id: 'r5', version: '1' });
-export const RULES_R5V2 = indepH('rules-v1', { id: 'r5', version: '2' });
+/** Digests derived by hand from phase1-rules-m4 §1. */
+export const GEN_G2 = indepH('gen-v1', { id: 'g2', version: '4' });
+export const RULES_R6 = indepH('rules-v1', { id: 'r6', version: '1' });
+export const RULES_R6V2 = indepH('rules-v1', { id: 'r6', version: '2' });
 
 type Writable<T> = { -readonly [K in keyof T]: T[K] };
 export type G2Patch = {
@@ -36,12 +36,15 @@ export type G2Patch = {
     price?: Partial<G2Params['market']['price']>;
   };
   keep?: Partial<G2Params['keep']>;
+  population?: Partial<G2Params['population']>;
+  tax?: string;
+  rumour?: Partial<G2Params['rumour']>;
 };
 
 /** A derived g2 world: G2 params with some fields replaced. */
 export function g2With(patch: G2Patch, base: G2Params = G2_PARAMS): G2Params {
   return {
-    schema: 'g2-params-v3',
+    schema: 'g2-params-v4',
     map: { ...base.map, ...patch.map },
     calendar: { ...base.calendar, ...patch.calendar },
     settlements: { ...base.settlements, ...patch.settlements },
@@ -58,8 +61,18 @@ export function g2With(patch: G2Patch, base: G2Params = G2_PARAMS): G2Params {
       price: { ...base.market.price, ...patch.market?.price },
     },
     keep: { ...base.keep, ...patch.keep },
+    population: { ...base.population, ...patch.population },
+    tax: patch.tax ?? base.tax,
+    rumour: { ...base.rumour, ...patch.rumour },
   };
 }
+
+/**
+ * No background population and no head tax (phase1-rules-m4 §10 allows it where they
+ * would spoil a scenario's intent): the worlds of the M1–M3 tests keep their numbers.
+ * The rumour cannot be switched off (cellsPerDay >= 1); it only writes board rows.
+ */
+export const NO_M4: Pick<G2Patch, 'population' | 'tax'> = { population: { start: '0' }, tax: '0' };
 
 /**
  * Markets that never trade: empty, unpaid, prices pinned at 1000 (priceMin =
@@ -87,10 +100,11 @@ const everyone = (k: number): string[] => Array.from({ length: 8 }, (_, i) => `n
  * settlements), a short calendar (4 ticks a day, 2-day seasons, 3 seasons a
  * year, season 2 barren), small caps and yields, principals pA, pB, pC for
  * every person of s/0, s/1, s/2 (every NPC is "external", nobody thinks, and
- * only the tests move people) and inert markets.
+ * only the tests move people), inert markets, no background population and no tax.
  */
 export const T_PARAMS = g2With({
   ...INERT_MARKET,
+  ...NO_M4,
   calendar: { ticksPerDay: '4', daysPerYear: '6', daysPerSeason: '2' },
   start: { grain: '2', coin: '10', toolsEvery: '2' },
   laws: {
@@ -410,3 +424,71 @@ export function indepSites(seed: string, params: G2Params, layout: IndepLayout):
   });
   return out;
 }
+
+/**
+ * The world of the M3 cross-check scenario g2-belief (one settlement on a 10 x 10 map,
+ * sight radius 1, n/0/1 internal, n/0/0 pA's), as committed with M3, in g2-params-v4
+ * with no background population and no tax: the stale-belief reproduction of
+ * phase1-rules-m3 §11.1 runs in it. Kept here so that the tests do not follow
+ * later edits of fixtures/scenarios/g2-belief.json. The genDigest enters the map
+ * draws, so g2 v4 lays out M3's seed 0x8e differently; seed 0x006 is one of the
+ * first seeds (found once, by trying) on which the story plays out again: n/0/1
+ * works two rows from the centre, out of sight, when it plans to sell its ore.
+ * Since phase1-rules-m4 §8a a price below its target is held at what the market can
+ * pay for its shortfall, so the market here has 30 coin and ore at its target (no
+ * cap on ore): a principal's sale can then leave too little for the NPC's ore.
+ */
+export const BELIEF_SEED = '0000000000000000000000000000000000000000000000000000000000000006';
+export const BELIEF_PARAMS: G2Params = g2With(
+  {
+    map: { width: '10', height: '10', lattice: '3' },
+    calendar: { ticksPerDay: '2', daysPerYear: '4', daysPerSeason: '1' },
+    settlements: { count: '1', radius: '2', minSpacing: '5' },
+    npcsPerSettlement: '2',
+    start: { grain: '8', coin: '0', toolsEvery: '1' },
+    laws: {
+      fieldCap: '0',
+      fieldGrowth: '0',
+      timberCap: '8',
+      timberGrowth: '0',
+      oreMin: '2',
+      oreSpan: '1',
+      yieldField: '2',
+      yieldWood: '2',
+      yieldOre: '1',
+      toolBonus: '1',
+      toolLife: '5',
+      growingSeasons: ['0'],
+      hungerMax: '5',
+      sightRadius: '1',
+      ticksPerStep: '1',
+      restTicks: '6',
+      fatigueRecovery: '1',
+      stepCost: '15',
+    },
+    principals: { pA: ['n/0/0'] },
+    limits: {
+      maxStages: '8',
+      maxOpsPerStage: '8',
+      maxSpanTicks: '64',
+      maxCommandBytes: '8192',
+      rootBudget: '128',
+      tickBudget: '128',
+      maxLiveOrdersPerPrincipal: '16',
+      maxAdmissionsPerPrincipalPerTick: '4',
+    },
+    market: {
+      coin: '30',
+      stock: { grain: '20', ore: '10', tools: '2', wood: '10' },
+      target: { grain: '40', ore: '10', tools: '4', wood: '20' },
+      price: { grain: '2', ore: '6', tools: '30', wood: '4' },
+      priceMin: '1',
+      priceMax: '1000',
+      bidPerMille: '900',
+      maxTradeQty: '10',
+    },
+    keep: { grain: '8', ore: '1', tools: '1', wood: '0' },
+    ...NO_M4,
+  },
+  G2_PARAMS,
+);

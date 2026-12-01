@@ -1,11 +1,11 @@
 {
   "name": "g2-year-small",
-  "seed": "00000000000000000000000000000000000000000000000000000000000284f6",
+  "seed": "00000000000000000000000000000000000000000000000000000000000d2eaa",
   "params": {
-    "schema": "g2-params-v3",
+    "schema": "g2-params-v4",
     "map": {
-      "width": "12",
-      "height": "10",
+      "width": "10",
+      "height": "8",
       "lattice": "3"
     },
     "calendar": {
@@ -89,6 +89,21 @@
       "ore": "0",
       "tools": "1",
       "wood": "0"
+    },
+    "population": {
+      "start": "75",
+      "max": "100000",
+      "grainPerMille": "40",
+      "birthPerMille": "20",
+      "birthEveryDays": "6",
+      "starveDays": "3",
+      "deathPerMille": "50",
+      "migrateDays": "5",
+      "migratePerMille": "100"
+    },
+    "tax": "1",
+    "rumour": {
+      "cellsPerDay": "10"
     }
   },
   "steps": [

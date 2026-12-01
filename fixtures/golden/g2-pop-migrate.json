@@ -1,0 +1,584 @@
+{
+  "name": "g2-pop-migrate",
+  "genesis": {
+    "genDigest": "de56be6a525a0056b337a3920feb286b7fec6fbae62e0e3b30b5efedfe8f1e07",
+    "rulesDigest": "f75d65f3c40b1c5237296373258bdc55db619285c99f4ec10384185469bbf204",
+    "paramsDigest": "1087c1678dbb50021c0ea4b7c43dc0e21bb39f48936e76e85681d81a00bb9d79",
+    "stateRoot": "71fcfc89cafdee735f81e276d1d5212681cc9f10a9dc435664868ff6a48f690b",
+    "controlRoot": "cabeb712616e44ac0cbbed8f05b65387dda5c8e9bd7f8f0f463772d7b13c4207",
+    "logHead": "f85ceae8ef8a7e828af10c1bbb08db736fb6c8bbe82f91554330c85fb7fbd852",
+    "cells": [
+      "phhhmmmhf",
+      "hhfffffff",
+      "mhffffffp",
+      "mhfwwwwwp",
+      "hpffffwff",
+      "fppppffff",
+      "fpppppfff",
+      "ffppppfff",
+      "ffppppfff",
+      "ffpwppfff",
+      "ffppppfff",
+      "wfpppffff"
+    ],
+    "settlements": [
+      [
+        "5",
+        "8"
+      ],
+      [
+        "1",
+        "5"
+      ],
+      [
+        "2",
+        "8"
+      ]
+    ]
+  },
+  "steps": [
+    {
+      "code": "ACCEPTED",
+      "commitNo": "1",
+      "tick": "0",
+      "stateRoot": "71fcfc89cafdee735f81e276d1d5212681cc9f10a9dc435664868ff6a48f690b",
+      "controlRoot": "52f88b210d967cadca7b238e981fbab5ac58f8c744a4e09381357780f13bdad9",
+      "logHead": "424f7e050e569f93583bc6092695e1cbe0f66ad000d22053271481a54cfb9197"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "2",
+      "tick": "1",
+      "stateRoot": "2074828c94b2ab4381a223a4f26bfbf2f9042c9a2e97f7d4659054af4bc2e380",
+      "controlRoot": "8b4dfd403110213497ae97d27f1257da35e39d7770851cc5a1556bddada897a1",
+      "logHead": "ba0d6d780946cabb17f1a02557bc5f5afefe2c8c5677784d9721e319ac858870"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "3",
+      "tick": "2",
+      "stateRoot": "53734151f519f1edb28706992c9b81e2166aac9b6b877be19cd5af855fca1e4a",
+      "controlRoot": "ae48f62a1520b81a84bd08f90db25a138fc6e8c3a082bf63d2ff9c2a4fc38cee",
+      "logHead": "33c6880ef9789f53c87618f3930f15209d7de3be4509c211deca620dcb8707b4"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "4",
+      "tick": "3",
+      "stateRoot": "53734151f519f1edb28706992c9b81e2166aac9b6b877be19cd5af855fca1e4a",
+      "controlRoot": "6df078f0fe7224d3222029ab2cd618a07da00b7a6699712817759d3a85f967a1",
+      "logHead": "b8d697343f0a2ef57ec7d7a837e71c3f6d3bce125997e92e1ab2823862534a96"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "5",
+      "tick": "4",
+      "stateRoot": "fdb5ff44e6594c0d0b758650db11b9cc8a3fe6a986323926995aecc652d2684f",
+      "controlRoot": "a7c5ff75e11d58949226129bd810ff35630f0b8ce3695e860f65dcb7bd42797e",
+      "logHead": "5c3e21ce05f564ed553fbdbe88ea6db273969cece7ccf88823595f523fda36f2"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "6",
+      "tick": "5",
+      "stateRoot": "fdb5ff44e6594c0d0b758650db11b9cc8a3fe6a986323926995aecc652d2684f",
+      "controlRoot": "da9e19227d4bedc88e9b6ccdd00c0e3f120aa5204066701cbd055c3d2f12fe67",
+      "logHead": "f9cc207d2d2d217fd30df7422b18143e55d1ae8e5f6dccec53790bd6b7b142dc"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "7",
+      "tick": "6",
+      "stateRoot": "1b9477f006414525661cccf145566ee848857d15f7b9ebd34456f1247db73615",
+      "controlRoot": "3705f40bea783dda623b86fffae22443ac08c0d0baf8169fc783dc3371ddd3fc",
+      "logHead": "ad45617d633b90f0df3a5bf603f3d81c7e75de918b0c70fd9a655264fdfdd467"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "8",
+      "tick": "7",
+      "stateRoot": "1b9477f006414525661cccf145566ee848857d15f7b9ebd34456f1247db73615",
+      "controlRoot": "1e3b9c775553d9d0d7d61cb03768e55c680649aed6c6dbf6fa2074afdccadb0d",
+      "logHead": "74c8d5db5db4983d9d9f5a7804ad335b39a3e73c6aba6ed8ea36b044202bb151"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "9",
+      "tick": "8",
+      "stateRoot": "44841d981d7427b9ce16c73ccb2d44828649e5342fc6f8cdef3be6780359630a",
+      "controlRoot": "2db05c4011248c26ae8fd56831c96e6f4988b6ad2916a152c52c4160bbd0bf0d",
+      "logHead": "8fe23acbbbfb6cf7a7d49d7a38194f4a8646711ea442e253a35e9ae8d0388fa7"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "10",
+      "tick": "9",
+      "stateRoot": "44841d981d7427b9ce16c73ccb2d44828649e5342fc6f8cdef3be6780359630a",
+      "controlRoot": "5da598a6f61b813f85b18f01b109667c91fc648b568aa28eca433c4de837e282",
+      "logHead": "cd47bf166ed0189f25662661c40340cae933446a91099e4d2b66e0e495e03834"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "11",
+      "tick": "10",
+      "stateRoot": "93c6c706542820b1d6356ea8f5f41f23889c72deec9a035742d327199bf986c4",
+      "controlRoot": "d0d06aeb107f695f7f90b1a74b2222310bfdbf97f1ecff550fa93b3dd0984b9d",
+      "logHead": "f0adf4142e96de727e2dca2c81d787cb9aec348c466acaa1ef38b862dff9f31c"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "12",
+      "tick": "11",
+      "stateRoot": "93c6c706542820b1d6356ea8f5f41f23889c72deec9a035742d327199bf986c4",
+      "controlRoot": "f8bdfe7f93dd557167448598f92ad0e81a4ed16568831e9045ff4fb4ac1b6cc2",
+      "logHead": "fadc9e5e8d89cb27265cf491353739843ae326c06f5032cd019871b8ecf849ea"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "13",
+      "tick": "12",
+      "stateRoot": "7eae7094f3714530c95027ae0d24dd7c76cfd310decb00b4c408f596e3717aa5",
+      "controlRoot": "47a3e4a70bbffd45fee3f1571b24089738221380e81dbed5ce430f6dad00ec6b",
+      "logHead": "519d690a1ec08b78a6cada1ce8d3632a17ddf6bc80e6b35e4ad79e77860d18e5"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "14",
+      "tick": "13",
+      "stateRoot": "7eae7094f3714530c95027ae0d24dd7c76cfd310decb00b4c408f596e3717aa5",
+      "controlRoot": "4a78a80d729f465072ad3577b6666dc3ddc7da2c7fc29a959bc48c86bc2eaec6",
+      "logHead": "4ceb7938ee03229c4fe651d4be0d0d99590bd8f51b74fb11f6142b46b7f803f0"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "15",
+      "tick": "14",
+      "stateRoot": "fb693fe0ecfa3c2a6b06a76120f6041565f4404167bf3a9276ad9b80647939b9",
+      "controlRoot": "f56a39fa7a25d8d30d9f94bd93d026ef93cfd532bd01f8b7cc87d87d39003636",
+      "logHead": "bb514287e5cfc4b1a8317c5d13b83843d7129f2e7fe6f3a25d9dd9bb3c1ebe02"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "16",
+      "tick": "15",
+      "stateRoot": "fb693fe0ecfa3c2a6b06a76120f6041565f4404167bf3a9276ad9b80647939b9",
+      "controlRoot": "22ecc2f76a97392d6ee49a1723d793bcef8393ef9515d2f11e7fa20e687d10c5",
+      "logHead": "7d3f2c184ffa6399a10684e067ffc8dbfadbfd1a1c09c83654f824f77cdc3d0d"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "17",
+      "tick": "16",
+      "stateRoot": "7b26c3790b36ea5efad202e4cc17aa11f8eb1f9c9f77ae62b257fa06acb5593d",
+      "controlRoot": "31a1a41b7531762b200229a661b6b23b6438ead4837352f667d9aaa7b630e930",
+      "logHead": "bb83e39b699be151d55315d540bf5df9dcfa68e3832f704f0973f3ef45aa9b8a"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "18",
+      "tick": "17",
+      "stateRoot": "7b26c3790b36ea5efad202e4cc17aa11f8eb1f9c9f77ae62b257fa06acb5593d",
+      "controlRoot": "791c21ef4bd87882515d15be0ee8e61dd0d8eef98492264499aa212c76fa5fb7",
+      "logHead": "bcf29bdbac4e520f38447f9bdc60fd8bd6c3680981acabebfd33f1b0c98fd068"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "19",
+      "tick": "18",
+      "stateRoot": "9204c9a5984a9755de784f2de411943ae371c4c3b51c4a2da0c3d4b9d2f6c5db",
+      "controlRoot": "c33bdf6fa756205afb7cbed5285c1f70c0c5c29236dffc4e295037e131aac2fa",
+      "logHead": "89e1c2e3bb06c73035d80c86f6646b240e2c433c8b5524d409b14165361b8339"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "20",
+      "tick": "19",
+      "stateRoot": "9204c9a5984a9755de784f2de411943ae371c4c3b51c4a2da0c3d4b9d2f6c5db",
+      "controlRoot": "2a0c9ab4f33d145e630c5951678c2f2e808bf2f01e9be74340530fdf572d408f",
+      "logHead": "fe9ffe71bb05f898fce0e18f789951f3a41786c1f15ec920b5de6403e8c3f0da"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "21",
+      "tick": "20",
+      "stateRoot": "260e04a425b519d24bdb6662a762957346fc0594088328991e3f3ab72b808243",
+      "controlRoot": "32a17e6ea1f334acf76a8b8ce717a511d501ea555960d74536393f13a2d834fd",
+      "logHead": "0664ca8034fd4a85b19bbfce039641ff7bbb01bb74a44da8fae56ab96ff1aac5"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "22",
+      "tick": "21",
+      "stateRoot": "260e04a425b519d24bdb6662a762957346fc0594088328991e3f3ab72b808243",
+      "controlRoot": "d4e225625fd01acdc4ad0a03c25c0a4f7cd1990ede3808eee7cbc6f608039e06",
+      "logHead": "4daac7680394583f77532ffe0f4a602f6ee34f2394a6fc48b748f3b4e0e3b62d"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "23",
+      "tick": "22",
+      "stateRoot": "11bbcee045a24047b3331389c82ce1b6a2d8017581157312a73fdbcaaff3243d",
+      "controlRoot": "04b0af0577d9df8126c22b06c8cc4584fbbb89b73c8332648e3d202b8f2be263",
+      "logHead": "c99ef7c39321213a89c9227fd175c6f4fa420f0ae4176ea8915564e819648824"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "24",
+      "tick": "23",
+      "stateRoot": "11bbcee045a24047b3331389c82ce1b6a2d8017581157312a73fdbcaaff3243d",
+      "controlRoot": "3d7ffc1bfdc803b01d731618b0fc78d99163335e51035cfa8450a6b3e228320d",
+      "logHead": "e64f9fa1fba93f6e6fcf5d5bae8c8915718a26b02bd4ea0364615bc4f5118601"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "25",
+      "tick": "24",
+      "stateRoot": "2ae068d6643adbea04fffc1e160a506ed9256b85a8955c065eb52066a8be1ffd",
+      "controlRoot": "245897803d5826b8ba078e066735ac3f9d061a4c04774038de98801d9105bce2",
+      "logHead": "6185a8e013dffec0c7614fec8c59bbe08abdc331bfbfc2442c1d0a9f45828f38"
+    }
+  ],
+  "final": {
+    "balances": {
+      "n/0/0": {
+        "coin": "10",
+        "grain": "88",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/1/0": {
+        "coin": "210",
+        "grain": "0",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/2/0": {
+        "coin": "210",
+        "grain": "0",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "s/0": {
+        "coin": "400",
+        "grain": "0",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      },
+      "s/1": {
+        "coin": "200",
+        "grain": "0",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      },
+      "s/2": {
+        "coin": "200",
+        "grain": "0",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      }
+    },
+    "bodies": {
+      "n/0/0": [
+        "5",
+        "8"
+      ],
+      "n/1/0": [
+        "1",
+        "5"
+      ],
+      "n/2/0": [
+        "2",
+        "8"
+      ]
+    },
+    "orders": {
+      "o/1": {
+        "status": "completed",
+        "pc": "1",
+        "reason": null
+      }
+    },
+    "receipts": {
+      "pA": {
+        "a1": {
+          "principalId": "pA",
+          "key": "a1",
+          "kind": "command",
+          "payloadDigest": "a19dcf203477034118662002293b3aa012ff6ae590bb2fc8f3f33814353aecf9",
+          "principalSeq": "1",
+          "eligibleTick": "1",
+          "status": "completed",
+          "reason": null,
+          "resultTick": "1",
+          "pc": "1",
+          "stageCount": "1",
+          "deltaCount": "1",
+          "targetKey": null,
+          "outcome": null
+        }
+      }
+    },
+    "ledger": {
+      "coin": {
+        "resource": "coin",
+        "genesis": "1230",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      },
+      "grain": {
+        "resource": "grain",
+        "genesis": "300",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "craft": "0",
+          "eat": "212",
+          "wear": "0"
+        }
+      },
+      "ore": {
+        "resource": "ore",
+        "genesis": "30",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      },
+      "tools": {
+        "resource": "tools",
+        "genesis": "15",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      },
+      "wood": {
+        "resource": "wood",
+        "genesis": "60",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      }
+    },
+    "sites": {},
+    "vital": {
+      "n/0/0": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/1/0": {
+        "fatigue": "0",
+        "hunger": "12",
+        "toolWear": "0"
+      },
+      "n/2/0": {
+        "fatigue": "0",
+        "hunger": "12",
+        "toolWear": "0"
+      }
+    },
+    "npc": {
+      "n/0/0": {
+        "home": "s/0",
+        "controller": "external",
+        "traits": {
+          "caution": "2",
+          "diligence": "6",
+          "thrift": "2"
+        }
+      },
+      "n/1/0": {
+        "home": "s/1",
+        "controller": "external",
+        "traits": {
+          "caution": "4",
+          "diligence": "2",
+          "thrift": "0"
+        }
+      },
+      "n/2/0": {
+        "home": "s/2",
+        "controller": "external",
+        "traits": {
+          "caution": "9",
+          "diligence": "7",
+          "thrift": "8"
+        }
+      }
+    },
+    "mind": {},
+    "settlements": {
+      "s/0": {
+        "settlementId": "s/0",
+        "x": "5",
+        "y": "8",
+        "radius": "1"
+      },
+      "s/1": {
+        "settlementId": "s/1",
+        "x": "1",
+        "y": "5",
+        "radius": "1"
+      },
+      "s/2": {
+        "settlementId": "s/2",
+        "x": "2",
+        "y": "8",
+        "radius": "1"
+      }
+    },
+    "markets": {
+      "s/0": {
+        "prices": {
+          "grain": "11",
+          "ore": "6",
+          "tools": "30",
+          "wood": "4"
+        }
+      },
+      "s/1": {
+        "prices": {
+          "grain": "5",
+          "ore": "6",
+          "tools": "30",
+          "wood": "4"
+        }
+      },
+      "s/2": {
+        "prices": {
+          "grain": "5",
+          "ore": "6",
+          "tools": "30",
+          "wood": "4"
+        }
+      }
+    },
+    "beliefs": {},
+    "population": {
+      "s/0": {
+        "settlementId": "s/0",
+        "count": "4",
+        "hungerDays": "12",
+        "birthAcc": "0",
+        "births": "0",
+        "deaths": "0",
+        "migratedIn": "0",
+        "migratedOut": "6"
+      },
+      "s/1": {
+        "settlementId": "s/1",
+        "count": "12",
+        "hungerDays": "4",
+        "birthAcc": "0",
+        "births": "0",
+        "deaths": "0",
+        "migratedIn": "2",
+        "migratedOut": "0"
+      },
+      "s/2": {
+        "settlementId": "s/2",
+        "count": "14",
+        "hungerDays": "4",
+        "birthAcc": "0",
+        "births": "0",
+        "deaths": "0",
+        "migratedIn": "4",
+        "migratedOut": "0"
+      }
+    },
+    "boards": {
+      "s/0": {
+        "s/1": {
+          "prices": {
+            "grain": "5",
+            "ore": "6",
+            "tools": "30",
+            "wood": "4"
+          },
+          "seenAt": "24"
+        },
+        "s/2": {
+          "prices": {
+            "grain": "5",
+            "ore": "6",
+            "tools": "30",
+            "wood": "4"
+          },
+          "seenAt": "24"
+        }
+      },
+      "s/1": {
+        "s/0": {
+          "prices": {
+            "grain": "11",
+            "ore": "6",
+            "tools": "30",
+            "wood": "4"
+          },
+          "seenAt": "24"
+        },
+        "s/2": {
+          "prices": {
+            "grain": "5",
+            "ore": "6",
+            "tools": "30",
+            "wood": "4"
+          },
+          "seenAt": "24"
+        }
+      },
+      "s/2": {
+        "s/0": {
+          "prices": {
+            "grain": "11",
+            "ore": "6",
+            "tools": "30",
+            "wood": "4"
+          },
+          "seenAt": "24"
+        },
+        "s/1": {
+          "prices": {
+            "grain": "5",
+            "ore": "6",
+            "tools": "30",
+            "wood": "4"
+          },
+          "seenAt": "24"
+        }
+      }
+    }
+  }
+}

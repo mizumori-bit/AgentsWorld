@@ -1,9 +1,9 @@
 import { canonicalize, compareUtf8, divNonNeg, draw64, toIntString } from '@mw/canon';
 import { CANON_VERSION, RNG_VERSION } from '../params.ts';
-import { GEN_G2_DIGEST, RULES_R5_DIGEST } from '../digests.ts';
+import { GEN_G2_DIGEST, RULES_R6_DIGEST } from '../digests.ts';
 import { InvalidParamsError } from '../errors.ts';
 import type { G2Params, Key, Row, TableName } from '../types.ts';
-import { marketDepth } from '../r5/ops.ts';
+import { marketDepth } from '../r6/ops.ts';
 import { G2_RESOURCES, TRADED, g2Numbers } from './params.ts';
 
 /** Terrain of a g2 cell (phase1-rules-m1 §3.1). */
@@ -173,9 +173,11 @@ export function externalActors(params: G2Params): Set<string> {
 }
 
 /**
- * Every genesis row of generator g2 version 2 (phase1-rules-m1 §3 with
- * phase1-rules-m2 §3): cells, sites, settlements, actors, bodies, npc rows,
- * balances, vital, ledger, the control rows of profile v2 §4.2 and the mind rows.
+ * Every genesis row of generator g2 version 4 (phase1-rules-m1 §3 with
+ * phase1-rules-m2 §3, phase1-rules-m3 §3, phase1-rules-m4 §3): cells, sites,
+ * settlements, markets, populations, actors, bodies, npc rows, balances,
+ * vital, ledger, the control rows of profile v2 §4.2, the mind and belief rows
+ * (no board rows: they appear with the first rumour).
  */
 export function g2Rows(seed: string, params: G2Params, paramsDigest: string): G2Row[] {
   const n = g2Numbers(params);
@@ -233,6 +235,12 @@ export function g2Rows(seed: string, params: G2Params, paramsDigest: string): G2
     balance(settlement, 'coin', n.marketCoin);
     for (const r of TRADED) balance(settlement, r, n.stock[r]);
     rows.push({ table: 'market', key: settlement, row: { settlementId: settlement, prices: { ...params.market.price } } });
+    // its background population (phase1-rules-m4 §3)
+    rows.push({
+      table: 'population',
+      key: settlement,
+      row: { settlementId: settlement, count: toIntString(n.popStart), hungerDays: '0', birthAcc: '0', births: '0', deaths: '0', migratedIn: '0', migratedOut: '0' },
+    });
     // its NPCs
     for (let i = 0n; i < n.npcs; i += 1n) {
       const actorId = `n/${k.toString()}/${i.toString()}`;
@@ -308,7 +316,7 @@ export function g2Rows(seed: string, params: G2Params, paramsDigest: string): G2
     row: {
       id: 'rules',
       gen: GEN_G2_DIGEST,
-      rules: RULES_R5_DIGEST,
+      rules: RULES_R6_DIGEST,
       params: paramsDigest,
       canon: CANON_VERSION,
       rng: RNG_VERSION,

@@ -1,6 +1,6 @@
 import { CanonError, canonicalize, isIntString } from '@mw/canon';
 import { adoptDecision } from './decision.ts';
-import { GEN_G2_DIGEST, RULES_R5_DIGEST } from './digests.ts';
+import { GEN_G2_DIGEST, RULES_R6_DIGEST } from './digests.ts';
 import { InvalidParamsError } from './errors.ts';
 import type { GenesisStage } from './errors.ts';
 import { TERRAIN_LETTER, g2Layout } from './g2/generate.ts';
@@ -13,7 +13,7 @@ import type { RuleRegistry } from './registry.ts';
 import { switchRules } from './rules-switch.ts';
 import type { WorldState } from './state.ts';
 import { accept, makeWorldEnv, testRegistry, tick } from './transitions.ts';
-import type { CommitBundle, G2Env, LedgerRow, PublicReceipt, SettlementRow, TradedAmounts, WorldEnv } from './types.ts';
+import type { CommitBundle, G2Env, LedgerRow, PopulationRow, PublicReceipt, SettlementRow, TradedAmounts, WorldEnv } from './types.ts';
 
 export type ScenarioStepOutput = {
   code: string;
@@ -77,6 +77,10 @@ export type G2ScenarioOutput = {
     markets: { [settlementId: string]: { prices: TradedAmounts } };
     /** Every belief row, by actorId, then settlementId (phase1-rules-m3 §8). */
     beliefs: { [actorId: string]: { [settlementId: string]: { prices: TradedAmounts; seenAt: string; x: string; y: string } } };
+    /** The whole population row of every settlement, by settlementId (phase1-rules-m4 §9). */
+    population: { [settlementId: string]: PopulationRow };
+    /** Every board row, by host, then about: its prices and seenAt (phase1-rules-m4 §9). */
+    boards: { [host: string]: { [about: string]: { prices: TradedAmounts; seenAt: string } } };
   };
 };
 
@@ -169,7 +173,7 @@ function rawBodyOf(step: Record<string, unknown>, where: string): string | Uint8
  * `switchRules` (rules digest), `adopt` (payload) and `adoptRaw` (`utf8` or
  * `hex`, like `acceptRaw` but without `as`); adoptions are checked against the
  * scenario's `worldId`, default "w-test". Unless a registry is passed, the
- * runner uses `testRegistry()` (r2 and r5, each with its test alias version 2),
+ * runner uses `testRegistry()` (r2 and r6, each with its test alias version 2),
  * like the reference tooling. `final.receipts` holds the public receipt of
  * every inbox row, by principal and key (profile §10).
  *
@@ -180,7 +184,7 @@ function rawBodyOf(step: Record<string, unknown>, where: string): string | Uint8
  * `final.ledger`, `final.sites`, `final.vital`; phase1-rules-m2 §7:
  * `final.npc`, `final.mind`, `final.settlements`, fatigue in `final.vital`,
  * mind orders in `final.orders`; phase1-rules-m3 §8: `final.markets`,
- * `final.beliefs`), or, when genesis is refused, the failure form
+ * `final.beliefs`; phase1-rules-m4 §9: `final.population`, `final.boards`), or, when genesis is refused, the failure form
  * `{name, genesisError: "INVALID_PARAMS", stage: "params" | "settlements"}`.
  */
 export function runScenario(scenario: unknown, registry?: RuleRegistry): AnyScenarioOutput {
@@ -348,12 +352,21 @@ function g2Output(
     if (bySettlement === undefined) setOwn(beliefs, row.actorId, { [row.settlementId]: entry });
     else setOwn(bySettlement, row.settlementId, entry);
   }
+  const population: G2ScenarioOutput['final']['population'] = {};
+  for (const row of state.rows('population')) setOwn(population, row.settlementId, row);
+  const boards: G2ScenarioOutput['final']['boards'] = {};
+  for (const row of state.rows('board')) {
+    const entry = { prices: row.prices, seenAt: row.seenAt };
+    const byAbout = Object.hasOwn(boards, row.host) ? boards[row.host] : undefined;
+    if (byAbout === undefined) setOwn(boards, row.host, { [row.about]: entry });
+    else setOwn(byAbout, row.about, entry);
+  }
 
   return {
     name,
     genesis: {
       genDigest: GEN_G2_DIGEST,
-      rulesDigest: RULES_R5_DIGEST,
+      rulesDigest: RULES_R6_DIGEST,
       paramsDigest: paramsDigestOf(env.params),
       stateRoot: genesisState.stateRoot,
       controlRoot: genesisState.controlRoot,
@@ -362,6 +375,6 @@ function g2Output(
       settlements,
     },
     steps,
-    final: { balances, ...common, ledger, sites, vital, npc, mind, settlements: settlementRows, markets, beliefs },
+    final: { balances, ...common, ledger, sites, vital, npc, mind, settlements: settlementRows, markets, beliefs, population, boards },
   };
 }

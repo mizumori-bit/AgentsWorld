@@ -1,8 +1,8 @@
 {
   "name": "g2-mind-external",
-  "seed": "0000000000000000000000000000000000000000000000000000000000000056",
+  "seed": "0000000000000000000000000000000000000000000000000000000000000019",
   "params": {
-    "schema": "g2-params-v3",
+    "schema": "g2-params-v4",
     "map": {
       "width": "8",
       "height": "8",
@@ -91,6 +91,21 @@
       "ore": "1",
       "tools": "1",
       "wood": "2"
+    },
+    "population": {
+      "start": "0",
+      "max": "100000",
+      "grainPerMille": "40",
+      "birthPerMille": "20",
+      "birthEveryDays": "30",
+      "starveDays": "3",
+      "deathPerMille": "50",
+      "migrateDays": "5",
+      "migratePerMille": "100"
+    },
+    "tax": "0",
+    "rumour": {
+      "cellsPerDay": "10"
     }
   },
   "steps": [
@@ -108,12 +123,12 @@
             "ops": [
               {
                 "kind": "MOVE",
-                "toX": "5",
-                "toY": "4"
+                "toX": "6",
+                "toY": "7"
               },
               {
                 "kind": "WORK",
-                "site": "5,4"
+                "site": "6,7"
               }
             ]
           }
@@ -134,8 +149,8 @@
             "ops": [
               {
                 "kind": "MOVE",
-                "toX": "5",
-                "toY": "4"
+                "toX": "6",
+                "toY": "7"
               }
             ]
           }
@@ -157,11 +172,11 @@
     },
     {
       "op": "switchRules",
-      "rules": "463d909dbba88c35283f3308b3e2e4bcf312e590941f99ba246b4d28d6604036"
+      "rules": "556f6ac7aa385dc5ef55da987bfc25b73c2ff4c73d643d9033afa890fd19b347"
     },
     {
       "op": "tick",
-      "count": "7"
+      "count": "8"
     },
     {
       "op": "accept",
@@ -178,21 +193,16 @@
               {
                 "kind": "MOVE",
                 "toX": "5",
-                "toY": "3"
+                "toY": "7"
               },
               {
                 "kind": "MOVE",
                 "toX": "5",
-                "toY": "2"
-              },
-              {
-                "kind": "MOVE",
-                "toX": "4",
-                "toY": "2"
+                "toY": "6"
               },
               {
                 "kind": "WORK",
-                "site": "4,2"
+                "site": "5,6"
               }
             ]
           }
@@ -201,11 +211,11 @@
     },
     {
       "op": "tick",
-      "count": "3"
+      "count": "2"
     },
     {
       "op": "switchRules",
-      "rules": "6547040f4fec655cb63479fb23f0f2b8adb94ef16c7418b2816333c07ef621e2"
+      "rules": "f75d65f3c40b1c5237296373258bdc55db619285c99f4ec10384185469bbf204"
     },
     {
       "op": "tick",

@@ -1,0 +1,251 @@
+import { divNonNeg, toIntString } from '@mw/canon';
+import { InvariantError } from '../errors.ts';
+import { TRADED, g2Numbers } from '../g2/params.ts';
+import type { G2Numbers } from '../g2/params.ts';
+import type { WorkingCopy } from '../r2/ops.ts';
+import type { SystemJob } from '../r2/tick.ts';
+import type { StateDraft } from '../state.ts';
+import type { BoardRow, G2Env, PopulationRow } from '../types.ts';
+import { dayOf, isDayStart } from './calendar.ts';
+import { mapSteps } from './mind.ts';
+import { ledgerOf, marketDepth, qtyOf, setQty } from './ops.ts';
+
+/** jobId of the daily system job of day d (phase1-rules-m1 §7). */
+export function dailyJobId(day: bigint): string {
+  return `sys/day/${day.toString()}`;
+}
+
+const min = (a: bigint, b: bigint): bigint => (a < b ? a : b);
+const max = (a: bigint, b: bigint): bigint => (a > b ? a : b);
+
+/**
+ * The daily system job `sys/day/<day(T)>` of a day-start tick T, in the order
+ * of phase1-rules-m4 §4, all in one delta: (1) every active person, in actorId
+ * byte order, eats one grain if it has one (phase1-rules-m1 §7), (2) then
+ * recovers fatigue (phase1-rules-m2 §4); (3) the head tax (phase1-rules-m4 §5);
+ * (4) the background population (§6); (5) the price adjustment on the stock
+ * left by 1–4 (phase1-rules-m3 §6), a price below its target held at what the
+ * market's coin can pay for the shortfall (phase1-rules-m4 §8a). Then (6) the
+ * rumour writes board rows (§7), control rows of the commit, from the state the
+ * delta left (none when cellsPerDay is 0).
+ */
+export function dailyJob(env: G2Env, T: bigint): SystemJob {
+  const n = g2Numbers(env.params);
+  const day = dayOf(n, T);
+  return {
+    jobId: dailyJobId(day),
+    run: (view, reader) => {
+      let eaten = 0n;
+      // 1–2. meals and rest; rows come in C1(key) byte order, which for actor ids (Ids) is their byte order
+      for (const actor of reader.rows('actor')) {
+        if (actor.kind !== 'person' || actor.status !== 'active') continue;
+        const vital = view.get('vital', actor.actorId);
+        if (vital === undefined) throw new InvariantError(`person ${actor.actorId} has no vital row`);
+        const grain = qtyOf(view, actor.actorId, 'grain');
+        let hunger: bigint;
+        if (grain >= 1n) {
+          setQty(view, actor.actorId, 'grain', grain - 1n);
+          eaten += 1n;
+          hunger = 0n;
+        } else {
+          const hungrier = BigInt(vital.hunger) + 1n;
+          hunger = hungrier < n.hungerMax ? hungrier : n.hungerMax;
+        }
+        const tired = BigInt(vital.fatigue) - n.fatigueRecovery;
+        view.put('vital', actor.actorId, { ...vital, hunger: toIntString(hunger), fatigue: toIntString(tired > 0n ? tired : 0n) });
+      }
+      // 3. the head tax (phase1-rules-m4 §5): the same persons, in the same order, to their home's organisation
+      if (n.tax > 0n) {
+        for (const actor of reader.rows('actor')) {
+          if (actor.kind !== 'person' || actor.status !== 'active') continue;
+          const npc = view.get('npc', actor.actorId);
+          if (npc === undefined) throw new InvariantError(`person ${actor.actorId} has no npc row`);
+          const coin = qtyOf(view, actor.actorId, 'coin');
+          if (coin < n.tax) continue; // cannot pay today; no debt is recorded
+          setQty(view, actor.actorId, 'coin', coin - n.tax);
+          setQty(view, npc.home, 'coin', qtyOf(view, npc.home, 'coin') + n.tax);
+        }
+      }
+      // 4. the background population (phase1-rules-m4 §6)
+      eaten += populationDay(view, reader, n, day);
+      if (eaten > 0n) {
+        const ledger = ledgerOf(view, 'grain');
+        view.put('ledger', 'grain', { ...ledger, sinks: { ...ledger.sinks, eat: toIntString(BigInt(ledger.sinks.eat) + eaten) } });
+      }
+      // 5. the daily price adjustment, settlements in settlementId byte order, resources grain, ore, tools, wood;
+      // the coin is the market's after the tax and the population (steps 3–4; step 5 moves no balance)
+      for (const settlement of reader.rows('settlement')) {
+        const market = view.get('market', settlement.settlementId);
+        if (market === undefined) throw new InvariantError(`settlement ${settlement.settlementId} has no market row`);
+        const coin = qtyOf(view, settlement.settlementId, 'coin');
+        const prices = { ...market.prices };
+        for (const r of TRADED) {
+          const I = qtyOf(view, settlement.settlementId, r);
+          const G = n.target[r];
+          let p = adjustedPrice(n, BigInt(market.prices[r]), I, G);
+          if (I < G) p = max(n.priceMin, min(p, affordablePrice(n, coin, G - I)));
+          prices[r] = toIntString(p);
+        }
+        view.put('market', settlement.settlementId, { ...market, prices });
+      }
+    },
+    // 6. the rumour (phase1-rules-m4 §7)
+    control: (draft) => {
+      rumour(draft, n, T, day);
+    },
+  };
+}
+
+/**
+ * One day of every settlement's background population (phase1-rules-m4 §6),
+ * on the working copy: first every settlement's meal from its market's grain
+ * (settlementId byte order), then, settlement by settlement in the same order,
+ * death, birth and migration. Returns the grain eaten (for the ledger).
+ */
+function populationDay(view: WorkingCopy, reader: StateDraft, n: G2Numbers, day: bigint): bigint {
+  const ids = reader.rows('settlement').map((s) => s.settlementId);
+  const populationOf = (id: string): PopulationRow => {
+    const row = view.get('population', id);
+    if (row === undefined) throw new InvariantError(`settlement ${id} has no population row`);
+    return row;
+  };
+  let eaten = 0n;
+  // 1. meals: everybody counted before any migration of the day
+  for (const id of ids) {
+    const P = populationOf(id);
+    const g = qtyOf(view, id, 'grain');
+    const need = divNonNeg(BigInt(P.count) * n.grainPerMille + 999n, 1000n); // rounded up: one person needs at least 1
+    const eat = min(need, g);
+    if (eat > 0n) setQty(view, id, 'grain', g - eat);
+    eaten += eat;
+    view.put('population', id, { ...P, hungerDays: toIntString(eat < need ? BigInt(P.hungerDays) + 1n : 0n) });
+  }
+  // 2–4. death, birth, migration, one settlement at a time
+  for (const id of ids) {
+    const P = populationOf(id);
+    let count = BigInt(P.count);
+    const hungerDays = BigInt(P.hungerDays);
+    let deaths = BigInt(P.deaths);
+    let births = BigInt(P.births);
+    let birthAcc = BigInt(P.birthAcc);
+    let migratedOut = BigInt(P.migratedOut);
+    if (hungerDays >= n.starveDays && count >= 1n) {
+      const k = min(count, max(1n, divNonNeg(count * n.deathPerMille, 1000n)));
+      count -= k;
+      deaths += k;
+    }
+    if (hungerDays === 0n && day % n.birthEveryDays === 0n && count >= 1n) {
+      // births per mille are carried over, so that a small population grows too; never beyond max
+      birthAcc += count * n.birthPerMille;
+      const b = min(divNonNeg(birthAcc, 1000n), n.popMax - count);
+      birthAcc %= 1000n;
+      count += b;
+      births += b;
+    }
+    let target: { readonly id: string; readonly grain: bigint } | null = null;
+    let m = 0n;
+    if (hungerDays >= n.migrateDays) {
+      m = divNonNeg(count * n.migratePerMille, 1000n);
+      if (m >= 1n) {
+        const own = qtyOf(view, id, 'grain');
+        for (const other of ids) {
+          if (other === id) continue;
+          const grain = qtyOf(view, other, 'grain');
+          // more grain than here; the most grain wins, then the first in settlementId byte order
+          if (grain > own && (target === null || grain > target.grain)) target = { id: other, grain };
+        }
+      }
+    }
+    if (target !== null) {
+      // never beyond the destination's max (phase1-rules-m4 §6.4)
+      m = min(m, n.popMax - BigInt(populationOf(target.id).count));
+      count -= m;
+      migratedOut += m;
+    }
+    view.put('population', id, {
+      ...P,
+      count: toIntString(count),
+      birthAcc: toIntString(birthAcc),
+      births: toIntString(births),
+      deaths: toIntString(deaths),
+      migratedOut: toIntString(migratedOut),
+    });
+    if (target !== null) {
+      const U = populationOf(target.id);
+      view.put('population', target.id, {
+        ...U,
+        count: toIntString(BigInt(U.count) + m),
+        migratedIn: toIntString(BigInt(U.migratedIn) + m),
+      });
+    }
+  }
+  return eaten;
+}
+
+/**
+ * The rumour of a day (phase1-rules-m4 §7): for every ordered pair of distinct
+ * settlements (host, about), in byte order, whose centres are joined over the
+ * whole map in `dist` steps, every max(1, dist div cellsPerDay) days the board
+ * of `host` gets `about`'s centre, current prices and depth, seen at T.
+ */
+function rumour(draft: StateDraft, n: G2Numbers, T: bigint, day: bigint): void {
+  if (n.cellsPerDay === 0n) return; // the rumour is switched off (phase1-rules-m4 §2)
+  const settlements = draft.rows('settlement');
+  for (const host of settlements) {
+    for (const about of settlements) {
+      if (about.settlementId === host.settlementId) continue;
+      const dist = mapSteps(draft, host, about);
+      if (dist === null) continue;
+      const interval = max(1n, divNonNeg(dist, n.cellsPerDay));
+      if (day % interval !== 0n) continue;
+      const market = draft.get('market', about.settlementId);
+      if (market === undefined) throw new InvariantError(`settlement ${about.settlementId} has no market row`);
+      const depth = marketDepth((r) => BigInt(draft.get('balance', [about.settlementId, r])?.qty ?? '0'), market.prices, n.bidPerMille);
+      const board: BoardRow = {
+        host: host.settlementId,
+        about: about.settlementId,
+        x: about.x,
+        y: about.y,
+        prices: { ...market.prices },
+        bidDepth: depth.bidDepth,
+        askDepth: depth.askDepth,
+        seenAt: toIntString(T),
+      };
+      draft.put('board', [host.settlementId, about.settlementId], board);
+    }
+  }
+}
+
+/**
+ * The highest price at which a market with `coin` can buy a shortfall of
+ * `shortfall` (> 0) units at its bid (phase1-rules-m4 §8a):
+ * max(priceMin, min(priceMax, (coin div shortfall) × 1000 div bidPerMille)).
+ */
+export function affordablePrice(n: Pick<G2Numbers, 'priceMin' | 'priceMax' | 'bidPerMille'>, coin: bigint, shortfall: bigint): bigint {
+  const perUnit = divNonNeg(coin, shortfall);
+  return max(n.priceMin, min(n.priceMax, divNonNeg(perUnit * 1000n, n.bidPerMille)));
+}
+
+/**
+ * The daily price move of one resource (phase1-rules-m3 §6): with stock I,
+ * target G and price p, up by max(1, p·(G − I) div 10G) below the target (at
+ * most priceMax), down by max(1, p·(I − G) div 10G) above it (at least priceMin).
+ */
+export function adjustedPrice(n: Pick<G2Numbers, 'priceMin' | 'priceMax'>, p: bigint, I: bigint, G: bigint): bigint {
+  if (I < G) {
+    const step = divNonNeg(p * (G - I), 10n * G);
+    const up = p + (step > 1n ? step : 1n);
+    return up < n.priceMax ? up : n.priceMax;
+  }
+  if (I > G) {
+    const step = divNonNeg(p * (I - G), 10n * G);
+    const down = p - (step > 1n ? step : 1n);
+    return down > n.priceMin ? down : n.priceMin;
+  }
+  return p;
+}
+
+/** The system jobs of tick T under r6: the daily job when T starts a day, else none. */
+export function r6SystemJobsAt(env: G2Env, T: bigint): readonly SystemJob[] {
+  return isDayStart(g2Numbers(env.params), T) ? [dailyJob(env, T)] : [];
+}

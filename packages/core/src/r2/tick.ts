@@ -100,6 +100,12 @@ export type SystemJob = {
    * `reader` is that state (for enumerating rows, which a working copy cannot).
    */
   readonly run: (view: WorkingCopy, reader: StateDraft) => void;
+  /**
+   * Control rows the job writes after its delta is applied (phase1-rules-m4 §4 step 6:
+   * the rumour's board rows): they read the state as the delta left it and land in the
+   * commit's `control`, not in the delta.
+   */
+  readonly control?: (draft: StateDraft) => void;
 };
 
 /** What distinguishes one bundle's tick from another's; everything else is profile v2 §7. */
@@ -114,7 +120,7 @@ export type TickDialect = {
   readonly stageAuthorized: (reader: RowReader, order: OrderRow, T: bigint) => boolean;
   /**
    * A phase after every job (budget cut-off included) and before the commit
-   * (r4/r5: thinking, phase1-rules-m2 §6). It may change control rows only;
+   * (r4–r6: thinking, phase1-rules-m2 §6). It may change control rows only;
    * `nextEnqueueSeq` issues the next enqueue sequence number.
    */
   readonly afterJobs?: (draft: StateDraft, env: WorldEnv, T: bigint, nextEnqueueSeq: () => string) => void;
@@ -186,6 +192,7 @@ function runTick(dialect: TickDialect, draft: StateDraft, env: WorldEnv): TickRu
     job.run(view, draft);
     const changes = view.diff();
     view.applyTo(draft);
+    job.control?.(draft);
     deltaSeq += 1n;
     const deltaSeqStr = toIntString(deltaSeq);
     deltas.push({
