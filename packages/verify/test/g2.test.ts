@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CorruptHistoryError,
   G2_TABLES,
-  RULES_R6_DIGEST,
+  RULES_R7_DIGEST,
   R2_RULES,
   RuleRegistry,
   accept,
@@ -110,8 +110,8 @@ describe('verify and replay a g2 history', () => {
     expect(() => restoreSnapshot(missing as never)).toThrow(/does not hold exactly the state tables/);
   });
 
-  it('a registry without r6 cannot verify a g2 world: UNSUPPORTED_VERSION naming r6 version 1 at commit 0', () => {
-    expect(verify(historyOf(w), new RuleRegistry([R2_RULES]))).toMatchObject({ ok: false, code: 'UNSUPPORTED_VERSION', digest: RULES_R6_DIGEST, commitNo: '0' });
+  it('a registry without r7 cannot verify a g2 world: UNSUPPORTED_VERSION naming r7 version 1 at commit 0', () => {
+    expect(verify(historyOf(w), new RuleRegistry([R2_RULES]))).toMatchObject({ ok: false, code: 'UNSUPPORTED_VERSION', digest: RULES_R7_DIGEST, commitNo: '0' });
   });
 });
 

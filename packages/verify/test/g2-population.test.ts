@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { testRegistry } from '../../core/src/index.ts';
 import type { BoardRow, WorldState } from '../../core/src/index.ts';
-import { G2World, G2_PARAMS, G2_SEED, buy, g2With } from '../../core/test/g2-helpers.ts';
+import { G2World, G2_PARAMS, G2_SEED, M_PARAMS, buy, g2With, sell } from '../../core/test/g2-helpers.ts';
 import { G2_SMALL_SEEDS } from '../../core/test/g2-history.ts';
 import { indepC1 } from '../../core/test/helpers.ts';
 import { replay, verify } from '../src/index.ts';
@@ -44,7 +44,8 @@ describe('verify and replay a history with tax, populations and rumours', () => 
     expect(replay(historyOf(w), { resume: true }).head).toEqual(w.state.head());
     const daily = w.commits[day1]!.deltas[0]!;
     expect(daily.cause.jobId).toBe('sys/day/1');
-    expect(changeOf(daily.changes as never, 'balance', ['s/0', 'grain'])?.after).toMatchObject({ qty: '36' }); // 40 − 100·40 div 1000
+    // 40 + 6 harvested by the population (phase1-rules-m5 §4a: (100·60 + 999) div 1000) − 4 eaten (100·40 div 1000)
+    expect(changeOf(daily.changes as never, 'balance', ['s/0', 'grain'])?.after).toMatchObject({ qty: '42' });
     expect(BigInt((changeOf(daily.changes as never, 'balance', ['s/0', 'coin'])?.after as { qty: string }).qty)).toBeGreaterThan(200n); // the tax arrived
     expect(w.state.size('board')).toBeGreaterThan(0);
   });
@@ -142,25 +143,31 @@ describe('population and rumour forgeries', () => {
 });
 
 describe('price-cap and carrier forgeries (phase1-rules-m4 §8a, §8b)', () => {
-  it('a price above what the market can pay for its shortfall (day 1, grain at s/0): replay accepts it, verify does not', () => {
-    const daily = w.commits[day1]!.deltas[0]!;
-    const coin = BigInt((changeOf(daily.changes as never, 'balance', ['s/0', 'coin'])?.after as { qty: string }).qty);
-    const grain = BigInt((changeOf(daily.changes as never, 'balance', ['s/0', 'grain'])?.after as { qty: string }).qty);
-    const shortfall = BigInt(G2_PARAMS.market.target.grain) - grain;
-    expect(shortfall > 0n).toBe(true);
+  it('a price above what the market can pay for its shortfall (day 1 of a market at half its targets): replay accepts it, verify does not', () => {
+    // M_PARAMS: markets hold half their targets (grain 20 of 40) and 200 coin; nobody acts; day 1 starts at T = 4
+    const m = new G2World(M_PARAMS);
+    m.tickTo(3);
+    const base = m.state;
+    m.tick();
+    const index = m.commits.length - 1;
+    const daily = m.commits[index]!.deltas[0]!;
+    const coin = BigInt(m.qty('s/0', 'coin'));
+    const shortfall = BigInt(M_PARAMS.market.target.grain) - BigInt(m.qty('s/0', 'grain'));
+    expect(shortfall).toBe(20n);
     // the cap of §8a, worked out here: (coin div shortfall) × 1000 div bidPerMille
-    const bpm = BigInt(G2_PARAMS.market.bidPerMille);
+    const bpm = BigInt(M_PARAMS.market.bidPerMille);
     const cap = ((coin / shortfall) * 1000n) / bpm;
     // the first price above the cap whose bid the market cannot pay for the shortfall
     let forgedPrice = cap + 1n;
     while (((forgedPrice * bpm) / 1000n) * shortfall <= coin) forgedPrice += 1n;
-    const h = forgeAt(day1, (c) => {
-      const market = changeOf(c.deltas[0]!.changes, 'market', 's/0')!;
-      (market.after as { prices: Record<string, string> }).prices['grain'] = String(forgedPrice);
-    });
-    const replayed = replay(h, { resume: true }).state;
-    expect(replayed.get('market', 's/0')?.prices.grain).toBe(String(forgedPrice));
-    expectMismatch(verify(h, testRegistry()), { commitNo: String(day1), what: 'delta', table: 'market', key: 's/0' });
+    expect(changeOf(daily.changes as never, 'market', 's/0')).toBeDefined();
+    const c = loose(m.commits[index]!);
+    const market = changeOf(c.deltas[0]!.changes, 'market', 's/0')!;
+    (market.after as { prices: Record<string, string> }).prices['grain'] = String(forgedPrice);
+    const forged = forgeOn(base, c);
+    const h = historyOf({ commits: m.commits.slice(0, index), env: m.env }).put(asRecorded(forged.commit));
+    expect(replay(h, { resume: true }).state.get('market', 's/0')?.prices.grain).toBe(String(forgedPrice));
+    expectMismatch(verify(h, testRegistry()), { commitNo: String(index), what: 'delta', table: 'market', key: 's/0' });
   });
 
   it('a carrier resting while committed (order and job removed, thinkAt = T + restTicks, intent kept): replay accepts it, verify does not', () => {
@@ -173,7 +180,7 @@ describe('price-cap and carrier forgeries (phase1-rules-m4 §8a, §8b)', () => {
       start: { coin: '40', grain: '9' },
       laws: { sightRadius: '8', stepCost: '0' },
       population: { start: '0' },
-      tax: '0',
+      tax: { head: '0', wealthPerMille: '0' },
     });
     const c = new G2World(params, G2_SMALL_SEEDS[1]);
     c.order('pB', 'n/1/0', buy('wood', 10));
@@ -212,5 +219,77 @@ describe('price-cap and carrier forgeries (phase1-rules-m4 §8a, §8b)', () => {
     expect(replayed.get('order', orderId)).toBeUndefined();
     expect(replayed.get('mind', actorId)?.intent).not.toBeNull();
     expectMismatch(verify(h, testRegistry()), { commitNo: String(index), what: 'control' });
+  });
+});
+
+describe('tax and buying-ceiling forgeries (phase1-rules-m5 §3, §4)', () => {
+  it('a tax other than min(coin, head + coin·wealthPerMille div 1000) (one more coin from n/0/1, the ledger still whole): replay accepts it, verify does not', () => {
+    const h = forgeAt(day1, (c) => {
+      const d = c.deltas[0]!;
+      const payer = changeOf(d.changes, 'balance', ['n/0/1', 'coin'])!;
+      const home = changeOf(d.changes, 'balance', ['s/0', 'coin'])!;
+      (payer.after as { qty: string }).qty = String(BigInt((payer.after as { qty: string }).qty) - 1n);
+      (home.after as { qty: string }).qty = String(BigInt((home.after as { qty: string }).qty) + 1n);
+    });
+    const replayed = replay(h, { resume: true }).state;
+    let coin = 0n;
+    for (const b of replayed.rows('balance')) if (b.resource === 'coin') coin += BigInt(b.qty);
+    expect(coin).toBe(BigInt(replayed.get('ledger', 'coin')!.genesis));
+    expectMismatch(verify(h, testRegistry()), { commitNo: String(day1), what: 'delta', table: 'balance', key: ['n/0/1', 'coin'] });
+  });
+
+  it('a sale beyond 2 × target (6 grain into a market with room for 5, coin and grain balanced): replay accepts it, verify does not', () => {
+    // a market holding 75 grain of a target of 40: room 5
+    const params = g2With({ start: { grain: '50' }, market: { stock: { grain: '75' } } }, M_PARAMS);
+    const x = new G2World(params);
+    x.order('pA', 'n/0/0', sell('grain', 5));
+    const accepted = x.state;
+    x.tick();
+    expect(x.qty('s/0', 'grain')).toBe('80');
+    const index = x.commits.length - 1;
+    const c = loose(x.commits[index]!);
+    const d = c.deltas.find((dd) => dd.ops.some((op) => op['kind'] === 'SELL'))!;
+    d.ops = [{ kind: 'SELL', resource: 'grain', qty: '6' }];
+    const shift = (key: [string, string], by: bigint): void => {
+      const ch = changeOf(d.changes, 'balance', key)!;
+      (ch.after as { qty: string }).qty = String(BigInt((ch.after as { qty: string }).qty) + by);
+    };
+    shift(['n/0/0', 'grain'], -1n);
+    shift(['n/0/0', 'coin'], 1n);
+    shift(['s/0', 'grain'], 1n);
+    shift(['s/0', 'coin'], -1n);
+    const forged = forgeOn(accepted, c);
+    const h = historyOf({ commits: x.commits.slice(0, index), env: x.env }).put(asRecorded(forged.commit));
+    expect(replay(h, { resume: true }).state.get('balance', ['s/0', 'grain'])?.qty).toBe('81');
+    expectMismatch(verify(h, testRegistry()), { commitNo: String(index), what: 'delta' });
+  });
+});
+
+describe('population-work forgery (phase1-rules-m5 §4a)', () => {
+  it('a production larger than want (s/0 takes 7 where 100 people at 60 per mille want 6; field, grain and ledger agree): replay accepts it, verify does not', () => {
+    const daily = w.commits[day1]!.deltas[0]!;
+    const fields = daily.changes.filter((ch) => ch.table === 'site' && (ch.after as { settlement: string }).settlement === 's/0');
+    expect(fields.length).toBeGreaterThan(0);
+    // the honest day: three populations of 100 harvest (100·60 + 999) div 1000 = 6 each
+    const ledgerChange = changeOf(daily.changes as never, 'ledger', 'grain')!;
+    const harvested = BigInt((ledgerChange.after as { sources: { harvest: string } }).sources.harvest) - BigInt((ledgerChange.before as { sources: { harvest: string } }).sources.harvest);
+    const h = forgeAt(day1, (c) => {
+      const d = c.deltas[0]!;
+      const field = d.changes.find((ch) => ch.table === 'site' && (ch.after as { settlement: string; stock: string }).settlement === 's/0' && BigInt((ch.after as { stock: string }).stock) >= 1n)!;
+      (field.after as { stock: string }).stock = String(BigInt((field.after as { stock: string }).stock) - 1n);
+      const grain = changeOf(d.changes, 'balance', ['s/0', 'grain'])!;
+      (grain.after as { qty: string }).qty = String(BigInt((grain.after as { qty: string }).qty) + 1n);
+      const ledger = changeOf(d.changes, 'ledger', 'grain')!;
+      const sources = (ledger.after as { sources: { harvest: string } }).sources;
+      sources.harvest = String(BigInt(sources.harvest) + 1n);
+    });
+    // the ledger is still whole after the forgery
+    const replayed = replay(h, { resume: true }).state;
+    let grain = 0n;
+    for (const b of replayed.rows('balance')) if (b.resource === 'grain') grain += BigInt(b.qty);
+    const l = replayed.get('ledger', 'grain')!;
+    expect(grain).toBe(BigInt(l.genesis) + BigInt(l.sources.harvest) + BigInt(l.sources.craft) - BigInt(l.sinks.eat) - BigInt(l.sinks.craft) - BigInt(l.sinks.wear));
+    expect(harvested).toBe(18n);
+    expectMismatch(verify(h, testRegistry()), { commitNo: String(day1), what: 'delta' });
   });
 });

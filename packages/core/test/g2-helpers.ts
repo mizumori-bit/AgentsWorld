@@ -15,10 +15,10 @@ import type { OpJson } from './helpers.ts';
 export const G2_PARAMS = JSON.parse(readFileSync(new URL('../../../fixtures/g2/params.json', import.meta.url), 'utf8')) as G2Params;
 export const G2_SEED = readFileSync(new URL('../../../fixtures/g2/seed.txt', import.meta.url), 'utf8').trim();
 
-/** Digests derived by hand from phase1-rules-m4 §1. */
-export const GEN_G2 = indepH('gen-v1', { id: 'g2', version: '4' });
-export const RULES_R6 = indepH('rules-v1', { id: 'r6', version: '1' });
-export const RULES_R6V2 = indepH('rules-v1', { id: 'r6', version: '2' });
+/** Digests derived by hand from phase1-rules-m5 §1. */
+export const GEN_G2 = indepH('gen-v1', { id: 'g2', version: '5' });
+export const RULES_R7 = indepH('rules-v1', { id: 'r7', version: '1' });
+export const RULES_R7V2 = indepH('rules-v1', { id: 'r7', version: '2' });
 
 type Writable<T> = { -readonly [K in keyof T]: T[K] };
 export type G2Patch = {
@@ -37,14 +37,14 @@ export type G2Patch = {
   };
   keep?: Partial<G2Params['keep']>;
   population?: Partial<G2Params['population']>;
-  tax?: string;
+  tax?: Partial<G2Params['tax']>;
   rumour?: Partial<G2Params['rumour']>;
 };
 
 /** A derived g2 world: G2 params with some fields replaced. */
 export function g2With(patch: G2Patch, base: G2Params = G2_PARAMS): G2Params {
   return {
-    schema: 'g2-params-v4',
+    schema: 'g2-params-v5',
     map: { ...base.map, ...patch.map },
     calendar: { ...base.calendar, ...patch.calendar },
     settlements: { ...base.settlements, ...patch.settlements },
@@ -62,7 +62,7 @@ export function g2With(patch: G2Patch, base: G2Params = G2_PARAMS): G2Params {
     },
     keep: { ...base.keep, ...patch.keep },
     population: { ...base.population, ...patch.population },
-    tax: patch.tax ?? base.tax,
+    tax: { ...base.tax, ...patch.tax },
     rumour: { ...base.rumour, ...patch.rumour },
   };
 }
@@ -72,7 +72,7 @@ export function g2With(patch: G2Patch, base: G2Params = G2_PARAMS): G2Params {
  * would spoil a scenario's intent): the worlds of the M1–M3 tests keep their numbers.
  * The rumour cannot be switched off (cellsPerDay >= 1); it only writes board rows.
  */
-export const NO_M4: Pick<G2Patch, 'population' | 'tax'> = { population: { start: '0' }, tax: '0' };
+export const NO_M4: Pick<G2Patch, 'population' | 'tax'> = { population: { start: '0' }, tax: { head: '0', wealthPerMille: '0' } };
 
 /**
  * Markets that never trade: empty, unpaid, prices pinned at 1000 (priceMin =
@@ -431,14 +431,15 @@ export function indepSites(seed: string, params: G2Params, layout: IndepLayout):
  * with no background population and no tax: the stale-belief reproduction of
  * phase1-rules-m3 §11.1 runs in it. Kept here so that the tests do not follow
  * later edits of fixtures/scenarios/g2-belief.json. The genDigest enters the map
- * draws, so g2 v4 lays out M3's seed 0x8e differently; seed 0x006 is one of the
- * first seeds (found once, by trying) on which the story plays out again: n/0/1
- * works two rows from the centre, out of sight, when it plans to sell its ore.
+ * draws, so every g2 version lays out M3's seed 0x8e differently; under g2 v5 seed
+ * 0x06f is one of the first seeds (found once, by trying) on which the story plays
+ * out again: n/0/1 works two cells from the centre, out of sight, when it plans to
+ * sell its ore.
  * Since phase1-rules-m4 §8a a price below its target is held at what the market can
  * pay for its shortfall, so the market here has 30 coin and ore at its target (no
  * cap on ore): a principal's sale can then leave too little for the NPC's ore.
  */
-export const BELIEF_SEED = '0000000000000000000000000000000000000000000000000000000000000006';
+export const BELIEF_SEED = '000000000000000000000000000000000000000000000000000000000000006f';
 export const BELIEF_PARAMS: G2Params = g2With(
   {
     map: { width: '10', height: '10', lattice: '3' },

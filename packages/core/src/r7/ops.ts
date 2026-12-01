@@ -8,7 +8,7 @@ import type { RowReader } from '../state.ts';
 import type { G2Env, LedgerRow, SiteRow, VitalRow } from '../types.ts';
 import { availableStock, dayOf } from './calendar.ts';
 
-// Ops of rule bundle r6 (phase1-rules-m1 §6, phase1-rules-m2 §4, phase1-rules-m3 §5).
+// Ops of rule bundle r7 (phase1-rules-m1 §6, phase1-rules-m2 §4, phase1-rules-m3 §5).
 // MOVE and TRANSFER are r2's; WORK, CRAFT, SELL and BUY are checked in the order of
 // their tables, on the working copy. A successful WORK or CRAFT tires the actor
 // (fatigue + 1); SELL and BUY do not.
@@ -165,23 +165,44 @@ export function bidOf(ask: bigint, bidPerMille: bigint): bigint {
 type Amounts = { grain: string; ore: string; tools: string; wood: string };
 
 /**
- * The depth a market publishes (phase1-rules-m3 §4): bidDepth(r) = coin div
- * bid(r), how much of r it can buy now; askDepth(r) = its stock of r. Coin and
- * stock are the settlement organisation's balances (0 without a row).
+ * The buying depth of a market for one resource (phase1-rules-m5 §4): what it
+ * can pay for, coin div bid, but never beyond twice its target in stock:
+ * min(coin div bid, max(0, 2 × target − stock)).
+ */
+export function buyDepth(coin: bigint, bid: bigint, stock: bigint, target: bigint): bigint {
+  const affordable = divNonNeg(coin, bid);
+  const room = 2n * target - stock;
+  const ceiling = room > 0n ? room : 0n;
+  return affordable < ceiling ? affordable : ceiling;
+}
+
+/**
+ * The depth a market publishes (phase1-rules-m3 §4, phase1-rules-m5 §4):
+ * bidDepth(r) = min(coin div bid(r), max(0, 2 × target[r] − stock(r))), how much
+ * of r it buys now; askDepth(r) = its stock of r. Coin and stock are the
+ * settlement organisation's balances (0 without a row).
  */
 export function marketDepth(
   holding: (resource: string) => bigint,
   prices: { readonly grain: string; readonly ore: string; readonly tools: string; readonly wood: string },
   bidPerMille: bigint,
+  target: Readonly<Record<'grain' | 'ore' | 'tools' | 'wood', bigint>>,
 ): { readonly bidDepth: Amounts; readonly askDepth: Amounts } {
   const coin = holding('coin');
   const bidDepth: Amounts = { grain: '0', ore: '0', tools: '0', wood: '0' };
   const askDepth: Amounts = { grain: '0', ore: '0', tools: '0', wood: '0' };
   for (const r of ['grain', 'ore', 'tools', 'wood'] as const) {
-    bidDepth[r] = toIntString(divNonNeg(coin, bidOf(BigInt(prices[r]), bidPerMille)));
+    bidDepth[r] = toIntString(buyDepth(coin, bidOf(BigInt(prices[r]), bidPerMille), holding(r), target[r]));
     askDepth[r] = toIntString(holding(r));
   }
   return { bidDepth, askDepth };
+}
+
+/** The target stock of a traded resource (the ops validated it at acceptance). */
+function targetOf(n: G2Numbers, resource: string): bigint {
+  const target = (n.target as Readonly<Record<string, bigint>>)[resource];
+  if (target === undefined) throw new InvariantError(`no target stock for ${resource}`);
+  return target;
 }
 
 /**
@@ -190,7 +211,8 @@ export function marketDepth(
  * market row as it is (prices change only in the daily job):
  *  - NOT_AVAILABLE: no "trade" capability / no body / not on a settlement centre;
  *  - INSUFFICIENT: SELL, the actor holds less than qty; BUY, it has less coin than ask × qty;
- *  - MARKET_EMPTY: SELL, the market has less coin than bid × qty; BUY, it holds less than qty;
+ *  - MARKET_EMPTY: SELL, the market has less coin than bid × qty, or then qty exceeds its
+ *    buying depth (it never buys beyond twice its target, phase1-rules-m5 §4); BUY, it holds less than qty;
  *  - NOT_AVAILABLE: a holding would leave the IntString range.
  * A transfer between the actor and the settlement's organisation: no ledger movement, no fatigue.
  */
@@ -223,6 +245,7 @@ function trade(
     const pay = bidOf(ask, n.bidPerMille) * qty;
     if (held < qty) return 'INSUFFICIENT';
     if (till < pay) return 'MARKET_EMPTY';
+    if (qty > buyDepth(till, bidOf(ask, n.bidPerMille), stock, targetOf(n, resource))) return 'MARKET_EMPTY';
     if (!fits(coin + pay) || !fits(stock + qty)) return 'NOT_AVAILABLE';
     setQty(view, actorId, resource, held - qty);
     setQty(view, actorId, 'coin', coin + pay);
@@ -241,8 +264,8 @@ function trade(
   return null;
 }
 
-/** The op semantics of r6 during tick T; `reader` is the state of the tick (for the settlement table). */
-export function r6OpsAt(env: G2Env, T: bigint, reader: RowReader & SettlementRows): OpApplier {
+/** The op semantics of r7 during tick T; `reader` is the state of the tick (for the settlement table). */
+export function r7OpsAt(env: G2Env, T: bigint, reader: RowReader & SettlementRows): OpApplier {
   const n = g2Numbers(env.params);
   const day = dayOf(n, T);
   // settlement rows never change, so the centres are read once per tick, when the first CRAFT / SELL / BUY needs them

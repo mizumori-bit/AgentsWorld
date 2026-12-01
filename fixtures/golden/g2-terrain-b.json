@@ -1,31 +1,31 @@
 {
   "name": "g2-terrain-b",
   "genesis": {
-    "genDigest": "de56be6a525a0056b337a3920feb286b7fec6fbae62e0e3b30b5efedfe8f1e07",
-    "rulesDigest": "f75d65f3c40b1c5237296373258bdc55db619285c99f4ec10384185469bbf204",
-    "paramsDigest": "f9f379f379632dd4bf36a0e48cd1a618983d16d6efde9759811554490c754099",
-    "stateRoot": "5dae139dfed18c127e3bfedd7389e20ef3ad3ac782428a9f0b46578c357b5f19",
-    "controlRoot": "324c3017692f8f63f200f447440b4d15c9cf43948514da01afdb93281c76ba11",
-    "logHead": "8c23ff4c5abf763c12ba39f0d68ee5b4c813b0e5fc1311daa190f08e276fa4d1",
+    "genDigest": "90d1d992d95ef55f2062b0d900510f4766c2c76806c9b5f5d64391acd0d4baf4",
+    "rulesDigest": "27f1d7fd3bde2d135c79682232424622a1653cc444bd9e2a6ab9c2b0be67c061",
+    "paramsDigest": "2f99bc0d677502490f5627362c6ca902c18f7ffe3ab5c7229c8f6b4a36a343a0",
+    "stateRoot": "ca6c44206deae00818f9c5d0872fb2ecb6e77dd0a6f9f3656452b2ace0e5665c",
+    "controlRoot": "1099a847ce7a6a470f297998546c80d1db7fd9046467daa68a597d46c4fc3f94",
+    "logHead": "ce98c86c1c248f5d6eb724995e38feff9a5aef97baf91c9a20a93c6f565e2f22",
     "cells": [
-      "pppppppppppp",
-      "pppppppppppp",
-      "pppppppppppp",
-      "fffppppfwppp",
-      "fffffffwwfph",
-      "ffffpfffffpp",
-      "fffpppffffpp",
-      "fffpppphhfpp",
-      "wfpppphmmhpp"
+      "wppppppfffff",
+      "pppppppfffff",
+      "pppppppfffff",
+      "ppppffffffff",
+      "hfffwffppfff",
+      "ffffwwfpppff",
+      "fffwwwfppppf",
+      "fffwwwpppppp",
+      "ffwwwwwpppph"
     ],
     "settlements": [
       [
-        "7",
-        "2"
+        "8",
+        "6"
       ],
       [
-        "2",
-        "2"
+        "3",
+        "3"
       ]
     ]
   },
@@ -77,20 +77,20 @@
     },
     "bodies": {
       "n/0/0": [
-        "7",
-        "2"
+        "8",
+        "6"
       ],
       "n/0/1": [
-        "7",
-        "2"
+        "8",
+        "6"
       ],
       "n/1/0": [
-        "2",
-        "2"
+        "3",
+        "3"
       ],
       "n/1/1": [
-        "2",
-        "2"
+        "3",
+        "3"
       ]
     },
     "orders": {},
@@ -190,36 +190,36 @@
         "home": "s/0",
         "controller": "external",
         "traits": {
-          "caution": "6",
-          "diligence": "1",
-          "thrift": "4"
+          "caution": "4",
+          "diligence": "2",
+          "thrift": "9"
         }
       },
       "n/0/1": {
         "home": "s/0",
         "controller": "internal",
         "traits": {
-          "caution": "9",
-          "diligence": "9",
-          "thrift": "4"
+          "caution": "5",
+          "diligence": "3",
+          "thrift": "3"
         }
       },
       "n/1/0": {
         "home": "s/1",
         "controller": "internal",
         "traits": {
-          "caution": "7",
-          "diligence": "1",
-          "thrift": "9"
+          "caution": "0",
+          "diligence": "5",
+          "thrift": "2"
         }
       },
       "n/1/1": {
         "home": "s/1",
         "controller": "internal",
         "traits": {
-          "caution": "1",
-          "diligence": "1",
-          "thrift": "5"
+          "caution": "0",
+          "diligence": "5",
+          "thrift": "6"
         }
       }
     },
@@ -237,14 +237,14 @@
     "settlements": {
       "s/0": {
         "settlementId": "s/0",
-        "x": "7",
-        "y": "2",
+        "x": "8",
+        "y": "6",
         "radius": "2"
       },
       "s/1": {
         "settlementId": "s/1",
-        "x": "2",
-        "y": "2",
+        "x": "3",
+        "y": "3",
         "radius": "2"
       }
     },
@@ -276,8 +276,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "7",
-          "y": "2"
+          "x": "8",
+          "y": "6"
         }
       },
       "n/1/0": {
@@ -289,8 +289,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "2",
-          "y": "2"
+          "x": "3",
+          "y": "3"
         }
       },
       "n/1/1": {
@@ -302,8 +302,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "2",
-          "y": "2"
+          "x": "3",
+          "y": "3"
         }
       }
     },

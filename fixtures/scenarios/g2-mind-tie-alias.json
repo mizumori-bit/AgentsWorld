@@ -1,8 +1,8 @@
 {
   "name": "g2-mind-tie-alias",
-  "seed": "000000000000000000000000000000000000000000000000000000000000022f",
+  "seed": "0000000000000000000000000000000000000000000000000000000000000225",
   "params": {
-    "schema": "g2-params-v4",
+    "schema": "g2-params-v5",
     "map": {
       "width": "8",
       "height": "8",
@@ -96,6 +96,7 @@
       "start": "0",
       "max": "100000",
       "grainPerMille": "40",
+      "workPerMille": "60",
       "birthPerMille": "20",
       "birthEveryDays": "30",
       "starveDays": "3",
@@ -103,7 +104,10 @@
       "migrateDays": "5",
       "migratePerMille": "100"
     },
-    "tax": "0",
+    "tax": {
+      "head": "0",
+      "wealthPerMille": "0"
+    },
     "rumour": {
       "cellsPerDay": "10"
     }
@@ -111,7 +115,7 @@
   "steps": [
     {
       "op": "switchRules",
-      "rules": "556f6ac7aa385dc5ef55da987bfc25b73c2ff4c73d643d9033afa890fd19b347"
+      "rules": "3491bd9c65b618470f3e3d06b933f56300ac773b8f2b83dac269418e2f07d0ef"
     },
     {
       "op": "tick",

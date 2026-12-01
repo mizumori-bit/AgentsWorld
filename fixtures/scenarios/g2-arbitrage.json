@@ -1,8 +1,8 @@
 {
   "name": "g2-arbitrage",
-  "seed": "0000000000000000000000000000000000000000000000000000000000000238",
+  "seed": "00000000000000000000000000000000000000000000000000000000000000c0",
   "params": {
-    "schema": "g2-params-v4",
+    "schema": "g2-params-v5",
     "map": {
       "width": "10",
       "height": "8",
@@ -102,6 +102,7 @@
       "start": "0",
       "max": "100000",
       "grainPerMille": "40",
+      "workPerMille": "60",
       "birthPerMille": "20",
       "birthEveryDays": "30",
       "starveDays": "3",
@@ -109,7 +110,10 @@
       "migrateDays": "5",
       "migratePerMille": "100"
     },
-    "tax": "0",
+    "tax": {
+      "head": "0",
+      "wealthPerMille": "0"
+    },
     "rumour": {
       "cellsPerDay": "10"
     }

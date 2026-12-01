@@ -120,7 +120,7 @@ export type TickDialect = {
   readonly stageAuthorized: (reader: RowReader, order: OrderRow, T: bigint) => boolean;
   /**
    * A phase after every job (budget cut-off included) and before the commit
-   * (r4–r6: thinking, phase1-rules-m2 §6). It may change control rows only;
+   * (r4–r7: thinking, phase1-rules-m2 §6). It may change control rows only;
    * `nextEnqueueSeq` issues the next enqueue sequence number.
    */
   readonly afterJobs?: (draft: StateDraft, env: WorldEnv, T: bigint, nextEnqueueSeq: () => string) => void;

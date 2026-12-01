@@ -4,7 +4,7 @@
 // from the boards.
 import { describe, expect, it } from 'vitest';
 import type { G2Params, WorldState } from '../src/index.ts';
-import { G2World, G2_PARAMS, M_PARAMS, T_PARAMS, centreOf, g2With, pathTo } from './g2-helpers.ts';
+import { G2World, G2_CENTRES, G2_PARAMS, M_PARAMS, T_PARAMS, centreOf, g2With, movesAlong, nearestSite, pathTo, work } from './g2-helpers.ts';
 import { indepC1, transfer } from './helpers.ts';
 
 /** A one-off edit of a world's state (test setup only). */
@@ -19,31 +19,31 @@ const pop = (w: G2World, s: string): Record<string, string> => {
   return row;
 };
 
-describe('the head tax (§5): every active person, home organisation, no debt', () => {
-  const params = g2With({ tax: '2' }, T_PARAMS); // no population; everybody starts with 10 coin
+describe('the tax (phase1-rules-m5 §3): every active person pays min(coin, head + coin·wealthPerMille div 1000) to its home', () => {
+  const params = g2With({ tax: { head: '2' } }, T_PARAMS); // no population; everybody starts with 10 coin; no wealth part
   const w = new G2World(params);
   // n/0/1 gives 9 of its 10 coin away before day 1: it cannot pay 2
   w.order('pA', 'n/0/1', transfer('n/0/2', 9, 'coin'));
   w.tickTo(3);
   const ledger = JSON.stringify(w.state.rows('ledger'));
 
-  it('day 1: who has 2 coin pays 2 to its home market; n/0/1 (1 coin) pays nothing; external bodies pay too', () => {
+  it('day 1: who has 2 coin pays 2 to its home market; n/0/1 (1 coin) pays what it can, 1; external bodies pay too', () => {
     const [c] = w.tick(); // T = 4 starts day 1
-    expect(w.qty('n/0/1', 'coin')).toBe('1');
+    expect(w.qty('n/0/1', 'coin')).toBe('0');
     expect(w.qty('n/0/2', 'coin')).toBe('17');
     for (const p of ['n/0/0', 'n/0/3', 'n/1/5', 'n/2/7']) expect(w.qty(p, 'coin')).toBe('8');
-    // the inert markets start without coin: 7 payers at s/0, 8 at s/1 and s/2
-    expect([w.qty('s/0', 'coin'), w.qty('s/1', 'coin'), w.qty('s/2', 'coin')]).toEqual(['14', '16', '16']);
+    // the inert markets start without coin: 7 × 2 + 1 at s/0, 8 × 2 at s/1 and s/2
+    expect([w.qty('s/0', 'coin'), w.qty('s/1', 'coin'), w.qty('s/2', 'coin')]).toEqual(['15', '16', '16']);
     // a transfer: the coin ledger does not move (only the grain eaten does)
     expect(JSON.stringify(w.state.get('ledger', 'coin'))).toBe(JSON.stringify(JSON.parse(ledger)[0]));
     expect(c!.deltas).toHaveLength(1); // all in the daily delta
   });
 
-  it('day 2: the same again; tax 0 moves nothing', () => {
+  it('day 2: the same again (n/0/1 has nothing left to pay); tax 0 moves nothing', () => {
     w.tickTo(8);
-    expect(w.qty('n/0/1', 'coin')).toBe('1');
+    expect(w.qty('n/0/1', 'coin')).toBe('0');
     expect(w.qty('n/0/0', 'coin')).toBe('6');
-    expect(w.qty('s/0', 'coin')).toBe('28');
+    expect(w.qty('s/0', 'coin')).toBe('29');
     const none = new G2World(T_PARAMS);
     none.tickTo(4);
     expect(none.qty('s/0', 'coin')).toBe('0');
@@ -57,12 +57,29 @@ function popWorld(population: Partial<G2Params['population']>, grain = '40'): G2
     g2With(
       {
         market: { stock: { grain, ore: '10', tools: '4', wood: '20' } },
-        population: { start: '100', grainPerMille: '40', birthPerMille: '20', birthEveryDays: '2', starveDays: '3', deathPerMille: '50', migrateDays: '5', migratePerMille: '100', ...population },
+        // no work (phase1-rules-m5 §4a) unless a test asks for it: the numbers of the M4 rules
+        population: { start: '100', grainPerMille: '40', workPerMille: '0', birthPerMille: '20', birthEveryDays: '2', starveDays: '3', deathPerMille: '50', migrateDays: '5', migratePerMille: '100', ...population },
       },
       M_PARAMS,
     ),
   );
 }
+
+describe('the wealth part of the tax (phase1-rules-m5 §3)', () => {
+  it('head 1 and 500 per mille: 10 coin pays 1 + 5 = 6; 1 coin pays 1; 0 coin pays nothing; 1000 per mille takes everything', () => {
+    const w = new G2World(g2With({ tax: { head: '1', wealthPerMille: '500' } }, T_PARAMS));
+    w.order('pA', 'n/0/1', transfer('n/0/2', 9, 'coin')); // n/0/1: 1 coin, n/0/2: 19
+    w.order('pA', 'n/0/3', transfer('n/0/4', 10, 'coin')); // n/0/3: 0 coin, n/0/4: 20
+    w.tickTo(4);
+    expect(['n/0/0', 'n/0/1', 'n/0/2', 'n/0/3', 'n/0/4'].map((p) => w.qty(p, 'coin'))).toEqual(['4', '0', '9', '0', '9']);
+    // s/0: 6 + 1 + 10 (19: 1 + 9) + 0 + 11 (20: 1 + 10) + 3 × 6 for n/0/5..7
+    expect(w.qty('s/0', 'coin')).toBe(String(6 + 1 + 10 + 0 + 11 + 3 * 6));
+    const all = new G2World(g2With({ tax: { head: '0', wealthPerMille: '1000' } }, T_PARAMS));
+    all.tickTo(4);
+    expect(all.qty('n/1/1', 'coin')).toBe('0');
+    expect(all.qty('s/1', 'coin')).toBe('80');
+  });
+});
 
 describe('the background population (§6): meals, births, hunger, deaths', () => {
   it('meals come from the market grain before the price moves (§4 order); births only on every birthEveryDays-th day', () => {
@@ -137,6 +154,65 @@ describe('the background population (§6): meals, births, hunger, deaths', () =>
   });
 });
 
+describe('the background population works its fields (phase1-rules-m5 §4a)', () => {
+  // the G2 map: s/0's fields in key byte order begin 0,13, 0,14, …; each holds 3 at genesis and grows by 2 on day 1
+  // (season 0 grows; fieldCap 6), so each has 5 on day 1
+  it('100 people at 60 per mille want 6: 5 from 0,13, 1 from 0,14; the market gets them before the meal, the ledger counts them', () => {
+    const w = popWorld({ workPerMille: '60' });
+    const before = JSON.stringify(w.state.get('ledger', 'grain'));
+    w.tickTo(3);
+    const [c] = w.tick();
+    const daily = c!.deltas[0]!;
+    expect(daily.changes.filter((ch) => ch.table === 'site').map((ch) => [ch.key, ch.after])).toEqual([
+      ['0,13', { x: '0', y: '13', kind: 'field', settlement: 's/0', stock: '0', asOfDay: '1' }],
+      ['0,14', { x: '0', y: '14', kind: 'field', settlement: 's/0', stock: '4', asOfDay: '1' }],
+      ...['s/1', 's/2'].flatMap((s) => {
+        const fields = w.state.rows('site').filter((x) => x.kind === 'field' && x.settlement === s).slice(0, 2);
+        return [
+          [`${fields[0]!.x},${fields[0]!.y}`, { ...fields[0]!, stock: '0', asOfDay: '1' }],
+          [`${fields[1]!.x},${fields[1]!.y}`, { ...fields[1]!, stock: '4', asOfDay: '1' }],
+        ];
+      }),
+    ].sort((a, b) => ((a[0] as string) < (b[0] as string) ? -1 : 1)));
+    // 40 + 6 produced − 4 eaten
+    expect(w.qty('s/0', 'grain')).toBe('42');
+    const ledger = w.state.get('ledger', 'grain')!;
+    expect(BigInt(ledger.sources.harvest) - BigInt(JSON.parse(before).sources.harvest)).toBe(18n);
+  });
+
+  it('want is rounded up (1 person at 1 per mille wants 1); nobody wants nothing and touches no field', () => {
+    const one = popWorld({ start: '1', workPerMille: '1' });
+    one.tickTo(4);
+    expect(one.qty('s/0', 'grain')).toBe('40'); // 40 + 1 produced − 1 eaten
+    expect(one.state.get('site', '0,13')).toMatchObject({ stock: '4', asOfDay: '1' });
+    const none = popWorld({ start: '0', workPerMille: '1000' });
+    const [c] = none.tickTo(4).slice(-1);
+    expect(c!.deltas[0]!.changes.filter((ch) => ch.table === 'site')).toEqual([]);
+  });
+
+  it('a population that wants more than its fields hold takes every crop of its own settlement, and no other', () => {
+    const w = popWorld({ workPerMille: '100000' }); // wants 10,000
+    const own = w.state.rows('site').filter((x) => x.kind === 'field' && x.settlement === 's/0');
+    w.tickTo(4);
+    for (const f of own) expect(w.site(`${f.x},${f.y}`)).toEqual({ stock: '0', asOfDay: '1' });
+    // every field of s/0 had 5: 40 + 5·n − 4 eaten
+    expect(w.qty('s/0', 'grain')).toBe(String(40 + 5 * own.length - 4));
+  });
+
+  it('it shares the crop with the NPCs: what an NPC harvested before is gone for the population', () => {
+    const w = popWorld({ workPerMille: '100000' });
+    const field = nearestSite(w.state, G2_CENTRES[0]!, 's/0', 'field');
+    const k = w.order('pA', 'n/0/0', ...movesAlong(field.path), work(field.key));
+    w.tickTo(3);
+    expect(w.outcome('pA', k)).toBe('completed');
+    const left = BigInt(w.site(field.key)!.stock);
+    const own = w.state.rows('site').filter((x) => x.kind === 'field' && x.settlement === 's/0');
+    w.tickTo(4);
+    // the NPC's field had 3 − taken at day 0 and grows by 2 on day 1
+    expect(w.qty('s/0', 'grain')).toBe(String(40n + 5n * BigInt(own.length - 1) + left + 2n - 4n));
+  });
+});
+
 describe('migration (§6.4): to the settlement with the most grain, ties in settlementId order, after every meal', () => {
   /**
    * Populations of 100 that need 100 grain a day (markets hold 40), migrating on the first hungry day.
@@ -152,6 +228,7 @@ describe('migration (§6.4): to the settlement with the most grain, ties in sett
           population: {
             start: '100',
             grainPerMille: '1000',
+            workPerMille: '0',
             birthPerMille: '20',
             birthEveryDays: '1',
             starveDays: '9',
@@ -248,13 +325,20 @@ describe('the rumour (§7): boards of every other market, at intervals proportio
         const coin = BigInt(w.qty(u, 'coin'));
         const prices = w.state.get('market', u)!.prices;
         const bid = (p: string): bigint => (BigInt(p) * 900n) / 1000n || 1n;
+        // min(coin div bid, max(0, 2·target − stock)) (phase1-rules-m5 §4)
+        const depth = (p: string, r: 'grain' | 'ore' | 'tools' | 'wood'): string => {
+          const room = 2n * BigInt(M_PARAMS.market.target[r]) - BigInt(w.qty(u, r));
+          const ceiling = room > 0n ? room : 0n;
+          const affordable = coin / bid(p);
+          return String(affordable < ceiling ? affordable : ceiling);
+        };
         expect(ch.after).toEqual({
           host: h,
           about: u,
           x: centreOf(w.state, u).split(',')[0],
           y: centreOf(w.state, u).split(',')[1],
           prices,
-          bidDepth: { grain: String(coin / bid(prices.grain)), ore: String(coin / bid(prices.ore)), tools: String(coin / bid(prices.tools)), wood: String(coin / bid(prices.wood)) },
+          bidDepth: { grain: depth(prices.grain, 'grain'), ore: depth(prices.ore, 'ore'), tools: depth(prices.tools, 'tools'), wood: depth(prices.wood, 'wood') },
           askDepth: { grain: w.qty(u, 'grain'), ore: w.qty(u, 'ore'), tools: w.qty(u, 'tools'), wood: w.qty(u, 'wood') },
           seenAt: String(4 * day),
         });

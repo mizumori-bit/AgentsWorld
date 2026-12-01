@@ -104,6 +104,43 @@ describe('SELL and BUY with the market of the settlement an actor stands at (§5
   });
 });
 
+describe('the buying ceiling (phase1-rules-m5 §4): a market buys no more than 2 × target in stock', () => {
+  // grain target 40: the market holds 75, room 80 − 75 = 5; its 200 coin would pay for 200 at bid 1
+  const params = g2With({ start: { grain: '50' }, market: { stock: { grain: '75' } } }, M_PARAMS);
+
+  it('a sale beyond the room fails MARKET_EMPTY although the coin is there; up to the room it goes through; then nothing more', () => {
+    const w = new G2World(params);
+    const over = w.order('pA', 'n/0/0', sell('grain', 6));
+    w.tick();
+    expect(w.outcome('pA', over)).toBe('failed:MARKET_EMPTY');
+    expect(w.qty('s/0', 'grain')).toBe('75');
+    const fits = w.order('pA', 'n/0/0', sell('grain', 5));
+    w.tick();
+    expect(w.outcome('pA', fits)).toBe('completed');
+    expect(w.qty('s/0', 'grain')).toBe('80');
+    const full = w.order('pA', 'n/0/1', sell('grain', 1));
+    w.tick();
+    expect(w.outcome('pA', full)).toBe('failed:MARKET_EMPTY');
+    // buying from it is unchanged, and makes room again
+    const bought = w.order('pA', 'n/0/2', buy('grain', 2));
+    w.tick();
+    expect(w.outcome('pA', bought)).toBe('completed');
+    expect(w.qty('s/0', 'grain')).toBe('78');
+  });
+
+  it('the coin is checked first (same reason), and the published depth is min(coin div bid, max(0, 2·target − stock))', () => {
+    const poor = new G2World(g2With({ market: { coin: '3' } }, params));
+    const k = poor.order('pA', 'n/0/0', sell('grain', 4)); // 4 > 3 coin: MARKET_EMPTY before the room is looked at
+    poor.tick();
+    expect(poor.outcome('pA', k)).toBe('failed:MARKET_EMPTY');
+    // the genesis belief of an internal NPC holds the capped depth: grain min(3, 5) = 3, ore min(0, 10) = 0, …
+    const minds = new G2World(g2With({ principals: { pA: ['n/0/0'] }, market: { coin: '300' } }, params));
+    const belief = minds.state.get('belief', ['n/0/1', 's/0'])!;
+    // grain: min(300 div 1, 80 − 75) = 5; ore: min(300 div 5, 20 − 5) = 15; tools: min(300 div 27, 8 − 2) = 6; wood: min(300 div 3, 40 − 10) = 30
+    expect(belief.bidDepth).toEqual({ grain: '5', ore: '15', tools: '6', wood: '30' });
+  });
+});
+
 describe('acceptance of SELL and BUY (§5)', () => {
   const w = new G2World(M_PARAMS);
   const body = (op: object): string => JSON.stringify(g2Command('x', 'n/0/0', 99, g2Stage(0, op as never)));

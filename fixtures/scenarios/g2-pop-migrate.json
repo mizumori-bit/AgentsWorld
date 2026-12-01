@@ -1,8 +1,8 @@
 {
   "name": "g2-pop-migrate",
-  "seed": "0000000000000000000000000000000000000000000000000000000000000017",
+  "seed": "0000000000000000000000000000000000000000000000000000000000000011",
   "params": {
-    "schema": "g2-params-v4",
+    "schema": "g2-params-v5",
     "map": {
       "width": "9",
       "height": "12",
@@ -102,6 +102,7 @@
       "start": "10",
       "max": "100000",
       "grainPerMille": "1000",
+      "workPerMille": "0",
       "birthPerMille": "0",
       "birthEveryDays": "100",
       "starveDays": "100",
@@ -109,7 +110,10 @@
       "migrateDays": "2",
       "migratePerMille": "200"
     },
-    "tax": "0",
+    "tax": {
+      "head": "0",
+      "wealthPerMille": "0"
+    },
     "rumour": {
       "cellsPerDay": "10"
     }

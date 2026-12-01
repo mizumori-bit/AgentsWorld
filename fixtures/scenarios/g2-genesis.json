@@ -2,7 +2,7 @@
   "name": "g2-genesis",
   "seed": "0000000000000000000000000000000000000000000000000000000000000001",
   "params": {
-    "schema": "g2-params-v4",
+    "schema": "g2-params-v5",
     "map": {
       "width": "48",
       "height": "32",
@@ -101,6 +101,7 @@
       "start": "100",
       "max": "100000",
       "grainPerMille": "40",
+      "workPerMille": "60",
       "birthPerMille": "20",
       "birthEveryDays": "30",
       "starveDays": "3",
@@ -108,7 +109,10 @@
       "migrateDays": "5",
       "migratePerMille": "100"
     },
-    "tax": "1",
+    "tax": {
+      "head": "1",
+      "wealthPerMille": "20"
+    },
     "rumour": {
       "cellsPerDay": "10"
     }

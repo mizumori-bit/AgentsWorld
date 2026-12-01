@@ -1,14 +1,14 @@
 """Muse World Phase 0 profile v2 + Phase 1 M1/M2/M3/M4 -- independent reference implementation.
 
 Derived from docs/design/phase0-profile-v2.md and docs/design/phase1-rules-m1.md,
--m2.md, -m3.md, -m4.md only.  Python >= 3.10, stdlib only.  Clarity over speed: both
+-m2.md, -m3.md, -m4.md, -m5.md only.  Python >= 3.10, stdlib only.  Clarity over speed: both
 hash roots are recomputed from scratch at every commit.
 
-Section references (S1 .. S13) are to the profile; "M1 Sn" .. "M4 Sn" are to the
-Phase 1 documents (generator g2 version 4, rule bundle r6).  There are no v1 code
+Section references (S1 .. S13) are to the profile; "M1 Sn" .. "M5 Sn" are to the
+Phase 1 documents (generator g2 version 5, rule bundle r7).  There are no v1 code
 paths (profile S13.3) and no code path for earlier g2 versions (g2 v1 / r3, g2 v2 / r4,
-g2 v3 / r5 are replaced).  Generator g1 (version 2) with rules r2 is kept unchanged
-next to generator g2 (version 4) with rules r6; the generator selects the family.
+g2 v3 / r5, g2 v4 / r6 are replaced).  Generator g1 (version 2) with rules r2 is kept
+unchanged next to generator g2 (version 5) with rules r7; the generator selects the family.
 """
 import hashlib
 import re
@@ -385,14 +385,14 @@ RULES_DIGEST = H("rules-v1", {"id": "r2", "version": "1"})
 # only in tests and in the reference implementation (so: in every scenario run).
 RULES_ALIAS_DIGEST = H("rules-v1", {"id": "r2", "version": "2"})
 DEFAULT_REGISTRY = (RULES_DIGEST, RULES_ALIAS_DIGEST)
-# M4 S1: generator g2 version 4 and rule bundle r6 version 1, plus the r6 test
+# M5 S1: generator g2 version 5 and rule bundle r7 version 1, plus the r7 test
 # alias (version 2, same semantics; registered only in tests and here).  The
-# registry is chosen by the generator: g1 -> r2 family, g2 version 4 -> r6 family.
+# registry is chosen by the generator: g1 -> r2 family, g2 version 5 -> r7 family.
 # Earlier g2 versions and their rule bundles are replaced without a code path.
-GEN2_DIGEST = H("gen-v1", {"id": "g2", "version": "4"})
-RULES6_DIGEST = H("rules-v1", {"id": "r6", "version": "1"})
-RULES6_ALIAS_DIGEST = H("rules-v1", {"id": "r6", "version": "2"})
-G2_REGISTRY = (RULES6_DIGEST, RULES6_ALIAS_DIGEST)
+GEN2_DIGEST = H("gen-v1", {"id": "g2", "version": "5"})
+RULES7_DIGEST = H("rules-v1", {"id": "r7", "version": "1"})
+RULES7_ALIAS_DIGEST = H("rules-v1", {"id": "r7", "version": "2"})
+G2_REGISTRY = (RULES7_DIGEST, RULES7_ALIAS_DIGEST)
 MIND_PRINCIPAL = "sys/mind"         # M2 S5: issuer[0] of every mind order
 RESERVED_PREFIX = "sys/"            # profile S6: principal ids reserved for system issuers
 
@@ -494,12 +494,13 @@ def validate_params(p):
 # M2 S2 Parameters g2-params-v2 (M1 S2 plus four laws)
 # --------------------------------------------------------------------------
 
-G2_PARAMS_SCHEMA = "g2-params-v4"
+G2_PARAMS_SCHEMA = "g2-params-v5"
 G2_KEYS = {"schema", "map", "calendar", "settlements", "npcsPerSettlement", "start",
            "laws", "principals", "limits", "market", "keep", "population", "tax", "rumour"}
-G2_POPULATION_KEYS = ("start", "max", "grainPerMille", "birthPerMille", "birthEveryDays", "starveDays",
+G2_POPULATION_KEYS = ("start", "max", "grainPerMille", "workPerMille", "birthPerMille", "birthEveryDays", "starveDays",
                       "deathPerMille", "migrateDays", "migratePerMille")      # M4 S2
 G2_RUMOUR_KEYS = ("cellsPerDay",)
+G2_TAX_KEYS = ("head", "wealthPerMille")
 TRADE_RESOURCES = ("grain", "ore", "tools", "wood")     # M3 S2 / S5: coin is not traded
 G2_MARKET_KEYS = {"coin", "stock", "target", "price", "priceMin", "priceMax", "bidPerMille",
                   "maxTradeQty"}
@@ -666,9 +667,13 @@ def validate_params_g2(p):
         raise GenesisError("params", "deathPerMille, migratePerMille <= 1000 required (M4 S2)")
     if pop["start"] > pop["max"]:
         raise GenesisError("params", "population.start <= population.max required (M4 S2)")
-    if not is_int_string(p["tax"]):
-        raise GenesisError("params", "tax must be an IntString (M4 S2)")
+    # M5 S2: tax {head, wealthPerMille}, head >= 0, 0 <= wealthPerMille <= 1000
+    tax = _ints(p["tax"], G2_TAX_KEYS, "tax")
+    if tax["wealthPerMille"] > 1000:
+        raise GenesisError("params", "tax.wealthPerMille <= 1000 required (M5 S2)")
     _ints(p["rumour"], G2_RUMOUR_KEYS, "rumour")
+    if count * pop["max"] * pop["workPerMille"] > INT64_MAX:
+        raise GenesisError("params", "count x max x workPerMille exceeds 2^63-1 (M5 S2)")
     if count * pop["max"] * max(pop["grainPerMille"], pop["birthPerMille"], 1000) > INT64_MAX:
         raise GenesisError("params", "count x max x max(grainPerMille, birthPerMille, 1000) exceeds "
                                      "2^63-1 (M4 S2)")
@@ -794,7 +799,7 @@ class Calendar:
 STATE_TABLES = ("actor", "balance", "body", "cell")
 CONTROL_TABLES = ("authority", "clock", "counters", "decision",
                   "inbox", "job", "order", "principal", "rules")
-# M2 S3.5 + M3 S3 + M4 S3: the table sets of generator g2 version 4
+# M2 S3.5 + M3 S3 + M4 S3: the table sets of generator g2 version 5 (M5 adds none)
 STATE_TABLES_G2 = ("actor", "balance", "body", "cell", "ledger", "market", "npc", "population",
                    "settlement", "site", "vital")
 CONTROL_TABLES_G2 = ("authority", "belief", "board", "clock", "counters", "decision", "inbox", "job",
@@ -899,21 +904,21 @@ def _exact(obj, keys, what):
 
 def check_op(op, family="r2", max_trade=None):
     """family is the rule-bundle family of the world: "r2" knows MOVE and TRANSFER,
-    "r6" adds WORK and CRAFT (M1 S6) and SELL and BUY (M3 S5; max_trade is the
+    "r7" adds WORK and CRAFT (M1 S6) and SELL and BUY (M3 S5; max_trade is the
     Parameters' market.maxTradeQty)."""
     if not isinstance(op, dict) or not isinstance(op.get("kind"), str):
         raise DeclError("op: not an object with kind")
-    if family == "r6" and op["kind"] in ("SELL", "BUY"):
+    if family == "r7" and op["kind"] in ("SELL", "BUY"):
         _exact(op, ("kind", "resource", "qty"), op["kind"])
         if not (isinstance(op["resource"], str) and op["resource"] in TRADE_RESOURCES):
             raise DeclError("%s: resource must be grain, ore, tools or wood" % op["kind"])
         if not is_int_string(op["qty"]) or not 1 <= int(op["qty"]) <= max_trade:
             raise DeclError("%s: qty must be an IntString in 1..maxTradeQty" % op["kind"])
-    elif family == "r6" and op["kind"] == "WORK":
+    elif family == "r7" and op["kind"] == "WORK":
         _exact(op, ("kind", "site"), "WORK")
         if not is_site_key(op["site"]):
             raise DeclError("WORK: site must be \"x,y\" with decimal IntStrings")
-    elif family == "r6" and op["kind"] == "CRAFT":
+    elif family == "r7" and op["kind"] == "CRAFT":
         _exact(op, ("kind", "recipe"), "CRAFT")
         if op["recipe"] != "tools":
             raise DeclError("CRAFT: unknown recipe")
@@ -1102,7 +1107,7 @@ class World:
     def __init__(self, seed, params, cell_order=None, world_id=DEFAULT_WORLD_ID,
                  registry=None):
         """Create a world.  Parameters with a g2-params-* schema select generator g2
-        version 4 (M1 + M2 + M3 + M4, rules r6; only g2-params-v4 validates); anything else is
+        version 5 (M1 .. M5, rules r7; only g2-params-v5 validates); anything else is
         generator g1 version 2 (rules r2).
         cell_order (optional) is only a test hook: a permutation of the (x, y)
         generation order; it must not change any digest.  world_id is outside both
@@ -1126,13 +1131,13 @@ class World:
         self.params = params
         self.limits = params["limits"]
         self.gen_id = "g2" if g2 else "g1"
-        self.family = "r6" if g2 else "r2"
+        self.family = "r7" if g2 else "r2"
         if registry is None:
             registry = G2_REGISTRY if g2 else DEFAULT_REGISTRY
         self.registry = tuple(registry)
         self.gen = GEN2_DIGEST if g2 else GEN_DIGEST
         # always equal to the rules row's "rules" field
-        self.rules = RULES6_DIGEST if g2 else RULES_DIGEST
+        self.rules = RULES7_DIGEST if g2 else RULES_DIGEST
         self._last_mind_order = {}   # actorId -> newest mind orderId (an index, not state)
         self._centre_dist = {}       # (host, about) -> whole-map steps (cells never change)
         self.params_digest = params_digest(params)
@@ -1214,7 +1219,8 @@ class World:
         self.market["target"] = {r: int(mk["target"][r]) for r in TRADE_RESOURCES}
         self.keep = {r: int(p["keep"][r]) for r in TRADE_RESOURCES}
         self.population = {k: int(p["population"][k]) for k in G2_POPULATION_KEYS}   # M4 S2
-        self.tax = int(p["tax"])
+        self.tax_head = int(p["tax"]["head"])                           # M5 S2
+        self.tax_wealth = int(p["tax"]["wealthPerMille"])
         self.cells_per_day = int(p["rumour"]["cellsPerDay"])
         terrain = g2_terrain(self.seed, p)                       # S3.1
         centres = g2_settlements(self.seed, p, terrain)          # S3.3 (may raise)
@@ -1295,7 +1301,9 @@ class World:
                     self.control.put("belief", [aid, org], {                # M3 S3, S7.2: home belief
                         "actorId": aid, "settlementId": org, "x": istr(cx), "y": istr(cy),
                         "prices": dict(mk["price"]),
-                        "bidDepth": {r: istr(int(mk["coin"]) // self.bid_of(prices[r])) for r in TRADE_RESOURCES},
+                        "bidDepth": {r: istr(min(int(mk["coin"]) // self.bid_of(prices[r]),        # M5 S4
+                                                 max(0, 2 * int(mk["target"][r]) - stock[r])))
+                                     for r in TRADE_RESOURCES},
                         "askDepth": {r: istr(stock[r]) for r in TRADE_RESOURCES},
                         "seenAt": "0"})
         for res in RESOURCES:                                    # S3.6
@@ -1405,7 +1413,7 @@ class World:
         try:
             payload = strict_parse(data)
             kind = check_structure(payload, lim, self.family,
-                                   int(self.params["market"]["maxTradeQty"]) if self.family == "r6" else None)
+                                   int(self.params["market"]["maxTradeQty"]) if self.family == "r7" else None)
         except (StrictError, DeclError) as e:
             return {"code": INV, "detail": str(e)}
         if not is_id(principal) or is_reserved_principal(principal):
@@ -1675,10 +1683,13 @@ class World:
         return max(1, ask * self.market["bidPerMille"] // 1000)
 
     def depth_of(self, work, sid, prices):
-        """M3 S4: the published depth of market sid at the given ask prices:
-        bidDepth = coin_s div bid, askDepth = r_s (a missing balance row counts 0)."""
+        """M3 S4 with M5 S4: the published depth of market sid at the given ask prices:
+        bidDepth = min(coin_s div bid, max(0, 2 x target - r_s)) (the market buys no more
+        once its stock reaches twice the target), askDepth = r_s (a missing balance row
+        counts 0)."""
         coin = self._qty(work, sid, "coin")
-        return ({r: coin // self.bid_of(int(prices[r])) for r in TRADE_RESOURCES},
+        return ({r: min(coin // self.bid_of(int(prices[r])),
+                        max(0, 2 * self.market["target"][r] - self._qty(work, sid, r))) for r in TRADE_RESOURCES},
                 {r: self._qty(work, sid, r) for r in TRADE_RESOURCES})
 
     @staticmethod
@@ -1709,6 +1720,8 @@ class World:
             if mine_r < qty:
                 return "INSUFFICIENT"
             if mkt_coin < amount:
+                return "MARKET_EMPTY"
+            if qty > max(0, 2 * self.market["target"][r] - mkt_r):      # M5 S4: the buy ceiling
                 return "MARKET_EMPTY"
             new = {(actor_id, r): mine_r - qty, (actor_id, "coin"): mine_coin + amount,
                    (s, r): mkt_r + qty, (s, "coin"): mkt_coin - amount}
@@ -1753,16 +1766,18 @@ class World:
             # M2 S4: after the meal, fatigue recovers (same delta)
             fatigue = max(0, int(vital["fatigue"]) - self.laws["fatigueRecovery"])
             work.put("vital", aid, dict(vital, hunger=istr(hunger), fatigue=istr(fatigue)))
-        # M4 S5: head tax, persons in actorId byte order, coin to the home settlement's actor
-        if self.tax > 0:
-            for person in persons:
-                aid = person["actorId"]
-                coin = self._qty(work, aid, "coin")
-                if coin >= self.tax:
-                    home = work.get("npc", aid)["home"]
-                    self._set_qty(work, aid, "coin", coin - self.tax)
-                    self._set_qty(work, home, "coin", self._qty(work, home, "coin") + self.tax)
-        # M4 S6: background population
+        # M5 S3 (replacing M4 S5): persons in actorId byte order pay min(c, head + c x
+        # wealthPerMille div 1000) of their coin c to the home settlement's actor
+        for person in persons:
+            aid = person["actorId"]
+            coin = self._qty(work, aid, "coin")
+            pay = min(coin, self.tax_head + coin * self.tax_wealth // 1000)
+            if pay > 0:
+                home = work.get("npc", aid)["home"]
+                self._set_qty(work, aid, "coin", coin - pay)
+                self._set_qty(work, home, "coin", self._qty(work, home, "coin") + pay)
+        # M5 S4a: the background population works its settlement's fields, then M4 S6
+        self._run_production(work, T)
         self._run_population(work, d)
         # M3 S6: price adjustment, settlements in byte order, resources grain, ore, tools, wood
         pmin, pmax = self.market["priceMin"], self.market["priceMax"]
@@ -1796,6 +1811,39 @@ class World:
         delta_digests.append(delta_digest(delta))
         self.state = work
         executed.append({"jobId": job_id, "outcome": "ok", "reason": None, "deltaSeq": delta_seq})
+
+    def _run_production(self, work, T):
+        """M5 S4a: before the population's meals, settlements in settlementId byte order take
+        want = (count x workPerMille + 999) div 1000 grain from their own field sites in key
+        (C1 byte) order: each site is settled (M1 S5), gives q = min(want - got, avail) and is
+        rewritten only when q >= 1.  The total goes to the settlement actor's grain and to
+        grain.sources.harvest."""
+        d = self.calendar.day(T)
+        sids = sorted((row["settlementId"] for _, row in work.rows("settlement")),
+                      key=lambda x: x.encode("utf-8"))
+        fields = {}
+        for key, row in work.rows("site"):
+            if row["kind"] == "field":
+                fields.setdefault(row["settlement"], []).append(key)
+        for sid in sids:
+            count = int(work.get("population", sid)["count"])
+            want = (count * self.population["workPerMille"] + 999) // 1000
+            got = 0
+            for key in sorted(fields.get(sid, []), key=lambda k: c1(k)):
+                if got == want:
+                    break
+                site = work.get("site", key)
+                avail = self.site_avail(site, T)
+                q = min(want - got, avail)
+                if q >= 1:
+                    work.put("site", key, dict(site, stock=istr(avail - q), asOfDay=istr(d)))
+                    got += q
+            if got > 0:
+                harvested = self._ledger_add(work, "grain", "sources", "harvest", got)
+                if harvested is None:
+                    raise OverflowError("grain.sources.harvest leaves the IntString range")
+                work.put("ledger", "grain", harvested)
+                self._set_qty(work, sid, "grain", self._qty(work, sid, "grain") + got)
 
     def _run_population(self, work, d):
         """M4 S6: every settlement's meal first (settlementId byte order; the need rounded

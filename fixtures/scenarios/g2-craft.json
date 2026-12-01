@@ -1,11 +1,11 @@
 {
   "name": "g2-craft",
-  "seed": "00000000000000000000000000000000000000000000000000000000000d2eaa",
+  "seed": "00000000000000000000000000000000000000000000000000000000000a3a6d",
   "params": {
-    "schema": "g2-params-v4",
+    "schema": "g2-params-v5",
     "map": {
       "width": "10",
-      "height": "8",
+      "height": "10",
       "lattice": "3"
     },
     "calendar": {
@@ -105,6 +105,7 @@
       "start": "0",
       "max": "100000",
       "grainPerMille": "40",
+      "workPerMille": "60",
       "birthPerMille": "20",
       "birthEveryDays": "30",
       "starveDays": "3",
@@ -112,7 +113,10 @@
       "migrateDays": "5",
       "migratePerMille": "100"
     },
-    "tax": "0",
+    "tax": {
+      "head": "0",
+      "wealthPerMille": "0"
+    },
     "rumour": {
       "cellsPerDay": "10"
     }
@@ -175,7 +179,7 @@
               {
                 "kind": "MOVE",
                 "toX": "5",
-                "toY": "5"
+                "toY": "7"
               },
               {
                 "kind": "MOVE",
@@ -206,11 +210,11 @@
               {
                 "kind": "MOVE",
                 "toX": "6",
-                "toY": "5"
+                "toY": "7"
               },
               {
                 "kind": "WORK",
-                "site": "6,5"
+                "site": "6,7"
               }
             ]
           }
@@ -236,15 +240,15 @@
               {
                 "kind": "MOVE",
                 "toX": "3",
-                "toY": "5"
+                "toY": "7"
               },
               {
                 "kind": "WORK",
-                "site": "3,5"
+                "site": "3,7"
               },
               {
                 "kind": "WORK",
-                "site": "3,5"
+                "site": "3,7"
               }
             ]
           }
@@ -287,7 +291,7 @@
               {
                 "kind": "MOVE",
                 "toX": "7",
-                "toY": "5"
+                "toY": "7"
               },
               {
                 "kind": "CRAFT",
@@ -317,16 +321,16 @@
               {
                 "kind": "MOVE",
                 "toX": "3",
-                "toY": "4"
+                "toY": "8"
               },
               {
                 "kind": "MOVE",
                 "toX": "4",
-                "toY": "4"
+                "toY": "8"
               },
               {
                 "kind": "WORK",
-                "site": "4,4"
+                "site": "4,8"
               }
             ]
           }
@@ -373,7 +377,7 @@
               {
                 "kind": "MOVE",
                 "toX": "4",
-                "toY": "5"
+                "toY": "7"
               },
               {
                 "kind": "CRAFT",
@@ -453,21 +457,21 @@
               {
                 "kind": "MOVE",
                 "toX": "5",
-                "toY": "5"
+                "toY": "7"
               },
               {
                 "kind": "MOVE",
                 "toX": "6",
-                "toY": "5"
+                "toY": "7"
               },
               {
                 "kind": "WORK",
-                "site": "6,5"
+                "site": "6,7"
               },
               {
                 "kind": "MOVE",
                 "toX": "7",
-                "toY": "5"
+                "toY": "7"
               },
               {
                 "kind": "CRAFT",
@@ -493,7 +497,7 @@
               {
                 "kind": "MOVE",
                 "toX": "7",
-                "toY": "5"
+                "toY": "7"
               },
               {
                 "kind": "CRAFT",
@@ -527,7 +531,7 @@
               {
                 "kind": "MOVE",
                 "toX": "7",
-                "toY": "5"
+                "toY": "7"
               },
               {
                 "kind": "CRAFT",

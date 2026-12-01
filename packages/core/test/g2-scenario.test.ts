@@ -1,9 +1,9 @@
 // The scenario runner on g2 (phase1-rules-m1 §8): the genesis additions, the
 // two-level balances, ledger / sites / vital, and the genesis-failure form.
 import { describe, expect, it } from 'vitest';
-import { RULES_R6V2_DIGEST, runScenario } from '../src/index.ts';
+import { RULES_R7V2_DIGEST, runScenario } from '../src/index.ts';
 import type { G2ScenarioOutput, ScenarioGenesisFailure } from '../src/index.ts';
-import { G2World, G2_CENTRES, G2_PARAMS, G2_SEED, GEN_G2, RULES_R6, T_PARAMS, g2Command, g2Stage, g2With, indepLayout, movesAlong, nearestSite, work } from './g2-helpers.ts';
+import { G2World, G2_CENTRES, G2_PARAMS, G2_SEED, GEN_G2, RULES_R7, T_PARAMS, g2Command, g2Stage, g2With, indepLayout, movesAlong, nearestSite, work } from './g2-helpers.ts';
 import { G1_PARAMS, G1_SEED, indepH } from './helpers.ts';
 
 /** The field next to the centre of s/0 on the G2 map. */
@@ -17,7 +17,7 @@ describe('g2 golden format', () => {
     const layout = indepLayout(G2_SEED, G2_PARAMS);
     if (layout === 'settlements') throw new Error('G2 places its settlements');
     expect(Object.keys(out.genesis)).toEqual(['genDigest', 'rulesDigest', 'paramsDigest', 'stateRoot', 'controlRoot', 'logHead', 'cells', 'settlements']);
-    expect(out.genesis).toMatchObject({ genDigest: GEN_G2, rulesDigest: RULES_R6, paramsDigest: indepH('params-v1', G2_PARAMS) });
+    expect(out.genesis).toMatchObject({ genDigest: GEN_G2, rulesDigest: RULES_R7, paramsDigest: indepH('params-v1', G2_PARAMS) });
     expect(out.genesis.cells).toEqual(layout.rows);
     expect(out.genesis.settlements).toEqual(layout.centres.map(([x, y]) => [String(x), String(y)]));
     expect(out.steps).toEqual([]);
@@ -54,7 +54,7 @@ describe('g2 golden format', () => {
     const steps = [
       { op: 'accept', as: 'pA', payload: g2Command('k1', 'n/0/0', 9, g2Stage(0, ...movesAlong(FIELD.path), work(FIELD.key))) },
       { op: 'accept', as: 'pA', payload: g2Command('k2', 'n/0/0', 9, g2Stage(0, work('0,0'))) },
-      { op: 'switchRules', rules: RULES_R6V2_DIGEST },
+      { op: 'switchRules', rules: RULES_R7V2_DIGEST },
       { op: 'tick', count: '4' },
     ];
     const out = run({ name: 'g2-run', seed: G2_SEED, params: T_PARAMS, steps }) as G2ScenarioOutput;

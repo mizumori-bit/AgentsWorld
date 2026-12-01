@@ -6,7 +6,7 @@ import type { WorkingCopy } from '../r2/ops.ts';
 import type { SystemJob } from '../r2/tick.ts';
 import type { StateDraft } from '../state.ts';
 import type { BoardRow, G2Env, PopulationRow } from '../types.ts';
-import { dayOf, isDayStart } from './calendar.ts';
+import { availableStock, dayOf, isDayStart } from './calendar.ts';
 import { mapSteps } from './mind.ts';
 import { ledgerOf, marketDepth, qtyOf, setQty } from './ops.ts';
 
@@ -20,10 +20,13 @@ const max = (a: bigint, b: bigint): bigint => (a > b ? a : b);
 
 /**
  * The daily system job `sys/day/<day(T)>` of a day-start tick T, in the order
- * of phase1-rules-m4 §4, all in one delta: (1) every active person, in actorId
- * byte order, eats one grain if it has one (phase1-rules-m1 §7), (2) then
- * recovers fatigue (phase1-rules-m2 §4); (3) the head tax (phase1-rules-m4 §5);
- * (4) the background population (§6); (5) the price adjustment on the stock
+ * of phase1-rules-m4 §4 and phase1-rules-m5 §4a, all in one delta: (1) every
+ * active person, in actorId byte order, eats one grain if it has one
+ * (phase1-rules-m1 §7), (2) then recovers fatigue (phase1-rules-m2 §4); (3) the
+ * tax, a head amount plus a share of the coin held, as much as each can pay
+ * (phase1-rules-m5 §3); (4) the background population works its settlement's
+ * fields (phase1-rules-m5 §4a), then eats, dies, is born and migrates
+ * (phase1-rules-m4 §6); (5) the price adjustment on the stock
  * left by 1–4 (phase1-rules-m3 §6), a price below its target held at what the
  * market's coin can pay for the shortfall (phase1-rules-m4 §8a). Then (6) the
  * rumour writes board rows (§7), control rows of the commit, from the state the
@@ -54,19 +57,23 @@ export function dailyJob(env: G2Env, T: bigint): SystemJob {
         const tired = BigInt(vital.fatigue) - n.fatigueRecovery;
         view.put('vital', actor.actorId, { ...vital, hunger: toIntString(hunger), fatigue: toIntString(tired > 0n ? tired : 0n) });
       }
-      // 3. the head tax (phase1-rules-m4 §5): the same persons, in the same order, to their home's organisation
-      if (n.tax > 0n) {
+      // 3. the tax (phase1-rules-m5 §3): the same persons, in the same order, to their home's organisation;
+      // due = head + coin × wealthPerMille div 1000, and each pays what it can (no debt is recorded)
+      if (n.tax > 0n || n.wealthPerMille > 0n) {
         for (const actor of reader.rows('actor')) {
           if (actor.kind !== 'person' || actor.status !== 'active') continue;
           const npc = view.get('npc', actor.actorId);
           if (npc === undefined) throw new InvariantError(`person ${actor.actorId} has no npc row`);
           const coin = qtyOf(view, actor.actorId, 'coin');
-          if (coin < n.tax) continue; // cannot pay today; no debt is recorded
-          setQty(view, actor.actorId, 'coin', coin - n.tax);
-          setQty(view, npc.home, 'coin', qtyOf(view, npc.home, 'coin') + n.tax);
+          const pay = min(coin, n.tax + divNonNeg(coin * n.wealthPerMille, 1000n));
+          if (pay === 0n) continue;
+          setQty(view, actor.actorId, 'coin', coin - pay);
+          setQty(view, npc.home, 'coin', qtyOf(view, npc.home, 'coin') + pay);
         }
       }
-      // 4. the background population (phase1-rules-m4 §6)
+      // 4. the background population: its work on its settlement's fields (phase1-rules-m5 §4a), then its
+      // meals, deaths, births and migration (phase1-rules-m4 §6)
+      populationWork(view, reader, n, day);
       eaten += populationDay(view, reader, n, day);
       if (eaten > 0n) {
         const ledger = ledgerOf(view, 'grain');
@@ -94,6 +101,44 @@ export function dailyJob(env: G2Env, T: bigint): SystemJob {
       rumour(draft, n, T, day);
     },
   };
+}
+
+/**
+ * The background population's work (phase1-rules-m5 §4a), settlement by
+ * settlement in settlementId byte order: it wants (count × workPerMille + 999)
+ * div 1000 grain and takes it from its own settlement's fields, in key C1 byte
+ * order, each settled to the day (phase1-rules-m1 §5), q = min(want − got,
+ * avail) from each (a site is written only when q ≥ 1), until it has what it
+ * wants or the fields are bare. The settlement's organisation gets the grain,
+ * the ledger counts it as harvested.
+ */
+function populationWork(view: WorkingCopy, reader: StateDraft, n: G2Numbers, day: bigint): void {
+  const fields = reader.rows('site').filter((site) => site.kind === 'field');
+  let harvested = 0n;
+  for (const settlement of reader.rows('settlement')) {
+    const P = view.get('population', settlement.settlementId);
+    if (P === undefined) throw new InvariantError(`settlement ${settlement.settlementId} has no population row`);
+    const want = divNonNeg(BigInt(P.count) * n.workPerMille + 999n, 1000n); // rounded up; 0 for nobody
+    let got = 0n;
+    for (const field of fields) {
+      if (got >= want) break;
+      if (field.settlement !== settlement.settlementId) continue;
+      const key = `${field.x},${field.y}`;
+      const site = view.get('site', key) ?? field;
+      const avail = availableStock(n, site, day);
+      const q = min(want - got, avail);
+      if (q < 1n) continue;
+      view.put('site', key, { ...site, stock: toIntString(avail - q), asOfDay: toIntString(day) });
+      got += q;
+    }
+    if (got === 0n) continue;
+    setQty(view, settlement.settlementId, 'grain', qtyOf(view, settlement.settlementId, 'grain') + got);
+    harvested += got;
+  }
+  if (harvested > 0n) {
+    const ledger = ledgerOf(view, 'grain');
+    view.put('ledger', 'grain', { ...ledger, sources: { ...ledger.sources, harvest: toIntString(BigInt(ledger.sources.harvest) + harvested) } });
+  }
 }
 
 /**
@@ -200,7 +245,7 @@ function rumour(draft: StateDraft, n: G2Numbers, T: bigint, day: bigint): void {
       if (day % interval !== 0n) continue;
       const market = draft.get('market', about.settlementId);
       if (market === undefined) throw new InvariantError(`settlement ${about.settlementId} has no market row`);
-      const depth = marketDepth((r) => BigInt(draft.get('balance', [about.settlementId, r])?.qty ?? '0'), market.prices, n.bidPerMille);
+      const depth = marketDepth((r) => BigInt(draft.get('balance', [about.settlementId, r])?.qty ?? '0'), market.prices, n.bidPerMille, n.target);
       const board: BoardRow = {
         host: host.settlementId,
         about: about.settlementId,
@@ -245,7 +290,7 @@ export function adjustedPrice(n: Pick<G2Numbers, 'priceMin' | 'priceMax'>, p: bi
   return p;
 }
 
-/** The system jobs of tick T under r6: the daily job when T starts a day, else none. */
-export function r6SystemJobsAt(env: G2Env, T: bigint): readonly SystemJob[] {
+/** The system jobs of tick T under r7: the daily job when T starts a day, else none. */
+export function r7SystemJobsAt(env: G2Env, T: bigint): readonly SystemJob[] {
   return isDayStart(g2Numbers(env.params), T) ? [dailyJob(env, T)] : [];
 }

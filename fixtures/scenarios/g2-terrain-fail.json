@@ -1,8 +1,8 @@
 {
   "name": "g2-terrain-fail",
-  "seed": "0000000000000000000000000000000000000000000000000000000000000011",
+  "seed": "0000000000000000000000000000000000000000000000000000000000000013",
   "params": {
-    "schema": "g2-params-v4",
+    "schema": "g2-params-v5",
     "map": {
       "width": "12",
       "height": "9",
@@ -96,6 +96,7 @@
       "start": "0",
       "max": "100000",
       "grainPerMille": "40",
+      "workPerMille": "60",
       "birthPerMille": "20",
       "birthEveryDays": "30",
       "starveDays": "3",
@@ -103,7 +104,10 @@
       "migrateDays": "5",
       "migratePerMille": "100"
     },
-    "tax": "0",
+    "tax": {
+      "head": "0",
+      "wealthPerMille": "0"
+    },
     "rumour": {
       "cellsPerDay": "10"
     }

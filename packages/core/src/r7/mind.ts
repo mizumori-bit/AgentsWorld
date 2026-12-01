@@ -410,7 +410,7 @@ export function perceive(reader: WorldState | StateDraft, env: G2Env, actorId: s
         );
       }
       const market = must(reader.get('market', s.settlementId), `the market of ${s.settlementId}`);
-      const depth = marketDepth((r) => BigInt(reader.get('balance', [s.settlementId, r])?.qty ?? '0'), market.prices, n.bidPerMille);
+      const depth = marketDepth((r) => BigInt(reader.get('balance', [s.settlementId, r])?.qty ?? '0'), market.prices, n.bidPerMille, n.target);
       markets.push(
         Object.freeze({
           settlementId: s.settlementId,

@@ -8,7 +8,7 @@
 // Actions are resolved against the live world by the driver so that a useful
 // share of the WORK / CRAFT ops can succeed.
 import fc from 'fast-check';
-import { RULES_R2_DIGEST, RULES_R6V2_DIGEST, RULES_R6_DIGEST, accept, g2Layout, genesis, makeWorldEnv, switchRules, testRegistry, tick } from '../src/index.ts';
+import { RULES_R2_DIGEST, RULES_R7V2_DIGEST, RULES_R7_DIGEST, accept, g2Layout, genesis, makeWorldEnv, switchRules, testRegistry, tick } from '../src/index.ts';
 import type { CommitBundle, G2Params, WorldEnv, WorldState } from '../src/index.ts';
 import { g2With, movesAlong, pathTo } from './g2-helpers.ts';
 import type { G2CommandJson, G2OpJson, G2StageJson } from './g2-helpers.ts';
@@ -84,6 +84,7 @@ export const g2ParamsArb: fc.Arbitrary<G2Params> = fc
     population: fc.record({
       start: fc.constantFrom('0', '5', '30', '100'),
       grainPerMille: fc.constantFrom('0', '40', '500', '1000'),
+      workPerMille: fc.constantFrom('0', '60', '500', '1000'),
       birthPerMille: fc.constantFrom('0', '100', '500'),
       birthEveryDays: fc.constantFrom('1', '2', '30'),
       starveDays: fc.constantFrom('1', '2', '3'),
@@ -91,7 +92,7 @@ export const g2ParamsArb: fc.Arbitrary<G2Params> = fc
       migrateDays: fc.constantFrom('1', '2', '5'),
       migratePerMille: fc.constantFrom('0', '100', '500'),
     }),
-    tax: fc.constantFrom('0', '1', '3'),
+    tax: fc.record({ head: fc.constantFrom('0', '1', '3'), wealthPerMille: fc.constantFrom('0', '20', '500', '1000') }),
     cellsPerDay: fc.constantFrom('1', '3', '10'),
   })
   .map((p) =>
@@ -345,7 +346,7 @@ function resolve(action: Exclude<G2Action, { t: 'tick' | 'resend' | 'switch' }>,
   return commandFor(state, as, actor, stagesOf(ops, action.split));
 }
 
-const SWITCH_TARGET = { v1: RULES_R6_DIGEST, v2: RULES_R6V2_DIGEST, r2: RULES_R2_DIGEST } as const;
+const SWITCH_TARGET = { v1: RULES_R7_DIGEST, v2: RULES_R7V2_DIGEST, r2: RULES_R2_DIGEST } as const;
 
 /** Drive a g2 scenario through the pure transitions (testRegistry), reporting every step. */
 export function driveG2(

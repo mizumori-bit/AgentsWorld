@@ -26,16 +26,23 @@ const INT = /^(0|[1-9][0-9]*)$/;
 
 type Intent = { resource: string; from: string; to: string; untilTick: string } | null;
 
-/** The published depth of a market (phase1-rules-m3 §4), worked out here from the balances and the asks. */
-function depthOf(state: WorldState, settlementId: string, bidPerMille: bigint): { bidDepth: Record<string, string>; askDepth: Record<string, string> } {
+/** min(coin div bid, max(0, 2 × target − stock)): the buying depth of phase1-rules-m5 §4, worked out here. */
+function buyingDepth(coin: bigint, price: bigint, bidPerMille: bigint, stock: bigint, target: bigint): bigint {
+  const scaled = (price * bidPerMille) / 1000n;
+  const affordable = coin / (scaled < 1n ? 1n : scaled);
+  const room = 2n * target - stock;
+  const ceiling = room > 0n ? room : 0n;
+  return affordable < ceiling ? affordable : ceiling;
+}
+
+/** The published depth of a market (phase1-rules-m3 §4, phase1-rules-m5 §4), worked out here from the balances, asks and targets. */
+function depthOf(state: WorldState, settlementId: string, params: G2Params): { bidDepth: Record<string, string>; askDepth: Record<string, string> } {
   const qty = (r: string): bigint => BigInt(state.get('balance', [settlementId, r])?.qty ?? '0');
   const prices = state.get('market', settlementId)!.prices as Record<string, string>;
   const bidDepth: Record<string, string> = {};
   const askDepth: Record<string, string> = {};
   for (const r of TRADED_R) {
-    const scaled = BigInt(prices[r]!) * bidPerMille / 1000n;
-    const bid = scaled < 1n ? 1n : scaled;
-    bidDepth[r] = (qty('coin') / bid).toString();
+    bidDepth[r] = buyingDepth(qty('coin'), BigInt(prices[r]!), BigInt(params.market.bidPerMille), qty(r), BigInt(params.market.target[r])).toString();
     askDepth[r] = qty(r).toString();
   }
   return { bidDepth, askDepth };
@@ -56,6 +63,20 @@ function centreSteps(state: WorldState, params: G2Params, a: string, b: string):
     memo.set(key, stepsBetween(state, [A.x, A.y], [B.x, B.y]));
   }
   return memo.get(key)!;
+}
+
+/** The crop of a field on day `day` (phase1-rules-m1 §5), worked out here day by day. */
+function fieldCrop(params: G2Params, site: { stock: string; asOfDay: string }, day: bigint): bigint {
+  const cap = BigInt(params.laws.fieldCap);
+  const stock = BigInt(site.stock);
+  if (stock >= cap) return stock;
+  let growing = 0n;
+  for (let d = BigInt(site.asOfDay) + 1n; d <= day; d += 1n) {
+    const season = (d % BigInt(params.calendar.daysPerYear)) / BigInt(params.calendar.daysPerSeason);
+    if (params.laws.growingSeasons.includes(season.toString())) growing += 1n;
+  }
+  const grown = stock + BigInt(params.laws.fieldGrowth) * growing;
+  return grown < cap ? grown : cap;
 }
 
 type Pop = { count: bigint; hungerDays: bigint; birthAcc: bigint; births: bigint; deaths: bigint; migratedIn: bigint; migratedOut: bigint };
@@ -79,14 +100,17 @@ function dailyModel(before: WorldState, params: G2Params, T: bigint) {
       eaters += 1n;
     }
   }
-  const tax = N(params.tax);
-  if (tax > 0n) {
-    for (const a of persons) {
-      if (qty(a, 'coin') < tax) continue;
-      const home = before.get('npc', a)!.home;
-      setQty(a, 'coin', qty(a, 'coin') - tax);
-      setQty(home, 'coin', qty(home, 'coin') + tax);
-    }
+  // phase1-rules-m5 §3: pay = min(coin, head + coin × wealthPerMille div 1000)
+  const head = N(params.tax.head);
+  const wpm = N(params.tax.wealthPerMille);
+  for (const a of persons) {
+    const c = qty(a, 'coin');
+    const due = head + (c * wpm) / 1000n;
+    const pay = due < c ? due : c;
+    if (pay === 0n) continue;
+    const home = before.get('npc', a)!.home;
+    setQty(a, 'coin', c - pay);
+    setQty(home, 'coin', qty(home, 'coin') + pay);
   }
   const P = params.population;
   const ids = before.rows('settlement').map((x) => x.settlementId);
@@ -102,6 +126,26 @@ function dailyModel(before: WorldState, params: G2Params, T: bigint) {
       migratedIn: N(row.migratedIn),
       migratedOut: N(row.migratedOut),
     });
+  }
+  // phase1-rules-m5 §4a: each population works its settlement's fields before anybody eats
+  const sites = new Map<string, { stock: string; asOfDay: string }>();
+  const produced = new Map<string, { want: bigint; got: bigint; crop: bigint }>();
+  for (const id of ids) {
+    const x = pop.get(id)!;
+    const want = (x.count * N(P.workPerMille) + 999n) / 1000n;
+    let got = 0n;
+    let crop = 0n;
+    for (const site of before.rows('site')) {
+      if (site.kind !== 'field' || site.settlement !== id) continue;
+      const avail = fieldCrop(params, site, day);
+      crop += avail;
+      const q = want - got < avail ? want - got : avail;
+      if (q < 1n) continue;
+      sites.set(`${site.x},${site.y}`, { stock: (avail - q).toString(), asOfDay: day.toString() });
+      got += q;
+    }
+    produced.set(id, { want, got, crop });
+    setQty(id, 'grain', qty(id, 'grain') + got);
   }
   let popEaten = 0n;
   for (const id of ids) {
@@ -173,7 +217,7 @@ function dailyModel(before: WorldState, params: G2Params, T: bigint) {
     }
     prices.set(id, now);
   }
-  return { day, qty, eaters, popEaten, pop, prices, ids };
+  return { day, qty, eaters, popEaten, pop, prices, ids, sites, produced };
 }
 
 /** A row as the daily job's delta left it (the delta's after-row, else the row at the start of the tick). */
@@ -220,6 +264,18 @@ function checkDailyM4(step: Extract<G2Step, { kind: 'tick' }>, params: G2Params,
   }
   const ledger = (l: any): bigint => BigInt(l.sinks.eat);
   expect(ledger(row('ledger', 'grain')) - ledger(step.before.get('ledger', 'grain')), 'grain eaten by persons and populations').toBe(model.eaters + model.popEaten);
+  // phase1-rules-m5 §4a: what each population harvested, from which fields, and in the ledger; never more than it
+  // wanted or than its fields' crop
+  let produced = 0n;
+  for (const [id, x] of model.produced) {
+    expect(x.got <= x.want && x.got <= x.crop, `${id} produced ${x.got.toString()}`).toBe(true);
+    produced += x.got;
+  }
+  const harvest = (l: any): bigint => BigInt(l.sources.harvest);
+  expect(harvest(row('ledger', 'grain')) - harvest(step.before.get('ledger', 'grain')), 'grain harvested by the populations').toBe(produced);
+  const daily = step.commit.deltas[0]!.changes.filter((ch) => ch.table === 'site');
+  expect(daily.map((ch) => ch.key as string).sort()).toEqual([...model.sites.keys()].sort());
+  for (const ch of daily) expect(ch.after, `field ${ch.key as string}`).toMatchObject(model.sites.get(ch.key as string)!);
   // the rumour (§7): exactly the pairs due today, with the values the daily job left
   const bpm = BigInt(params.market.bidPerMille);
   const expected = new Map<string, unknown>();
@@ -237,8 +293,7 @@ function checkDailyM4(step: Extract<G2Step, { kind: 'tick' }>, params: G2Params,
       const bidDepth: Record<string, string> = {};
       const askDepth: Record<string, string> = {};
       for (const r of TRADED_R) {
-        const scaled = (BigInt(prices[r]!) * bpm) / 1000n;
-        bidDepth[r] = (model.qty(about, 'coin') / (scaled < 1n ? 1n : scaled)).toString();
+        bidDepth[r] = buyingDepth(model.qty(about, 'coin'), BigInt(prices[r]!), bpm, model.qty(about, r), BigInt(params.market.target[r])).toString();
         askDepth[r] = model.qty(about, r).toString();
       }
       expected.set(indepC1([host, about]), { host, about, x: centre.x, y: centre.y, prices, bidDepth, askDepth, seenAt: T.toString() });
@@ -456,6 +511,17 @@ function checkTick(step: Extract<G2Step, { kind: 'tick' }>, env: WorldEnv): void
     expect(sys).toEqual([]);
     expect(commit.record.control.filter((ch) => ch.table === 'board'), 'board rows change only in the daily job').toEqual([]);
   }
+  // phase1-rules-m5 §4 / §6: a sale into a market never takes its stock beyond 2 × target
+  for (const d of commit.deltas) {
+    if (!d.ops.some((op) => op.kind === 'SELL')) continue;
+    for (const ch of d.changes) {
+      if (ch.table !== 'balance') continue;
+      const row = ch.after as { actorId: string; resource: string; qty: string };
+      if (step.before.get('settlement', row.actorId) === undefined || row.resource === 'coin') continue;
+      const target = BigInt((params.market.target as Record<string, string>)[row.resource]!);
+      expect(BigInt(row.qty) <= 2n * target, `a sale took ${row.actorId}'s ${row.resource} to ${row.qty}, beyond 2 × ${target.toString()}`).toBe(true);
+    }
+  }
   // the population changes only in the daily delta
   commit.deltas.forEach((d) => {
     if (d.cause.orderId !== null) for (const ch of d.changes) expect(ch.table).not.toBe('population');
@@ -509,7 +575,7 @@ function checkTick(step: Extract<G2Step, { kind: 'tick' }>, env: WorldEnv): void
     expect(after.seenAt).toBe(T.toString());
     expect(after.prices).toEqual(step.after.get('market', settlementId)!.prices);
     // and the depth the market publishes after this tick's jobs (§4, §7.2)
-    const depth = depthOf(step.after, settlementId, n.bidPerMille);
+    const depth = depthOf(step.after, settlementId, params);
     expect(after.bidDepth).toEqual(depth.bidDepth);
     expect(after.askDepth).toEqual(depth.askDepth);
     expect(inWindow(actorId, settlementId), `${actorId} saw ${settlementId} from outside its window`).toBe(true);
@@ -734,6 +800,9 @@ describe('phase1-rules-m1 §3.6: the resource ledger balances at every commit of
             if (d.cause.orderId === null && d.changes.some((ch) => ch.table === 'balance' && (ch.after as any).resource === 'coin' && (ch.after as any).actorId.startsWith('s/'))) seen.add('tax-paid');
           }
           if (step.commit.record.control.some((ch) => ch.table === 'board')) seen.add('board-written');
+          // phase1-rules-m5 §4a: a population took grain from its fields
+          const first = step.commit.deltas[0];
+          if (first !== undefined && first.cause.orderId === null && first.changes.some((ch) => ch.table === 'site')) seen.add('pop-work');
           for (const ch of step.commit.record.control) {
             if (ch.table !== 'belief') continue;
             const [actorId, about] = ch.key as [string, string];
@@ -792,6 +861,7 @@ describe('phase1-rules-m1 §3.6: the resource ledger balances at every commit of
       'pop-hungry',
       'tax-paid',
       'board-written',
+      'pop-work',
       'belief-from-board',
     ]) {
       expect(seen, `generator never produced ${outcome}; saw ${[...seen].sort().join(" ")}`).toContain(outcome);

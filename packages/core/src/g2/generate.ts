@@ -1,9 +1,9 @@
 import { canonicalize, compareUtf8, divNonNeg, draw64, toIntString } from '@mw/canon';
 import { CANON_VERSION, RNG_VERSION } from '../params.ts';
-import { GEN_G2_DIGEST, RULES_R6_DIGEST } from '../digests.ts';
+import { GEN_G2_DIGEST, RULES_R7_DIGEST } from '../digests.ts';
 import { InvalidParamsError } from '../errors.ts';
 import type { G2Params, Key, Row, TableName } from '../types.ts';
-import { marketDepth } from '../r6/ops.ts';
+import { marketDepth } from '../r7/ops.ts';
 import { G2_RESOURCES, TRADED, g2Numbers } from './params.ts';
 
 /** Terrain of a g2 cell (phase1-rules-m1 §3.1). */
@@ -173,7 +173,7 @@ export function externalActors(params: G2Params): Set<string> {
 }
 
 /**
- * Every genesis row of generator g2 version 4 (phase1-rules-m1 §3 with
+ * Every genesis row of generator g2 version 5 (phase1-rules-m1 §3 with
  * phase1-rules-m2 §3, phase1-rules-m3 §3, phase1-rules-m4 §3): cells, sites,
  * settlements, markets, populations, actors, bodies, npc rows, balances,
  * vital, ledger, the control rows of profile v2 §4.2, the mind and belief rows
@@ -185,7 +185,7 @@ export function g2Rows(seed: string, params: G2Params, paramsDigest: string): G2
   const external = externalActors(params);
   const rows: G2Row[] = [];
   // every market starts alike: market.coin and market.stock at market.price
-  const genesisDepth = marketDepth((r) => (r === 'coin' ? n.marketCoin : n.stock[r as keyof typeof n.stock]), params.market.price, n.bidPerMille);
+  const genesisDepth = marketDepth((r) => (r === 'coin' ? n.marketCoin : n.stock[r as keyof typeof n.stock]), params.market.price, n.bidPerMille, n.target);
 
   // cells (§3.2)
   for (let y = 0n; y < n.height; y += 1n) {
@@ -316,7 +316,7 @@ export function g2Rows(seed: string, params: G2Params, paramsDigest: string): G2
     row: {
       id: 'rules',
       gen: GEN_G2_DIGEST,
-      rules: RULES_R6_DIGEST,
+      rules: RULES_R7_DIGEST,
       params: paramsDigest,
       canon: CANON_VERSION,
       rng: RNG_VERSION,

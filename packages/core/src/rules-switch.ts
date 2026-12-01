@@ -1,7 +1,7 @@
 import { isHex64, toIntString } from '@mw/canon';
 import { SYSTEM_PRINCIPAL_PREFIX } from './params-common.ts';
 import { assertEnvMatches, clockOf, countersOf, rulesRowOf, sealCommit } from './records.ts';
-import { MIND_ISSUER } from './r6/mind.ts';
+import { MIND_ISSUER } from './r7/mind.ts';
 import type { WorldState } from './state.ts';
 import type { SwitchRulesResult, WorldEnv } from './types.ts';
 
@@ -13,7 +13,7 @@ import type { SwitchRulesResult, WorldEnv } from './types.ts';
  *
  * The registry is consulted for the world's own generator family
  * (phase1-rules-m1 §1, §9): a digest registered only for another generator
- * (r6 in a g1 world, r2 in a g2 world) is UNSUPPORTED_VERSION like an
+ * (r7 in a g1 world, r2 in a g2 world) is UNSUPPORTED_VERSION like an
  * unregistered one.
  *
  * Mind orders (phase1-rules-m2 §11): the quiescence check counts only the

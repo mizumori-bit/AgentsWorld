@@ -1,11 +1,11 @@
 {
   "name": "g2-pop-basic",
-  "seed": "00000000000000000000000000000000000000000000000000000000000d2eaa",
+  "seed": "00000000000000000000000000000000000000000000000000000000000a3a6d",
   "params": {
-    "schema": "g2-params-v4",
+    "schema": "g2-params-v5",
     "map": {
       "width": "10",
-      "height": "8",
+      "height": "10",
       "lattice": "3"
     },
     "calendar": {
@@ -99,6 +99,7 @@
       "start": "5",
       "max": "10",
       "grainPerMille": "100",
+      "workPerMille": "0",
       "birthPerMille": "150",
       "birthEveryDays": "2",
       "starveDays": "2",
@@ -106,7 +107,10 @@
       "migrateDays": "100",
       "migratePerMille": "0"
     },
-    "tax": "0",
+    "tax": {
+      "head": "0",
+      "wealthPerMille": "0"
+    },
     "rumour": {
       "cellsPerDay": "10"
     }

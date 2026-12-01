@@ -10,11 +10,11 @@ import {
   GEN_G1_DIGEST,
   GEN_G2_DIGEST,
   InvalidParamsError,
-  RULES_R6V2_DIGEST,
-  RULES_R6_DIGEST,
+  RULES_R7V2_DIGEST,
+  RULES_R7_DIGEST,
   RuleRegistry,
   R2_RULES,
-  R6_RULES,
+  R7_RULES,
   UnsupportedVersionError,
   WorldState,
   defaultRegistry,
@@ -26,28 +26,31 @@ import {
   validateWorldParams,
 } from '../src/index.ts';
 import type { G2Params } from '../src/index.ts';
-import { G2_PARAMS, G2_SEED, GEN_G2, RULES_R6, RULES_R6V2, T_PARAMS, g2With, indepDraw64, indepLayout, indepSites } from './g2-helpers.ts';
+import { G2_PARAMS, G2_SEED, GEN_G2, RULES_R7, RULES_R7V2, T_PARAMS, g2With, indepDraw64, indepLayout, indepSites } from './g2-helpers.ts';
 import { G1_PARAMS, G1_SEED, expectRootsConsistent, indepC1, indepH } from './helpers.ts';
 
 const ZERO = '0'.repeat(64);
 
-describe('g2 version 4 digests (phase1-rules-m4 §1)', () => {
+describe('g2 version 5 digests (phase1-rules-m5 §1)', () => {
   it('genDigest and rulesDigest are the H values of §1, the test alias included', () => {
     expect(GEN_G2_DIGEST).toBe(GEN_G2);
-    expect(RULES_R6_DIGEST).toBe(RULES_R6);
-    expect(RULES_R6V2_DIGEST).toBe(RULES_R6V2);
-    expect(R6_RULES).toMatchObject({ id: 'r6', version: '1', digest: RULES_R6, gen: GEN_G2 });
+    expect(RULES_R7_DIGEST).toBe(RULES_R7);
+    expect(RULES_R7V2_DIGEST).toBe(RULES_R7V2);
+    expect(R7_RULES).toMatchObject({ id: 'r7', version: '1', digest: RULES_R7, gen: GEN_G2 });
     expect(GEN_G2).not.toBe(GEN_G1_DIGEST);
   });
 
-  it('g2 versions 1 to 3, r3 to r5 are gone: none of their digests is known any more', () => {
-    for (const [gen, rules] of [['1', 'r3'], ['2', 'r4'], ['3', 'r5']] as const) {
+  it('g2 versions 1 to 4, r3 to r6 are gone: none of their digests is known any more', () => {
+    for (const [gen, rules] of [['1', 'r3'], ['2', 'r4'], ['3', 'r5'], ['4', 'r6']] as const) {
       const g = indepH('gen-v1', { id: 'g2', version: gen });
       const r = indepH('rules-v1', { id: rules, version: '1' });
       expect(GEN_G2_DIGEST).not.toBe(g);
       expect(defaultRegistry().has(r)).toBe(false);
       expect(() => defaultRegistry().getFor(g, r)).toThrow(UnsupportedVersionError);
     }
+    // g2-params-v4: the tax was one IntString
+    const v4 = { ...JSON.parse(JSON.stringify(G2_PARAMS)), schema: 'g2-params-v4', tax: '1' } as Record<string, any>;
+    expect(() => makeWorldEnv(G2_SEED, v4)).toThrow(InvalidParamsError);
     const v3 = { ...JSON.parse(JSON.stringify(G2_PARAMS)), schema: 'g2-params-v3' } as Record<string, any>;
     delete v3['population'];
     delete v3['tax'];
@@ -67,13 +70,13 @@ describe('g2 version 4 digests (phase1-rules-m4 §1)', () => {
   });
 });
 
-describe('g2-params-v4 (phase1-rules-m1 §2, phase1-rules-m2 §2, phase1-rules-m3 §2, phase1-rules-m4 §2)', () => {
+describe('g2-params-v5 (phase1-rules-m1 §2, phase1-rules-m2 §2, phase1-rules-m3 §2, phase1-rules-m4 §2, phase1-rules-m5 §2)', () => {
   const clone = (): G2Params => JSON.parse(JSON.stringify(G2_PARAMS)) as G2Params;
   type Mut = (p: Record<string, any>) => void;
   const cases: [string, Mut][] = [
     ['unknown top-level field', (p) => (p['extra'] = '1')],
     ['missing field', (p) => delete p['start']],
-    ['wrong schema', (p) => (p['schema'] = 'g2-params-v3')],
+    ['wrong schema', (p) => (p['schema'] = 'g2-params-v4')],
     ['missing population', (p) => delete p['population']],
     ['missing tax', (p) => delete p['tax']],
     ['missing rumour', (p) => delete p['rumour']],
@@ -86,10 +89,18 @@ describe('g2-params-v4 (phase1-rules-m1 §2, phase1-rules-m2 §2, phase1-rules-m
     ['migrateDays 0', (p) => (p['population']['migrateDays'] = '0')],
     ['deathPerMille a number token', (p) => (p['population']['deathPerMille'] = 50)],
     ['count x population.start beyond int64', (p) => (p['population']['start'] = '3074457345618258603')],
-    ['tax negative', (p) => (p['tax'] = '-1')],
-    ['tax an object', (p) => (p['tax'] = { coin: '1' })],
+    ['tax a string (g2-params-v4)', (p) => (p['tax'] = '1')],
+    ['tax head negative', (p) => (p['tax']['head'] = '-1')],
+    ['tax without wealthPerMille', (p) => delete p['tax']['wealthPerMille']],
+    ['tax with an unknown field', (p) => (p['tax']['coin'] = '1')],
+    ['wealthPerMille 1001', (p) => (p['tax']['wealthPerMille'] = '1001')],
+    ['wealthPerMille not an IntString', (p) => (p['tax']['wealthPerMille'] = '020')],
     ['cellsPerDay negative', (p) => (p['rumour']['cellsPerDay'] = '-1')],
     ['missing population.max', (p) => delete p['population']['max']],
+    ['missing workPerMille', (p) => delete p['population']['workPerMille']],
+    ['workPerMille negative', (p) => (p['population']['workPerMille'] = '-1')],
+    // 3 x max x workPerMille > 2^63 - 1 although 3 x max x 1000 is not
+    ['count x max x workPerMille beyond int64', (p) => Object.assign(p['population'], { max: '3074457345618258', workPerMille: '1001' })],
     ['start above max', (p) => Object.assign(p['population'], { start: '101', max: '100' })],
     ['deathPerMille 1001', (p) => (p['population']['deathPerMille'] = '1001')],
     ['migratePerMille 1001', (p) => (p['population']['migratePerMille'] = '1001')],
@@ -180,10 +191,12 @@ describe('g2-params-v4 (phase1-rules-m1 §2, phase1-rules-m2 §2, phase1-rules-m
       (p) => (p['keep'] = { grain: '0', ore: '0', tools: '0', wood: '0' }),
       // phase1-rules-m4 §2: the rumour off, per milles at 1000, start = max, the product exactly at 2^63 - 1 or below
       (p) => (p['rumour']['cellsPerDay'] = '0'),
+      (p) => (p['population']['workPerMille'] = '0'),
       (p) => Object.assign(p['population'], { deathPerMille: '1000', migratePerMille: '1000', start: '100', max: '100' }),
       (p) => Object.assign(p['population'], { start: '0', max: '0' }),
       (p) => (p['population']['max'] = '3074457345618258'),
-      (p) => (p['tax'] = '0'),
+      (p) => (p['tax'] = { head: '0', wealthPerMille: '0' }),
+      (p) => (p['tax'] = { head: '5', wealthPerMille: '1000' }),
     ];
     for (const mutate of ok) {
       const p = clone();
@@ -228,13 +241,13 @@ describe('g2-params-v4 (phase1-rules-m1 §2, phase1-rules-m2 §2, phase1-rules-m
   });
 });
 
-describe('generator g2 version 4 on the G2 fixture (phase1-rules-m1 §3, phase1-rules-m2 §3, phase1-rules-m3 §3, phase1-rules-m4 §3)', () => {
+describe('generator g2 version 5 on the G2 fixture (phase1-rules-m1 §3, phase1-rules-m2 §3, phase1-rules-m3 §3, phase1-rules-m4 §3)', () => {
   const env = makeWorldEnv(G2_SEED, G2_PARAMS, defaultRegistry());
   const { state, commit } = genesis(env);
   const layout = indepLayout(G2_SEED, G2_PARAMS);
   if (layout === 'settlements') throw new Error('G2 must place its settlements');
 
-  it('has the g2 version 4 table set (phase1-rules-m2 §3.5, phase1-rules-m3 §3, phase1-rules-m4 §3)', () => {
+  it('has the g2 version 5 table set (phase1-rules-m2 §3.5, phase1-rules-m3 §3, phase1-rules-m4 §3)', () => {
     expect(state.tableSet).toBe(G2_TABLES);
     expect([...G2_TABLES.state]).toEqual(['actor', 'balance', 'body', 'cell', 'ledger', 'market', 'npc', 'population', 'settlement', 'site', 'vital']);
     expect([...G2_TABLES.control]).toEqual(['authority', 'belief', 'board', 'clock', 'counters', 'decision', 'inbox', 'job', 'mind', 'order', 'principal', 'rules']);
@@ -357,8 +370,9 @@ describe('generator g2 version 4 on the G2 fixture (phase1-rules-m1 §3, phase1-
   it('belief rows: every internal NPC knows its home market at genesis (phase1-rules-m3 §3)', () => {
     expect(state.size('belief')).toBe(22);
     // the genesis depth (phase1-rules-m3 §4, §7.2), by hand: coin 200; bids max(1, ask·900 div 1000) = 1, 5, 27, 3
-    // give 200, 40, 7, 66; the ask depth is the stock 40, 10, 4, 20
-    const bidDepth = { grain: '200', ore: '40', tools: '7', wood: '66' };
+    // give 200, 40, 7, 66, each capped at 2·target − stock = 40, 10, 4, 20 (phase1-rules-m5 §4); the ask depth is
+    // the stock 40, 10, 4, 20
+    const bidDepth = { grain: '40', ore: '10', tools: '4', wood: '20' };
     const askDepth = { grain: '40', ore: '10', tools: '4', wood: '20' };
     for (const n of state.rows('npc')) {
       const home = state.get('settlement', n.home)!;
@@ -368,11 +382,11 @@ describe('generator g2 version 4 on the G2 fixture (phase1-rules-m1 §3, phase1-
     }
   });
 
-  it('control rows as in profile v2 §4.2, with the g2 / r6 digests in the rules row', () => {
+  it('control rows as in profile v2 §4.2, with the g2 / r7 digests in the rules row', () => {
     expect(state.get('rules', 'rules')).toEqual({
       id: 'rules',
       gen: GEN_G2,
-      rules: RULES_R6,
+      rules: RULES_R7,
       params: indepH('params-v1', G2_PARAMS),
       canon: 'c1',
       rng: 'r1',
@@ -398,13 +412,13 @@ describe('generator g2 version 4 on the G2 fixture (phase1-rules-m1 §3, phase1-
       tickBefore: '0',
       tickAfter: '0',
       cutoff: '0',
-      input: { seed: G2_SEED, params: G2_PARAMS, gen: GEN_G2, rules: RULES_R6 },
+      input: { seed: G2_SEED, params: G2_PARAMS, gen: GEN_G2, rules: RULES_R7 },
       executed: [],
       deltas: [],
       control: [],
       stateRoot: state.stateRoot,
       controlRoot: state.controlRoot,
-      rules: RULES_R6,
+      rules: RULES_R7,
     };
     expect(indepC1(commit.record)).toBe(indepC1(record));
     expect(commit.hash).toBe(indepH('commit-v2', ZERO, record));
@@ -503,7 +517,7 @@ describe('table sets are per generator; g1 is untouched', () => {
 
   it('genesis needs the generating bundle in the registry for that generator', () => {
     expect(() => genesis(makeWorldEnv(G2_SEED, T_PARAMS, new RuleRegistry([R2_RULES])))).toThrow(UnsupportedVersionError);
-    expect(() => genesis(makeWorldEnv(G1_SEED, G1_PARAMS, new RuleRegistry([R6_RULES])))).toThrow(UnsupportedVersionError);
-    expect(genesis(makeWorldEnv(G2_SEED, T_PARAMS, new RuleRegistry([R6_RULES]))).state.tableSet).toBe(G2_TABLES);
+    expect(() => genesis(makeWorldEnv(G1_SEED, G1_PARAMS, new RuleRegistry([R7_RULES])))).toThrow(UnsupportedVersionError);
+    expect(genesis(makeWorldEnv(G2_SEED, T_PARAMS, new RuleRegistry([R7_RULES]))).state.tableSet).toBe(G2_TABLES);
   });
 });

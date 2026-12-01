@@ -1,7 +1,7 @@
 import { InvalidParamsError, InvariantError } from './errors.ts';
 import { validateEnv, validateParams, validateWorldParams } from './params.ts';
 import { R2V2_RULES, R2_RULES } from './r2/index.ts';
-import { R6V2_RULES, R6_RULES } from './r6/index.ts';
+import { R7V2_RULES, R7_RULES } from './r7/index.ts';
 import { assertEnvMatches, rulesRowOf } from './records.ts';
 import { RuleRegistry } from './registry.ts';
 import type { WorldState } from './state.ts';
@@ -9,20 +9,20 @@ import type { AcceptResult, Env, TickResult, WorldEnv } from './types.ts';
 
 /**
  * The default registry: per generator family the bundle its worlds are
- * generated under — r2 version 1 for g1, r6 version 1 for g2 version 4
+ * generated under — r2 version 1 for g1, r7 version 1 for g2 version 5
  * (phase1-rules-m1 §9, phase1-rules-m2 §1). The test-only aliases are not part of it.
  */
 export function defaultRegistry(): RuleRegistry {
-  return new RuleRegistry([R2_RULES, R6_RULES]);
+  return new RuleRegistry([R2_RULES, R7_RULES]);
 }
 
 /**
  * A registry for tests and reference tooling: the default bundles plus the
- * test-only aliases r2 version 2 (profile §11.1) and r6 version 2
+ * test-only aliases r2 version 2 (profile §11.1) and r7 version 2
  * (phase1-rules-m3 §1). Never use it for a production world.
  */
 export function testRegistry(): RuleRegistry {
-  return new RuleRegistry([R2_RULES, R2V2_RULES, R6_RULES, R6V2_RULES]);
+  return new RuleRegistry([R2_RULES, R2V2_RULES, R7_RULES, R7V2_RULES]);
 }
 
 /**
