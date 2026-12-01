@@ -13,6 +13,13 @@ import type { Control } from './fixtures.ts';
 
 export * from './fixtures.ts';
 
+/**
+ * Timeout of the tests that drive real processes (the `mw` executable, child worlds) or a long
+ * history: alone they take seconds to half a minute, under the whole suite's load several times
+ * that (the spec §7 baseline: 27.6 s alone, over the 60 s default in a full `npm test`).
+ */
+export const SLOW_TEST_TIMEOUT_MS = 300_000;
+
 // ---------------------------------------------------------------------------
 // Temp directories (removed after each test; handles must be closed first on Windows)
 // ---------------------------------------------------------------------------

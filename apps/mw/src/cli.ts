@@ -12,7 +12,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { canonicalize, isIntString, parseStrict } from '@mw/canon';
-import { CorruptHistoryError, DOMAIN_TABLES, defaultRegistry, paramsDigestOf } from '@mw/core';
+import { CorruptHistoryError, InvalidParamsError, defaultRegistry, isTableName, paramsDigestOf } from '@mw/core';
 import type { Head, Key, RuleRegistry, TableName } from '@mw/core';
 import { WorldEngine, WorldView, failureOf, initWorld, portPath, statusViaPort, stepWorld, submitToWorld } from '@mw/engine';
 import type { Halt } from '@mw/engine';
@@ -31,6 +31,7 @@ import type { ReadView, WorldDump, WorldManifest } from '@mw/store-sqlite';
 import { HistoryRangeError, replay, verify } from '@mw/verify';
 import type { HistorySource, ReplayOptions, VerifyMismatch, VerifyOptions } from '@mw/verify';
 import { collectMetrics } from './metrics.ts';
+import { TargetExistsError, runSimulation, seedOf } from './simulate.ts';
 
 export type CliOutput = { readonly code: string; readonly retryable: boolean; readonly [field: string]: unknown };
 export type CliOutcome = {
@@ -136,7 +137,11 @@ const registry = (): RuleRegistry => defaultRegistry();
 // init / step / submit / run
 // ---------------------------------------------------------------------------
 
-const G1_DIR = new URL('../../../fixtures/g1/', import.meta.url);
+/** Fixture worlds: the directory of each one's seed.txt and params.json. */
+const FIXTURES: { readonly [name: string]: URL } = {
+  G1: new URL('../../../fixtures/g1/', import.meta.url),
+  G2: new URL('../../../fixtures/g2/', import.meta.url),
+};
 
 function init(args: readonly string[]): CliOutcome {
   const v = parse(args, ['fixture', 'dir', 'seed', 'params', 'world-id', 'lineage-id', 'season-ends-at', 'world']);
@@ -144,9 +149,10 @@ function init(args: readonly string[]): CliOutcome {
   let seed: string | undefined;
   let params: unknown;
   if (v['fixture'] !== undefined) {
-    if (v['fixture'] !== 'G1') throw new UsageError(`unknown fixture ${v['fixture']} (known: G1)`);
-    seed = readFileSync(new URL('seed.txt', G1_DIR), 'utf8').trim();
-    params = parseStrict(readFileSync(new URL('params.json', G1_DIR)));
+    const fixture = Object.hasOwn(FIXTURES, v['fixture']) ? FIXTURES[v['fixture']] : undefined;
+    if (fixture === undefined) throw new UsageError(`unknown fixture ${v['fixture']} (known: ${Object.keys(FIXTURES).join(', ')})`);
+    seed = readFileSync(new URL('seed.txt', fixture), 'utf8').trim();
+    params = parseStrict(readFileSync(new URL('params.json', fixture)));
   }
   if (v['seed'] !== undefined) seed = v['seed'];
   if (v['params'] !== undefined) {
@@ -157,7 +163,7 @@ function init(args: readonly string[]): CliOutcome {
       throw new UsageError(`params file is not strict JSON without numbers (${e instanceof Error ? e.message : 'error'})`);
     }
   }
-  if (seed === undefined || params === undefined) throw new UsageError('give --fixture G1, or both --seed and --params');
+  if (seed === undefined || params === undefined) throw new UsageError('give --fixture G1|G2, or both --seed and --params');
   if (v['world'] !== undefined && v['world-id'] !== undefined && v['world'] !== v['world-id']) throw new Refusal(NOT_AVAILABLE);
   const worldId = v['world-id'] ?? v['world'];
   const created = initWorld(dir, {
@@ -493,7 +499,9 @@ function replayCommand(args: readonly string[]): CliOutcome {
 
 function firstDifferingRow(expected: { state: WorldDump['state']; control: WorldDump['control'] }, actual: WorldDump): { table: TableName; key: Key } | null {
   for (const domain of ['state', 'control'] as const) {
-    for (const table of DOMAIN_TABLES[domain]) {
+    // the tables of either dump (the world's table set, whatever its generator)
+    for (const table of [...new Set([...Object.keys(expected[domain]), ...Object.keys(actual[domain])])].sort()) {
+      if (!isTableName(table)) continue;
       const want = new Map((expected[domain][table] ?? []).map(([k, row]) => [canonicalize(k), { key: k, row: canonicalize(row) }]));
       const have = new Map((actual[domain][table] ?? []).map(([k, row]) => [canonicalize(k), { key: k, row: canonicalize(row) }]));
       for (const id of [...new Set([...want.keys(), ...have.keys()])].sort()) {
@@ -564,6 +572,83 @@ function verifyCommand(args: readonly string[]): CliOutcome {
 }
 
 // ---------------------------------------------------------------------------
+// simulate (phase1-observation §1: accelerated runs with the monitor; no world is created)
+// ---------------------------------------------------------------------------
+
+function positiveInt(values: Values, name: string): number | undefined {
+  const v = intOption(values, name);
+  if (v === undefined) return undefined;
+  if (v < 1n || v > 1_000_000n) throw new UsageError(`--${name} must be between 1 and 1000000`);
+  return Number(v);
+}
+
+function simulateCommand(args: readonly string[]): CliOutcome {
+  const v = parse(args, ['params', 'fixture', 'seeds', 'years', 'days', 'out', 'every', 'repeat']);
+  let params: unknown;
+  if ((v['params'] === undefined) === (v['fixture'] === undefined)) throw new UsageError('give exactly one of --params and --fixture');
+  if (v['fixture'] !== undefined) {
+    const fixture = Object.hasOwn(FIXTURES, v['fixture']) ? FIXTURES[v['fixture']] : undefined;
+    if (fixture === undefined) throw new UsageError(`unknown fixture ${v['fixture']} (known: ${Object.keys(FIXTURES).join(', ')})`);
+    params = parseStrict(readFileSync(new URL('params.json', fixture)));
+  } else {
+    try {
+      params = parseStrict(readInput(need(v, 'params'), 'params file'));
+    } catch (e) {
+      if (e instanceof UsageError) throw e;
+      throw new UsageError(`params file is not strict JSON without numbers (${e instanceof Error ? e.message : 'error'})`);
+    }
+  }
+  const seeds = need(v, 'seeds')
+    .split(',')
+    .map((s) => {
+      const seed = seedOf(s.trim());
+      if (seed === null) throw new UsageError(`seed ${s} is neither 64 hex digits nor a decimal number`);
+      return seed;
+    });
+  if (new Set(seeds).size !== seeds.length) throw new UsageError('a seed is given twice');
+  const years = positiveInt(v, 'years');
+  const days = positiveInt(v, 'days');
+  if ((years === undefined) === (days === undefined)) throw new UsageError('give exactly one of --years and --days');
+  const every = positiveInt(v, 'every');
+  const repeat = positiveInt(v, 'repeat');
+  let result: ReturnType<typeof runSimulation>;
+  try {
+    result = runSimulation({
+      params,
+      seeds,
+      years: years ?? 0,
+      ...(days === undefined ? {} : { days }),
+      outDir: need(v, 'out'),
+      ...(every === undefined ? {} : { every }),
+      ...(repeat === undefined ? {} : { repeat }),
+      registry: registry(),
+      onProgress: (line) => process.stderr.write(`${line}\n`),
+    });
+  } catch (e) {
+    if (e instanceof InvalidParamsError || e instanceof TypeError || e instanceof TargetExistsError) throw new UsageError(e.message);
+    throw e;
+  }
+  return done({
+    code: 'OK',
+    retryable: false,
+    outDir: result.outDir,
+    summaryFile: result.summaryFile,
+    seeds: result.seeds.map((s) => ({
+      seed: s.seed,
+      ok: s.ok,
+      error: s.error,
+      file: s.file,
+      days: s.days,
+      wallSeconds: s.wallSeconds,
+      population: s.final.map((x) => x.population),
+      invariantsHeld: s.invariants.heldEveryDay,
+      determinism: s.determinism,
+      chronicle: s.chronicle,
+    })),
+  });
+}
+
+// ---------------------------------------------------------------------------
 // dispatch
 // ---------------------------------------------------------------------------
 
@@ -581,6 +666,7 @@ const COMMANDS: { readonly [name: string]: (args: readonly string[]) => CliOutco
   verify: verifyCommand,
   metrics,
   run,
+  simulate: simulateCommand,
 };
 
 export const COMMAND_NAMES: readonly string[] = Object.keys(COMMANDS);

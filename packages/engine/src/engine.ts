@@ -5,17 +5,17 @@
 // store's COMMIT returned is the in-memory state replaced and success reported.
 import {
   CorruptHistoryError,
-  GEN_G1_DIGEST,
   UnsupportedVersionError,
   accept as coreAccept,
   adoptDecision as coreAdoptDecision,
   defaultRegistry,
-  makeEnv,
+  generatorOf,
+  makeWorldEnv,
   paramsDigestOf,
   switchRules as coreSwitchRules,
   tick as coreTick,
 } from '@mw/core';
-import type { CommitBundle, Env, Head, RuleRegistry, WorldState } from '@mw/core';
+import type { CommitBundle, Head, RuleRegistry, WorldEnv, WorldState } from '@mw/core';
 import { ENGINE_ABI, META_UNICODE, openWriter, parseInstant, runtimeUnicodeVersion } from '@mw/store-sqlite';
 import type { FaultHook, SqlDriver, WalCheckpoint, WorldManifest, WorldWriter } from '@mw/store-sqlite';
 import { systemClock } from './clock.ts';
@@ -77,7 +77,7 @@ export class WorldEngine {
   readonly dir: string;
   readonly manifest: WorldManifest;
   readonly #store: WorldWriter;
-  readonly #env: Env;
+  readonly #env: WorldEnv;
   readonly #clock: Clock;
   readonly #seasonEndMs: number | null;
   readonly #recordedUnicode: string | null;
@@ -95,7 +95,7 @@ export class WorldEngine {
   private constructor(
     store: WorldWriter,
     manifest: WorldManifest,
-    env: Env,
+    env: WorldEnv,
     clock: Clock,
     state: WorldState,
     recordedUnicode: string | null,
@@ -142,18 +142,18 @@ export class WorldEngine {
       if (loaded.genesis === undefined || loaded.genesis.hash !== manifest.genesisHash) {
         throw new CorruptHistoryError('commit 0 is not the genesis named by the world manifest', { commitNo: '0' });
       }
-      if (manifest.gen !== GEN_G1_DIGEST) {
+      if (generatorOf(manifest.gen) === undefined) {
         throw new EngineError('UNSUPPORTED_VERSION', 'UNSUPPORTED_GENERATOR', `unknown generator digest ${manifest.gen}`);
       }
       if (manifest.engineAbi !== ENGINE_ABI) {
         throw new EngineError('UNSUPPORTED_VERSION', 'UNSUPPORTED_ENGINE_ABI', `unknown engine ABI ${manifest.engineAbi}`);
       }
-      const env = makeEnv(manifest.seed, manifest.params, registry);
+      const env = makeWorldEnv(manifest.seed, manifest.params, registry);
       const rules = state.get('rules', 'rules');
       if (rules === undefined || rules.params !== paramsDigestOf(env.params) || rules.gen !== manifest.gen) {
         throw new CorruptHistoryError('the stored rules row does not belong to the world manifest');
       }
-      registry.get(rules.rules); // UnsupportedVersionError for a digest without an implementation
+      registry.getFor(manifest.gen, rules.rules); // UnsupportedVersionError for a digest without an implementation in the generator's family
       return new WorldEngine(store, manifest, env, options.clock ?? systemClock, state, loaded.unicode);
     } catch (e) {
       store.close();

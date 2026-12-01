@@ -35,7 +35,7 @@ describe('runCli', () => {
       expect(String(outcome.output['detail'])).toMatch(/given more than once/);
     }
     expect(await runCli(['help'])).toMatchObject({ exitCode: 0, output: { code: 'OK', commands: COMMAND_NAMES } });
-    expect(COMMAND_NAMES).toEqual(['init', 'step', 'submit', 'receipt', 'observe', 'inspect', 'snapshot', 'archive', 'restore', 'replay', 'verify', 'metrics', 'run']);
+    expect(COMMAND_NAMES).toEqual(['init', 'step', 'submit', 'receipt', 'observe', 'inspect', 'snapshot', 'archive', 'restore', 'replay', 'verify', 'metrics', 'run', 'simulate']);
   });
 
   it('renders one line of JSON, with big integers as decimal strings', () => {

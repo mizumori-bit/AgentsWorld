@@ -2,13 +2,13 @@
 //
 // Besides the usual typed linting, this file implements the "determinism
 // fence" of docs/design/phase0-architecture.md §1: the pure packages
-// (@mw/canon, @mw/core, @mw/verify, @mw/decision) may not reach wall clocks,
+// (@mw/canon, @mw/core, @mw/verify, @mw/decision, @mw/monitor) may not reach wall clocks,
 // randomness, timers, I/O, floating-point helpers or JSON number parsing from
 // their `src` trees. Tests and CLI wrappers live outside `src` and are not fenced.
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 
-const PURE_SRC = ['packages/{canon,core,verify,decision}/src/**/*.ts'];
+const PURE_SRC = ['packages/{canon,core,verify,decision,monitor}/src/**/*.ts'];
 
 const bannedGlobal = (name, message) => ({ name, message });
 

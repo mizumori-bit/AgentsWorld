@@ -10,6 +10,7 @@
     "@mw/canon": "*",
     "@mw/core": "*",
     "@mw/engine": "*",
+    "@mw/monitor": "*",
     "@mw/store-sqlite": "*",
     "@mw/verify": "*"
   },

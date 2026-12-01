@@ -9,7 +9,6 @@ import { CanonError, canonicalize, compareUtf8, parseStrict, quoteString } from 
 import type { CValue } from '@mw/canon';
 import {
   CorruptHistoryError,
-  DOMAIN_TABLES,
   InvariantError,
   WorldState,
   ZERO_HASH,
@@ -17,6 +16,7 @@ import {
   deltaDigestOf,
   domainOf,
   isTableName,
+  tableSetForRows,
 } from '@mw/core';
 import type {
   CommitBundle,
@@ -421,20 +421,30 @@ export class ReadView implements RowReader {
     }
   }
 
-  /** Full row dump at the current head, without building the hash tree. */
+  /**
+   * Full row dump at the current head, without building the hash tree. Every table of the
+   * world's table set (chosen by its generator, as core chooses it) is present, empty ones included.
+   */
   dump(): WorldDump {
-    const part = (domain: Domain): { [table: string]: (readonly [Key, Row])[] } => {
-      const out: { [table: string]: (readonly [Key, Row])[] } = {};
-      for (const table of DOMAIN_TABLES[domain]) out[table] = [];
-      return out;
-    };
     const head = this.readHead();
-    const state = part('state');
-    const control = part('control');
+    const rows: { table: TableName; domain: Domain; key: Key; row: Row }[] = [];
     for (const r of this.iterateRows()) {
       const key = asKey(parseStored(r.keyC1, 'key', { table: r.table }), r.table);
-      const row = asRowValue(parseStored(r.rowC1, 'row', { table: r.table, key }), r.table, key);
-      (r.domain === 'state' ? state : control)[r.table]?.push([key, row]);
+      rows.push({ table: r.table, domain: r.domain, key, row: asRowValue(parseStored(r.rowC1, 'row', { table: r.table, key }), r.table, key) });
+    }
+    const set = tableSetForRows(rows);
+    const part = (domain: Domain): { [table: string]: (readonly [Key, Row])[] } => {
+      const out: { [table: string]: (readonly [Key, Row])[] } = {};
+      for (const table of set[domain]) out[table] = [];
+      return out;
+    };
+    const state = part('state');
+    const control = part('control');
+    for (const r of rows) {
+      const target = (r.domain === 'state' ? state : control)[r.table];
+      // a row of a table the world does not have is corruption (loadState reports it); the dump shows it anyway
+      if (target === undefined) (r.domain === 'state' ? state : control)[r.table] = [[r.key, r.row]];
+      else target.push([r.key, r.row]);
     }
     return { head, state, control };
   }

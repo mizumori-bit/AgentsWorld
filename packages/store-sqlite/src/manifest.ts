@@ -1,7 +1,7 @@
 // World manifest `world-manifest-v1` (architecture §4.3). Outside the hash domain.
 import { canonicalize, isHex64, isId, isIntString, parseStrict } from '@mw/canon';
-import { CANON_VERSION, GEN_G1_DIGEST, PARAMS_SCHEMA, RNG_VERSION, validateParams } from '@mw/core';
-import type { G1Params } from '@mw/core';
+import { CANON_VERSION, G2_PARAMS_SCHEMA, GENERATORS, PARAMS_SCHEMA, RNG_VERSION, genOfParams, generatorOf, validateWorldParams } from '@mw/core';
+import type { WorldParams } from '@mw/core';
 import { StoreError, messageOf } from './errors.ts';
 
 export const MANIFEST_SCHEMA = 'world-manifest-v1';
@@ -26,7 +26,8 @@ export type WorldManifest = {
   readonly parent: null | { readonly [field: string]: unknown };
   readonly season: WorldSeason;
   readonly seed: string;
-  readonly params: G1Params;
+  /** Parameters of the world's generator (g1-params-v2, or the current g2-params-*). */
+  readonly params: WorldParams;
   readonly gen: string;
   /** Rules digest at genesis. The digest currently in force is head.rules. */
   readonly rules: string;
@@ -56,6 +57,9 @@ const FIELDS = [
   'genesisHash',
 ];
 const SEASON_FIELDS = ['basis', 'startsAt', 'endsAt'];
+
+/** The Parameters schemas of the generators this build implements. */
+const PARAMS_SCHEMAS: readonly string[] = [PARAMS_SCHEMA, G2_PARAMS_SCHEMA];
 
 const INSTANT_RE = /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{3})?Z$/;
 
@@ -95,13 +99,17 @@ export function validateManifest(v: unknown): WorldManifest {
   if (v['schema'] !== MANIFEST_SCHEMA) return bad(`schema must be "${MANIFEST_SCHEMA}"`);
   // A world of another implementation profile (profile v2 §13.3: v1 worlds and archives) is not
   // malformed, it is a version this build does not implement: UNSUPPORTED_VERSION, never CORRUPT_HISTORY.
+  // The same applies to a generator version this build no longer implements (e.g. an earlier g2).
   const params = v['params'];
   const paramsSchema = isRecord(params) ? params['schema'] : undefined;
-  if (typeof paramsSchema === 'string' && paramsSchema !== PARAMS_SCHEMA) {
-    throw new StoreError('UNSUPPORTED_WORLD', `${MANIFEST_SCHEMA}: the world was made with Parameters ${paramsSchema}; this build implements ${PARAMS_SCHEMA} only`);
+  if (typeof paramsSchema === 'string' && !PARAMS_SCHEMAS.includes(paramsSchema)) {
+    throw new StoreError('UNSUPPORTED_WORLD', `${MANIFEST_SCHEMA}: the world was made with Parameters ${paramsSchema}; this build implements ${PARAMS_SCHEMAS.join(', ')}`);
   }
-  if (isHex64(v['gen']) && v['gen'] !== GEN_G1_DIGEST) {
-    throw new StoreError('UNSUPPORTED_WORLD', `${MANIFEST_SCHEMA}: the world was made by generator digest ${v['gen']}; this build implements generator g1 version 2 (${GEN_G1_DIGEST}) only`);
+  if (isHex64(v['gen']) && generatorOf(v['gen']) === undefined) {
+    throw new StoreError(
+      'UNSUPPORTED_WORLD',
+      `${MANIFEST_SCHEMA}: the world was made by generator digest ${v['gen']}; this build implements ${GENERATORS.map((g) => `${g.name} (${g.digest})`).join(', ')}`,
+    );
   }
   if (!isId(v['worldId'])) return bad('worldId must be an Id');
   if (!isId(v['lineageId'])) return bad('lineageId must be an Id');
@@ -117,12 +125,14 @@ export function validateManifest(v: unknown): WorldManifest {
     }
   }
   if (!isHex64(v['seed'])) return bad('seed must be a Hex64');
+  let checked: WorldParams;
   try {
-    validateParams(v['params']);
+    checked = validateWorldParams(v['params']);
   } catch (e) {
     return bad(`params: ${messageOf(e)}`);
   }
   if (!isHex64(v['gen'])) return bad('gen must be a Hex64');
+  if (genOfParams(checked) !== v['gen']) return bad('gen is not the generator of the Parameters');
   if (!isHex64(v['rules'])) return bad('rules must be a Hex64');
   if (v['canon'] !== CANON_VERSION) return bad(`canon must be "${CANON_VERSION}"`);
   if (v['rng'] !== RNG_VERSION) return bad(`rng must be "${RNG_VERSION}"`);

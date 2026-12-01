@@ -1,7 +1,7 @@
 // World creation and the "writer or port" entry used by one-shot CLI commands.
 import { randomUUID } from 'node:crypto';
 import { rawByteLength } from '@mw/canon';
-import { GEN_G1_DIGEST, RULES_R2_DIGEST, CANON_VERSION, RNG_VERSION, defaultRegistry, genesis, makeEnv } from '@mw/core';
+import { CANON_VERSION, InvariantError, RNG_VERSION, defaultRegistry, genesis, makeWorldEnv } from '@mw/core';
 import type { Head, RuleRegistry } from '@mw/core';
 import { ARCHIVE_FORMAT, ENGINE_ABI, MANIFEST_SCHEMA, createWorld, openReader, parseInstant } from '@mw/store-sqlite';
 import type { FaultHook, SqlDriver, WorldManifest, WorldSeason } from '@mw/store-sqlite';
@@ -15,7 +15,7 @@ import type { AcceptRequest, AcceptResponse, StepResponse } from './types.ts';
 
 export type InitWorldOptions = {
   readonly seed: string;
-  /** A `g1-params-v2` value (validated; nothing is defaulted). */
+  /** A `g1-params-v2` or current `g2-params-*` value (validated; nothing is defaulted). */
   readonly params: unknown;
   /** Default: a random UUID. */
   readonly worldId?: string;
@@ -38,8 +38,11 @@ export type InitWorldOptions = {
  */
 export function initWorld(dir: string, options: InitWorldOptions): { manifest: WorldManifest; head: Head } {
   try {
-    const env = makeEnv(options.seed, options.params, options.registry ?? defaultRegistry());
+    const env = makeWorldEnv(options.seed, options.params, options.registry ?? defaultRegistry());
     const g = genesis(env);
+    // generator and initial rule bundle as the generated world names them (g1 / r2, g2 / its current bundle)
+    const rulesRow = g.state.get('rules', 'rules');
+    if (rulesRow === undefined) throw new InvariantError('genesis produced no rules row');
     const manifest: WorldManifest = {
       schema: MANIFEST_SCHEMA,
       worldId: options.worldId ?? randomUUID(),
@@ -50,8 +53,8 @@ export function initWorld(dir: string, options: InitWorldOptions): { manifest: W
       season: { basis: 'utc', startsAt: options.season?.startsAt ?? null, endsAt: options.season?.endsAt ?? null },
       seed: env.seed,
       params: env.params,
-      gen: GEN_G1_DIGEST,
-      rules: RULES_R2_DIGEST,
+      gen: rulesRow.gen,
+      rules: rulesRow.rules,
       canon: CANON_VERSION,
       rng: RNG_VERSION,
       engineAbi: ENGINE_ABI,

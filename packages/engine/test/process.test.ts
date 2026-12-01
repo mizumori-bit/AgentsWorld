@@ -11,6 +11,7 @@ import {
   BASELINE_STEPS,
   K1_TEXT,
   K2_TEXT,
+  SLOW_TEST_TIMEOUT_MS,
   WORLD,
   WORLD_CHILD,
   controlRun,
@@ -33,7 +34,8 @@ const K2_LONG = K2_TEXT.replace('"expiresTick":"9"', '"expiresTick":"100000"');
 /** What the baseline child prints when it acknowledges the operation that produced commit n. */
 const ACK_OF_COMMIT = ['', 'accept k1 ACCEPTED 1', 'accept k2 ACCEPTED 2', 'tick 1', 'tick 2', 'tick 3', 'tick 4', 'tick 5', 'tick 6'];
 
-describe('AC-09: the writer process is killed inside a commit', () => {
+// every test here drives child processes: they get the slow-test timeout, not the 60 s default
+describe('AC-09: the writer process is killed inside a commit', { timeout: SLOW_TEST_TIMEOUT_MS }, () => {
   // commit 1 = accept k1; commit 3 = tick 1 (balance rows, a delta, job/order rows); commit 7 = tick 5 (the scheduled stage)
   const targets = [1, 3, 7];
   for (const commitNo of targets) {
@@ -106,7 +108,7 @@ describe('AC-09: the writer process is killed inside a commit', () => {
   }
 });
 
-describe('AC-09: the process is killed while creating the world', () => {
+describe('AC-09: the process is killed while creating the world', { timeout: SLOW_TEST_TIMEOUT_MS }, () => {
   for (const point of FAULT_POINTS) {
     it(`${point}@0`, async () => {
       const dir = tempDir();
@@ -139,7 +141,7 @@ describe('AC-09: the process is killed while creating the world', () => {
   }
 });
 
-describe('writer exclusivity and the request port across processes', () => {
+describe('writer exclusivity and the request port across processes', { timeout: SLOW_TEST_TIMEOUT_MS }, () => {
   it('a running world: submit is forwarded and executes, step is UNAVAILABLE, a second writer cannot start; killing it frees the world', async () => {
     const dir = initG1();
     const child = spawnTs(WORLD_CHILD, ['run', dir, '40']);
@@ -230,7 +232,7 @@ describe('writer exclusivity and the request port across processes', () => {
   });
 });
 
-describe('AC-04: readers beside a writing process see only whole commits', () => {
+describe('AC-04: readers beside a writing process see only whole commits', { timeout: SLOW_TEST_TIMEOUT_MS }, () => {
   it('5 reader connections, each read = head + all rows + recomputed roots, while another process accepts and ticks', async () => {
     const dir = initG1();
     const rounds = 120;

@@ -46,12 +46,12 @@ import {
 } from 'node:fs';
 import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { canonicalize, compareUtf8, isHex64, isIntString, parseStrict } from '@mw/canon';
+import { H, canonicalize, compareUtf8, isHex64, isIntString, parseStrict } from '@mw/canon';
 import type { CValue } from '@mw/canon';
 import {
   CANON_VERSION,
   CorruptHistoryError,
-  GEN_G1_DIGEST,
+  GENERATORS,
   InvariantError,
   RNG_VERSION,
   UnsupportedVersionError,
@@ -60,8 +60,9 @@ import {
   commitHashOf,
   defaultRegistry,
   deltaDigestOf,
+  generatorOf,
   genesis,
-  makeEnv,
+  makeWorldEnv,
 } from '@mw/core';
 import type { CommitBundle, Head, RuleRegistry } from '@mw/core';
 import { asBundle, replay, restoreSnapshot, snapshotOf, verify } from '@mw/verify';
@@ -522,7 +523,7 @@ function foreignSnapshotGenerator(control: unknown): string | null {
   const entry: unknown = Array.isArray(list) ? (list as unknown[])[0] : undefined;
   const row: unknown = Array.isArray(entry) ? (entry as unknown[])[1] : undefined;
   const gen: unknown = isRecord(row) ? row['gen'] : undefined;
-  return isHex64(gen) && gen !== GEN_G1_DIGEST ? gen : null;
+  return isHex64(gen) && generatorOf(gen) === undefined ? gen : null;
 }
 
 function asSnapshotFile(value: CValue, what: string): SnapshotFile {
@@ -542,7 +543,7 @@ function asSnapshotFile(value: CValue, what: string): SnapshotFile {
     throw new ArchiveError(
       'UNSUPPORTED_VERSION',
       'snapshot',
-      `${what} was made by generator digest ${foreign}; this build implements generator g1 version 2 (${GEN_G1_DIGEST}) only`,
+      `${what} was made by generator digest ${foreign}; this build implements ${GENERATORS.map((g) => g.name).join(", ")} only`,
     );
   }
   try {
@@ -1060,7 +1061,7 @@ function readArchive(archiveDir: string, manifestName: string, registry: RuleReg
 
   // --- the rules needed to interpret the history ---
   for (const digest of manifest.rulesDependencies) {
-    if (!registry.has(digest)) {
+    if (!registry.hasFor(world.gen, digest)) {
       throw new ArchiveError('UNSUPPORTED_VERSION', 'rules', `rule bundle ${digest} is needed by the history and is not available`);
     }
   }
@@ -1168,6 +1169,17 @@ function writeCommitLog(path: string, commits: Iterable<CommitBundle>, onCommit:
   return { ...digest, count };
 }
 
+/**
+ * The generator a digest names, as bundle.json describes it: its family and version. The version is
+ * found by recomputing H("gen-v1", {id, version}) (core exports the family and digest, not the version).
+ */
+function describeGenerator(digest: string): { id: string | null; version: string | null; digest: string } {
+  const g = generatorOf(digest);
+  if (g === undefined) return { id: null, version: null, digest };
+  for (let v = 1; v <= 64; v++) if (H('gen-v1', { id: g.name, version: String(v) }) === digest) return { id: g.name, version: String(v), digest };
+  return { id: g.name, version: null, digest };
+}
+
 /** Write a new file holding `data` as a blocked gzip file, and force it to disk. Fails if the file exists. */
 function writeNewGzip(path: string, data: Uint8Array, blockBytes: number): BlockedDigest {
   mkdirSync(dirname(path), { recursive: true });
@@ -1266,13 +1278,13 @@ export function writeArchiveWith(dir: string, outDir: string, options: ArchiveOp
     const gitCommit = checkoutCommit();
 
     const describe = (digest: string): { id: string | null; version: string | null; digest: string } => {
-      if (!registry.has(digest)) return { id: null, version: null, digest };
-      const r = registry.get(digest);
+      if (!registry.hasFor(world.gen, digest)) return { id: null, version: null, digest };
+      const r = registry.getFor(world.gen, digest);
       return { id: r.id, version: r.version, digest };
     };
     const bundle = {
       schema: RULES_BUNDLE_SCHEMA,
-      gen: world.gen === GEN_G1_DIGEST ? { id: 'g1', version: '2', digest: world.gen } : { id: null, version: null, digest: world.gen },
+      gen: describeGenerator(world.gen),
       rules: taken.rules.map(describe),
       canon: CANON_VERSION,
       rng: RNG_VERSION,
@@ -1413,7 +1425,7 @@ export function rebuildStaging(
   options: { readonly driver?: SqlDriver; readonly fault?: FaultHook | null } = {},
 ): Head {
   const driverOption = options.driver === undefined ? {} : { driver: options.driver };
-  const generated = genesis(makeEnv(world.seed, world.params, registry));
+  const generated = genesis(makeWorldEnv(world.seed, world.params, registry));
   createWorldFile(dbDir, STAGING_DB, world, generated.commit, generated.state, { ...driverOption, fault: null });
   const writer = openWriterFile(dbDir, STAGING_DB, { ...driverOption, fault: options.fault ?? null });
   let head: Head;

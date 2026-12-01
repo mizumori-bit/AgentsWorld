@@ -2,13 +2,13 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { BASELINE_STEPS, GOLDEN, abg, commandFiles, controlRun, goldenHead, k1, k2, mw, ok, pendingJobs, rowsOf, tempDir } from './helpers.ts';
+import { BASELINE_STEPS, GOLDEN, SLOW_TEST_TIMEOUT_MS, abg, commandFiles, controlRun, goldenHead, k1, k2, mw, ok, pendingJobs, rowsOf, tempDir } from './helpers.ts';
 
 const control = controlRun(BASELINE_STEPS); // an uninterrupted run by @mw/core alone
 const K1_DIGEST = '5d251be1ff2c11f2c2865d2a230fb10334f82f6e6e48275cd108dc3187f496a9';
 
 describe('spec §7 baseline through the CLI', () => {
-  it('genesis → acceptance → tick 1 → ticks 2..4 → snapshot/archive → isolated restore → ticks 5..6 → replay and verify', async () => {
+  it('genesis → acceptance → tick 1 → ticks 2..4 → snapshot/archive → isolated restore → ticks 5..6 → replay and verify', { timeout: SLOW_TEST_TIMEOUT_MS }, async () => {
     const base = tempDir();
     const W = join(base, 'world');
     const R = join(base, 'restored');

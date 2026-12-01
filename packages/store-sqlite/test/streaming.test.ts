@@ -14,7 +14,7 @@ import { SqliteHistory, betterSqlite3Driver, createWorld, openArchive, openReade
 import type { SqlConnection, SqlDriver, SqlRow, SqlStatement, SqlValue } from '../src/index.ts';
 import { openArchiveWith, writeArchiveWith } from '../src/archive.ts';
 import { COMMITS, copyArchive, readArchiveFile, readCommitLines, reseal, toArchiveV11, writeArchiveFile } from './archive-tools.ts';
-import { BASELINE_STEPS, G1_PARAMS, G1_SEED, controlRun, manifestFor, onCleanup, tempDir } from './helpers.ts';
+import { BASELINE_STEPS, G1_PARAMS, G1_SEED, SLOW_TEST_TIMEOUT_MS, controlRun, manifestFor, onCleanup, tempDir } from './helpers.ts';
 import type { Control, ControlStep } from './helpers.ts';
 
 /**
@@ -88,7 +88,8 @@ function measuringDriver(): { driver: SqlDriver; maxBytes: () => number } {
   return { driver, maxBytes: () => max };
 }
 
-describe('commits are read from a database in pages bounded by size, not only by count', () => {
+// a long history (big commits): over a minute under the whole suite's load
+describe('commits are read from a database in pages bounded by size, not only by count', { timeout: SLOW_TEST_TIMEOUT_MS }, () => {
   // 40 commands of ~230 KB: profile v2 records each body once (in the inbox after-image), v1 recorded it twice
   const steps: ControlStep[] = Array.from({ length: 40 }, (_, i) => ({ accept: ['pA', bigCommand(i)] as const }));
   const big = controlRun(steps, BIG_PARAMS, G1_SEED);
