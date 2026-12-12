@@ -1,15 +1,15 @@
 {
   "name": "g2-craft",
-  "seed": "00000000000000000000000000000000000000000000000000000000069f7958",
+  "seed": "000000000000000000000000000000000000000000000000000000001540dd7d",
   "params": {
-    "schema": "g2-params-v6",
+    "schema": "g2-params-v7",
     "map": {
       "width": "10",
       "height": "10",
       "lattice": "3"
     },
     "calendar": {
-      "ticksPerDay": "10",
+      "ticksPerDay": "20",
       "daysPerYear": "4",
       "daysPerSeason": "1"
     },
@@ -41,10 +41,11 @@
       ],
       "hungerMax": "10",
       "sightRadius": "6",
-      "ticksPerStep": "2",
+      "ticksPerStep": "1",
       "restTicks": "36",
       "fatigueRecovery": "6",
-      "stepCost": "15"
+      "stepCost": "15",
+      "fatigueMax": "12"
     },
     "principals": {
       "pA": [
@@ -189,12 +190,22 @@
                 "kind": "MOVE",
                 "toX": "5",
                 "toY": "7"
-              },
+              }
+            ]
+          },
+          {
+            "after": "1",
+            "ops": [
               {
                 "kind": "MOVE",
                 "toX": "5",
                 "toY": "6"
-              },
+              }
+            ]
+          },
+          {
+            "after": "1",
+            "ops": [
               {
                 "kind": "WORK",
                 "site": "5,6"
@@ -220,7 +231,12 @@
                 "kind": "MOVE",
                 "toX": "6",
                 "toY": "7"
-              },
+              }
+            ]
+          },
+          {
+            "after": "1",
+            "ops": [
               {
                 "kind": "WORK",
                 "site": "6,7"
@@ -232,7 +248,7 @@
     },
     {
       "op": "tick",
-      "count": "1"
+      "count": "3"
     },
     {
       "op": "accept",
@@ -250,11 +266,21 @@
                 "kind": "MOVE",
                 "toX": "3",
                 "toY": "7"
-              },
+              }
+            ]
+          },
+          {
+            "after": "1",
+            "ops": [
               {
                 "kind": "WORK",
                 "site": "3,7"
-              },
+              }
+            ]
+          },
+          {
+            "after": "1",
+            "ops": [
               {
                 "kind": "WORK",
                 "site": "3,7"
@@ -301,7 +327,12 @@
                 "kind": "MOVE",
                 "toX": "7",
                 "toY": "7"
-              },
+              }
+            ]
+          },
+          {
+            "after": "1",
+            "ops": [
               {
                 "kind": "CRAFT",
                 "recipe": "tools"
@@ -313,7 +344,7 @@
     },
     {
       "op": "tick",
-      "count": "1"
+      "count": "3"
     },
     {
       "op": "accept",
@@ -331,12 +362,22 @@
                 "kind": "MOVE",
                 "toX": "3",
                 "toY": "8"
-              },
+              }
+            ]
+          },
+          {
+            "after": "1",
+            "ops": [
               {
                 "kind": "MOVE",
                 "toX": "4",
                 "toY": "8"
-              },
+              }
+            ]
+          },
+          {
+            "after": "1",
+            "ops": [
               {
                 "kind": "WORK",
                 "site": "4,8"
@@ -345,6 +386,10 @@
           }
         ]
       }
+    },
+    {
+      "op": "tick",
+      "count": "3"
     },
     {
       "op": "accept",
@@ -387,7 +432,12 @@
                 "kind": "MOVE",
                 "toX": "4",
                 "toY": "7"
-              },
+              }
+            ]
+          },
+          {
+            "after": "1",
+            "ops": [
               {
                 "kind": "CRAFT",
                 "recipe": "tools"
@@ -396,6 +446,10 @@
           }
         ]
       }
+    },
+    {
+      "op": "tick",
+      "count": "2"
     },
     {
       "op": "accept",
@@ -467,21 +521,41 @@
                 "kind": "MOVE",
                 "toX": "5",
                 "toY": "7"
-              },
+              }
+            ]
+          },
+          {
+            "after": "1",
+            "ops": [
               {
                 "kind": "MOVE",
                 "toX": "6",
                 "toY": "7"
-              },
+              }
+            ]
+          },
+          {
+            "after": "1",
+            "ops": [
               {
                 "kind": "WORK",
                 "site": "6,7"
-              },
+              }
+            ]
+          },
+          {
+            "after": "1",
+            "ops": [
               {
                 "kind": "MOVE",
                 "toX": "7",
                 "toY": "7"
-              },
+              }
+            ]
+          },
+          {
+            "after": "1",
+            "ops": [
               {
                 "kind": "CRAFT",
                 "recipe": "tools"
@@ -507,11 +581,21 @@
                 "kind": "MOVE",
                 "toX": "7",
                 "toY": "7"
-              },
+              }
+            ]
+          },
+          {
+            "after": "1",
+            "ops": [
               {
                 "kind": "CRAFT",
                 "recipe": "tools"
-              },
+              }
+            ]
+          },
+          {
+            "after": "1",
+            "ops": [
               {
                 "kind": "CRAFT",
                 "recipe": "tools"
@@ -541,7 +625,12 @@
                 "kind": "MOVE",
                 "toX": "7",
                 "toY": "7"
-              },
+              }
+            ]
+          },
+          {
+            "after": "1",
+            "ops": [
               {
                 "kind": "CRAFT",
                 "recipe": "tools"
@@ -553,7 +642,7 @@
     },
     {
       "op": "tick",
-      "count": "2"
+      "count": "4"
     }
   ]
 }

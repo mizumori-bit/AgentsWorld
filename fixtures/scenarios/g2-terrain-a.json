@@ -1,8 +1,8 @@
 {
   "name": "g2-terrain-a",
-  "seed": "0000000000000000000000000000000000000000000000000000000000000011",
+  "seed": "0000000000000000000000000000000000000000000000000000000000000001",
   "params": {
-    "schema": "g2-params-v6",
+    "schema": "g2-params-v7",
     "map": {
       "width": "8",
       "height": "8",
@@ -41,10 +41,11 @@
       ],
       "hungerMax": "255",
       "sightRadius": "6",
-      "ticksPerStep": "2",
+      "ticksPerStep": "1",
       "restTicks": "36",
       "fatigueRecovery": "6",
-      "stepCost": "15"
+      "stepCost": "15",
+      "fatigueMax": "12"
     },
     "principals": {
       "pA": [

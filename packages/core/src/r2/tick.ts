@@ -71,7 +71,7 @@ function evaluateStage(
     const sim = new WorkingCopy(draft);
     for (const stage of plan) {
       for (const op of stage.ops) {
-        const failure = applyOp(sim, order.actorId, op);
+        const failure = applyOp(sim, order.actorId, op, true);
         if (failure !== null) return { outcome: 'failed', reason: failure };
       }
     }
@@ -81,7 +81,7 @@ function evaluateStage(
   if (stage === undefined) throw new InvariantError('order pc is outside its plan');
   const work = new WorkingCopy(draft);
   for (const op of stage.ops) {
-    const failure = applyOp(work, order.actorId, op);
+    const failure = applyOp(work, order.actorId, op, false);
     if (failure !== null) return { outcome: 'failed', reason: failure };
   }
   return { outcome: 'ok', changes: work.diff(), work };
@@ -127,7 +127,7 @@ export type TickDialect = {
   readonly stageAuthorized: (reader: RowReader, order: OrderRow, T: bigint) => boolean;
   /**
    * A phase after every job (budget cut-off included) and before the commit
-   * (r4–r8: thinking, phase1-rules-m2 §6). It may change control rows only;
+   * (r4–r9: thinking, phase1-rules-m2 §6). It may change control rows only;
    * `nextEnqueueSeq` issues the next enqueue sequence number.
    */
   readonly afterJobs?: (draft: StateDraft, env: WorldEnv, T: bigint, nextEnqueueSeq: () => string) => void;

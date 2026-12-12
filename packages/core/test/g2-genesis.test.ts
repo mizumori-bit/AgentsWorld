@@ -10,11 +10,11 @@ import {
   GEN_G1_DIGEST,
   GEN_G2_DIGEST,
   InvalidParamsError,
-  RULES_R8V2_DIGEST,
-  RULES_R8_DIGEST,
+  RULES_R9V2_DIGEST,
+  RULES_R9_DIGEST,
   RuleRegistry,
   R2_RULES,
-  R8_RULES,
+  R9_RULES,
   UnsupportedVersionError,
   WorldState,
   defaultRegistry,
@@ -26,7 +26,7 @@ import {
   validateWorldParams,
 } from '../src/index.ts';
 import type { G2Params } from '../src/index.ts';
-import { G2_PARAMS, G2_SEED, GEN_G2, RULES_R8, RULES_R8V2, T_PARAMS, g2With, indepDraw64, indepLayout, indepSites } from './g2-helpers.ts';
+import { G2_PARAMS, G2_SEED, GEN_G2, RULES_R9, RULES_R9V2, T_PARAMS, g2With, indepDraw64, indepLayout, indepSites } from './g2-helpers.ts';
 import { G1_PARAMS, G1_SEED, expectRootsConsistent, indepC1, indepH } from './helpers.ts';
 
 const ZERO = '0'.repeat(64);
@@ -34,9 +34,9 @@ const ZERO = '0'.repeat(64);
 describe('g2 version 5 digests (phase1-rules-m5 §1)', () => {
   it('genDigest and rulesDigest are the H values of §1, the test alias included', () => {
     expect(GEN_G2_DIGEST).toBe(GEN_G2);
-    expect(RULES_R8_DIGEST).toBe(RULES_R8);
-    expect(RULES_R8V2_DIGEST).toBe(RULES_R8V2);
-    expect(R8_RULES).toMatchObject({ id: 'r8', version: '1', digest: RULES_R8, gen: GEN_G2 });
+    expect(RULES_R9_DIGEST).toBe(RULES_R9);
+    expect(RULES_R9V2_DIGEST).toBe(RULES_R9V2);
+    expect(R9_RULES).toMatchObject({ id: 'r9', version: '1', digest: RULES_R9, gen: GEN_G2 });
     expect(GEN_G2).not.toBe(GEN_G1_DIGEST);
   });
 
@@ -322,7 +322,7 @@ describe('generator g2 version 6 on the G2 fixture (phase1-rules-m1 §3, phase1-
     // every NPC of settlement k stands on its centre
     layout.centres.forEach(([x, y], k) => {
       for (let i = 0; i < 8; i++) {
-        expect(state.get('body', `n/${String(k)}/${String(i)}`)).toEqual({ actorId: `n/${String(k)}/${String(i)}`, x: String(x), y: String(y), born: '0', end: '1000000000' });
+        expect(state.get('body', `n/${String(k)}/${String(i)}`)).toEqual({ actorId: `n/${String(k)}/${String(i)}`, x: String(x), y: String(y), born: '0', end: '1000000000', readyTick: '0' });
       }
     });
   });
@@ -388,11 +388,11 @@ describe('generator g2 version 6 on the G2 fixture (phase1-rules-m1 §3, phase1-
     }
   });
 
-  it('control rows as in profile v2 §4.2, with the g2 / r8 digests in the rules row', () => {
+  it('control rows as in profile v2 §4.2, with the g2 / r9 digests in the rules row', () => {
     expect(state.get('rules', 'rules')).toEqual({
       id: 'rules',
       gen: GEN_G2,
-      rules: RULES_R8,
+      rules: RULES_R9,
       params: indepH('params-v1', G2_PARAMS),
       canon: 'c1',
       rng: 'r1',
@@ -434,13 +434,13 @@ describe('generator g2 version 6 on the G2 fixture (phase1-rules-m1 §3, phase1-
       tickBefore: '0',
       tickAfter: '0',
       cutoff: '0',
-      input: { seed: G2_SEED, params: G2_PARAMS, gen: GEN_G2, rules: RULES_R8 },
+      input: { seed: G2_SEED, params: G2_PARAMS, gen: GEN_G2, rules: RULES_R9 },
       executed: [],
       deltas: [],
       control: [],
       stateRoot: state.stateRoot,
       controlRoot: state.controlRoot,
-      rules: RULES_R8,
+      rules: RULES_R9,
     };
     expect(indepC1(commit.record)).toBe(indepC1(record));
     expect(commit.hash).toBe(indepH('commit-v2', ZERO, record));
@@ -539,7 +539,7 @@ describe('table sets are per generator; g1 is untouched', () => {
 
   it('genesis needs the generating bundle in the registry for that generator', () => {
     expect(() => genesis(makeWorldEnv(G2_SEED, T_PARAMS, new RuleRegistry([R2_RULES])))).toThrow(UnsupportedVersionError);
-    expect(() => genesis(makeWorldEnv(G1_SEED, G1_PARAMS, new RuleRegistry([R8_RULES])))).toThrow(UnsupportedVersionError);
-    expect(genesis(makeWorldEnv(G2_SEED, T_PARAMS, new RuleRegistry([R8_RULES]))).state.tableSet).toBe(G2_TABLES);
+    expect(() => genesis(makeWorldEnv(G1_SEED, G1_PARAMS, new RuleRegistry([R9_RULES])))).toThrow(UnsupportedVersionError);
+    expect(genesis(makeWorldEnv(G2_SEED, T_PARAMS, new RuleRegistry([R9_RULES]))).state.tableSet).toBe(G2_TABLES);
   });
 });

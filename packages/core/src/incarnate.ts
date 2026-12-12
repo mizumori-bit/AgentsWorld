@@ -5,7 +5,7 @@ import { G2_RESOURCES, g2Numbers } from './g2/params.ts';
 import { isSystemPrincipal } from './params-common.ts';
 import { isG2Params } from './params.ts';
 import { WorkingCopy } from './r2/ops.ts';
-import { appendExp, newMuseRow } from './r8/muse.ts';
+import { appendExp, newMuseRow } from './r9/muse.ts';
 import { assertEnvMatches, clockOf, countersOf, rulesRowOf, sealCommit } from './records.ts';
 import type { WorldState } from './state.ts';
 import type { DeltaRecord, IncarnateResult, WorldEnv } from './types.ts';
@@ -76,7 +76,7 @@ export function incarnate(state: WorldState, env: WorldEnv, principalId: string,
   work.put('actor', actorId, { actorId, kind: 'person', status: 'active', capabilities: [...CAPABILITIES] });
   // end = min(t + lifespanTicks, 2^63 − 1) (phase2-rules-m1 §12)
   const end = t + n.lifespanTicks < INT64_MAX ? t + n.lifespanTicks : INT64_MAX;
-  work.put('body', actorId, { actorId, x: settlement.x, y: settlement.y, born: tStr, end: toIntString(end) });
+  work.put('body', actorId, { actorId, x: settlement.x, y: settlement.y, born: tStr, end: toIntString(end), readyTick: '0' });
   for (const resource of G2_RESOURCES) work.put('balance', [actorId, resource], { actorId, resource, qty: '0' });
   work.put('vital', actorId, { actorId, fatigue: '0', hunger: '0', toolWear: '0' });
   work.put('npc', actorId, { actorId, home: settlementId, controller: 'external', traits: traitsOf(env.seed, actorId) });

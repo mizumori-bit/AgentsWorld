@@ -108,7 +108,7 @@ type TableData = {
 
 /**
  * Memo of bucket indexes (a pure function of table and key). Every row read
- * needs one, and the think phase of r8 reads the same cells and sites over and
+ * needs one, and the think phase of r9 reads the same cells and sites over and
  * over; the memo is bounded and simply emptied when full.
  */
 const bucketMemo = new Map<string, number>();

@@ -8,6 +8,7 @@ import { WorldState } from '../state.ts';
 import type { StateDraft } from '../state.ts';
 import type { BeliefRow, G2Env, JobRow, MindRow, Op, OrderRow, Stage, TradeIntent, TradedAmounts } from '../types.ts';
 import { availableStock, dayOf, seasonOf } from './calendar.ts';
+import { firstDueTick } from './muse.ts';
 import { bidOf, marketDepth } from './ops.ts';
 
 // The Controller of internally controlled NPCs (phase1-rules-m2 §5, §6;
@@ -943,7 +944,7 @@ export function thinkPhase(draft: StateDraft, env: G2Env, T: bigint, rulesDigest
         orderId,
         stage: '0',
         issuer,
-        dueTick: toIntString(T + 1n),
+        dueTick: toIntString(firstDueTick(draft, actor.actorId, T + 1n)),
         enqueueSeq: nextEnqueueSeq(),
         status: 'pending',
         outcome: null,

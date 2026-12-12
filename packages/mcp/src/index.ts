@@ -10,7 +10,7 @@ export {
   systemGatewayClock,
   toCallToolResult,
 } from './gateway.ts';
-export type { GatewayClock, GatewayLimits, MuseGatewayOptions, ToolName, ToolResult } from './gateway.ts';
+export type { CompactCells, GatewayClock, GatewayLimits, MuseGatewayOptions, ToolName, ToolResult } from './gateway.ts';
 export { MCP_PATH, serveGateway } from './http.ts';
 export type { GatewayServer, ServeOptions } from './http.ts';
 export { EngineLink, PortLink } from './link.ts';
@@ -23,3 +23,5 @@ export { GATEWAY_DB, GATEWAY_SCHEMA, GatewayStore, GatewayStoreError, secretHash
 export type { GatewayStoreOptions, MuseRecord, RandomSource } from './store.ts';
 export { CLIENT_PROTOCOL, SUCCESS_CODES, callTool, exitCodeOfAnswer } from './client.ts';
 export type { CallResult, CallToolOptions, ToolAnswer } from './client.ts';
+export { NO_SIGHT, WorldSight } from './sight.ts';
+export type { BodyInSight, Sight } from './sight.ts';

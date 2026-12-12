@@ -3,7 +3,7 @@
     python tools/refimpl/run_scenario.py <scenario.json> [--out <golden.json>]
 
 Without --out the golden document is printed to stdout.  The generator is chosen
-by params.schema: a "g2-params-*" schema is g2 (only g2-params-v6 validates: rules r8),
+by params.schema: a "g2-params-*" schema is g2 (only g2-params-v7 validates: rules r9),
 anything else g1 (rules r2).  Phase 2 M1 adds the step {"op":"incarnate","principal","settlement"}
 (P2 S10; success code INCARNATED).
 """

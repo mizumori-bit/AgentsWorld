@@ -1,8 +1,8 @@
 {
   "name": "g2-routine",
-  "seed": "0000000000000000000000000000000000000000000000000000000000000005",
+  "seed": "00000000000000000000000000000000000000000000000000000000016cc028",
   "params": {
-    "schema": "g2-params-v6",
+    "schema": "g2-params-v7",
     "map": {
       "width": "10",
       "height": "10",
@@ -41,10 +41,11 @@
       ],
       "hungerMax": "255",
       "sightRadius": "6",
-      "ticksPerStep": "2",
+      "ticksPerStep": "1",
       "restTicks": "36",
       "fatigueRecovery": "6",
-      "stepCost": "15"
+      "stepCost": "15",
+      "fatigueMax": "12"
     },
     "principals": {
       "pA": [
@@ -181,7 +182,9 @@
           ],
           "maxRuns": "3",
           "untilTick": "100",
-          "stopIfHungerAtLeast": "2"
+          "stopIfHungerAtLeast": "2",
+          "everyTicks": "1",
+          "stopAfterFailures": "3"
         }
       }
     },
@@ -206,7 +209,9 @@
           ],
           "maxRuns": "5",
           "untilTick": "3",
-          "stopIfHungerAtLeast": "9"
+          "stopIfHungerAtLeast": "9",
+          "everyTicks": "1",
+          "stopAfterFailures": "5"
         }
       }
     },
@@ -258,7 +263,9 @@
           ],
           "maxRuns": "6",
           "untilTick": "100",
-          "stopIfHungerAtLeast": "2"
+          "stopIfHungerAtLeast": "2",
+          "everyTicks": "1",
+          "stopAfterFailures": "6"
         }
       }
     },
@@ -283,7 +290,9 @@
           ],
           "maxRuns": "3",
           "untilTick": "1",
-          "stopIfHungerAtLeast": "2"
+          "stopIfHungerAtLeast": "2",
+          "everyTicks": "1",
+          "stopAfterFailures": "3"
         }
       }
     },
@@ -385,7 +394,9 @@
           ],
           "maxRuns": "5",
           "untilTick": "100",
-          "stopIfHungerAtLeast": "1"
+          "stopIfHungerAtLeast": "1",
+          "everyTicks": "1",
+          "stopAfterFailures": "5"
         }
       }
     },
@@ -437,7 +448,9 @@
           ],
           "maxRuns": "5",
           "untilTick": "100",
-          "stopIfHungerAtLeast": "9"
+          "stopIfHungerAtLeast": "9",
+          "everyTicks": "1",
+          "stopAfterFailures": "5"
         }
       }
     },
@@ -447,7 +460,7 @@
     },
     {
       "op": "switchRules",
-      "rules": "a2f3eef9b317f610bd2b77e1ced4057db07d29812065553d9078bd823879101b"
+      "rules": "d9a030042420272c8cf0930de789e47d915c58cbd5b0994e236c1d60a70f14e0"
     },
     {
       "op": "tick",

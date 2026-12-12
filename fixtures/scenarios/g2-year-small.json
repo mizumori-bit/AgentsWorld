@@ -1,8 +1,8 @@
 {
   "name": "g2-year-small",
-  "seed": "00000000000000000000000000000000000000000000000000000000069f7958",
+  "seed": "000000000000000000000000000000000000000000000000000000001540dd7d",
   "params": {
-    "schema": "g2-params-v6",
+    "schema": "g2-params-v7",
     "map": {
       "width": "10",
       "height": "10",
@@ -46,7 +46,8 @@
       "ticksPerStep": "1",
       "restTicks": "6",
       "fatigueRecovery": "2",
-      "stepCost": "15"
+      "stepCost": "15",
+      "fatigueMax": "12"
     },
     "principals": {},
     "limits": {

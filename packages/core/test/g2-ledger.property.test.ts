@@ -59,7 +59,7 @@ function centreSteps(state: WorldState, params: G2Params, a: string, b: string):
     memo = new Map();
     centreStepsMemo.set(params, memo);
   }
-  const key = `${a} ${b}`;
+  const key = `${state.tableHash('cell')} ${a} ${b}`; // the same params on another seed is another map
   if (!memo.has(key)) {
     const A = state.get('settlement', a)!;
     const B = state.get('settlement', b)!;
@@ -444,6 +444,11 @@ function checkState(state: WorldState, params: G2Params, genesisTotals: Readonly
     expect(state.get('npc', o.actorId)?.controller, `mind order ${o.orderId} of an external body`).toBe('internal');
     expect(o.orderId).toMatch(new RegExp(`^m/(0|[1-9][0-9]*)/${o.actorId}$`));
     expect(o.plan?.length).toBe(Number(o.stageCount));
+    // phase2-rules-m3 §3.4 by construction: one body op a stage, ticksPerStep after a stage with a MOVE
+    o.plan!.forEach((st, i) => {
+      expect(st.ops.filter((op) => op.kind === 'MOVE' || op.kind === 'WORK' || op.kind === 'CRAFT').length <= 1, `${o.orderId} stage ${String(i)}`).toBe(true);
+      if (i >= 1 && o.plan![i - 1]!.ops.some((op) => op.kind === 'MOVE')) expect(BigInt(st.after) >= n.ticksPerStep, `${o.orderId} stage ${String(i)}`).toBe(true);
+    });
     // cut down to the structural limits of a command (phase1-rules-m2 §6.7), cost(0) also to mindBudget (phase2-rules-m1 §12)
     expect(stageCost(o.plan!, 0) <= BigInt(params.limits.tickBudget)).toBe(true);
     expect(stageCost(o.plan!, 0) <= BigInt(params.limits.mindBudget)).toBe(true);
@@ -531,6 +536,41 @@ function checkDelta(delta: CommitBundle['deltas'][number]): void {
     }
   }
   for (const [r, v] of move) expect(v, `delta ${delta.deltaSeq} moves ${r} out of thin air`).toBe(0n);
+}
+
+/**
+ * The pace of the bodies (phase2-rules-m3 §3, §4, §9), along a history: in every tick a body does at most one
+ * MOVE / WORK / CRAFT (over every order), two MOVEs of a body are at least ticksPerStep apart, a body op happens
+ * at or after the body's readyTick and sets it (MOVE: T + ticksPerStep, WORK / CRAFT: T + 1), and no WORK or
+ * CRAFT succeeds at fatigue >= fatigueMax. `lastMove` carries each body's last MOVE tick from tick to tick.
+ */
+function checkPace(step: Extract<G2Step, { kind: 'tick' }>, params: G2Params, lastMove: Map<string, bigint>): void {
+  const n = g2Numbers(params);
+  const T = BigInt(step.commit.record.tickAfter);
+  const bodyOps = new Map<string, number>();
+  for (const d of step.commit.deltas) {
+    if (d.cause.orderId === null) continue;
+    const actor = step.after.get('order', d.cause.orderId)!.actorId;
+    for (const op of d.ops) {
+      if (op.kind !== 'MOVE' && op.kind !== 'WORK' && op.kind !== 'CRAFT') continue;
+      bodyOps.set(actor, (bodyOps.get(actor) ?? 0) + 1);
+      const body = d.changes.find((ch) => ch.table === 'body' && ch.key === actor)!;
+      const before = BigInt((body.before as { readyTick?: string }).readyTick ?? '0');
+      const now = BigInt((body.after as { readyTick?: string }).readyTick ?? '0');
+      expect(T >= before, `${actor} did a ${op.kind} at ${T.toString()} before its readyTick ${before.toString()}`).toBe(true);
+      const by = op.kind === 'MOVE' ? n.ticksPerStep : 1n;
+      expect(now).toBe(T + by < 9223372036854775807n ? T + by : 9223372036854775807n); // phase2-rules-m3 §10: capped
+      if (op.kind === 'MOVE') {
+        const last = lastMove.get(actor);
+        if (last !== undefined) expect(T - last >= n.ticksPerStep, `${actor} moved at ${last.toString()} and ${T.toString()}`).toBe(true);
+        lastMove.set(actor, T);
+      } else {
+        const vital = d.changes.find((ch) => ch.table === 'vital' && ch.key === actor)!;
+        expect(BigInt((vital.before as { fatigue: string }).fatigue) < n.fatigueMax, `${actor} worked exhausted`).toBe(true);
+      }
+    }
+  }
+  for (const [actor, count] of bodyOps) expect(count, `body ops of ${actor} at ${T.toString()}`).toBe(1);
 }
 
 function checkTick(step: Extract<G2Step, { kind: 'tick' }>, env: WorldEnv): void {
@@ -661,7 +701,9 @@ function checkTick(step: Extract<G2Step, { kind: 'tick' }>, env: WorldEnv): void
     const order = ch.after as any;
     if (order.issuer[0] === 'sys/routine') continue; // routine orders (phase2-rules-m1 §8): see g2-muse.property.test.ts
     expect(order.orderId).toBe(`m/${commit.record.tickAfter}/${order.actorId as string}`);
-    expect(step.after.get('job', `${order.orderId as string}/0`)?.dueTick).toBe((T + 1n).toString());
+    // phase2-rules-m3 §3.3: max(T + 1, readyTick) — the body as the jobs of T left it
+    const ready = BigInt(step.after.get('body', order.actorId)?.readyTick ?? '0');
+    expect(step.after.get('job', `${order.orderId as string}/0`)?.dueTick).toBe((ready > T + 1n ? ready : T + 1n).toString());
     expect((mindRows.get(order.actorId)?.after as any)?.thinkAt).toBe((T + 1n).toString());
   }
   for (const e of commit.record.executed) {
@@ -764,9 +806,13 @@ describe('phase1-rules-m1 §3.6: the resource ledger balances at every commit of
     fc.assert(
       fc.property(g2ScenarioArb, (scenario) => {
         let genesisTotals: Map<string, bigint> | null = null;
+        const lastMove = new Map<string, bigint>();
         const result = driveG2(scenario, (step, env) => {
           genesisTotals ??= totals(step.before);
-          if (step.kind === 'tick') checkTick(step, env);
+          if (step.kind === 'tick') {
+            checkTick(step, env);
+            checkPace(step, scenario.params, lastMove);
+          }
           else if (step.commit !== null) for (const d of step.commit.deltas) checkDelta(d);
           // acceptance / switching never touch state rows (an incarnation does: phase2-rules-m1 §5)
           if (step.kind !== 'tick' && step.kind !== 'incarnate' && step.commit !== null) expect(step.commit.stateChanges).toEqual([]);
@@ -879,8 +925,8 @@ describe('phase1-rules-m1 §3.6: the resource ledger balances at every commit of
           }
         });
       }),
-      // a cancel that catches a live g2 order is rare (about 1 run in 75 since M4): the fixed sample is one that reaches it
-      { numRuns: 150, seed: 20261204 },
+      // a cancel that catches a live g2 order, and (since r9's one body op a tick) a finished CRAFT, are rare: the fixed sample reaches them
+      { numRuns: 150, seed: 5 },
     );
     for (const outcome of [
       'accept:ACCEPTED',
@@ -911,6 +957,9 @@ describe('phase1-rules-m1 §3.6: the resource ledger balances at every commit of
       'mind:SELL',
       'mind:BUY',
       'exec:failed:MARKET_EMPTY',
+      // phase2-rules-m3 §3.2, §4
+      'exec:failed:PACE',
+      'exec:failed:EXHAUSTED',
       'price-moved',
       'pop-birth',
       'pop-death',

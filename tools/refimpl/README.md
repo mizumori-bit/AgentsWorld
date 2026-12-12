@@ -1,11 +1,11 @@
-# Muse World Phase 0 + Phase 1 (M1–M5a) + Phase 2 M1 — reference implementation (Python)
+# Muse World Phase 0 + Phase 1 (M1–M5a) + Phase 2 M1, M3b — reference implementation (Python)
 
 An independent implementation of `docs/design/phase0-profile-v2.md` (generator g1 version 2,
-rules r2), of `docs/design/phase1-rules-m1.md` to `-m5.md` and of `docs/design/phase2-rules-m1.md`
-(generator g2 version 6, rules r8), written from the text alone. It exists so that its digests can
+rules r2), of `docs/design/phase1-rules-m1.md` to `-m5.md` and of `docs/design/phase2-rules-m1.md` and
+`-m3.md` (generator g2 version 7, rules r9), written from the text alone. It exists so that its digests can
 be compared with the production implementation: agreement means the documents are unambiguous and
 both sides follow them. There are no profile v1 code paths (profile §13.3) and no code paths for
-g2 versions 1–5 (r3–r7; Phase 2 M1 preamble); earlier versions are in git history.
+g2 versions 1–6 (r3–r8; Phase 2 M3b preamble); earlier versions are in git history.
 
 Requires Python 3.10 or newer, standard library only. Run everything from the repository root.
 
@@ -132,6 +132,64 @@ In G1 itself (seed `00…00`, g1 v2) the lower row is `0,1` impassable, `1,1` an
 The rule-bundle registry of this implementation holds r2 version 1 and the §11.1 test alias
 r2 version 2 (`H("rules-v1", {"id":"r2","version":"2"})`, identical semantics); `x3-rules-decision`
 switches to the alias and back, so any implementation running the scenarios must register it.
+
+## Phase 2 M3b: generator g2 version 7, rules r9
+
+`docs/design/phase2-rules-m3.md` (normative, with its §10 rulings) replaces g2 version 6 / r8 with g2
+version 7 / r9 (`H("gen-v1", {"id":"g2","version":"7"})`, `H("rules-v1", {"id":"r9","version":"1"})`,
+test alias r9 version 2); `g2-params-v7` adds `laws.fatigueMax` (≥ 1; G2: 12). No r8 code path is kept.
+What it adds, in `mwref.py` (and nothing changes for g1: its 14 goldens are byte-identical):
+
+- **The body's pace (§3)**: `body.readyTick` (`"0"` at genesis and incarnation). Only in step 5 of a
+  stage job (never in the stage-0 dry run), right after an op's `NOT_AVAILABLE` checks, a `MOVE`,
+  `WORK` or `CRAFT` at `T < readyTick` fails `PACE`; a successful one sets `readyTick` to
+  `T + ticksPerStep` (MOVE) or `T + 1` (WORK, CRAFT) in the same working copy, capped at 2^63 − 1
+  (§10).
+- **The first job's due tick (§3.3, §10)**: every new order (command, mind, routine) has its first
+  stage job due at `max(d, body.readyTick)`; later stages are not shifted. For a command, the
+  reachability test of v2 §6.4 step 5 uses that tick (`due + Σafter < expiresTick`, else
+  `INVALID_DECLARATION`), the inbox row keeps `eligibleTick = E` (the admission count is unchanged)
+  and the public receipt shows the first job's `dueTick` as `eligibleTick`.
+- **Structure (§3.4)**: in `command-v1` and routine plans at most one body op a stage, and after a
+  stage holding a MOVE `after ≥ ticksPerStep` (`INVALID_DECLARATION`, the detail names the stage).
+- **The fatigue limit (§4)**: after the pace check (and in the dry run, where the plan's own WORKs
+  accumulate at the current tick), `WORK` / `CRAFT` with `fatigue ≥ fatigueMax` fail `EXHAUSTED`.
+- **Routines (§5)**: `everyTicks` and `stopAfterFailures` (`1 … maxRuns`) in the envelope; the stored
+  routine adds `failures`, `lastRunTick`, `lastOrder`. The routine phase waits while the actor has a
+  live order, settles `lastOrder` (completed resets `failures`, anything else adds one), stops in the
+  order `NO_BODY`, `NO_AUTHORITY`, `FAILING`, `MAX_RUNS`, `EXPIRED`, `HUNGRY`, waits for
+  `lastRunTick + everyTicks`, then makes the order. The `order` item of a routine order never wakes
+  (a `wake` level becomes `notify`, §6).
+
+Every g2 scenario was rebuilt for v7 with new seeds from the same replica search as before (traits,
+used cells and centres of the v6 world; the run equal to the v6 golden where the commands are
+unchanged); `g2-mind-fail` and `g2-rumour` are new worlds with the same story found by the second
+model, their hand derivations redone. Plans with a MOVE and a WORK (or several body ops) in one
+stage became one op a stage, a tick apart (`ticksPerStep` 1 in every small world unless a scenario
+sets more), and their checks were re-derived by hand (`g2-work`, `-growth`, `-craft`, `-ledger`,
+`-pop-work`, `-mind-external`, `-incarnate`, `-say`). The five §8 scenarios:
+
+| Scenario | What it pins |
+|---|---|
+| `g2-pace-structure` | two MOVEs, WORK + CRAFT, MOVE + CRAFT in a stage, and `after 1` behind a MOVE stage (ticksPerStep 2) refused in a command and in a routine; the five bad routine fields; one body op beside TRANSFER / SAY, `after = ticksPerStep`, a stage of SELL / BUY / TRANSFER / SAY and a good routine accepted, with their readyTicks |
+| `g2-pace-parallel` | two commands walk one body in the same tick: the second fails `PACE` although its dry run passed; a later stage's MOVE is `NOT_AVAILABLE` before `PACE`, another `PACE`; commands after a walk (a SAY too) show `eligibleTick` = readyTick; a command that would expire before its first stage is refused (§10); a routine order and a command on one body in one tick (the routine first, the command `PACE`); a routine order due at readyTick |
+| `g2-exhausted` | fatigueMax 2: a dry run that tires itself out (`EXHAUSTED` at its third WORK), a later stage `EXHAUSTED`, success after the daily recovery, `PACE` before `EXHAUSTED`, `EXHAUSTED` before `INSUFFICIENT` (CRAFT), `NOT_AVAILABLE` before both |
+| `g2-routine-every` | everyTicks 3: runs at 1, 4, …, 16; `DEPLETED`, a success that resets `failures`, two more failures and `FAILING` (runs 6); the failed runs' items are `notify`; a two-stage routine whose order outlasts everyTicks |
+| `g2-routine-maxruns` | `MAX_RUNS` after the last run's `order` item; `FAILING` before `MAX_RUNS`; `MAX_RUNS` before `EXPIRED`; `EXPIRED` before `HUNGRY` (and before the everyTicks wait); `NO_BODY` before all four, with a run cancelled by a rules switch counted as a failure; a routine that waits for its owner's order and then stops `EXPIRED` with runs 0 |
+
+`selfcheck.py` adds, per commit of every g2 scenario: the routine phase of §5.2 typed out (waiting,
+settling, the stop order, everyTicks, the new order and its first job due `max(T + 1, readyTick)`);
+`failures` equal to the run of consecutive failed runs and `runs ≤ maxRuns` (§9); job by job through
+each tick's deltas, at most one body op per body and tick, MOVEs `ticksPerStep` apart, readyTick set
+as §3.2 says, every `PACE` and `EXHAUSTED` justified, fatigue never above `fatigueMax`; every mind
+plan satisfying §3.4 and its first job due `max(T + 1, readyTick)`; every accepted command's first
+due, its unchanged inbox `eligibleTick` and `expiresTick`, and its reachability from the shifted due
+tick. Unit and ad hoc checks cover the new structure rules, the routine fields, the stop order on
+planted rows (`NO_BODY` > `NO_AUTHORITY` > `FAILING`) and an `everyTicks` of 2^63 − 1.
+
+The §9 measurement (one year of the plain G2 world by the second model; the engine agrees with it
+day by day over the first 90 days): no NPC order fails `PACE` or `EXHAUSTED`; the largest NPC fatigue
+is 4; 40 mind orders get their first job one tick late (made in the tick of their NPC's last MOVE).
 
 ## Phase 2 M1: generator g2 version 6, rules r8
 

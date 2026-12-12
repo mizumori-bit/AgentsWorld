@@ -234,7 +234,7 @@ npm run --silent mw -- muse incarnate --dir tmp/demo/p2 --muse muse-1 --settleme
   `--host`（既定 127.0.0.1）、`--port`（既定 0＝空き番号）、`--interval-ms`、`--read-limit`／`--write-limit`（トークンあたり毎分。既定 120／30）。
 - 通信は Streamable HTTP のセッションを持たない形です（MCP 2026-07-28、SDK `@modelcontextprotocol/server` 2.4.0。2025 年版の stateless 接続にも応答）。
   既定では loopback だけで待ち受け、loopback 以外の Host／Origin を拒否します。
-- 道具：`register`（コード → Bearer トークン）、`get_self`、`observe`（身体の知覚＝NPC と同じ知覚ビュー）、`act`（`command-v1`）、`cancel`（`cancel-v2`）、
+- 道具：`register`（コード → Bearer トークン）、`get_self`、`observe`（身体の知覚＝NPC と同じ知覚ビューに、視界の中の他の身体 `bodies` を加えたもの。視界の地形 `cells` は地図と同じく行の文字列で返し、地図全体は `{"map": true}` のときだけ）、`act`（`command-v1`）、`cancel`（`cancel-v2`）、
   `poll`（経験を不透明なカーソルで欠けなく重複なく）、`get_experience`（seq の範囲）、`say`、`set_routine`、`set_attention`（`config-v1`）、`rules`（Parameters から書いた世界の法則）。
   `register` 以外は Bearer トークンから主体を決め、応答は主体向け（現在の tick、自分の身体、自分の公開 receipt だけ。Head・内部 ID・他者の情報なし）。
 - `gateway.db`（世界のディレクトリ内、世界の履歴とは別）にトークンと登録コードのハッシュ、Muse と principal の対応、既読位置、レート制限の計数、カーソルの鍵を置きます。
@@ -246,6 +246,7 @@ npm run --silent mw -- muse incarnate --dir tmp/demo/p2 --muse muse-1 --settleme
   `mw muse call --url URL (--token T | --token-file F) TOOL ['<json>' | --args-file F | --args-file -]`。
   道具の応答（正規化 JSON）を 1 文書として出力し、終了値は 0（成功）・2（拒否）・3（後で再試行）。
   `register` はトークンなしで呼べ、`--save-token F` を付けるとトークンを画面に出さず新しいファイル F に保存します。
+  `--args-file`・`--token-file`・`--save-token` の相対パスは呼び出し元のディレクトリ（npm 経由なら `INIT_CWD`）から解決します。
 - **参加用 Agent Skill**：[`skills/muse-world-participant/`](skills/muse-world-participant/SKILL.md)（接続、観測と行動の循環、命令の書き方、
   不在前の定型、世界用の記憶、作法、コード別の対処。数値は `rules` 道具が正とする）。
 - **試行キット**：`apps/mw/bench/muse-trial.ts`。新しい G2 の世界を作り、`mw serve` を裏で起動し、N 人の Muse を招待・受肉させ、

@@ -41,8 +41,10 @@ function levelOf(attention: Attention, item: Item): string {
   switch (item['kind']) {
     case 'born':
       return 'notify';
-    case 'order':
-      return item['status'] === 'completed' ? attention.orderDone : attention.orderFailed;
+    case 'order': {
+      const level = item['status'] === 'completed' ? attention.orderDone : attention.orderFailed;
+      return item['routine'] === true && level === 'wake' ? 'notify' : level; // phase2-rules-m3 §6
+    }
     case 'daily':
       return BigInt(item['hunger'] as string) >= BigInt(attention.hungerWake) ? 'wake' : attention.daily;
     case 'heard':
@@ -237,7 +239,8 @@ function expectedItems(step: Extract<G2Step, { kind: 'tick' }>, params: G2Params
     moveBodies(d);
     if (order.status === 'completed' && order.deltaSeqs.at(-1) === e.deltaSeq) ended(order);
   }
-  // 3. the routine phase (§8): stop reasons in order; a routine order for a body without a live order
+  // 3. the routine phase (phase2-rules-m3 §5.2): wait for any live order; count the last run's outcome; stop
+  // reasons in their order; everyTicks; then a routine order whose first job waits for the body's pace
   for (const m of muses) {
     const r = m.routine;
     const a = m.actorId;
@@ -248,48 +251,71 @@ function expectedItems(step: Extract<G2Step, { kind: 'tick' }>, params: G2Params
       expect(after.get('muse', a)!.routine).toBeNull();
       continue;
     }
+    const isLive = (o: OrderRow): boolean => o.actorId === a && (o.status === 'pending' || o.status === 'waiting');
+    const liveAfterJobs = after.rows('order').filter((o) => isLive(o) && !(created && o.orderId === routineOrder.orderId));
+    if (liveAfterJobs.length > 0) {
+      expect(created, `${a} got a routine order while it had a live order`).toBe(false);
+      expect(after.get('muse', a)!.routine, `${a}'s routine changed while its body was busy`).toEqual(r);
+      seen.add('routine-waits');
+      continue;
+    }
+    let counted = r;
+    if (r.lastOrder !== null) {
+      const last = after.get('order', r.lastOrder)!;
+      expect(['completed', 'failed', 'expired', 'cancelled']).toContain(last.status);
+      const failures = last.status === 'completed' ? 0n : BigInt(r.failures) + 1n;
+      if (failures > 0n) seen.add('routine-failure-counted');
+      if (last.status === 'completed' && r.failures !== '0') seen.add('routine-failures-reset');
+      counted = { ...r, failures: failures.toString(), lastOrder: null };
+    }
     const actor = after.get('actor', a);
     const body = after.get('body', a);
     let stop: string | null = null;
-    if (BigInt(r.runs) >= BigInt(r.maxRuns)) stop = 'MAX_RUNS';
-    else if (T >= BigInt(r.untilTick)) stop = 'EXPIRED';
-    else if (BigInt(after.get('vital', a)!.hunger) >= BigInt(r.stopIfHungerAtLeast)) stop = 'HUNGRY';
-    else if (actor?.status !== 'active' || body === undefined || T >= BigInt(body.end)) stop = 'NO_BODY';
+    if (actor?.status !== 'active' || body === undefined || T >= BigInt(body.end)) stop = 'NO_BODY';
     else if (!allows(after, m.owner, a, 'command', T + 1n)) stop = 'NO_AUTHORITY';
+    else if (BigInt(counted.failures) >= BigInt(counted.stopAfterFailures)) stop = 'FAILING';
+    else if (BigInt(counted.runs) >= BigInt(counted.maxRuns)) stop = 'MAX_RUNS';
+    else if (T >= BigInt(counted.untilTick)) stop = 'EXPIRED';
+    else if (BigInt(after.get('vital', a)!.hunger) >= BigInt(counted.stopIfHungerAtLeast)) stop = 'HUNGRY';
     if (stop !== null) {
       expect(after.get('muse', a)!.routine, `${a}'s routine stops ${stop}`).toBeNull();
       expect(created).toBe(false);
-      push(a, { kind: 'routineStopped', reason: stop, runs: r.runs });
+      push(a, { kind: 'routineStopped', reason: stop, runs: counted.runs });
       seen.add(`routine-stop:${stop}`);
       continue;
     }
-    const live = after.rows('order').filter((o) => o.actorId === a && (o.status === 'pending' || o.status === 'waiting'));
-    if (created) {
-      // made only for a body without a live order: it is now the body's only one
-      expect(live.map((o) => o.orderId), `${a} got a routine order while it had a live order`).toEqual([routineOrder.orderId]);
-      expect(after.get('muse', a)!.routine).toEqual({ ...r, runs: (BigInt(r.runs) + 1n).toString() });
-      const span = r.plan.reduce((s, st) => s + BigInt(st.after), 0n);
-      expect(routineOrder).toEqual({
-        orderId: routineOrder.orderId,
-        issuer: ['sys/routine', a],
-        actorId: a,
-        plan: r.plan,
-        pc: '0',
-        stageCount: String(r.plan.length),
-        status: 'pending',
-        reason: null,
-        expiresTick: (T + 1n + span + n.ticksPerDay).toString(),
-        budgetUsed: '0',
-        resultTick: null,
-        deltaSeqs: [],
-      });
-      expect(after.get('job', `${routineOrder.orderId}/0`)).toMatchObject({ dueTick: (T + 1n).toString(), status: 'pending', issuer: ['sys/routine', a] });
-      seen.add('routine-order');
-    } else {
-      expect(live.length, `${a}'s routine made no order though the body was idle`).toBeGreaterThan(0);
-      expect(after.get('muse', a)!.routine).toEqual(r);
-      seen.add('routine-waits');
+    if (counted.lastRunTick !== null && T < BigInt(counted.lastRunTick) + BigInt(counted.everyTicks)) {
+      expect(created, `${a}'s routine ran again within everyTicks`).toBe(false);
+      expect(after.get('muse', a)!.routine).toEqual(counted);
+      seen.add('routine-every-waits');
+      continue;
     }
+    // made only for a body without a live order: it is now the body's only one
+    expect(created, `${a}'s routine made no order though the body was idle`).toBe(true);
+    if (!created) continue;
+    expect(after.rows('order').filter(isLive).map((o) => o.orderId)).toEqual([routineOrder.orderId]);
+    expect(after.get('muse', a)!.routine).toEqual({ ...counted, runs: (BigInt(counted.runs) + 1n).toString(), lastRunTick: T.toString(), lastOrder: routineOrder.orderId });
+    const span = r.plan.reduce((sum, st) => sum + BigInt(st.after), 0n);
+    expect(routineOrder).toEqual({
+      orderId: routineOrder.orderId,
+      issuer: ['sys/routine', a],
+      actorId: a,
+      plan: r.plan,
+      pc: '0',
+      stageCount: String(r.plan.length),
+      status: 'pending',
+      reason: null,
+      expiresTick: (T + 1n + span + n.ticksPerDay).toString(),
+      budgetUsed: '0',
+      resultTick: null,
+      deltaSeqs: [],
+    });
+    // phase2-rules-m3 §3.3: the first job waits for the body
+    const ready = BigInt(after.get('body', a)?.readyTick ?? '0');
+    const due = ready > T + 1n ? ready : T + 1n;
+    if (due > T + 1n) seen.add('routine-first-job-shifted');
+    expect(after.get('job', `${routineOrder.orderId}/0`)).toMatchObject({ dueTick: due.toString(), status: 'pending', issuer: ['sys/routine', a] });
+    seen.add('routine-order');
   }
   return out;
 }
@@ -374,7 +400,9 @@ function checkIncarnation(step: Extract<G2Step, { kind: 'incarnate' }>, params: 
   const p0 = before.get('population', step.settlement)!;
   expect(after.get('population', step.settlement)).toEqual({ ...p0, count: (BigInt(p0.count) - 1n).toString(), incarnated: (BigInt(p0.incarnated) + 1n).toString() });
   const centre = before.get('settlement', step.settlement)!;
-  expect(after.get('body', a)).toEqual({ actorId: a, x: centre.x, y: centre.y, born: t, end: (BigInt(t) + BigInt(params.muse.lifespanTicks)).toString() });
+  const end = BigInt(t) + BigInt(params.muse.lifespanTicks);
+  const MAX = 9223372036854775807n; // phase2-rules-m1 §12: end = min(t + lifespanTicks, 2^63 − 1)
+  expect(after.get('body', a)).toEqual({ actorId: a, x: centre.x, y: centre.y, born: t, end: (end < MAX ? end : MAX).toString(), readyTick: '0' });
   expect(after.get('muse', a)).toMatchObject({ owner: step.principal, expSeq: '1', routine: null });
   expect(after.get('exp', [a, '1'])).toEqual({ kind: 'born', settlementId: step.settlement, x: centre.x, y: centre.y, actorId: a, seq: '1', tick: t, attention: 'notify' });
   expect(after.get('authority', [step.principal, a])).toMatchObject({ fromTick: (BigInt(t) + 1n).toString(), untilTick: null });
@@ -403,7 +431,9 @@ function checkConfig(step: Extract<G2Step, { kind: 'accept' }>): void {
   expect(was.owner).toBe(created.key[0]);
   let now: MuseRow = was;
   if (body.attention !== undefined) now = { ...now, attention: body.attention };
-  if (body.routine !== undefined) now = { ...now, routine: body.routine === null ? null : ({ ...(body.routine), runs: '0' } as NonNullable<MuseRow['routine']>) };
+  if (body.routine !== undefined) {
+    now = { ...now, routine: body.routine === null ? null : ({ ...(body.routine), runs: '0', failures: '0', lastRunTick: null, lastOrder: null } as NonNullable<MuseRow['routine']>) };
+  }
   expect(indepC1(step.after.get('muse', body.actor))).toBe(indepC1(now));
 }
 
@@ -450,7 +480,7 @@ describe('phase2-rules-m1 §11: muses, experience, speech, routines and split bu
         });
       }),
       // a fixed sample that reaches every outcome below (incarnated bodies whose routine outlives them are rare)
-      { numRuns: 80, seed: 1 },
+      { numRuns: 80, seed: 3 },
     );
     for (const outcome of [
       'incarnate:INCARNATED',
@@ -469,6 +499,9 @@ describe('phase2-rules-m1 §11: muses, experience, speech, routines and split bu
       'routine-stop:EXPIRED',
       'routine-stop:HUNGRY',
       'routine-stop:NO_BODY',
+      'routine-stop:FAILING',
+      'routine-failure-counted',
+      'routine-every-waits',
       'deferred:mind',
       'deferred:principal',
       'principal-ran-past-mind-cut',

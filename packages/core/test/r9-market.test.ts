@@ -88,8 +88,8 @@ describe('SELL and BUY with the market of the settlement an actor stands at (§5
     const away = w.order('pA', 'n/0/0', ...movesAlong(field.path));
     w.tick();
     expect(w.outcome('pA', away)).toBe('completed');
-    const k2 = w.order('pA', 'n/0/0', buy('grain', 1));
-    w.tick();
+    // the BUY waits for the body's pace after the step (phase2-rules-m3 §3.3), then fails where it stands
+    const { key: k2 } = w.run('pA', 'n/0/0', buy('grain', 1));
     expect(w.outcome('pA', k2)).toBe('failed:NOT_AVAILABLE');
     expectRootsConsistent(w.state);
     expectIndexesMatchRows(w.state);
@@ -227,8 +227,7 @@ describe('the daily price adjustment (§6)', () => {
   it('WORK still works next to the market: nothing about trade changes the M1 / M2 ops', () => {
     const w = new G2World(M_PARAMS);
     const field = nearestSite(w.state, CENTRE0, 's/0', 'field');
-    const k = w.order('pA', 'n/0/0', ...movesAlong(field.path), work(field.key));
-    w.tick();
+    const { key: k } = w.run('pA', 'n/0/0', ...movesAlong(field.path), work(field.key)); // the step, then the work
     expect(w.outcome('pA', k)).toBe('completed');
     expect(w.fatigue('n/0/0')).toBe('1');
   });

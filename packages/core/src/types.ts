@@ -126,6 +126,8 @@ export type G2Laws = {
   readonly fatigueRecovery: string;
   /** phase1-rules-m3 §2: the distance weight of the utilities (>= 0). */
   readonly stepCost: string;
+  /** phase2-rules-m3 §2, §4: from this fatigue on, WORK and CRAFT fail EXHAUSTED (>= 1). */
+  readonly fatigueMax: string;
 };
 
 /** The four traded resources (phase1-rules-m3 §2), each to an IntString. */
@@ -181,9 +183,9 @@ export type G2Muse = {
   readonly maxRoutineRuns: string;
 };
 
-/** Parameters `g2-params-v6` (phase1-rules-m1 §2 … phase1-rules-m5 §2, phase2-rules-m1 §2). */
+/** Parameters `g2-params-v7` (phase1-rules-m1 §2 … phase1-rules-m5 §2, phase2-rules-m1 §2, phase2-rules-m3 §2). */
 export type G2Params = {
-  readonly schema: 'g2-params-v6';
+  readonly schema: 'g2-params-v7';
   readonly map: { readonly width: string; readonly height: string; readonly lattice: string };
   readonly calendar: { readonly ticksPerDay: string; readonly daysPerYear: string; readonly daysPerSeason: string };
   readonly settlements: { readonly count: string; readonly radius: string; readonly minSpacing: string };
@@ -321,6 +323,11 @@ export type BodyRow = {
   readonly y: string;
   readonly born: string;
   readonly end: string;
+  /**
+   * g2 only (phase2-rules-m3 §3.1): the first tick at which the body may do its next body op (MOVE, WORK,
+   * CRAFT); absent in g1 worlds.
+   */
+  readonly readyTick?: string;
 };
 export type BalanceRow = { readonly actorId: string; readonly resource: string; readonly qty: string };
 
@@ -362,10 +369,10 @@ export type TransferOp = {
 export type WorkOp = { readonly kind: 'WORK'; readonly site: string };
 /** r3 only (phase1-rules-m1 §6): make one tool at a settlement centre. */
 export type CraftOp = { readonly kind: 'CRAFT'; readonly recipe: 'tools' };
-/** r8 only (phase1-rules-m3 §5): sell to / buy from the market of the settlement the actor stands at. */
+/** r9 only (phase1-rules-m3 §5): sell to / buy from the market of the settlement the actor stands at. */
 export type SellOp = { readonly kind: 'SELL'; readonly resource: string; readonly qty: string };
 export type BuyOp = { readonly kind: 'BUY'; readonly resource: string; readonly qty: string };
-/** r8 only (phase2-rules-m1 §6): speech, UTF-8 bytes in canonical Base64 (RFC 4648 §4, padded). */
+/** r9 only (phase2-rules-m1 §6): speech, UTF-8 bytes in canonical Base64 (RFC 4648 §4, padded). */
 export type SayOp = { readonly kind: 'SAY'; readonly textB64: string };
 /** Ops of every bundle; r2 admits MOVE and TRANSFER only (anything else is INVALID_DECLARATION). */
 export type Op = MoveOp | TransferOp | WorkOp | CraftOp | SellOp | BuyOp | SayOp;
@@ -395,15 +402,27 @@ export type Attention = {
   readonly orderFailed: AttentionLevel;
   readonly routineStopped: AttentionLevel;
 };
-/** A routine as `config-v1` declares it (phase2-rules-m1 §7). */
+/** A routine as `config-v1` declares it (phase2-rules-m1 §7, phase2-rules-m3 §5.1). */
 export type Routine = {
   readonly plan: readonly Stage[];
   readonly maxRuns: string;
   readonly untilTick: string;
   readonly stopIfHungerAtLeast: string;
+  /** The least number of ticks from one run's order to the next (>= 1). */
+  readonly everyTicks: string;
+  /** Stop after this many failed runs in a row (1 .. maxRuns). */
+  readonly stopAfterFailures: string;
 };
-/** A routine as the `muse` row keeps it: the declaration plus the orders it has made (phase2-rules-m1 §7, §8). */
-export type RoutineState = Routine & { readonly runs: string };
+/**
+ * A routine as the `muse` row keeps it (phase2-rules-m3 §5.1): the declaration plus its runs, the failed runs
+ * in a row, the tick of the last run's order and that order while its outcome is not yet counted.
+ */
+export type RoutineState = Routine & {
+  readonly runs: string;
+  readonly failures: string;
+  readonly lastRunTick: string | null;
+  readonly lastOrder: string | null;
+};
 /**
  * `config-v1` (phase2-rules-m1 §7): a body's owner sets its attention and/or its
  * routine (null stops it). At least one of the two is present.

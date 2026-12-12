@@ -84,3 +84,13 @@ language: ja
 
 **検証（2026-12-12、設計担当）。** 全試験 1,287 件が通過（入口の試験 29 件を含む）。設計担当の独立した台本で、登録・受肉・観測の情報の境界・日本語の発話の到達・失われた応答の再配送・経験の欠落と重複なし・他の主体のカーソルの拒否・セッション後の世界の検証を確認した。
 
+## 7. 裁定記録（M3b、実地試験 1 より）
+
+| 論点 | 裁定 |
+|---|---|
+| `observe` の他の身体 | 視界の窓（`max(|dx|,|dy|) ≤ sightRadius`）の中の、他の active な person の `[{"actorId","x","y"}]`（自分を除く、`actorId` のバイト順）。入口で世界のデータベースの読取接続から求め、知覚と同じ tick であることを確かめる（違えば観測全体を取り直す。8 回で `UNAVAILABLE`）。NPC の判断には入らない |
+| `observe` の大きさ | 地図全体は `observe {"map": true}` のときだけ。視界の窓の `cells` は地図と同じ行の文字列の形（`terrain` と `passable` の行）。既定の応答は 18 KB から 7 KB へ |
+| `get_self` の定型 | `failures`・`lastRunTick` は見せ、`lastOrder`（定型の order 行の ID、内部識別子）は見せない |
+| `rules` の話題 | `sites`（再生）と `pace`（歩調・疲労）を加え、`market`（価格と深さの回復）、`commands`（最初の stage での計画全体の試行、`pc`）、`experience`（ページ、`wakeUnread`、定型）を r9 に合わせた |
+| `mw muse call` の相対パス | `--args-file`・`--token-file`・`--save-token` は、npm が渡す `INIT_CWD` があればそこから、なければ作業ディレクトリから解決する |
+| 受肉した身体の ID | `m/<n>` は `bodies` と `heard.speaker` で見える。どの Muse かは出さない（META-INFO-03）。世界の中で Muse の身体を見分けられることの是非は概念設計の未決事項（`docs/phase2-trial-1.md` §3.4） |

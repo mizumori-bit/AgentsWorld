@@ -1,8 +1,8 @@
 {
   "name": "g2-rumour",
-  "seed": "0000000000000000000000000000000000000000000000000000000000000c7e",
+  "seed": "0000000000000000000000000000000000000000000000000000000000028b13",
   "params": {
-    "schema": "g2-params-v6",
+    "schema": "g2-params-v7",
     "map": {
       "width": "14",
       "height": "10",
@@ -44,7 +44,8 @@
       "ticksPerStep": "1",
       "restTicks": "4",
       "fatigueRecovery": "2",
-      "stepCost": "5"
+      "stepCost": "5",
+      "fatigueMax": "12"
     },
     "principals": {
       "pA": [

@@ -460,12 +460,15 @@ async function museCall(args: readonly string[]): Promise<CliOutcome> {
   const url = need(v, 'url');
   if (v['token'] !== undefined && v['token-file'] !== undefined) throw new UsageError('give at most one of --token and --token-file');
   let token: string | null = v['token'] ?? null;
-  const tokenFile = v['token-file'];
+  // relative paths are the caller's: npm runs scripts from the package root and says where it was called from in INIT_CWD
+  const base = process.env['INIT_CWD'] ?? process.cwd();
+  const local = (path: string | undefined): string | undefined => (path === undefined || path === '-' ? path : resolve(base, path));
+  const tokenFile = local(v['token-file']);
   if (tokenFile !== undefined) token = Buffer.from(readInput(tokenFile, 'token file')).toString('utf8').trim();
   if (token === null && tool !== 'register') throw new UsageError('give --token or --token-file (only register goes without)');
   if (inline !== undefined && v['args-file'] !== undefined) throw new UsageError('give the arguments inline or with --args-file, not both');
   let text = inline ?? '{}';
-  const argsFile = v['args-file'];
+  const argsFile = local(v['args-file']);
   if (argsFile !== undefined) text = argsFile === '-' ? readFileSync(0, 'utf8') : Buffer.from(readInput(argsFile, 'arguments file')).toString('utf8');
   let toolArgs: unknown;
   try {
@@ -474,7 +477,7 @@ async function museCall(args: readonly string[]): Promise<CliOutcome> {
     throw new UsageError('the arguments must be a JSON object');
   }
   if (typeof toolArgs !== 'object' || toolArgs === null || Array.isArray(toolArgs)) throw new UsageError('the arguments must be a JSON object');
-  const saveTo = v['save-token'];
+  const saveTo = local(v['save-token']);
   if (saveTo !== undefined) {
     if (tool !== 'register') throw new UsageError('--save-token goes with register only');
     // checked before the code is spent: a token that cannot be saved would be lost
@@ -486,7 +489,7 @@ async function museCall(args: readonly string[]): Promise<CliOutcome> {
   let output: CliOutput = result.answer;
   if (saveTo !== undefined && result.answer.code === 'OK' && typeof result.answer['token'] === 'string') {
     writeFileSync(saveTo, `${result.answer['token']}\n`, { flag: 'wx', mode: 0o600 });
-    output = { code: 'OK', retryable: false, tokenFile: resolve(saveTo) };
+    output = { code: 'OK', retryable: false, tokenFile: saveTo };
   }
   return { exitCode: exitCodeOfAnswer(output), output };
 }

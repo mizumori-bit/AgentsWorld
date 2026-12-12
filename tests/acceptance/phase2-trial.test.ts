@@ -80,13 +80,29 @@ describe('a trial: two Muses through `mw muse call`', { timeout: SLOW_TEST_TIMEO
     expect(existsSync(saved)).toBe(true);
     expect((await mw('muse', 'call', '--url', url, '--token-file', saved, 'get_self')).out).toMatchObject({ code: 'OK', self: { actorId: 'n/0/0' } });
 
+    // ben sets a routine that cannot work (a site he does not stand on): it stops FAILING after two runs
+    const routineFile = join(dir, 'routine.json');
+    writeFileSync(routineFile, JSON.stringify({ key: 'r1', routine: { plan: [{ after: '0', ops: [{ kind: 'WORK', site: '0,0' }] }], maxRuns: '10', untilTick: '100000', stopIfHungerAtLeast: '50', everyTicks: '5', stopAfterFailures: '2' } }));
+    expect((await mw('muse', 'call', '--url', url, '--token-file', ben!.tokenFile, 'set_routine', '--args-file', routineFile)).out).toMatchObject({ code: 'ACCEPTED', receipt: { status: 'applied' } });
+
     // the operator's report
-    const report = await trial('report', '--dir', dir);
+    const report = await eventually(async () => {
+      const r = await trial('report', '--dir', dir);
+      if ((r.out['muses'][1].routineStops as unknown[]).length === 0) throw new Error('not yet');
+      return r;
+    }, 60_000, 500);
     expect(report.exit, report.stderr).toBe(0);
     expect(report.out).toMatchObject({ code: 'OK', running: true, verify: { code: 'VERIFIED', ok: true, storedState: 'matches' } });
     const [ra, rb] = report.out['muses'] as any[];
-    expect(ra).toMatchObject({ name: 'ana', body: 'm/1', experience: { byKind: { born: 1 } }, orders: { theirs: { completed: 1 } }, holds: { coin: '0' } });
-    expect(rb).toMatchObject({ name: 'ben', body: 'm/2', heard: [{ from: 'm/1', text: 'ben, are you there?' }] });
+    expect(ra).toMatchObject({ name: 'ana', body: 'm/1', experience: { byKind: { born: 1 } }, orders: { theirs: { completed: 1 } }, holds: { coin: '0' }, fatigue: '0', readyTick: expect.stringMatching(/^\d+$/), routine: null });
+    expect(rb).toMatchObject({
+      name: 'ben',
+      body: 'm/2',
+      heard: [{ from: 'm/1', text: 'ben, are you there?' }],
+      orders: { routine: { 'failed:NOT_AVAILABLE': 2 } },
+      routine: null,
+      routineStops: [{ reason: 'FAILING', runs: '2' }],
+    });
 
     // stop, and stop again
     expect((await trial('stop', '--dir', dir)).out).toMatchObject({ code: 'OK', stopped: true });

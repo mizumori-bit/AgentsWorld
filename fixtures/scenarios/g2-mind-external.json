@@ -1,8 +1,8 @@
 {
   "name": "g2-mind-external",
-  "seed": "000000000000000000000000000000000000000000000000000000000acc319f",
+  "seed": "0000000000000000000000000000000000000000000000000000000008863cdb",
   "params": {
-    "schema": "g2-params-v6",
+    "schema": "g2-params-v7",
     "map": {
       "width": "8",
       "height": "8",
@@ -44,7 +44,8 @@
       "ticksPerStep": "1",
       "restTicks": "3",
       "fatigueRecovery": "6",
-      "stepCost": "15"
+      "stepCost": "15",
+      "fatigueMax": "12"
     },
     "principals": {
       "pA": [
@@ -138,7 +139,12 @@
                 "kind": "MOVE",
                 "toX": "3",
                 "toY": "2"
-              },
+              }
+            ]
+          },
+          {
+            "after": "1",
+            "ops": [
               {
                 "kind": "WORK",
                 "site": "3,2"
@@ -172,7 +178,7 @@
     },
     {
       "op": "tick",
-      "count": "1"
+      "count": "2"
     },
     {
       "op": "accept",
@@ -185,7 +191,7 @@
     },
     {
       "op": "switchRules",
-      "rules": "a2f3eef9b317f610bd2b77e1ced4057db07d29812065553d9078bd823879101b"
+      "rules": "d9a030042420272c8cf0930de789e47d915c58cbd5b0994e236c1d60a70f14e0"
     },
     {
       "op": "tick",
@@ -207,7 +213,12 @@
                 "kind": "MOVE",
                 "toX": "3",
                 "toY": "1"
-              },
+              }
+            ]
+          },
+          {
+            "after": "1",
+            "ops": [
               {
                 "kind": "WORK",
                 "site": "3,1"
@@ -223,7 +234,7 @@
     },
     {
       "op": "switchRules",
-      "rules": "c304119c9f8d991ceb06d3f203fce4b5b8fe2284e27c5f7461eeb991e042b2fa"
+      "rules": "4e9b491052633544cd7bf38736b7e8ec8376cb7af98b098a09b2eabc91c7ebf3"
     },
     {
       "op": "tick",

@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_ATTENTION,
   ROUTINE_ISSUER,
-  RULES_R8V2_DIGEST,
+  RULES_R9V2_DIGEST,
   expRange,
   incarnate,
   internalReceiptOf,
@@ -59,8 +59,16 @@ function config(key: string, actor: string, fields: { attention?: AttentionJson;
   return { schema: 'config-v1', key, actor, ...fields };
 }
 
-function routine(plan: RoutineJson['plan'], maxRuns: number | string, untilTick: number | string, stopIfHungerAtLeast: number | string = 99): RoutineJson {
-  return { plan, maxRuns: String(maxRuns), untilTick: String(untilTick), stopIfHungerAtLeast: String(stopIfHungerAtLeast) };
+/** A routine (phase2-rules-m3 §5.1); by default every tick and stopping only when every run failed (stopAfterFailures = maxRuns). */
+function routine(
+  plan: RoutineJson['plan'],
+  maxRuns: number | string,
+  untilTick: number | string,
+  stopIfHungerAtLeast: number | string = 99,
+  everyTicks: number | string = 1,
+  stopAfterFailures: number | string = maxRuns,
+): RoutineJson {
+  return { plan, maxRuns: String(maxRuns), untilTick: String(untilTick), stopIfHungerAtLeast: String(stopIfHungerAtLeast), everyTicks: String(everyTicks), stopAfterFailures: String(stopAfterFailures) };
 }
 
 /** T_PARAMS (everybody external, all of s/k at its centre) with a background population for incarnations. */
@@ -160,7 +168,7 @@ describe('incarnation (phase2-rules-m1 §5)', () => {
     const s = w.state;
     expect(s.get('population', 's/0')).toMatchObject({ count: '1', incarnated: '1' });
     expect(s.get('actor', 'm/1')).toEqual({ actorId: 'm/1', kind: 'person', status: 'active', capabilities: ['craft', 'move', 'trade', 'transfer', 'work'] });
-    expect(s.get('body', 'm/1')).toEqual({ actorId: 'm/1', x: centre.x, y: centre.y, born: '2', end: (2n + BigInt(INC_PARAMS.muse.lifespanTicks)).toString() });
+    expect(s.get('body', 'm/1')).toEqual({ actorId: 'm/1', x: centre.x, y: centre.y, born: '2', end: (2n + BigInt(INC_PARAMS.muse.lifespanTicks)).toString(), readyTick: '0' });
     for (const r of ['coin', 'grain', 'ore', 'tools', 'wood']) expect(s.get('balance', ['m/1', r])?.qty).toBe('0');
     expect(s.get('vital', 'm/1')).toEqual({ actorId: 'm/1', fatigue: '0', hunger: '0', toolWear: '0' });
     expect(s.get('npc', 'm/1')).toMatchObject({ actorId: 'm/1', home: 's/0', controller: 'external' });
@@ -353,7 +361,7 @@ describe('config-v1 (phase2-rules-m1 §7)', () => {
       outcome: null,
     });
     expect(internalReceiptOf(w.state, 'pA', 'g1')).toMatchObject({ acceptSeq: '1', orderId: null, jobId: null, deltaSeqs: null });
-    expect(museOf(w.state, 'n/0/0')).toEqual({ actorId: 'n/0/0', owner: 'pA', expSeq: '0', attention: ATT, routine: { ...r, runs: '0' } });
+    expect(museOf(w.state, 'n/0/0')).toEqual({ actorId: 'n/0/0', owner: 'pA', expSeq: '0', attention: ATT, routine: { ...r, runs: '0', failures: '0', lastRunTick: null, lastOrder: null } });
     const c = w.commits.at(-1)!;
     expect(c.record.control.map((ch) => ch.table)).toEqual(['counters', 'inbox', 'muse', 'principal']);
     expect(w.state.get('inbox', ['pA', 'g1'])).toMatchObject({ kind: 'config', acceptSeq: '1', eligibleTick: '1' });
@@ -362,7 +370,7 @@ describe('config-v1 (phase2-rules-m1 §7)', () => {
     expect(w.state.size('order') + w.state.size('job')).toBe(0);
     // only attention: the routine is kept; routine null: stopped, no item
     w.mustAccept('pA', config('g2', 'n/0/0', { attention: DEFAULT_ATTENTION_JSON }));
-    expect(museOf(w.state, 'n/0/0')!.routine).toEqual({ ...r, runs: '0' });
+    expect(museOf(w.state, 'n/0/0')!.routine).toEqual({ ...r, runs: '0', failures: '0', lastRunTick: null, lastOrder: null });
     w.mustAccept('pA', config('g3', 'n/0/0', { routine: null }));
     expect(museOf(w.state, 'n/0/0')).toMatchObject({ routine: null, attention: DEFAULT_ATTENTION_JSON, expSeq: '0' });
     // idempotency as for commands
@@ -550,17 +558,17 @@ describe('routines (phase2-rules-m1 §8)', () => {
     w.tick(2); // T = 1: r/1 made; T = 2: its stage 0 runs, stage 1 due at 4
     expect(w.state.get('order', 'r/1/n/0/0')?.status).toBe('waiting');
     const seq = BigInt(museOf(w.state, 'n/0/0')!.expSeq);
-    expect(w.switchRules(RULES_R8V2_DIGEST).code).toBe('RULES_SWITCHED'); // a live routine order does not block it
+    expect(w.switchRules(RULES_R9V2_DIGEST).code).toBe('RULES_SWITCHED'); // a live routine order does not block it
     const c = w.commits.at(-1)!;
     expect(w.state.get('order', 'r/1/n/0/0')).toMatchObject({ status: 'cancelled', reason: 'RULES_SWITCHED', resultTick: '2', pc: '1' });
     expect(w.state.get('job', 'r/1/n/0/0/1')).toMatchObject({ status: 'cancelled', outcome: null });
     expect(added(c)).toEqual([
-      { kind: 'order', orderKey: null, routine: true, status: 'cancelled', reason: 'RULES_SWITCHED', pc: '1', actorId: 'n/0/0', seq: (seq + 1n).toString(), tick: '2', attention: 'wake' },
+      { kind: 'order', orderKey: null, routine: true, status: 'cancelled', reason: 'RULES_SWITCHED', pc: '1', actorId: 'n/0/0', seq: (seq + 1n).toString(), tick: '2', attention: 'notify' }, // orderFailed is wake, but a routine's order only notifies (phase2-rules-m3 §6),
     ]);
-    // the routine itself stays (runs 1); the routine phase of T = 3 makes the next order, under r8 version 2
-    expect(museOf(w.state, 'n/0/0')!.routine).toEqual({ ...r, runs: '1' });
+    // the routine itself stays (runs 1); the routine phase of T = 3 makes the next order, under r9 version 2
+    expect(museOf(w.state, 'n/0/0')!.routine).toEqual({ ...r, runs: '1', failures: '0', lastRunTick: '1', lastOrder: 'r/1/n/0/0' });
     const [t3] = w.tick();
-    expect(t3!.record.rules).toBe(RULES_R8V2_DIGEST);
+    expect(t3!.record.rules).toBe(RULES_R9V2_DIGEST);
     expect(w.state.get('order', 'r/3/n/0/0')?.status).toBe('pending');
     expect(museOf(w.state, 'n/0/0')!.routine!.runs).toBe('2');
   });

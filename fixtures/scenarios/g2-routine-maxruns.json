@@ -1,0 +1,374 @@
+{
+  "name": "g2-routine-maxruns",
+  "seed": "00000000000000000000000000000000000000000000000000000000016cc028",
+  "params": {
+    "schema": "g2-params-v7",
+    "map": {
+      "width": "10",
+      "height": "10",
+      "lattice": "3"
+    },
+    "calendar": {
+      "ticksPerDay": "4",
+      "daysPerYear": "4",
+      "daysPerSeason": "1"
+    },
+    "settlements": {
+      "count": "2",
+      "radius": "1",
+      "minSpacing": "3"
+    },
+    "npcsPerSettlement": "1",
+    "start": {
+      "grain": "5",
+      "coin": "10",
+      "toolsEvery": "1"
+    },
+    "laws": {
+      "fieldCap": "40",
+      "fieldGrowth": "2",
+      "timberCap": "60",
+      "timberGrowth": "1",
+      "oreMin": "100",
+      "oreSpan": "201",
+      "yieldField": "4",
+      "yieldWood": "3",
+      "yieldOre": "2",
+      "toolBonus": "2",
+      "toolLife": "10",
+      "growingSeasons": [
+        "0"
+      ],
+      "hungerMax": "255",
+      "sightRadius": "6",
+      "ticksPerStep": "1",
+      "restTicks": "36",
+      "fatigueRecovery": "6",
+      "stepCost": "15",
+      "fatigueMax": "12"
+    },
+    "principals": {
+      "pA": [
+        "n/0/0"
+      ],
+      "pB": [
+        "n/1/0"
+      ]
+    },
+    "limits": {
+      "maxStages": "8",
+      "maxOpsPerStage": "8",
+      "maxSpanTicks": "64",
+      "maxCommandBytes": "8192",
+      "rootBudget": "128",
+      "tickBudget": "128",
+      "maxLiveOrdersPerPrincipal": "16",
+      "maxAdmissionsPerPrincipalPerTick": "4",
+      "mindBudget": "128"
+    },
+    "market": {
+      "coin": "200",
+      "stock": {
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      },
+      "target": {
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      },
+      "price": {
+        "grain": "2",
+        "ore": "6",
+        "tools": "30",
+        "wood": "4"
+      },
+      "priceMin": "1",
+      "priceMax": "1000",
+      "bidPerMille": "900",
+      "maxTradeQty": "10"
+    },
+    "keep": {
+      "grain": "8",
+      "ore": "1",
+      "tools": "1",
+      "wood": "2"
+    },
+    "population": {
+      "start": "3",
+      "max": "100000",
+      "grainPerMille": "0",
+      "workPerMille": "0",
+      "toolWearPerMille": "0",
+      "woodPerBirth": "0",
+      "birthPerMille": "0",
+      "birthEveryDays": "30",
+      "starveDays": "3",
+      "deathPerMille": "50",
+      "migrateDays": "5",
+      "migratePerMille": "100"
+    },
+    "tax": {
+      "head": "0",
+      "wealthPerMille": "0"
+    },
+    "rumour": {
+      "cellsPerDay": "10"
+    },
+    "muse": {
+      "lifespanTicks": "6",
+      "hearRadius": "3",
+      "maxSpeechBytes": "280",
+      "maxRoutineRuns": "1000"
+    }
+  },
+  "steps": [
+    {
+      "op": "incarnate",
+      "principal": "pX",
+      "settlement": "s/0"
+    },
+    {
+      "op": "incarnate",
+      "principal": "pY",
+      "settlement": "s/0"
+    },
+    {
+      "op": "incarnate",
+      "principal": "pZ",
+      "settlement": "s/0"
+    },
+    {
+      "op": "incarnate",
+      "principal": "pW",
+      "settlement": "s/1"
+    },
+    {
+      "op": "incarnate",
+      "principal": "pV",
+      "settlement": "s/1"
+    },
+    {
+      "op": "incarnate",
+      "principal": "pU",
+      "settlement": "s/1"
+    },
+    {
+      "op": "accept",
+      "as": "pU",
+      "payload": {
+        "schema": "command-v1",
+        "key": "u1",
+        "actor": "m/6",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "SAY",
+                "textB64": "aGk="
+              }
+            ]
+          },
+          {
+            "after": "4",
+            "ops": [
+              {
+                "kind": "SAY",
+                "textB64": "aGk="
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pX",
+      "payload": {
+        "schema": "config-v1",
+        "key": "c1",
+        "actor": "m/1",
+        "routine": {
+          "plan": [
+            {
+              "after": "0",
+              "ops": [
+                {
+                  "kind": "SAY",
+                  "textB64": "cGluZw=="
+                }
+              ]
+            }
+          ],
+          "maxRuns": "2",
+          "untilTick": "100",
+          "stopIfHungerAtLeast": "99",
+          "everyTicks": "1",
+          "stopAfterFailures": "2"
+        }
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pY",
+      "payload": {
+        "schema": "config-v1",
+        "key": "c2",
+        "actor": "m/2",
+        "routine": {
+          "plan": [
+            {
+              "after": "0",
+              "ops": [
+                {
+                  "kind": "SELL",
+                  "resource": "grain",
+                  "qty": "1"
+                }
+              ]
+            }
+          ],
+          "maxRuns": "2",
+          "untilTick": "100",
+          "stopIfHungerAtLeast": "99",
+          "everyTicks": "1",
+          "stopAfterFailures": "2"
+        }
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pZ",
+      "payload": {
+        "schema": "config-v1",
+        "key": "c3",
+        "actor": "m/3",
+        "routine": {
+          "plan": [
+            {
+              "after": "0",
+              "ops": [
+                {
+                  "kind": "SAY",
+                  "textB64": "cGluZw=="
+                }
+              ]
+            }
+          ],
+          "maxRuns": "1",
+          "untilTick": "2",
+          "stopIfHungerAtLeast": "99",
+          "everyTicks": "1",
+          "stopAfterFailures": "1"
+        }
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pW",
+      "payload": {
+        "schema": "config-v1",
+        "key": "c4",
+        "actor": "m/4",
+        "routine": {
+          "plan": [
+            {
+              "after": "0",
+              "ops": [
+                {
+                  "kind": "SAY",
+                  "textB64": "cGluZw=="
+                }
+              ]
+            }
+          ],
+          "maxRuns": "5",
+          "untilTick": "4",
+          "stopIfHungerAtLeast": "1",
+          "everyTicks": "10",
+          "stopAfterFailures": "5"
+        }
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pV",
+      "payload": {
+        "schema": "config-v1",
+        "key": "c5",
+        "actor": "m/5",
+        "routine": {
+          "plan": [
+            {
+              "after": "0",
+              "ops": [
+                {
+                  "kind": "SAY",
+                  "textB64": "cGluZw=="
+                }
+              ]
+            },
+            {
+              "after": "4",
+              "ops": [
+                {
+                  "kind": "SAY",
+                  "textB64": "cGluZw=="
+                }
+              ]
+            }
+          ],
+          "maxRuns": "1",
+          "untilTick": "3",
+          "stopIfHungerAtLeast": "1",
+          "everyTicks": "1",
+          "stopAfterFailures": "1"
+        }
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pU",
+      "payload": {
+        "schema": "config-v1",
+        "key": "c6",
+        "actor": "m/6",
+        "routine": {
+          "plan": [
+            {
+              "after": "0",
+              "ops": [
+                {
+                  "kind": "SAY",
+                  "textB64": "cGluZw=="
+                }
+              ]
+            }
+          ],
+          "maxRuns": "5",
+          "untilTick": "3",
+          "stopIfHungerAtLeast": "99",
+          "everyTicks": "1",
+          "stopAfterFailures": "5"
+        }
+      }
+    },
+    {
+      "op": "tick",
+      "count": "5"
+    },
+    {
+      "op": "switchRules",
+      "rules": "d9a030042420272c8cf0930de789e47d915c58cbd5b0994e236c1d60a70f14e0"
+    },
+    {
+      "op": "tick",
+      "count": "2"
+    }
+  ]
+}

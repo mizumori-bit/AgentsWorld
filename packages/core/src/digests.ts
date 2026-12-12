@@ -15,22 +15,22 @@ export const RULES_R2_DIGEST: string = H('rules-v1', { id: 'r2', version: '1' })
 export const RULES_R2V2_DIGEST: string = H('rules-v1', { id: 'r2', version: '2' });
 
 /**
- * genDigest = H("gen-v1", {"id":"g2","version":"6"}) — generator g2 version 6
- * (phase2-rules-m1 §1). Versions 1–5 of g2 are not implemented any more.
+ * genDigest = H("gen-v1", {"id":"g2","version":"7"}) — generator g2 version 7
+ * (phase2-rules-m3 §1). Versions 1–6 of g2 are not implemented any more.
  */
-export const GEN_G2_DIGEST: string = H('gen-v1', { id: 'g2', version: '6' });
-/** rulesDigest = H("rules-v1", {"id":"r8","version":"1"}) — the bundle g2 worlds are generated under. */
-export const RULES_R8_DIGEST: string = H('rules-v1', { id: 'r8', version: '1' });
+export const GEN_G2_DIGEST: string = H('gen-v1', { id: 'g2', version: '7' });
+/** rulesDigest = H("rules-v1", {"id":"r9","version":"1"}) — the bundle g2 worlds are generated under. */
+export const RULES_R9_DIGEST: string = H('rules-v1', { id: 'r9', version: '1' });
 /**
- * Test-only alias bundle: H("rules-v1", {"id":"r8","version":"2"}) (phase2-rules-m1 §1).
- * Same meaning as r8 version 1; registered only by tests and reference tooling.
+ * Test-only alias bundle: H("rules-v1", {"id":"r9","version":"2"}) (phase2-rules-m3 §1).
+ * Same meaning as r9 version 1; registered only by tests and reference tooling.
  */
-export const RULES_R8V2_DIGEST: string = H('rules-v1', { id: 'r8', version: '2' });
+export const RULES_R9V2_DIGEST: string = H('rules-v1', { id: 'r9', version: '2' });
 
 /** The generators this build implements, each with the rule bundle its worlds are generated under. */
 export const GENERATORS: readonly { readonly name: 'g1' | 'g2'; readonly digest: string; readonly initialRules: string }[] = [
   { name: 'g1', digest: GEN_G1_DIGEST, initialRules: RULES_R2_DIGEST },
-  { name: 'g2', digest: GEN_G2_DIGEST, initialRules: RULES_R8_DIGEST },
+  { name: 'g2', digest: GEN_G2_DIGEST, initialRules: RULES_R9_DIGEST },
 ];
 
 /** The implemented generator a digest names, or undefined. */

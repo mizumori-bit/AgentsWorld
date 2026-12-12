@@ -12,8 +12,8 @@ import {
   GEN_G1_DIGEST,
   RULES_R2V2_DIGEST,
   RULES_R2_DIGEST,
-  RULES_R8V2_DIGEST,
-  RULES_R8_DIGEST,
+  RULES_R9V2_DIGEST,
+  RULES_R9_DIGEST,
   UnsupportedVersionError,
   WorldState,
   accept,
@@ -30,6 +30,11 @@ import { G2World, G2_CENTRES, T_PARAMS, craft, g2Command, g2Stage, g2With, moves
 import { World, expectIndexesMatchRows, expectRootsConsistent, indepC1, transfer } from './helpers.ts';
 
 const CENTRE0 = G2_CENTRES[0]!;
+/**
+ * T_PARAMS with ticksPerStep 1: under r9 a body does one body op a tick (phase2-rules-m3 §3), and with a step a
+ * tick the walk to the field and its work still fit into day 0 (ticks 1–3), as these stories need.
+ */
+const PACE1 = g2With({ laws: { ticksPerStep: '1' } }, T_PARAMS);
 /** The other centre nearest to s/0 by path (s/2 on the G2 map). */
 const OTHER_CENTRE = G2_CENTRES[2]!;
 const PEOPLE = 24;
@@ -86,7 +91,7 @@ describe('calendar (phase1-rules-m1 §4)', () => {
 });
 
 describe('WORK on a field with a tool: settling, DEPLETED, regrowth by season, tool wear and breakage (§5, §6)', () => {
-  const w = new G2World();
+  const w = new G2World(PACE1);
   const field = nearestSite(w.state, CENTRE0, 's/0', 'field');
 
   it('the field next to the centre starts at fieldCap div 2 = 3', () => {
@@ -96,8 +101,9 @@ describe('WORK on a field with a tool: settling, DEPLETED, regrowth by season, t
   });
 
   it('day 0: y = 4 + 2 (tool), q = min(3, 6) = 3; the stock is settled to 0 on day 0', () => {
-    const key = w.order('pA', 'n/0/0', ...movesAlong(field.path), work(field.key));
-    const [c] = w.tick();
+    const { key, commits } = w.run('pA', 'n/0/0', ...movesAlong(field.path), work(field.key)); // MOVE at 1, WORK at 2
+    const c = commits.at(-1);
+    expect(w.state.head().tick).toBe('2');
     expect(w.outcome('pA', key)).toBe('completed');
     expect(w.site(field.key)).toEqual({ stock: '0', asOfDay: '0' });
     expect(w.qty('n/0/0', 'grain')).toBe('5');
@@ -175,8 +181,7 @@ describe('WORK on a field with a tool: settling, DEPLETED, regrowth by season, t
     expect(w.state.get('site', other.key)).toEqual(w.genesisState.get('site', other.key)); // lazy: never rewritten
     // n/0/2 has a tool: y = 6; G(0,7) counts days 1,2,3,6,7 = 5, so avail = min(6, 3 + 2·5) = 6
     expect(w.qty('n/0/2', 'tools')).toBe('1');
-    w.order('pA', 'n/0/2', ...movesAlong([other.key]), work(other.key));
-    w.tick();
+    w.run('pA', 'n/0/2', ...movesAlong([other.key]), work(other.key)); // T = 29, 30: day 7
     expect(w.site(other.key)).toEqual({ stock: '0', asOfDay: '7' });
     expect(w.vital('n/0/2')!.toolWear).toBe('1');
     expectLedgerBalanced(w);
@@ -184,54 +189,55 @@ describe('WORK on a field with a tool: settling, DEPLETED, regrowth by season, t
 });
 
 describe('WORK on a woodlot and a mine without a tool, then CRAFT (§5, §6)', () => {
-  const w = new G2World();
+  const w = new G2World(PACE1);
   const wood = nearestSite(w.state, CENTRE0, 's/0', 'woodlot');
   const mine = nearestSite(w.state, CENTRE0, 's/0', 'mine');
   const mineStock = BigInt(w.state.get('site', mine.key)!.stock);
   const back = [...pathTo(w.state, mine.key, CENTRE0)!];
 
-  it('woodlot: 5 → 2 (q = 3) → 0 (q = 2) → DEPLETED on day 0; grows 1 a day in every season', () => {
+  it('woodlot: 5 → 2 (q = 3) → 0 (q = 2) → DEPLETED the same day; grows 1 a day in every season', () => {
     expect(w.qty('n/0/1', 'tools')).toBe('0');
-    w.order('pA', 'n/0/1', ...movesAlong(wood.path), work(wood.key), work(wood.key));
-    w.tick();
-    expect(w.site(wood.key)).toEqual({ stock: '0', asOfDay: '0' });
+    walk(w, 'pA', 'n/0/1', wood.path); // one step a tick
+    expect(w.state.head().tick).toBe(String(wood.path.length));
+    const day = BigInt(wood.path.length + 1) / 4n; // the two WORKs and the failed one fall on this day
+    w.run('pA', 'n/0/1', work(wood.key), work(wood.key));
+    expect(w.site(wood.key)).toEqual({ stock: '0', asOfDay: day.toString() });
     expect(w.qty('n/0/1', 'wood')).toBe('5');
-    expect(w.vital('n/0/1')).toEqual({ hunger: '0', toolWear: '0' });
-    const key = w.order('pA', 'n/0/1', work(wood.key));
-    w.tick();
+    expect(w.vital('n/0/1')!.toolWear).toBe('0');
+    const { key } = w.run('pA', 'n/0/1', work(wood.key));
     expect(w.outcome('pA', key)).toBe('failed:DEPLETED');
-    w.tickTo(12); // day 3 (T=12): stock 0 + 1·3 = 3
-    w.order('pA', 'n/0/1', work(wood.key));
-    w.tick();
-    expect(w.site(wood.key)).toEqual({ stock: '0', asOfDay: '3' });
+    expect(BigInt(w.state.head().tick) / 4n).toBe(day);
+    w.tickTo(Number((day + 3n) * 4n)); // three days later: stock 0 + 1·3 = 3
+    w.run('pA', 'n/0/1', work(wood.key));
+    expect(w.site(wood.key)).toEqual({ stock: '0', asOfDay: (day + 3n).toString() });
     expect(w.qty('n/0/1', 'wood')).toBe('8');
     expect(ledger(w, 'wood')).toBe('g0 h8 c+0 c-0 e0 w0');
   });
 
   it('woodlot growth stops at timberCap', () => {
-    w.tickTo(36); // day 9: 0 + 6 → 5
-    w.order('pA', 'n/0/1', work(wood.key), work(wood.key));
-    w.tick();
-    expect(w.site(wood.key)).toEqual({ stock: '0', asOfDay: '9' });
+    const day = BigInt(w.state.head().tick) / 4n + 6n; // six days of growth: 0 + 6 → 5
+    w.tickTo(Number(day * 4n));
+    w.run('pA', 'n/0/1', work(wood.key), work(wood.key));
+    expect(w.site(wood.key)).toEqual({ stock: '0', asOfDay: day.toString() });
     expect(w.qty('n/0/1', 'wood')).toBe('13');
   });
 
   it('mine: q = min(stock, 2); the stock never grows; the settled day is still recorded', () => {
     const path = pathTo(w.state, wood.key, mine.key)!;
-    w.order('pA', 'n/0/1', ...movesAlong(path), work(mine.key));
-    w.tick(); // T=38, day 9
-    expect(w.site(mine.key)).toEqual({ stock: (mineStock - 2n).toString(), asOfDay: '9' });
+    walk(w, 'pA', 'n/0/1', path); // more steps than a plan has stages
+    w.run('pA', 'n/0/1', work(mine.key));
+    const day = (BigInt(w.state.head().tick) / 4n).toString(); // the WORK was the last tick
+    expect(w.site(mine.key)).toEqual({ stock: (mineStock - 2n).toString(), asOfDay: day });
     expect(w.qty('n/0/1', 'ore')).toBe('2');
-    w.tickTo(80); // day 20: nothing grew
-    expect(w.site(mine.key)).toEqual({ stock: (mineStock - 2n).toString(), asOfDay: '9' });
+    w.tickTo(Number(w.state.head().tick) + 40); // ten days later: nothing grew
+    expect(w.site(mine.key)).toEqual({ stock: (mineStock - 2n).toString(), asOfDay: day });
   });
 
   it('CRAFT away from a centre is NOT_AVAILABLE; at the centre it turns 2 wood and 1 ore into 1 tool', () => {
     const off = w.order('pA', 'n/0/1', craft());
     w.tick();
     expect(w.outcome('pA', off)).toBe('failed:NOT_AVAILABLE');
-    w.order('pA', 'n/0/1', ...movesAlong(back), craft(), craft());
-    w.tick();
+    w.run('pA', 'n/0/1', ...movesAlong(back), craft(), craft()); // one CRAFT a tick
     expect(w.position('n/0/1')).toBe(CENTRE0);
     expect([w.qty('n/0/1', 'wood'), w.qty('n/0/1', 'ore'), w.qty('n/0/1', 'tools')]).toEqual(['9', '0', '2']);
     expect(ledger(w, 'wood')).toBe('g0 h13 c+0 c-4 e0 w0');
@@ -281,7 +287,7 @@ describe('the position, site and capability checks of WORK (§6)', () => {
 
   it('stage 0 simulates every stage at the current tick, so a later WORK on a depleted field fails the whole order up front', () => {
     const key = `deep`;
-    w.mustAccept('pA', g2Command(key, 'n/0/0', 999, g2Stage(0, ...movesAlong(field.path), work(field.key)), g2Stage(1, work(field.key))));
+    w.mustAccept('pA', g2Command(key, 'n/0/0', 999, g2Stage(0, ...movesAlong(field.path)), g2Stage(2, work(field.key)), g2Stage(1, work(field.key))));
     w.tick();
     expect(w.outcome('pA', key)).toBe('failed:DEPLETED');
     expect(w.position('n/0/0')).toBe(CENTRE0);
@@ -308,7 +314,7 @@ describe('the daily system job (§7)', () => {
       execIndex: '0',
       class: 'V',
       cause: { jobId: 'sys/day/1', orderId: null, stage: null },
-      rules: RULES_R8_DIGEST,
+      rules: RULES_R9_DIGEST,
       ops: [],
       changes: undefined,
       rng: [],
@@ -354,10 +360,10 @@ describe('the daily system job (§7)', () => {
 
   it('eating resets hunger to 0', () => {
     w.mustAccept('pA', g2Command('feed', 'n/0/0', 99, g2Stage(0, ...movesAlong(nearestSite(w.state, CENTRE0, 's/0', 'field').path))));
-    w.tick();
+    w.tick(); // T = 25: the step; the next body op waits until 27 (ticksPerStep 2)
     const field = nearestSite(w.genesisState, CENTRE0, 's/0', 'field').key;
-    w.order('pA', 'n/0/0', work(field));
-    w.tick();
+    w.run('pA', 'n/0/0', work(field)); // its first job is due at 27 (phase2-rules-m3 §3.3)
+    expect(w.state.head().tick).toBe('27');
     expect(BigInt(w.qty('n/0/0', 'grain'))).toBeGreaterThan(0n);
     expect(w.vital('n/0/0')!.hunger).toBe('3');
     w.tickTo(28);
@@ -367,29 +373,33 @@ describe('the daily system job (§7)', () => {
 });
 
 describe('fatigue (phase1-rules-m2 §4): +1 on a successful WORK or CRAFT, recovered by the daily job', () => {
-  const w = new G2World(); // T_PARAMS: fatigueRecovery 2
+  const w = new G2World(PACE1); // fatigueRecovery 2, a step a tick
   const field = nearestSite(w.state, CENTRE0, 's/0', 'field');
+  const wood = nearestSite(w.state, CENTRE0, 's/0', 'woodlot');
+  let dayStart = 0;
 
-  it('a successful WORK tires, a failed one does not; a stage of two WORKs tires twice', () => {
+  it('a successful WORK tires, a failed one does not; two WORKs tire twice', () => {
     expect(w.fatigue('n/0/0')).toBe('0');
-    w.order('pA', 'n/0/0', ...movesAlong(field.path), work(field.key));
-    w.tick(); // T=1: q = 3, fatigue 1
+    w.order('pA', 'n/0/0', ...movesAlong(field.path));
+    walk(w, 'pA', 'n/0/1', wood.path); // n/0/1 at the woodlot, n/0/0 on the field, neither tired
+    // work in the first ticks of a day, so that no meal comes in between
+    dayStart = (Math.floor(Number(w.state.head().tick) / 4) + 1) * 4;
+    w.tickTo(dayStart);
+    w.order('pA', 'n/0/1', work(wood.key), work(wood.key)); // two stages: dayStart + 1, + 2
+    w.run('pA', 'n/0/0', work(field.key)); // dayStart + 1
     expect(w.fatigue('n/0/0')).toBe('1');
-    const failed = w.order('pA', 'n/0/0', work(field.key));
-    w.tick(); // T=2: DEPLETED
+    const { key: failed } = w.run('pA', 'n/0/0', work(field.key)); // dayStart + 2: DEPLETED
     expect(w.outcome('pA', failed)).toBe('failed:DEPLETED');
     expect(w.fatigue('n/0/0')).toBe('1');
-    const wood = nearestSite(w.state, CENTRE0, 's/0', 'woodlot');
-    w.order('pA', 'n/0/1', ...movesAlong(wood.path), work(wood.key), work(wood.key));
-    w.tick(); // T=3
     expect(w.fatigue('n/0/1')).toBe('2');
   });
 
   it('the daily job lowers fatigue by fatigueRecovery, not below 0, in the same delta as the meal', () => {
-    const [c] = w.tick(); // T=4 starts day 1
+    w.tickTo(dayStart + 3);
+    const [c] = w.tick(); // the next day starts
     expect([w.fatigue('n/0/0'), w.fatigue('n/0/1'), w.fatigue('n/0/2')]).toEqual(['0', '0', '0']);
     expect(c!.deltas).toHaveLength(1);
-    const vitals = c!.deltas[0]!.changes.filter((ch) => ch.table === 'vital').map((ch) => [ch.key, (ch.before as any).fatigue, (ch.after as any).fatigue]);
+    const vitals = c!.deltas[0]!.changes.filter((ch) => ch.table === 'vital' && (ch.before as any).fatigue !== (ch.after as any).fatigue).map((ch) => [ch.key, (ch.before as any).fatigue, (ch.after as any).fatigue]);
     expect(vitals).toEqual([
       ['n/0/0', '1', '0'],
       ['n/0/1', '2', '0'],
@@ -399,13 +409,13 @@ describe('fatigue (phase1-rules-m2 §4): +1 on a successful WORK or CRAFT, recov
   it('CRAFT tires too', () => {
     // n/0/1 holds 5 wood; give it the ore of a mine and craft at the centre
     const mine = nearestSite(w.genesisState, CENTRE0, 's/0', 'mine');
-    const wood = nearestSite(w.genesisState, CENTRE0, 's/0', 'woodlot');
-    w.order('pA', 'n/0/1', ...movesAlong(pathTo(w.state, wood.key, mine.key)!), work(mine.key));
-    w.tick();
-    w.order('pA', 'n/0/1', ...movesAlong(pathTo(w.state, mine.key, CENTRE0)!), craft());
-    w.tick();
+    walk(w, 'pA', 'n/0/1', pathTo(w.state, wood.key, mine.key)!);
+    w.run('pA', 'n/0/1', work(mine.key));
+    walk(w, 'pA', 'n/0/1', pathTo(w.state, mine.key, CENTRE0)!);
+    const before = BigInt(w.fatigue('n/0/1'));
+    w.run('pA', 'n/0/1', craft());
     expect(w.qty('n/0/1', 'tools')).toBe('1');
-    expect(w.fatigue('n/0/1')).toBe('2'); // the mine and the craft
+    expect(BigInt(w.fatigue('n/0/1'))).toBe(before + 1n); // the craft (no day start in between)
     expectLedgerBalanced(w);
   });
 });
@@ -459,7 +469,7 @@ describe('acceptance of WORK and CRAFT (§6)', () => {
 
   it('well-formed WORK / CRAFT are accepted and cost one unit per op like any other op', () => {
     expect(w.accept('pA', body({ kind: 'WORK', site: '0,0' })).code).toBe('ACCEPTED');
-    expect(w.accept('pA', JSON.stringify(g2Command('y', 'n/0/1', 99, g2Stage(0, craft()), g2Stage(1, work('41,7'), work('41,7'))))).code).toBe('ACCEPTED');
+    expect(w.accept('pA', JSON.stringify(g2Command('y', 'n/0/1', 99, g2Stage(0, craft()), g2Stage(1, work('41,7')), g2Stage(1, work('41,7'))))).code).toBe('ACCEPTED');
   });
 
   it('an r2 world does not know WORK or CRAFT', () => {
@@ -474,20 +484,20 @@ describe('the registry selects the rule family by generator (§1, §9)', () => {
     const w = new G2World();
     expect(w.switchRules(RULES_R2_DIGEST).code).toBe('UNSUPPORTED_VERSION');
     expect(w.switchRules(RULES_R2V2_DIGEST).code).toBe('UNSUPPORTED_VERSION');
-    expect(w.switchRules(RULES_R8_DIGEST).code).toBe('NO_CHANGE');
-    expect(w.switchRules(RULES_R8V2_DIGEST).code).toBe('RULES_SWITCHED');
+    expect(w.switchRules(RULES_R9_DIGEST).code).toBe('NO_CHANGE');
+    expect(w.switchRules(RULES_R9V2_DIGEST).code).toBe('RULES_SWITCHED');
     w.tickTo(4);
-    expect(w.commits.at(-1)!.deltas[0]!.rules).toBe(RULES_R8V2_DIGEST); // the daily job runs under the alias too
+    expect(w.commits.at(-1)!.deltas[0]!.rules).toBe(RULES_R9V2_DIGEST); // the daily job runs under the alias too
     expect(ledger(w, 'grain')).toBe(`g48 h0 c+0 c-0 e${String(PEOPLE)} w0`);
     const g1 = new World();
-    expect(g1.switchRules(RULES_R8_DIGEST).code).toBe('UNSUPPORTED_VERSION');
-    expect(g1.switchRules(RULES_R8V2_DIGEST).code).toBe('UNSUPPORTED_VERSION');
+    expect(g1.switchRules(RULES_R9_DIGEST).code).toBe('UNSUPPORTED_VERSION');
+    expect(g1.switchRules(RULES_R9V2_DIGEST).code).toBe('UNSUPPORTED_VERSION');
   });
 
   it('the alias gives the same rows as version 1 (only the rules row and the recorded digest differ)', () => {
     const a = new G2World();
     const b = new G2World();
-    b.switchRules(RULES_R8V2_DIGEST);
+    b.switchRules(RULES_R9V2_DIGEST);
     for (const x of [a, b]) {
       const f = nearestSite(x.state, CENTRE0, 's/0', 'field');
       x.order('pA', 'n/0/0', ...movesAlong(f.path), work(f.key));

@@ -45,7 +45,18 @@ describe('mw serve: a Muse lives through its body (G2: pA steers n/0/0)', slow, 
     expect(Object.keys(self['self'].balances)).toEqual(['coin', 'grain', 'ore', 'tools', 'wood']);
     const seen = await muse.call('observe');
     expect(seen).toMatchObject({ code: 'OK', view: { actorId: 'n/0/0', position: self['self'].position } });
-    expect(seen['view'].cells.length).toBeGreaterThan(0);
+    // the sight window, compact: rows of terrain letters and passability around the body (the map only on request)
+    const cells = seen['view'].cells as { x: string; y: string; width: string; height: string; terrain: string[]; passable: string[] };
+    const R = 6; // G2 sightRadius
+    expect(Number(cells.width)).toBeLessThanOrEqual(2 * R + 1);
+    expect(cells.terrain).toHaveLength(Number(cells.height));
+    expect(cells.terrain.every((row) => /^[wpfhm]+$/.test(row) && row.length === Number(cells.width))).toBe(true);
+    expect(cells.passable.every((row) => /^[01]+$/.test(row) && row.length === Number(cells.width))).toBe(true);
+    const me = self['self'].position as { x: string; y: string };
+    expect(Number(me.x) - Number(cells.x)).toBeLessThanOrEqual(R);
+    expect(Number(me.y) - Number(cells.y)).toBeLessThanOrEqual(R);
+    expect(seen['view'].map).toBeUndefined();
+    expect((await muse.call('observe', { map: true }))['view'].map).toMatchObject({ width: '48', height: '32' });
     expect((await muse.call('rules', { topic: 'commands' }))['text']).toContain('command-v1');
 
     // act: one step to a passable neighbour; the same body again is a DUPLICATE with the same receipt

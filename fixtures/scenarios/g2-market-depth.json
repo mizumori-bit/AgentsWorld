@@ -1,8 +1,8 @@
 {
   "name": "g2-market-depth",
-  "seed": "000000000000000000000000000000000000000000000000000000000045c29d",
+  "seed": "00000000000000000000000000000000000000000000000000000000044c4102",
   "params": {
-    "schema": "g2-params-v6",
+    "schema": "g2-params-v7",
     "map": {
       "width": "8",
       "height": "8",
@@ -44,7 +44,8 @@
       "ticksPerStep": "1",
       "restTicks": "3",
       "fatigueRecovery": "6",
-      "stepCost": "15"
+      "stepCost": "15",
+      "fatigueMax": "12"
     },
     "principals": {
       "pA": [

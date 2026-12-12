@@ -1,0 +1,646 @@
+{
+  "name": "g2-pace-structure",
+  "seed": "00000000000000000000000000000000000000000000000000000000016cc028",
+  "params": {
+    "schema": "g2-params-v7",
+    "map": {
+      "width": "10",
+      "height": "10",
+      "lattice": "3"
+    },
+    "calendar": {
+      "ticksPerDay": "50",
+      "daysPerYear": "4",
+      "daysPerSeason": "1"
+    },
+    "settlements": {
+      "count": "2",
+      "radius": "1",
+      "minSpacing": "3"
+    },
+    "npcsPerSettlement": "1",
+    "start": {
+      "grain": "5",
+      "coin": "10",
+      "toolsEvery": "1"
+    },
+    "laws": {
+      "fieldCap": "40",
+      "fieldGrowth": "2",
+      "timberCap": "60",
+      "timberGrowth": "1",
+      "oreMin": "100",
+      "oreSpan": "201",
+      "yieldField": "4",
+      "yieldWood": "3",
+      "yieldOre": "2",
+      "toolBonus": "2",
+      "toolLife": "10",
+      "growingSeasons": [
+        "0"
+      ],
+      "hungerMax": "255",
+      "sightRadius": "6",
+      "ticksPerStep": "2",
+      "restTicks": "36",
+      "fatigueRecovery": "6",
+      "stepCost": "15",
+      "fatigueMax": "12"
+    },
+    "principals": {
+      "pA": [
+        "n/0/0"
+      ],
+      "pB": [
+        "n/1/0"
+      ]
+    },
+    "limits": {
+      "maxStages": "8",
+      "maxOpsPerStage": "8",
+      "maxSpanTicks": "64",
+      "maxCommandBytes": "8192",
+      "rootBudget": "128",
+      "tickBudget": "128",
+      "maxLiveOrdersPerPrincipal": "16",
+      "maxAdmissionsPerPrincipalPerTick": "4",
+      "mindBudget": "128"
+    },
+    "market": {
+      "coin": "200",
+      "stock": {
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      },
+      "target": {
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      },
+      "price": {
+        "grain": "2",
+        "ore": "6",
+        "tools": "30",
+        "wood": "4"
+      },
+      "priceMin": "1",
+      "priceMax": "1000",
+      "bidPerMille": "900",
+      "maxTradeQty": "10"
+    },
+    "keep": {
+      "grain": "8",
+      "ore": "1",
+      "tools": "1",
+      "wood": "2"
+    },
+    "population": {
+      "start": "0",
+      "max": "100000",
+      "grainPerMille": "0",
+      "workPerMille": "0",
+      "toolWearPerMille": "0",
+      "woodPerBirth": "0",
+      "birthPerMille": "0",
+      "birthEveryDays": "30",
+      "starveDays": "3",
+      "deathPerMille": "50",
+      "migrateDays": "5",
+      "migratePerMille": "100"
+    },
+    "tax": {
+      "head": "0",
+      "wealthPerMille": "0"
+    },
+    "rumour": {
+      "cellsPerDay": "10"
+    },
+    "muse": {
+      "lifespanTicks": "5184000",
+      "hearRadius": "3",
+      "maxSpeechBytes": "280",
+      "maxRoutineRuns": "1000"
+    }
+  },
+  "steps": [
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "v1",
+        "actor": "n/0/0",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "MOVE",
+                "toX": "8",
+                "toY": "4"
+              },
+              {
+                "kind": "MOVE",
+                "toX": "8",
+                "toY": "3"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "v2",
+        "actor": "n/0/0",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "WORK",
+                "site": "8,4"
+              },
+              {
+                "kind": "CRAFT",
+                "recipe": "tools"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "v3",
+        "actor": "n/0/0",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "MOVE",
+                "toX": "8",
+                "toY": "4"
+              },
+              {
+                "kind": "CRAFT",
+                "recipe": "tools"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "v4",
+        "actor": "n/0/0",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "MOVE",
+                "toX": "8",
+                "toY": "4"
+              }
+            ]
+          },
+          {
+            "after": "1",
+            "ops": [
+              {
+                "kind": "WORK",
+                "site": "8,4"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "v5",
+        "actor": "n/0/0",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "SAY",
+                "textB64": "aGk="
+              }
+            ]
+          },
+          {
+            "after": "2",
+            "ops": [
+              {
+                "kind": "MOVE",
+                "toX": "8",
+                "toY": "4"
+              },
+              {
+                "kind": "SAY",
+                "textB64": "eW8="
+              }
+            ]
+          },
+          {
+            "after": "1",
+            "ops": [
+              {
+                "kind": "WORK",
+                "site": "8,4"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "ok1",
+        "actor": "n/0/0",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "n/1/0",
+                "resource": "coin",
+                "qty": "1"
+              },
+              {
+                "kind": "SAY",
+                "textB64": "aGk="
+              },
+              {
+                "kind": "MOVE",
+                "toX": "8",
+                "toY": "4"
+              }
+            ]
+          },
+          {
+            "after": "2",
+            "ops": [
+              {
+                "kind": "WORK",
+                "site": "8,4"
+              }
+            ]
+          },
+          {
+            "after": "1",
+            "ops": [
+              {
+                "kind": "WORK",
+                "site": "8,4"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "command-v1",
+        "key": "ok2",
+        "actor": "n/1/0",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "SELL",
+                "resource": "grain",
+                "qty": "1"
+              },
+              {
+                "kind": "BUY",
+                "resource": "grain",
+                "qty": "1"
+              },
+              {
+                "kind": "TRANSFER",
+                "to": "n/0/0",
+                "resource": "coin",
+                "qty": "1"
+              },
+              {
+                "kind": "SAY",
+                "textB64": "eW8="
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "config-v1",
+        "key": "r1",
+        "actor": "n/0/0",
+        "routine": {
+          "plan": [
+            {
+              "after": "0",
+              "ops": [
+                {
+                  "kind": "MOVE",
+                  "toX": "8",
+                  "toY": "4"
+                },
+                {
+                  "kind": "MOVE",
+                  "toX": "8",
+                  "toY": "3"
+                }
+              ]
+            }
+          ],
+          "maxRuns": "3",
+          "untilTick": "100",
+          "stopIfHungerAtLeast": "99",
+          "everyTicks": "1",
+          "stopAfterFailures": "3"
+        }
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "config-v1",
+        "key": "r2",
+        "actor": "n/0/0",
+        "routine": {
+          "plan": [
+            {
+              "after": "0",
+              "ops": [
+                {
+                  "kind": "WORK",
+                  "site": "8,4"
+                },
+                {
+                  "kind": "CRAFT",
+                  "recipe": "tools"
+                }
+              ]
+            }
+          ],
+          "maxRuns": "3",
+          "untilTick": "100",
+          "stopIfHungerAtLeast": "99",
+          "everyTicks": "1",
+          "stopAfterFailures": "3"
+        }
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "config-v1",
+        "key": "r3",
+        "actor": "n/0/0",
+        "routine": {
+          "plan": [
+            {
+              "after": "0",
+              "ops": [
+                {
+                  "kind": "MOVE",
+                  "toX": "8",
+                  "toY": "4"
+                }
+              ]
+            },
+            {
+              "after": "1",
+              "ops": [
+                {
+                  "kind": "WORK",
+                  "site": "8,4"
+                }
+              ]
+            }
+          ],
+          "maxRuns": "3",
+          "untilTick": "100",
+          "stopIfHungerAtLeast": "99",
+          "everyTicks": "1",
+          "stopAfterFailures": "3"
+        }
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "config-v1",
+        "key": "r4",
+        "actor": "n/0/0",
+        "routine": {
+          "plan": [
+            {
+              "after": "0",
+              "ops": [
+                {
+                  "kind": "SAY",
+                  "textB64": "aGk="
+                }
+              ]
+            }
+          ],
+          "maxRuns": "3",
+          "untilTick": "100",
+          "stopIfHungerAtLeast": "99",
+          "everyTicks": "0",
+          "stopAfterFailures": "3"
+        }
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "config-v1",
+        "key": "r5",
+        "actor": "n/0/0",
+        "routine": {
+          "plan": [
+            {
+              "after": "0",
+              "ops": [
+                {
+                  "kind": "SAY",
+                  "textB64": "aGk="
+                }
+              ]
+            }
+          ],
+          "maxRuns": "3",
+          "untilTick": "100",
+          "stopIfHungerAtLeast": "99",
+          "everyTicks": "01",
+          "stopAfterFailures": "3"
+        }
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "config-v1",
+        "key": "r6",
+        "actor": "n/0/0",
+        "routine": {
+          "plan": [
+            {
+              "after": "0",
+              "ops": [
+                {
+                  "kind": "SAY",
+                  "textB64": "aGk="
+                }
+              ]
+            }
+          ],
+          "maxRuns": "3",
+          "untilTick": "100",
+          "stopIfHungerAtLeast": "99",
+          "everyTicks": "1",
+          "stopAfterFailures": "0"
+        }
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "config-v1",
+        "key": "r7",
+        "actor": "n/0/0",
+        "routine": {
+          "plan": [
+            {
+              "after": "0",
+              "ops": [
+                {
+                  "kind": "SAY",
+                  "textB64": "aGk="
+                }
+              ]
+            }
+          ],
+          "maxRuns": "3",
+          "untilTick": "100",
+          "stopIfHungerAtLeast": "99",
+          "everyTicks": "1",
+          "stopAfterFailures": "4"
+        }
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "config-v1",
+        "key": "r8",
+        "actor": "n/0/0",
+        "routine": {
+          "plan": [
+            {
+              "after": "0",
+              "ops": [
+                {
+                  "kind": "SAY",
+                  "textB64": "aGk="
+                }
+              ]
+            }
+          ],
+          "maxRuns": "3",
+          "untilTick": "100",
+          "stopIfHungerAtLeast": "99"
+        }
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "config-v1",
+        "key": "r9",
+        "actor": "n/1/0",
+        "routine": {
+          "plan": [
+            {
+              "after": "0",
+              "ops": [
+                {
+                  "kind": "MOVE",
+                  "toX": "2",
+                  "toY": "6"
+                }
+              ]
+            },
+            {
+              "after": "2",
+              "ops": [
+                {
+                  "kind": "MOVE",
+                  "toX": "2",
+                  "toY": "5"
+                }
+              ]
+            }
+          ],
+          "maxRuns": "1",
+          "untilTick": "100",
+          "stopIfHungerAtLeast": "99",
+          "everyTicks": "1",
+          "stopAfterFailures": "1"
+        }
+      }
+    },
+    {
+      "op": "tick",
+      "count": "5"
+    }
+  ]
+}

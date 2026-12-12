@@ -17,6 +17,8 @@ export interface WorldLink {
   readonly mode: 'writer' | 'attached';
   readonly worldId: string;
   readonly params: G2Params;
+  /** The world's directory, for read-only reads beside the link (other bodies in sight); null when there is none. */
+  readonly dir: string | null;
   submit(principalId: string, rawBody: Uint8Array | string): Promise<AcceptResponse>;
   self(principalId: string): Promise<SelfResponse | LinkFailure>;
   perceive(principalId: string): Promise<PerceptionResponse | LinkFailure>;
@@ -36,10 +38,12 @@ export class EngineLink implements WorldLink {
   readonly mode = 'writer' as const;
   readonly worldId: string;
   readonly params: G2Params;
+  readonly dir: string;
   readonly #engine: WorldEngine;
 
   constructor(engine: WorldEngine) {
     this.#engine = engine;
+    this.dir = engine.dir;
     this.worldId = engine.worldId;
     this.params = g2(engine.manifest.params);
   }
@@ -75,11 +79,13 @@ export class PortLink implements WorldLink {
   readonly mode = 'attached' as const;
   readonly worldId: string;
   readonly params: G2Params;
+  readonly dir: string;
   readonly #dir: string;
   readonly #timeoutMs: number;
 
   constructor(dir: string, worldId: string, params: WorldParams, options: { readonly timeoutMs?: number } = {}) {
     this.#dir = dir;
+    this.dir = dir;
     this.worldId = worldId;
     this.params = g2(params);
     this.#timeoutMs = options.timeoutMs ?? 10_000;

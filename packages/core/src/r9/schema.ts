@@ -3,10 +3,10 @@ import type { CValue } from '@mw/canon';
 import type { ParsedLimits } from '../params.ts';
 import { hasExactFields, isCObject, validateOp, validatePayloadWith, validatePlan, validationFailure } from '../r2/schema.ts';
 import type { OpValidator, Validation } from '../r2/schema.ts';
-import type { Attention, ConfigV1, Op, Payload, Routine } from '../types.ts';
+import type { Attention, ConfigV1, Op, Payload, Routine, Stage } from '../types.ts';
 
 /** The recipes CRAFT knows (phase1-rules-m1 §6). */
-export const R8_RECIPES = ['tools'] as const;
+export const R9_RECIPES = ['tools'] as const;
 
 /**
  * A site reference of WORK: "x,y" with x and y canonical decimal IntStrings
@@ -19,10 +19,31 @@ export function isSiteRef(v: unknown): v is string {
 }
 
 /** The resources SELL and BUY admit (phase1-rules-m3 §5): not coin. */
-export const R8_TRADED: readonly string[] = ['grain', 'ore', 'tools', 'wood'];
+export const R9_TRADED: readonly string[] = ['grain', 'ore', 'tools', 'wood'];
 
-/** The Parameters the r8 acceptance checks need besides the limits. */
-export type R8Checks = { readonly maxTradeQty: bigint; readonly maxSpeechBytes: bigint; readonly maxRoutineRuns: bigint };
+/** The Parameters the r9 acceptance checks need besides the limits. */
+export type R9Checks = { readonly maxTradeQty: bigint; readonly maxSpeechBytes: bigint; readonly maxRoutineRuns: bigint; readonly ticksPerStep: bigint };
+
+/** The body ops (phase2-rules-m3 §3): MOVE, WORK and CRAFT (not SELL, BUY, TRANSFER or SAY). */
+export const BODY_OPS: readonly string[] = ['MOVE', 'WORK', 'CRAFT'];
+
+/**
+ * The pace checks of a plan at acceptance (phase2-rules-m3 §3.4), after the structural checks of profile v2
+ * §6.4 step 1: (1) at most one body op per stage; (2) a stage right after a stage with a MOVE has
+ * after >= ticksPerStep. Null when the plan passes, else the detail (naming the stage).
+ */
+export function paceProblem(plan: readonly Stage[], ticksPerStep: bigint): string | null {
+  for (let i = 0; i < plan.length; i++) {
+    const stage = plan[i];
+    if (stage === undefined) continue;
+    if (stage.ops.filter((op) => BODY_OPS.includes(op.kind)).length > 1) return `plan[${String(i)}]: at most one MOVE, WORK or CRAFT per stage`;
+    const previous = i >= 1 ? plan[i - 1] : undefined;
+    if (previous !== undefined && previous.ops.some((op) => op.kind === 'MOVE') && BigInt(stage.after) < ticksPerStep) {
+      return `plan[${String(i)}]: after must be >= ticksPerStep after a stage with a MOVE`;
+    }
+  }
+  return null;
+}
 
 /**
  * The text of a SAY (phase2-rules-m1 §6): canonical Base64 (RFC 4648 §4, padded,
@@ -40,17 +61,17 @@ export function speechProblem(textB64: unknown, maxSpeechBytes: bigint): string 
 }
 
 /**
- * The ops of rule bundle r8: r2's MOVE and TRANSFER, WORK and CRAFT
+ * The ops of rule bundle r9: r2's MOVE and TRANSFER, WORK and CRAFT
  * (phase1-rules-m1 §6), SELL and BUY with a traded resource and 1 <= qty <=
  * maxTradeQty (phase1-rules-m3 §5), SAY (phase2-rules-m1 §6).
  */
-export function validateOpR8(v: CValue, where: string, checks: Pick<R8Checks, 'maxTradeQty' | 'maxSpeechBytes'>): Validation<Op> {
+export function validateOpR9(v: CValue, where: string, checks: Pick<R9Checks, 'maxTradeQty' | 'maxSpeechBytes'>): Validation<Op> {
   if (!isCObject(v)) return validationFailure(`${where}: op must be an object`);
   const kind = v['kind'];
   if (kind === 'SELL' || kind === 'BUY') {
     if (!hasExactFields(v, ['kind', 'resource', 'qty'])) return validationFailure(`${where}: ${kind} has unknown or missing fields`);
     const resource = v['resource'];
-    if (typeof resource !== 'string' || !R8_TRADED.includes(resource)) return validationFailure(`${where}: resource must be grain, ore, tools or wood`);
+    if (typeof resource !== 'string' || !R9_TRADED.includes(resource)) return validationFailure(`${where}: resource must be grain, ore, tools or wood`);
     const qty = v['qty'];
     if (!isIntString(qty) || BigInt(qty) < 1n || BigInt(qty) > checks.maxTradeQty) return validationFailure(`${where}: qty must be an IntString in 1 .. maxTradeQty`);
     return { ok: true, value: v as unknown as Op };
@@ -62,7 +83,7 @@ export function validateOpR8(v: CValue, where: string, checks: Pick<R8Checks, 'm
   }
   if (kind === 'CRAFT') {
     if (!hasExactFields(v, ['kind', 'recipe'])) return validationFailure(`${where}: CRAFT has unknown or missing fields`);
-    if (!(R8_RECIPES as readonly CValue[]).includes(v['recipe'] ?? null)) return validationFailure(`${where}: unknown recipe`);
+    if (!(R9_RECIPES as readonly CValue[]).includes(v['recipe'] ?? null)) return validationFailure(`${where}: unknown recipe`);
     return { ok: true, value: v as unknown as Op };
   }
   if (kind === 'SAY') {
@@ -76,7 +97,7 @@ export function validateOpR8(v: CValue, where: string, checks: Pick<R8Checks, 'm
 
 const LEVELS: readonly CValue[] = ['low', 'notify', 'wake'];
 const ATTENTION_FIELDS = ['daily', 'heard', 'hungerWake', 'orderDone', 'orderFailed', 'routineStopped'] as const;
-const ROUTINE_FIELDS = ['plan', 'maxRuns', 'untilTick', 'stopIfHungerAtLeast'] as const;
+const ROUTINE_FIELDS = ['plan', 'maxRuns', 'untilTick', 'stopIfHungerAtLeast', 'everyTicks', 'stopAfterFailures'] as const;
 const CONFIG_FIELDS: readonly string[] = ['schema', 'key', 'actor', 'attention', 'routine'];
 
 /** An Attention (phase2-rules-m1 §4.1): all six fields, levels low / notify / wake, hungerWake an IntString >= 1. */
@@ -92,14 +113,17 @@ function validateAttention(v: CValue | undefined): Validation<Attention> {
 }
 
 /**
- * A Routine (phase2-rules-m1 §7 step 1): its plan checked like a command's
- * (SAY included), 1 <= maxRuns <= maxRoutineRuns, untilTick > E,
- * stopIfHungerAtLeast >= 1.
+ * A Routine (phase2-rules-m1 §7 step 1, phase2-rules-m3 §5.1): its plan checked like a command's
+ * (SAY included, and the pace checks of §3.4), 1 <= maxRuns <= maxRoutineRuns, untilTick > E,
+ * stopIfHungerAtLeast >= 1, everyTicks >= 1, 1 <= stopAfterFailures <= maxRuns.
  */
-function validateRoutine(v: CValue | undefined, limits: ParsedLimits, opOf: OpValidator, maxRoutineRuns: bigint, E: bigint): Validation<Routine> {
+function validateRoutine(v: CValue | undefined, limits: ParsedLimits, opOf: OpValidator, checks: R9Checks, E: bigint): Validation<Routine> {
   if (v === undefined || !isCObject(v) || !hasExactFields(v, ROUTINE_FIELDS)) return validationFailure('config-v1: routine has unknown or missing fields');
   const plan = validatePlan(v['plan'], limits, opOf, 'config-v1: routine');
   if (!plan.ok) return plan;
+  const pace = paceProblem(plan.value, checks.ticksPerStep);
+  if (pace !== null) return validationFailure(`config-v1: routine ${pace}`);
+  const maxRoutineRuns = checks.maxRoutineRuns;
   const maxRuns = v['maxRuns'];
   if (!isIntString(maxRuns) || BigInt(maxRuns) < 1n || BigInt(maxRuns) > maxRoutineRuns) {
     return validationFailure('config-v1: routine.maxRuns must be an IntString in 1 .. maxRoutineRuns');
@@ -108,11 +132,17 @@ function validateRoutine(v: CValue | undefined, limits: ParsedLimits, opOf: OpVa
   if (!isIntString(untilTick) || !(BigInt(untilTick) > E)) return validationFailure('config-v1: routine.untilTick must be an IntString after the eligible tick');
   const stop = v['stopIfHungerAtLeast'];
   if (!isIntString(stop) || BigInt(stop) < 1n) return validationFailure('config-v1: routine.stopIfHungerAtLeast must be an IntString >= 1');
+  const every = v['everyTicks'];
+  if (!isIntString(every) || BigInt(every) < 1n) return validationFailure('config-v1: routine.everyTicks must be an IntString >= 1');
+  const failures = v['stopAfterFailures'];
+  if (!isIntString(failures) || BigInt(failures) < 1n || BigInt(failures) > BigInt(maxRuns)) {
+    return validationFailure('config-v1: routine.stopAfterFailures must be an IntString in 1 .. maxRuns');
+  }
   return { ok: true, value: v as unknown as Routine };
 }
 
 /** `config-v1` (phase2-rules-m1 §7): schema, key, actor and at least one of attention and routine (a Routine or null). */
-function validateConfig(v: { readonly [k: string]: CValue }, limits: ParsedLimits, opOf: OpValidator, maxRoutineRuns: bigint, E: bigint): Validation<ConfigV1> {
+function validateConfig(v: { readonly [k: string]: CValue }, limits: ParsedLimits, opOf: OpValidator, checks: R9Checks, E: bigint): Validation<ConfigV1> {
   const keys = Object.keys(v);
   if (!keys.every((k) => CONFIG_FIELDS.includes(k)) || !['schema', 'key', 'actor'].every((k) => Object.hasOwn(v, k))) {
     return validationFailure('config-v1: unknown or missing fields');
@@ -127,22 +157,28 @@ function validateConfig(v: { readonly [k: string]: CValue }, limits: ParsedLimit
     if (!attention.ok) return attention;
   }
   if (hasRoutine && v['routine'] !== null) {
-    const routine = validateRoutine(v['routine'], limits, opOf, maxRoutineRuns, E);
+    const routine = validateRoutine(v['routine'], limits, opOf, checks, E);
     if (!routine.ok) return routine;
   }
   return { ok: true, value: v as unknown as ConfigV1 };
 }
 
 /**
- * Structural check of a body under r8 (profile v2 §6.4 step 1): `command-v1`
- * and `cancel-v2` with the r8 ops, and `config-v1` (phase2-rules-m1 §7), whose
+ * Structural check of a body under r9 (profile v2 §6.4 step 1): `command-v1`
+ * and `cancel-v2` with the r9 ops, and `config-v1` (phase2-rules-m1 §7), whose
  * routine must end after E, the tick the body would be eligible at.
  */
-export function validatePayloadR8(v: CValue, limits: ParsedLimits, checks: R8Checks, E: bigint): Validation<Payload> {
-  const opOf: OpValidator = (op, where) => validateOpR8(op, where, checks);
+export function validatePayloadR9(v: CValue, limits: ParsedLimits, checks: R9Checks, E: bigint): Validation<Payload> {
+  const opOf: OpValidator = (op, where) => validateOpR9(op, where, checks);
   if (isCObject(v) && v['schema'] === 'config-v1') {
     if (BigInt(canonicalBytes(v).length) > limits.maxCommandBytes) return validationFailure('body exceeds maxCommandBytes');
-    return validateConfig(v, limits, opOf, checks.maxRoutineRuns, E);
+    return validateConfig(v, limits, opOf, checks, E);
   }
-  return validatePayloadWith(v, limits, opOf);
+  const payload = validatePayloadWith(v, limits, opOf);
+  // r9: the pace checks of a command's plan (phase2-rules-m3 §3.4)
+  if (payload.ok && payload.value.schema === 'command-v1') {
+    const pace = paceProblem(payload.value.plan, checks.ticksPerStep);
+    if (pace !== null) return validationFailure(`command-v1: ${pace}`);
+  }
+  return payload;
 }

@@ -93,10 +93,16 @@ describe('Phase 2 smoke test: a scripted Muse away for days', { timeout: SLOW_TE
       maxRuns: '1000',
       untilTick: String(T0 + 3 * DAY),
       stopIfHungerAtLeast: '9',
+      everyTicks: '24',
+      stopAfterFailures: '3',
     };
     const set = await muse.call('set_routine', { key: 'routine-1', routine });
     expect(set).toMatchObject({ code: 'ACCEPTED', receipt: { kind: 'config', status: 'applied' } });
     expect((await muse.call('set_routine', { key: 'routine-1', routine }))['code']).toBe('DUPLICATE'); // a re-send
+    // get_self shows the routine as kept (runs, failures, lastRunTick), never the id of its order row
+    const withRoutine = (await muse.call('get_self'))['self'].routine;
+    expect(withRoutine).toMatchObject({ everyTicks: '24', stopAfterFailures: '3', failures: '0' });
+    expect(withRoutine).not.toHaveProperty('lastOrder');
     expect(await muse.call('say', { key: 'hello-1', text: 'hello, neighbour — こんにちは' })).toMatchObject({ code: 'ACCEPTED' });
     expect(await muse.call('say', { key: 'hello-1', text: 'hello, neighbour — こんにちは' })).toMatchObject({ code: 'DUPLICATE' });
     const first = await muse.call('poll', { max: 10 });
@@ -122,16 +128,19 @@ describe('Phase 2 smoke test: a scripted Muse away for days', { timeout: SLOW_TE
     const daily = all.filter((i) => i.kind === 'daily');
     expect(routineOrders.length).toBeGreaterThanOrEqual(8);
     expect(routineOrders.every((i) => i.status === 'completed' && i.orderKey === null)).toBe(true);
+    expect(routineOrders.every((i) => i.attention !== 'wake')).toBe(true); // a routine's run is at most notify (phase2-rules-m3 §6)
     expect(all.some((i) => i.kind === 'order' && i.routine === false && i.orderKey === 'hello-1' && i.status === 'completed')).toBe(true);
     expect(daily.length).toBeGreaterThanOrEqual(3);
     expect(daily.every((d, k) => k === 0 || Number(d.tick) - Number(daily[k - 1].tick) === DAY)).toBe(true);
     const later = daily.filter((d) => Number(d.tick) >= attentionFrom);
     expect(later.length).toBeGreaterThanOrEqual(3);
     expect(later.map((d) => d.attention)).toEqual(later.map((d) => (Number(d.hunger) >= 2 ? 'wake' : 'low')));
-    // the routine stopped once, at its untilTick (an order already under way may end after that)
+    // the routine stopped once, at its untilTick — under r9 only once the run under way had ended (phase2-rules-m3 §5.2)
     const stops = all.filter((i) => i.kind === 'routineStopped');
     expect(stops).toHaveLength(1);
-    expect(stops[0]).toMatchObject({ reason: 'EXPIRED', attention: 'wake', tick: routine.untilTick });
+    expect(stops[0]).toMatchObject({ reason: 'EXPIRED', attention: 'wake' });
+    expect(Number(stops[0].tick)).toBeGreaterThanOrEqual(Number(routine.untilTick));
+    expect(Number(stops[0].tick)).toBeLessThanOrEqual(Number(routine.untilTick) + 48);
     expect(routineOrders.filter((i) => Number(i.tick) > Number(routine.untilTick) + 48)).toEqual([]);
     expect(back.pages.at(-1)).toMatchObject({ more: false, wakeUnread: '0' });
     expect(back.pages[0]!['wakeUnread']).not.toBe('0');

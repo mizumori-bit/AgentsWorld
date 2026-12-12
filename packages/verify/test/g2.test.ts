@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   CorruptHistoryError,
   G2_TABLES,
-  RULES_R8_DIGEST,
+  RULES_R9_DIGEST,
   R2_RULES,
   RuleRegistry,
   accept,
@@ -21,7 +21,7 @@ import {
   tick,
 } from '../../core/src/index.ts';
 import type { CommitBundle, WorldEnv, WorldState } from '../../core/src/index.ts';
-import { G2World, G2_CENTRES, T_PARAMS, nearestSite, movesAlong, work } from '../../core/test/g2-helpers.ts';
+import { G2World, G2_CENTRES, T_PARAMS, g2With, nearestSite, movesAlong, work } from '../../core/test/g2-helpers.ts';
 import { driveG2, g2ScenarioArb } from '../../core/test/g2-history.ts';
 import { WORLD_ID, indepC1 } from '../../core/test/helpers.ts';
 import { fcParams } from '../../core/test/history.ts';
@@ -36,11 +36,12 @@ vi.setConfig({ testTimeout: 600_000 });
 const CENTRE0 = G2_CENTRES[0]!;
 
 /**
- * commit 0 genesis; 1 accept (n/0/0 walks to the field and works it); 2..6 ticks 1..5
+ * commit 0 genesis; 1 accept (n/0/0 steps onto the field at tick 1 and works it at tick 2: under r9 one body op
+ * a tick, with ticksPerStep 1 here, phase2-rules-m3 §3); 2..6 ticks 1..5
  * (tick 4 = commit 5 starts day 1: the daily job); 7 accept (works again); 8..9 ticks 6..7.
  */
 function g2Baseline(): { w: G2World; states: WorldState[]; dayStart: number } {
-  const w = new G2World(T_PARAMS);
+  const w = new G2World(g2With({ laws: { ticksPerStep: '1' } }, T_PARAMS));
   const states: WorldState[] = [w.state];
   const field = nearestSite(w.state, CENTRE0, 's/0', 'field');
   const step = (f: () => unknown): void => {
@@ -114,8 +115,8 @@ describe('verify and replay a g2 history', () => {
     expect(() => restoreSnapshot(missing as never)).toThrow(/does not hold exactly the state tables/);
   });
 
-  it('a registry without r8 cannot verify a g2 world: UNSUPPORTED_VERSION naming r8 version 1 at commit 0', () => {
-    expect(verify(historyOf(w), new RuleRegistry([R2_RULES]))).toMatchObject({ ok: false, code: 'UNSUPPORTED_VERSION', digest: RULES_R8_DIGEST, commitNo: '0' });
+  it('a registry without r9 cannot verify a g2 world: UNSUPPORTED_VERSION naming r9 version 1 at commit 0', () => {
+    expect(verify(historyOf(w), new RuleRegistry([R2_RULES]))).toMatchObject({ ok: false, code: 'UNSUPPORTED_VERSION', digest: RULES_R9_DIGEST, commitNo: '0' });
   });
 });
 

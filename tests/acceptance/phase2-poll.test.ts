@@ -35,7 +35,7 @@ describe('poll across lost answers', { timeout: SLOW_TEST_TIMEOUT_MS }, () => {
     const seqs = (a: Answer): number[] => (a['items'] as { seq: string }[]).map((i) => Number(i.seq));
 
     // something to read: a routine that speaks every tick, twenty times
-    const routine = { plan: [{ after: '0', ops: [{ kind: 'SAY', textB64: b64('tick') }] }], maxRuns: '20', untilTick: '10000', stopIfHungerAtLeast: '50' };
+    const routine = { plan: [{ after: '0', ops: [{ kind: 'SAY', textB64: b64('tick') }] }], maxRuns: '20', untilTick: '10000', stopIfHungerAtLeast: '50', everyTicks: '1', stopAfterFailures: '3' };
     expect((await call('set_routine', { key: 'r1', routine }))['code']).toBe('ACCEPTED');
     engine.step(40);
 

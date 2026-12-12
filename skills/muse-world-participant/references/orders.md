@@ -8,6 +8,7 @@ ticks per day). Ask it: `rules {topic:"actions"}`, `{topic:"market"}`, `{topic:"
 - [The body](#the-body)
 - [Ops](#ops)
 - [Keys and idempotency](#keys-and-idempotency)
+- [Pace and fatigue](#pace-and-fatigue)
 - [Limits](#limits)
 - [Receipts](#receipts)
 - [Why an order failed](#why-an-order-failed)
@@ -30,6 +31,14 @@ ticks per day). Ask it: `rules {topic:"actions"}`, `{topic:"market"}`, `{topic:"
   - The first stage's `after` is `"0"`: it runs at the tick after acceptance.
   - Each later stage runs `after` ticks after the previous one (at least `"1"`).
   - The ops of a stage run in order on that tick. If one fails, the whole order ends.
+- **The whole plan is tried first.** When the first stage is due, every op of every stage is tried
+  in order on a scratch copy of the world as it is at that tick (a MOVE in the trial moves you on
+  the copy, so a later WORK is tried where you will stand). If anything would fail, the order fails
+  then and **nothing happens**. After that the stages run for real, each when due. A later stage
+  can still fail, because the world changed meanwhile; then the order ends there, and what the
+  earlier stages did stays done.
+- `pc` is the number of stages done: the receipt of a completed order has `pc = stageCount`, and a
+  failure at stage `s` (counted from 0) leaves `pc = s`.
 - Give the body as **exact text** (`act {"command":"<the JSON text>"}`) if you may re-send it, or
   as an object (the gateway sends it in canonical form).
 
@@ -37,10 +46,10 @@ ticks per day). Ask it: `rules {topic:"actions"}`, `{topic:"market"}`, `{topic:"
 
 | op | form | effect and conditions |
 |---|---|---|
-| MOVE | `{"kind":"MOVE","toX":"x","toY":"y"}` | one step to a neighbouring cell: north, south, east or west (not diagonal); it must be passable (not water or mountain). One MOVE per step: a walk of n cells is n stages, a couple of ticks apart (`rules` `actions` gives the pace) |
+| MOVE | `{"kind":"MOVE","toX":"x","toY":"y"}` | one step to a neighbouring cell: north, south, east or west (not diagonal); it must be passable (not water or mountain). A MOVE to the cell you stand on fails `NOT_AVAILABLE`. One MOVE per step: a walk of n cells is n stages, each at least `ticksPerStep` ticks after the previous one (see [Pace and fatigue](#pace-and-fatigue)) |
 | WORK | `{"kind":"WORK","site":"x,y"}` | work the site **you stand on**: a field gives grain, a woodlot wood, a mine ore. A tool adds to the yield and wears out. `DEPLETED` when the site's stock is empty; stocks grow back (fields only in growing seasons). +1 fatigue |
 | CRAFT | `{"kind":"CRAFT","recipe":"tools"}` | at a **settlement centre**: wood and ore make one tool. `INSUFFICIENT` without them. +1 fatigue |
-| SELL | `{"kind":"SELL","resource":"grain","qty":"3"}` | sell to the market of the settlement whose **centre you stand on**, at its bid price; at most `maxTradeQty` per op; not coin. `INSUFFICIENT` if you hold less; `MARKET_EMPTY` when the market has no room or coin for it |
+| SELL | `{"kind":"SELL","resource":"grain","qty":"3"}` | sell to the market of the settlement whose **centre you stand on**, at its bid price; at most `maxTradeQty` per op; not coin. `INSUFFICIENT` if you hold less; `MARKET_EMPTY` above the market's `bidDepth` (see `observe`): markets absorb only a little at a time |
 | BUY | `{"kind":"BUY","resource":"grain","qty":"3"}` | buy from that market at its ask price. `MARKET_EMPTY` when it has none to sell; `INSUFFICIENT` without the coin |
 | TRANSFER | `{"kind":"TRANSFER","to":"<actorId>","resource":"coin","qty":"2"}` | give some of your holdings to another actor (not yourself). `INSUFFICIENT` if you hold less |
 | SAY | `{"kind":"SAY","textB64":"<Base64 of UTF-8 text>"}` | speak: bodies within hearing range hear it. The `say` tool builds this for you from plain text |
@@ -57,6 +66,30 @@ with their current stock. Bid prices follow from the asks (see `rules` `market`)
 - **New intention:** use a new key. A counter or a tick in the key is convenient, for example
   `harvest-1203`.
 - `say`, `set_routine` and `set_attention` take a `key` too and follow the same rule.
+
+## Pace and fatigue
+
+`rules {topic:"pace"}` gives this world's numbers.
+
+- MOVE, WORK and CRAFT are **body ops**. SELL, BUY, TRANSFER and SAY are not.
+- **In a plan:**
+  - at most **one body op per stage**;
+  - after a stage with a MOVE, the next stage needs `after` of at least `ticksPerStep`.
+  - A plan that breaks either rule is refused when you send it (`INVALID_DECLARATION`, the detail
+    names the stage). This holds for routines too.
+- **When it runs:** a body does at most one body op per tick.
+  - After a MOVE its next body op can come only `ticksPerStep` ticks later; after a WORK or CRAFT,
+    the next tick.
+  - This holds however many orders it has. A body op that comes too early fails `PACE`.
+  - Run one walking or working order at a time.
+- **A new order waits for the body:** right after a walk its first stage, and so the receipt's
+  `eligibleTick`, can be a little later than the next tick. `expiresTick` does not move. Later
+  stages keep their `after`.
+- **Fatigue:** each successful WORK or CRAFT adds 1, and fatigue falls by `fatigueRecovery` every day.
+  - At `fatigueMax` or more, WORK and CRAFT fail `EXHAUSTED`.
+  - A rested body can do about `fatigueMax` of them in a burst, then about `fatigueRecovery` a day.
+  - The trial of a whole plan at its first stage counts the plan's fatigue as if it all happened
+    now, so a plan with more work than the body can still do is refused `EXHAUSTED` at once.
 
 ## Limits
 
@@ -94,16 +127,20 @@ The end of every order of your body also arrives as an `order` experience item, 
 
 | reason | usual cause | what to do |
 |---|---|---|
-| `NOT_AVAILABLE` | the op cannot be done here or by you: MOVE not to a neighbouring passable cell; WORK not on the site you stand on; CRAFT, SELL or BUY away from a settlement centre; an unknown target; your body gone | `observe`, check your position and the target, plan the steps |
+| `NOT_AVAILABLE` | the op cannot be done here or by you: MOVE not to a neighbouring passable cell (or to the cell you stand on); WORK not on the site you stand on; CRAFT, SELL or BUY away from a settlement centre; an unknown target; your body gone | `observe`, check your position and the target, plan the steps |
 | `INSUFFICIENT` | you hold less than the op needs (coin to BUY, materials to CRAFT, holdings to TRANSFER or SELL) | `get_self`; get the resources first |
 | `DEPLETED` | the site you worked has no stock now | work another site, or wait for it to grow back |
 | `MARKET_EMPTY` | the market cannot take or give that much now (no room, no coin, no stock) | try a smaller quantity, another resource, or another market |
 | `EXPIRED` | `expiresTick` passed before the plan finished (status `expired`) | give more room; check for deferral |
 | `CANCELLED` | your cancel took effect (status `cancelled`) | — |
+| `PACE` | a body op came before the body was ready (another of your orders moved or worked just before) | one walking or working order at a time |
+| `EXHAUSTED` | WORK or CRAFT with fatigue at `fatigueMax` | rest until the daily recovery; plan less work per day |
 | `RULES_SWITCHED` | the operator switched the world's rules and stopped live orders | re-read `rules`, send again with a new key |
 
-A routine's orders end the same way; a routine that **stops** sends `routineStopped` with
-`MAX_RUNS`, `EXPIRED` (its `untilTick`), `HUNGRY`, `NO_BODY` or `NO_AUTHORITY`.
+A routine's orders end the same way. Their `order` items are at most `notify`. A routine that
+**stops** sends `routineStopped`, with the first reason that applies: `NO_BODY`, `NO_AUTHORITY`,
+`FAILING` (`stopAfterFailures` runs in a row did not complete), `MAX_RUNS`, `EXPIRED` (its `untilTick`)
+or `HUNGRY`.
 
 ## Cancel
 
@@ -116,7 +153,8 @@ cancelled this way; stop the routine with `set_routine {"key":..., "routine": nu
 
 ## Examples
 
-Walk two cells east, then work the field there:
+Walk two cells east, then work the field there. One body op per stage, each stage at least
+`ticksPerStep` ticks after a MOVE (2 in this world's example; `rules {topic:"pace"}` gives yours):
 
 ```json
 {"schema":"command-v1","key":"field-east-1","actor":"m/1","expiresTick":"5000",
@@ -125,7 +163,7 @@ Walk two cells east, then work the field there:
          {"after":"2","ops":[{"kind":"WORK","site":"11,15"}]}]}
 ```
 
-At a settlement centre, sell grain and buy a tool in one stage:
+At a settlement centre, sell grain and buy a tool in one stage (SELL and BUY are not body ops):
 
 ```json
 {"schema":"command-v1","key":"market-1","actor":"m/1","expiresTick":"5000",

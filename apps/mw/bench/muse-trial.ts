@@ -207,9 +207,25 @@ async function report(argv: string[]): Promise<void> {
         },
         holds: Object.fromEntries(['coin', 'grain', 'ore', 'tools', 'wood'].map((r) => [r, state.get('balance', [a, r])?.qty ?? '0'])),
         vital: state.get('vital', a) ?? null,
+        fatigue: state.get('vital', a)?.fatigue ?? null,
+        readyTick: body?.readyTick ?? null,
         position: body === undefined ? null : { x: body.x, y: body.y },
         lifespanLeft: body === undefined ? null : (BigInt(body.end) - BigInt(tick === '?' ? '0' : tick)).toString(),
-        routine: muse?.routine ?? null,
+        routine:
+          muse?.routine === null || muse === undefined
+            ? null
+            : {
+                runs: muse.routine.runs,
+                maxRuns: muse.routine.maxRuns,
+                failures: muse.routine.failures,
+                stopAfterFailures: muse.routine.stopAfterFailures,
+                everyTicks: muse.routine.everyTicks,
+                lastRunTick: muse.routine.lastRunTick,
+                untilTick: muse.routine.untilTick,
+                stopIfHungerAtLeast: muse.routine.stopIfHungerAtLeast,
+                plan: muse.routine.plan,
+              },
+        routineStops: items.flatMap((i) => (i.kind === 'routineStopped' ? [{ tick: i.tick, reason: i.reason, runs: i.runs }] : [])),
         heard: items.flatMap((i) => (i.kind === 'heard' ? [{ tick: i.tick, from: i.speaker, text: Buffer.from(i.textB64, 'base64').toString('utf8') }] : [])),
       };
     });

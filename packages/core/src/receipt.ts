@@ -23,7 +23,8 @@ function project(reader: RowReader, principalId: string, key: string): InternalR
     kind: inbox.kind,
     payloadDigest: inbox.payloadDigest,
     principalSeq: inbox.principalSeq,
-    eligibleTick: inbox.eligibleTick,
+    // a command's first stage job may be due later than E (r9, phase2-rules-m3 §3.3, §10): the receipt shows it
+    eligibleTick: inbox.kind === 'command' ? (reader.get('job', `j/${inbox.acceptSeq}/0`)?.dueTick ?? inbox.eligibleTick) : inbox.eligibleTick,
   };
 
   if (inbox.kind === 'command') {

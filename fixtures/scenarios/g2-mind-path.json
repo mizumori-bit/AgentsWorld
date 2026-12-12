@@ -1,8 +1,8 @@
 {
   "name": "g2-mind-path",
-  "seed": "000000000000000000000000000000000000000000000000000000001215f892",
+  "seed": "00000000000000000000000000000000000000000000000000000000018b0ec3",
   "params": {
-    "schema": "g2-params-v6",
+    "schema": "g2-params-v7",
     "map": {
       "width": "12",
       "height": "10",
@@ -44,7 +44,8 @@
       "ticksPerStep": "1",
       "restTicks": "10",
       "fatigueRecovery": "6",
-      "stepCost": "15"
+      "stepCost": "15",
+      "fatigueMax": "12"
     },
     "principals": {
       "pA": [

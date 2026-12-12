@@ -3,8 +3,8 @@ import { InvalidParamsError } from '../errors.ts';
 import { LIMIT_FIELDS, hasExactKeys, isPlainObject, isSystemPrincipal } from '../params-common.ts';
 import type { G2Params } from '../types.ts';
 
-/** Schema name of the g2 Parameters (phase2-rules-m1 §2; g2-params-v1 to -v5 are not accepted any more). */
-export const G2_PARAMS_SCHEMA = 'g2-params-v6';
+/** Schema name of the g2 Parameters (phase2-rules-m3 §2; g2-params-v1 to -v6 are not accepted any more). */
+export const G2_PARAMS_SCHEMA = 'g2-params-v7';
 
 /** The five resources of g2, in ascending byte order (phase1-rules-m1 §3.5). */
 export const G2_RESOURCES = ['coin', 'grain', 'ore', 'tools', 'wood'] as const;
@@ -60,6 +60,7 @@ const LAW_NUMBERS = [
   'restTicks',
   'fatigueRecovery',
   'stepCost',
+  'fatigueMax',
 ] as const;
 const LAW_FIELDS = [...LAW_NUMBERS, 'growingSeasons'];
 
@@ -78,7 +79,7 @@ export function parsePersonId(id: string): { readonly k: bigint; readonly i: big
 }
 
 /**
- * Validate a `g2-params-v6` object (phase1-rules-m1 §2, §10; phase1-rules-m2 §2;
+ * Validate a `g2-params-v7` object (phase1-rules-m1 §2, §10; phase1-rules-m2 §2;
  * phase1-rules-m3 §2; phase1-rules-m4 §2; phase1-rules-m5 §2; phase2-rules-m1 §2): every field required,
  * exact field sets at every level, every constraint of §2. Settlement placement
  * (which also depends on the seed) is checked by generation. Throws
@@ -147,6 +148,8 @@ export function validateG2Params(v: unknown): G2Params {
   int(laws, 'laws', 'ticksPerStep', 1n);
   int(laws, 'laws', 'restTicks', 1n);
   int(laws, 'laws', 'fatigueRecovery');
+  // phase2-rules-m3 §2, §4
+  int(laws, 'laws', 'fatigueMax', 1n);
   // the mine stock is oreMin + (draw mod oreSpan): mod 0 is undefined, and the largest stock must be storable
   const oreMin = int(laws, 'laws', 'oreMin');
   const oreSpan = int(laws, 'laws', 'oreSpan', 1n);
@@ -290,6 +293,8 @@ export type G2Numbers = {
   readonly restTicks: bigint;
   readonly fatigueRecovery: bigint;
   readonly stepCost: bigint;
+  /** phase2-rules-m3 §2, §4: from this fatigue on, WORK and CRAFT fail EXHAUSTED. */
+  readonly fatigueMax: bigint;
   readonly marketCoin: bigint;
   readonly stock: Readonly<Record<Traded, bigint>>;
   readonly target: Readonly<Record<Traded, bigint>>;
@@ -373,6 +378,7 @@ export function g2Numbers(params: G2Params): G2Numbers {
       restTicks: BigInt(laws.restTicks),
       fatigueRecovery: BigInt(laws.fatigueRecovery),
       stepCost: BigInt(laws.stepCost),
+      fatigueMax: BigInt(laws.fatigueMax),
       marketCoin: BigInt(params.market.coin),
       stock: tradedOf(params.market.stock),
       target: tradedOf(params.market.target),

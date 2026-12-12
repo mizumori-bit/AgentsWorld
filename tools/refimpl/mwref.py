@@ -1,16 +1,17 @@
-"""Muse World Phase 0 profile v2 + Phase 1 M1-M5 + Phase 2 M1 -- independent reference implementation.
+"""Muse World Phase 0 profile v2 + Phase 1 M1-M5 + Phase 2 M1, M3b -- independent reference implementation.
 
-Derived from docs/design/phase0-profile-v2.md, docs/design/phase1-rules-m1.md .. -m5.md and
-docs/design/phase2-rules-m1.md only.  Python >= 3.10, stdlib only.  Clarity over speed: both
+Derived from docs/design/phase0-profile-v2.md, docs/design/phase1-rules-m1.md .. -m5.md,
+docs/design/phase2-rules-m1.md and -m3.md only.  Python >= 3.10, stdlib only.  Clarity over speed: both
 hash roots are recomputed at every commit (from per-table hashes, each cached until its table
 changes).
 
 Section references (S1 .. S13) are to the profile; "M1 Sn" .. "M5 Sn" are to the
-Phase 1 documents; "P2 Sn" is to phase2-rules-m1.md (generator g2 version 6, rule bundle r8:
-incarnation, experience, SAY, config-v1, routines, split tick budgets).  There are no v1 code
-paths (profile S13.3) and no code path for earlier g2 versions (g2 v1 .. v5 and r3 .. r7 are
-replaced).  Generator g1 (version 2) with rules r2 is kept unchanged next to generator g2
-(version 6) with rules r8; the generator selects the family.
+Phase 1 documents; "P2 Sn" is to phase2-rules-m1.md (incarnation, experience, SAY, config-v1,
+routines, split tick budgets) and "P3 Sn" to phase2-rules-m3.md (generator g2 version 7, rule
+bundle r9: the body's pace, the fatigue limit, the improved routine).  There are no v1 code paths
+(profile S13.3) and no code path for earlier g2 versions (g2 v1 .. v6 and r3 .. r8 are replaced).
+Generator g1 (version 2) with rules r2 is kept unchanged next to generator g2 (version 7) with
+rules r9; the generator selects the family.
 """
 import base64
 import hashlib
@@ -388,14 +389,15 @@ RULES_DIGEST = H("rules-v1", {"id": "r2", "version": "1"})
 # only in tests and in the reference implementation (so: in every scenario run).
 RULES_ALIAS_DIGEST = H("rules-v1", {"id": "r2", "version": "2"})
 DEFAULT_REGISTRY = (RULES_DIGEST, RULES_ALIAS_DIGEST)
-# P2 S1: generator g2 version 6 and rule bundle r8 version 1, plus the r8 test
+# P3 S1: generator g2 version 7 and rule bundle r9 version 1, plus the r9 test
 # alias (version 2, same semantics; registered only in tests and here).  The
-# registry is chosen by the generator: g1 -> r2 family, g2 version 6 -> r8 family.
-# g2 version 5 and r7 (and everything before them) are replaced without a code path.
-GEN2_DIGEST = H("gen-v1", {"id": "g2", "version": "6"})
-RULES8_DIGEST = H("rules-v1", {"id": "r8", "version": "1"})
-RULES8_ALIAS_DIGEST = H("rules-v1", {"id": "r8", "version": "2"})
-G2_REGISTRY = (RULES8_DIGEST, RULES8_ALIAS_DIGEST)
+# registry is chosen by the generator: g1 -> r2 family, g2 version 7 -> r9 family.
+# g2 version 6 and r8 (and everything before them) are replaced without a code path.
+GEN2_DIGEST = H("gen-v1", {"id": "g2", "version": "7"})
+RULES9_DIGEST = H("rules-v1", {"id": "r9", "version": "1"})
+RULES9_ALIAS_DIGEST = H("rules-v1", {"id": "r9", "version": "2"})
+G2_REGISTRY = (RULES9_DIGEST, RULES9_ALIAS_DIGEST)
+BODY_OPS = ("MOVE", "WORK", "CRAFT")      # P3 S3: the body's ops (not SELL, BUY, TRANSFER, SAY)
 MIND_PRINCIPAL = "sys/mind"         # M2 S5: issuer[0] of every mind order
 ROUTINE_PRINCIPAL = "sys/routine"   # P2 S8: issuer[0] of every routine order
 RESERVED_PREFIX = "sys/"            # profile S6: principal ids reserved for system issuers
@@ -509,7 +511,7 @@ def validate_params(p):
 # M2 S2 Parameters g2-params-v2 (M1 S2 plus four laws)
 # --------------------------------------------------------------------------
 
-G2_PARAMS_SCHEMA = "g2-params-v6"
+G2_PARAMS_SCHEMA = "g2-params-v7"
 G2_KEYS = {"schema", "map", "calendar", "settlements", "npcsPerSettlement", "start",
            "laws", "principals", "limits", "market", "keep", "population", "tax", "rumour", "muse"}
 G2_LIMIT_KEYS = LIMIT_KEYS | {"mindBudget"}                              # P2 S2
@@ -528,7 +530,8 @@ G2_SETTLEMENT_KEYS = {"count", "radius", "minSpacing"}
 G2_START_KEYS = {"grain", "coin", "toolsEvery"}
 G2_LAW_INT_KEYS = {"fieldCap", "fieldGrowth", "timberCap", "timberGrowth", "oreMin", "oreSpan",
                    "yieldField", "yieldWood", "yieldOre", "toolBonus", "toolLife", "hungerMax",
-                   "sightRadius", "ticksPerStep", "restTicks", "fatigueRecovery", "stepCost"}
+                   "sightRadius", "ticksPerStep", "restTicks", "fatigueRecovery", "stepCost",
+                   "fatigueMax"}                                           # P3 S2
 G2_LAW_KEYS = G2_LAW_INT_KEYS | {"growingSeasons"}
 RESOURCES = ("coin", "grain", "ore", "tools", "wood")     # byte order
 PERSON_CAPABILITIES = ["craft", "move", "trade", "transfer", "work"]     # M3 S3
@@ -610,6 +613,8 @@ def validate_params_g2(p):
     if not isinstance(laws, dict) or set(laws) != G2_LAW_KEYS:
         raise GenesisError("params", "laws: field set mismatch")
     lw = _ints({k: laws[k] for k in G2_LAW_INT_KEYS}, G2_LAW_INT_KEYS, "laws")
+    if lw["fatigueMax"] < 1:
+        raise GenesisError("params", "laws.fatigueMax >= 1 required (P3 S2)")
     if lw["toolLife"] < 1 or lw["hungerMax"] < 1:
         raise GenesisError("params", "toolLife >= 1 and hungerMax >= 1 required")
     if lw["sightRadius"] < 1 or lw["ticksPerStep"] < 1 or lw["restTicks"] < 1:
@@ -943,7 +948,8 @@ def _exact(obj, keys, what):
 B64_FORM = re.compile(r"(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?")
 ATTENTION_KEYS = ("daily", "heard", "hungerWake", "orderDone", "orderFailed", "routineStopped")  # P2 S4.1
 ATTENTION_LEVELS = ("low", "notify", "wake")
-ROUTINE_KEYS = ("plan", "maxRuns", "untilTick", "stopIfHungerAtLeast")                         # P2 S7
+ROUTINE_KEYS = ("plan", "maxRuns", "untilTick", "stopIfHungerAtLeast", "everyTicks",
+                "stopAfterFailures")                                                          # P3 S5.1
 DEFAULT_ATTENTION = {"daily": "low", "heard": "notify", "hungerWake": "3", "orderDone": "notify",
                      "orderFailed": "wake", "routineStopped": "wake"}
 
@@ -999,25 +1005,25 @@ def is_well_formed_utf8(data):
 
 def check_op(op, family="r2", max_trade=None, max_speech=None):
     """family is the rule-bundle family of the world: "r2" knows MOVE and TRANSFER,
-    "r8" adds WORK and CRAFT (M1 S6), SELL and BUY (M3 S5; max_trade is the Parameters'
+    "r9" adds WORK and CRAFT (M1 S6), SELL and BUY (M3 S5; max_trade is the Parameters'
     market.maxTradeQty) and SAY (P2 S6; max_speech is muse.maxSpeechBytes)."""
     if not isinstance(op, dict) or not isinstance(op.get("kind"), str):
         raise DeclError("op: not an object with kind")
-    if family == "r8" and op["kind"] in ("SELL", "BUY"):
+    if family == "r9" and op["kind"] in ("SELL", "BUY"):
         _exact(op, ("kind", "resource", "qty"), op["kind"])
         if not (isinstance(op["resource"], str) and op["resource"] in TRADE_RESOURCES):
             raise DeclError("%s: resource must be grain, ore, tools or wood" % op["kind"])
         if not is_int_string(op["qty"]) or not 1 <= int(op["qty"]) <= max_trade:
             raise DeclError("%s: qty must be an IntString in 1..maxTradeQty" % op["kind"])
-    elif family == "r8" and op["kind"] == "WORK":
+    elif family == "r9" and op["kind"] == "WORK":
         _exact(op, ("kind", "site"), "WORK")
         if not is_site_key(op["site"]):
             raise DeclError("WORK: site must be \"x,y\" with decimal IntStrings")
-    elif family == "r8" and op["kind"] == "CRAFT":
+    elif family == "r9" and op["kind"] == "CRAFT":
         _exact(op, ("kind", "recipe"), "CRAFT")
         if op["recipe"] != "tools":
             raise DeclError("CRAFT: unknown recipe")
-    elif family == "r8" and op["kind"] == "SAY":
+    elif family == "r9" and op["kind"] == "SAY":
         _exact(op, ("kind", "textB64"), "SAY")
         data = decode_b64_canonical(op["textB64"])
         if data is None:
@@ -1040,8 +1046,10 @@ def check_op(op, family="r2", max_trade=None, max_speech=None):
         raise DeclError("op: unknown kind")
 
 
-def check_plan(plan, limits, family, max_trade, max_speech, what):
-    """S6.4 step 1 for a plan (a command's, or a routine's: P2 S7 checks it the same way)."""
+def check_plan(plan, limits, family, max_trade, max_speech, what, step=None):
+    """S6.4 step 1 for a plan (a command's, or a routine's: P2 S7 checks it the same way).  For
+    the r9 family step is laws.ticksPerStep: P3 S3.4 adds at most one body op per stage and, after
+    a stage holding a MOVE, after >= ticksPerStep (the detail names the stage)."""
     if not isinstance(plan, list):
         raise DeclError("%s: plan must be an array" % what)
     n = len(plan)
@@ -1065,6 +1073,11 @@ def check_plan(plan, limits, family, max_trade, max_speech, what):
             raise DeclError("stage: op count out of range")
         for op in ops:
             check_op(op, family, max_trade, max_speech)
+        if step is not None:                                                  # P3 S3.4
+            if sum(1 for op in ops if op["kind"] in BODY_OPS) > 1:
+                raise DeclError("%s: stage %d holds more than one body op (MOVE, WORK, CRAFT)" % (what, i))
+            if i >= 1 and any(op["kind"] == "MOVE" for op in plan[i - 1]["ops"]) and after < step:
+                raise DeclError("%s: stage %d follows a MOVE with after < ticksPerStep" % (what, i))
     if span > int(limits["maxSpanTicks"]):
         raise DeclError("%s: span exceeds maxSpanTicks" % what)
     if root_cost(plan) > int(limits["rootBudget"]):
@@ -1084,7 +1097,8 @@ def check_attention(att):
             raise DeclError("attention: %s must be low, notify or wake" % k)
 
 
-def check_structure(payload, limits, family="r2", max_trade=None, max_speech=None, max_runs=None, E=None):
+def check_structure(payload, limits, family="r2", max_trade=None, max_speech=None, max_runs=None, E=None,
+                    step=None):
     """S6.4 step 1 after strict parsing.  Returns "command", "cancel" or (family r8, P2 S7)
     "config".  For a config, max_runs is muse.maxRoutineRuns and E the eligible tick t + 1
     (a routine's untilTick must exceed it)."""
@@ -1098,7 +1112,7 @@ def check_structure(payload, limits, family="r2", max_trade=None, max_speech=Non
         if not (is_id(payload["key"]) and is_id(payload["targetKey"])):
             raise DeclError("cancel-v2: key/targetKey must be Id")
         return "cancel"
-    if family == "r8" and schema == "config-v1":
+    if family == "r9" and schema == "config-v1":
         keys = set(payload)
         if not ({"schema", "key", "actor"} <= keys <= {"schema", "key", "actor", "attention", "routine"}
                 and keys & {"attention", "routine"}):
@@ -1110,9 +1124,14 @@ def check_structure(payload, limits, family="r2", max_trade=None, max_speech=Non
         routine = payload.get("routine")
         if routine is not None:
             _exact(routine, ROUTINE_KEYS, "routine")
-            check_plan(routine["plan"], limits, family, max_trade, max_speech, "routine")
+            check_plan(routine["plan"], limits, family, max_trade, max_speech, "routine", step)
             if not is_int_string(routine["maxRuns"]) or not 1 <= int(routine["maxRuns"]) <= max_runs:
                 raise DeclError("routine: maxRuns must be an IntString in 1..maxRoutineRuns")
+            if not is_int_string(routine["everyTicks"]) or int(routine["everyTicks"]) < 1:
+                raise DeclError("routine: everyTicks must be an IntString >= 1 (P3 S5.1)")
+            if (not is_int_string(routine["stopAfterFailures"])
+                    or not 1 <= int(routine["stopAfterFailures"]) <= int(routine["maxRuns"])):
+                raise DeclError("routine: stopAfterFailures must be an IntString in 1..maxRuns (P3 S5.1)")
             if not is_int_string(routine["untilTick"]) or not int(routine["untilTick"]) > E:
                 raise DeclError("routine: untilTick must be an IntString > E")
             if not is_int_string(routine["stopIfHungerAtLeast"]) or int(routine["stopIfHungerAtLeast"]) < 1:
@@ -1126,7 +1145,7 @@ def check_structure(payload, limits, family="r2", max_trade=None, max_speech=Non
         raise DeclError("command-v1: key/actor must be Id")
     if not is_int_string(payload["expiresTick"]):
         raise DeclError("command-v1: expiresTick must be IntString")
-    check_plan(payload["plan"], limits, family, max_trade, max_speech, "command-v1")
+    check_plan(payload["plan"], limits, family, max_trade, max_speech, "command-v1", step)
     return "command"
 
 
@@ -1248,7 +1267,7 @@ class World:
     def __init__(self, seed, params, cell_order=None, world_id=DEFAULT_WORLD_ID,
                  registry=None):
         """Create a world.  Parameters with a g2-params-* schema select generator g2
-        version 6 (M1 .. M5 and P2, rules r8; only g2-params-v6 validates); anything else is
+        version 7 (M1 .. M5 and P2, P3, rules r9; only g2-params-v7 validates); anything else is
         generator g1 version 2 (rules r2).
         cell_order (optional) is only a test hook: a permutation of the (x, y)
         generation order; it must not change any digest.  world_id is outside both
@@ -1272,13 +1291,13 @@ class World:
         self.params = params
         self.limits = params["limits"]
         self.gen_id = "g2" if g2 else "g1"
-        self.family = "r8" if g2 else "r2"
+        self.family = "r9" if g2 else "r2"
         if registry is None:
             registry = G2_REGISTRY if g2 else DEFAULT_REGISTRY
         self.registry = tuple(registry)
         self.gen = GEN2_DIGEST if g2 else GEN_DIGEST
         # always equal to the rules row's "rules" field
-        self.rules = RULES8_DIGEST if g2 else RULES_DIGEST
+        self.rules = RULES9_DIGEST if g2 else RULES_DIGEST
         self._last_mind_order = {}   # actorId -> newest mind orderId (an index, not state)
         self._centre_dist = {}       # (host, about) -> whole-map steps (cells never change)
         self.params_digest = params_digest(params)
@@ -1435,7 +1454,7 @@ class World:
                 self.state.put("actor", aid, {"actorId": aid, "kind": "person", "status": "active",
                                               "capabilities": list(PERSON_CAPABILITIES)})
                 self.state.put("body", aid, {"actorId": aid, "x": istr(cx), "y": istr(cy),
-                                             "born": "0", "end": BODY_END_G2})
+                                             "born": "0", "end": BODY_END_G2, "readyTick": "0"})   # P3 S3.1
                 held = {"coin": start["coin"], "grain": start["grain"], "ore": 0,
                         "tools": 1 if i % start["toolsEvery"] == 0 else 0, "wood": 0}
                 for res in RESOURCES:
@@ -1568,9 +1587,10 @@ class World:
             return {"code": INV, "detail": "raw input exceeds maxCommandBytes"}
         try:
             payload = strict_parse(data)
-            if self.family == "r8":
+            if self.family == "r9":
                 kind = check_structure(payload, lim, self.family, int(self.params["market"]["maxTradeQty"]),
-                                       self.muse["maxSpeechBytes"], self.muse["maxRoutineRuns"], E)
+                                       self.muse["maxSpeechBytes"], self.muse["maxRoutineRuns"], E,
+                                       self.laws["ticksPerStep"])
             else:
                 kind = check_structure(payload, lim, self.family)
         except (StrictError, DeclError) as e:
@@ -1618,13 +1638,17 @@ class World:
             return {"code": "BUSY", "retryAfterTick": istr(E)}
         if self.admissions(principal, E) >= int(lim["maxAdmissionsPerPrincipalPerTick"]):
             return {"code": "BUSY", "retryAfterTick": istr(E)}
-        # 5. reachability (commands only; P2 S7: none for a config)
+        # 5. reachability (commands only; P2 S7: none for a config).  P3 S10: the first stage job is
+        # due at max(E, body.readyTick) (P3 S3.3), and that tick + span must come before expiresTick
+        due = self.first_due(payload["actor"], E) if kind == "command" else E
         if kind == "command":
             span = sum(int(st["after"]) for st in payload["plan"])
-            if not E + span < int(payload["expiresTick"]):
+            if not due + span < int(payload["expiresTick"]):
                 return {"code": INV, "detail": "unreachable before expiresTick"}
         # 6. accept: acceptSeq and enqueueSeq are drawn for every accepted input (S6.4 step 6,
-        # which P2 S7 leaves as it is: a config consumes an enqueueSeq without making a job)
+        # which P2 S7 leaves as it is: a config consumes an enqueueSeq without making a job).
+        # P3 S10: the inbox row keeps eligibleTick E (the admission count of step 4 is unchanged);
+        # only the first stage job's dueTick moves (and the public receipt shows it)
         before = self.control.copy()
         accept_seq, enqueue_seq = self._bump("acceptSeq", "enqueueSeq")
         prow = self.control.get("principal", principal)
@@ -1648,7 +1672,7 @@ class World:
             job_id = "j/" + accept_seq + "/0"
             self.control.put("job", job_id, {
                 "jobId": job_id, "kind": "stage", "orderId": order_id, "stage": "0",
-                "issuer": issuer, "dueTick": istr(E), "enqueueSeq": enqueue_seq,
+                "issuer": issuer, "dueTick": istr(due), "enqueueSeq": enqueue_seq,
                 "status": "pending", "outcome": None})
         elif kind == "cancel":
             job_id = "c/" + accept_seq
@@ -1663,7 +1687,9 @@ class World:
                 muse["attention"] = {k: payload["attention"][k] for k in ATTENTION_KEYS}
             if "routine" in payload:
                 r = payload["routine"]
-                muse["routine"] = None if r is None else dict({k: r[k] for k in ROUTINE_KEYS}, runs="0")
+                muse["routine"] = None if r is None else dict({k: r[k] for k in ROUTINE_KEYS}, runs="0",
+                                                              failures="0", lastRunTick=None,
+                                                              lastOrder=None)          # P3 S5.1
             self.control.put("muse", actor_id, muse)
         record = {
             "commitNo": str(len(self.commits)), "kind": "accept",
@@ -1694,6 +1720,8 @@ class World:
             level = "notify"
         elif kind == "order":
             level = att["orderDone"] if item["status"] == "completed" else att["orderFailed"]
+            if item["routine"] and level == "wake":        # P3 S6: a routine order never wakes
+                level = "notify"
         elif kind == "daily":
             level = "wake" if int(item["hunger"]) >= int(att["hungerWake"]) else att["daily"]
         elif kind == "heard":
@@ -1748,7 +1776,8 @@ class World:
                               "capabilities": list(PERSON_CAPABILITIES)})
         srow = work.get("settlement", settlement)
         work.put("body", a, {"actorId": a, "x": srow["x"], "y": srow["y"], "born": istr(t),
-                             "end": istr(min(t + self.muse["lifespanTicks"], INT64_MAX))})   # P2 S12
+                             "end": istr(min(t + self.muse["lifespanTicks"], INT64_MAX)),   # P2 S12
+                             "readyTick": "0"})                                              # P3 S3.1
         for res in RESOURCES:
             work.put("balance", [a, res], {"actorId": a, "resource": res, "qty": "0"})
         work.put("vital", a, {"actorId": a, "fatigue": "0", "hunger": "0", "toolWear": "0"})
@@ -1794,12 +1823,13 @@ class World:
         None for the stage-0 dry run; in the real execution a SAY adds its "heard" items to it
         (P2 S6: they are appended only by the real execution, once the stage has succeeded)."""
         actor = work.get("actor", actor_id)
+        real = events is not None                 # P3 S3.2: the pace only in step 5
         if op["kind"] == "SAY":
             return self._apply_say(work, actor_id, op, events)
         if op["kind"] == "WORK":
-            return self._apply_work(work, actor_id, actor, op, T)
+            return self._apply_work(work, actor_id, actor, op, T, real)
         if op["kind"] == "CRAFT":
-            return self._apply_craft(work, actor_id, actor)
+            return self._apply_craft(work, actor_id, actor, T, real)
         if op["kind"] in ("SELL", "BUY"):
             return self._apply_trade(work, actor_id, actor, op)
         if op["kind"] == "MOVE":
@@ -1814,6 +1844,12 @@ class World:
             cell = work.get("cell", op["toX"] + "," + op["toY"])
             if cell is None or cell["passable"] is not True:
                 return NA
+            if real and self.gen_id == "g2":
+                if T < int(body["readyTick"]):                            # P3 S3.2
+                    return "PACE"
+                work.put("body", actor_id, dict(body, x=op["toX"], y=op["toY"],
+                                                readyTick=istr(min(T + self.laws["ticksPerStep"], INT64_MAX))))   # P3 S10
+                return None
             work.put("body", actor_id, dict(body, x=op["toX"], y=op["toY"]))
             return None
         # TRANSFER
@@ -1908,8 +1944,19 @@ class World:
             return None
         return dict(row, **{side: dict(row[side], **{field: istr(value)})})
 
-    def _apply_work(self, work, actor_id, actor, op, T):
-        """M1 S6 WORK, checks in table order on the working copy."""
+    def _pace_and_fatigue(self, work, actor_id, body, T, real):
+        """P3 S3.2 and S4, right after an op's NOT_AVAILABLE checks: PACE (step 5 only) when
+        T < body.readyTick, then EXHAUSTED when vital.fatigue >= fatigueMax (step 4 too)."""
+        if real and T < int(body["readyTick"]):
+            return "PACE"
+        vital = work.get("vital", actor_id)
+        if vital is not None and int(vital["fatigue"]) >= self.laws["fatigueMax"]:
+            return "EXHAUSTED"
+        return None
+
+    def _apply_work(self, work, actor_id, actor, op, T, real=False):
+        """M1 S6 WORK, checks in table order on the working copy; P3 S3.2 / S4 after the
+        NOT_AVAILABLE checks; a WORK of step 5 sets readyTick = T + 1."""
         if actor is None or "work" not in actor["capabilities"]:
             return NA
         body = work.get("body", actor_id)
@@ -1918,6 +1965,9 @@ class World:
         site = work.get("site", op["site"])
         if site is None:
             return NA
+        reason = self._pace_and_fatigue(work, actor_id, body, T, real)
+        if reason is not None:
+            return reason
         stock = self.site_avail(site, T)                  # settle first ...
         if stock == 0:
             return "DEPLETED"
@@ -1952,6 +2002,8 @@ class World:
         # M2 S4: a successful WORK tires the actor by 1
         work.put("vital", actor_id, dict(vital, toolWear=istr(wear),
                                          fatigue=istr(int(vital["fatigue"]) + 1)))
+        if real:                                                          # P3 S3.2
+            work.put("body", actor_id, dict(work.get("body", actor_id), readyTick=istr(min(T + 1, INT64_MAX))))   # P3 S10
         return None
 
     @staticmethod
@@ -1959,13 +2011,17 @@ class World:
         """M2 S3.1 / S4: a settlement centre is a row of the settlement table."""
         return any(row["x"] == x and row["y"] == y for _, row in work.rows("settlement"))
 
-    def _apply_craft(self, work, actor_id, actor):
-        """M1 S6 CRAFT (recipe "tools"), checks in table order on the working copy."""
+    def _apply_craft(self, work, actor_id, actor, T=None, real=False):
+        """M1 S6 CRAFT (recipe "tools"), checks in table order on the working copy; P3 S3.2 / S4
+        after the NOT_AVAILABLE checks; a CRAFT of step 5 sets readyTick = T + 1."""
         if actor is None or "craft" not in actor["capabilities"]:
             return NA
         body = work.get("body", actor_id)
         if body is None or not self._is_centre(work, body["x"], body["y"]):
             return NA
+        reason = self._pace_and_fatigue(work, actor_id, body, T, real)
+        if reason is not None:
+            return reason
         wood = self._qty(work, actor_id, "wood")
         ore = self._qty(work, actor_id, "ore")
         if wood < 2 or ore < 1:
@@ -1986,6 +2042,8 @@ class World:
         work.put("ledger", "ore", ore_sink)
         work.put("ledger", "tools", tools_src)
         work.put("vital", actor_id, dict(vital, fatigue=istr(int(vital["fatigue"]) + 1)))  # M2 S4
+        if real:                                                          # P3 S3.2
+            work.put("body", actor_id, dict(work.get("body", actor_id), readyTick=istr(min(T + 1, INT64_MAX))))   # P3 S10
         return None
 
     # ---- M3 S4, S5 prices and trade -----------------------------------------
@@ -2618,8 +2676,8 @@ class World:
                 job_id = order_id + "/0"
                 self.control.put("job", job_id, {
                     "jobId": job_id, "kind": "stage", "orderId": order_id, "stage": "0",
-                    "issuer": issuer, "dueTick": istr(T + 1), "enqueueSeq": enqueue_seq,
-                    "status": "pending", "outcome": None})
+                    "issuer": issuer, "dueTick": istr(self.first_due(aid, T + 1)), "enqueueSeq": enqueue_seq,
+                    "status": "pending", "outcome": None})                  # P3 S3.3
                 self._last_mind_order[aid] = order_id
                 new_last = order_id
             self.control.put("mind", aid, dict(mind, thinkAt=istr(d["thinkAt"]), intent=d["intent"],
@@ -2688,6 +2746,14 @@ class World:
             "rules": self.rules}
         self._append_commit(record)
         return {"code": "TICKED", "executed": executed}
+
+    def first_due(self, actor_id, d):
+        """P3 S3.3: the first stage job of a new order is due at max(d, body.readyTick) (the body
+        row of the state at that moment; d when there is no body)."""
+        if self.gen_id != "g2":
+            return d
+        body = self.state.get("body", actor_id)
+        return d if body is None else max(d, int(body["readyTick"]))
 
     def _routine_permitted(self, actor_id, at_tick):
         """P2 S8: a routine order may act while its actor has a muse row whose owner holds
@@ -2798,36 +2864,50 @@ class World:
                          "reason": None, "deltaSeq": None})
 
     def _routine_phase(self, T):
-        """P2 S8: muse rows with a routine, in actorId byte order.  1. stop checks (MAX_RUNS,
-        EXPIRED, HUNGRY, NO_BODY, NO_AUTHORITY, first match) -> routine null and a
-        routineStopped item; 2. any pending / waiting order of the actor (any issuer): nothing;
-        3. otherwise a routine order r/T/actor with its first job due at T + 1, runs += 1."""
+        """P3 S5.2 (replacing P2 S8): muse rows with a routine, in actorId byte order.
+        1. any pending / waiting order of the actor (any issuer): nothing;
+        2. a recorded lastOrder (now ended) counts: completed resets failures, otherwise failures
+           + 1; lastOrder = null;
+        3. stop checks in order (NO_BODY, NO_AUTHORITY, FAILING, MAX_RUNS, EXPIRED, HUNGRY) ->
+           routine null and a routineStopped item;
+        4. within everyTicks of lastRunTick: nothing more;
+        5. the routine order r/T/actor, its first job due max(T + 1, readyTick); runs + 1,
+           lastRunTick = T, lastOrder = the order."""
         rows = sorted((row for _, row in self.control.rows("muse") if row["routine"] is not None),
                       key=lambda row: row["actorId"].encode("utf-8"))
         for row in rows:
-            a, r = row["actorId"], row["routine"]
-            reason = None
-            if int(r["runs"]) >= int(r["maxRuns"]):
+            a, r = row["actorId"], dict(row["routine"])
+            if any(o["actorId"] == a and o["status"] in LIVE for _, o in self.control.rows("order")):
+                continue                                                     # 1
+            if r["lastOrder"] is not None:                                   # 2
+                last = self.control.get("order", r["lastOrder"])
+                r["failures"] = "0" if last["status"] == "completed" else istr(int(r["failures"]) + 1)
+                r["lastOrder"] = None
+            reason = None                                                    # 3
+            actor = self.state.get("actor", a)
+            body = self.state.get("body", a)
+            vital = self.state.get("vital", a)
+            if actor is None or actor["status"] != "active" or body is None or T >= int(body["end"]):
+                reason = "NO_BODY"
+            elif not authority_ok(self.control.get("authority", [row["owner"], a]), "command", T + 1):
+                reason = "NO_AUTHORITY"
+            elif int(r["failures"]) >= int(r["stopAfterFailures"]):
+                reason = "FAILING"
+            elif int(r["runs"]) >= int(r["maxRuns"]):
                 reason = "MAX_RUNS"
             elif T >= int(r["untilTick"]):
                 reason = "EXPIRED"
-            else:
-                vital = self.state.get("vital", a)
-                actor = self.state.get("actor", a)
-                body = self.state.get("body", a)
-                if vital is not None and int(vital["hunger"]) >= int(r["stopIfHungerAtLeast"]):
-                    reason = "HUNGRY"
-                elif actor is None or actor["status"] != "active" or body is None or T >= int(body["end"]):
-                    reason = "NO_BODY"
-                elif not authority_ok(self.control.get("authority", [row["owner"], a]), "command", T + 1):
-                    reason = "NO_AUTHORITY"
+            elif vital is not None and int(vital["hunger"]) >= int(r["stopIfHungerAtLeast"]):
+                reason = "HUNGRY"
             if reason is not None:
                 self.control.put("muse", a, dict(row, routine=None))
                 self._append_exp(a, {"kind": "routineStopped", "reason": reason, "runs": r["runs"]}, T)
                 continue
-            if any(o["actorId"] == a and o["status"] in LIVE for _, o in self.control.rows("order")):
+            if r["lastRunTick"] is not None and T < int(r["lastRunTick"]) + int(r["everyTicks"]):   # 4
+                if r != row["routine"]:
+                    self.control.put("muse", a, dict(row, routine=r))
                 continue
-            order_id = "r/%d/%s" % (T, a)
+            order_id = "r/%d/%s" % (T, a)                                    # 5
             issuer = [ROUTINE_PRINCIPAL, a]
             plan = r["plan"]
             span = sum(int(st["after"]) for st in plan)
@@ -2840,9 +2920,10 @@ class World:
             job_id = order_id + "/0"
             self.control.put("job", job_id, {
                 "jobId": job_id, "kind": "stage", "orderId": order_id, "stage": "0",
-                "issuer": issuer, "dueTick": istr(T + 1), "enqueueSeq": enqueue_seq,
+                "issuer": issuer, "dueTick": istr(self.first_due(a, T + 1)), "enqueueSeq": enqueue_seq,
                 "status": "pending", "outcome": None})
-            self.control.put("muse", a, dict(row, routine=dict(r, runs=istr(int(r["runs"]) + 1))))
+            self.control.put("muse", a, dict(row, routine=dict(r, runs=istr(int(r["runs"]) + 1), lastRunTick=istr(T),
+                                                               lastOrder=order_id)))
 
     # ---- S8.3 public receipt (projection) --------------------------------------
 
@@ -2862,6 +2943,8 @@ class World:
                "eligibleTick": inbox["eligibleTick"]}
         if inbox["kind"] == "command":
             order = self.control.get("order", "o/" + inbox["acceptSeq"])
+            # P3 S3.3 / S10: a command's receipt shows its first stage job's dueTick
+            out["eligibleTick"] = self.control.get("job", order["orderId"].replace("o/", "j/", 1) + "/0")["dueTick"]
             status = "accepted" if order["status"] == "pending" else order["status"]
             for _, job in self.control.rows("job"):
                 if (job["kind"] == "stage" and job["orderId"] == order["orderId"]

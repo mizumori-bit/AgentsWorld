@@ -1,38 +1,38 @@
 {
   "name": "g2-terrain-c",
   "genesis": {
-    "genDigest": "98def2e274e06d5e2638d53bbf7ffa40ebda7b62169456d5b4c1e6b5e3132113",
-    "rulesDigest": "c304119c9f8d991ceb06d3f203fce4b5b8fe2284e27c5f7461eeb991e042b2fa",
-    "paramsDigest": "8c7cad6cf2471f1bacf222b4f43cb71dddca603bc7813367abadda1934f599f5",
-    "stateRoot": "b04dc1351b9d1ea79f4f68f904d17732d92159da27e0604c30e63d0dfdabe926",
-    "controlRoot": "68f6e11d80f549cf3121cd23ec9874954dff3028bcfa23801a43e13333c96a78",
-    "logHead": "6d03365e0a878c076dc6cfc427f4f229d669d1ee75c39739c6dd68d778e36a88",
+    "genDigest": "4d6c7055094b114a7ff58d0c2b08f86ef424c58900ff8aaa95149c7b735f6a78",
+    "rulesDigest": "4e9b491052633544cd7bf38736b7e8ec8376cb7af98b098a09b2eabc91c7ebf3",
+    "paramsDigest": "4c2e297b88e4a9565c83f2ef03c2d5ad1cb989e1ce07473e3cf0cfe16aca4693",
+    "stateRoot": "a65634a564a6eccdc45dd214d36183706fe2b002a942a972d541d13be80214e1",
+    "controlRoot": "e6db500aa93c3971857008f0e271612fe3aade20c6fbb16c784a0bb793b38aa9",
+    "logHead": "a4cbdbf0e386f79f40e23031dc6a89857935f03a256c2c9806b0de774b496f9c",
     "cells": [
-      "wfppphmmh",
-      "fpppphmhf",
-      "ppppffhff",
-      "ppppffhff",
-      "ppppffhff",
-      "hfppfhhfp",
-      "hhfphhmfp",
-      "fpppffffw",
-      "ppphpffww",
-      "ppphpfwww",
-      "ppphffwwp",
-      "ppfhfpppp"
+      "hppwwwwww",
+      "ffpwwwwfp",
+      "ffwwwwppf",
+      "ffwwwwppf",
+      "fffwppppp",
+      "hhfpppppp",
+      "mmhpppppp",
+      "hffpppppp",
+      "ffffffppp",
+      "pfffffffw",
+      "pfffffppp",
+      "ppfffpppp"
     ],
     "settlements": [
       [
-        "2",
+        "6",
+        "6"
+      ],
+      [
+        "7",
         "3"
       ],
       [
-        "1",
-        "8"
-      ],
-      [
-        "4",
-        "8"
+        "7",
+        "10"
       ]
     ]
   },
@@ -105,28 +105,28 @@
     },
     "bodies": {
       "n/0/0": [
-        "2",
-        "3"
+        "6",
+        "6"
       ],
       "n/0/1": [
-        "2",
-        "3"
+        "6",
+        "6"
       ],
       "n/1/0": [
-        "1",
-        "8"
+        "7",
+        "3"
       ],
       "n/1/1": [
-        "1",
-        "8"
+        "7",
+        "3"
       ],
       "n/2/0": [
-        "4",
-        "8"
+        "7",
+        "10"
       ],
       "n/2/1": [
-        "4",
-        "8"
+        "7",
+        "10"
       ]
     },
     "orders": {},
@@ -241,26 +241,26 @@
         "home": "s/0",
         "controller": "external",
         "traits": {
-          "caution": "1",
-          "diligence": "8",
-          "thrift": "9"
+          "caution": "2",
+          "diligence": "9",
+          "thrift": "2"
         }
       },
       "n/0/1": {
         "home": "s/0",
         "controller": "internal",
         "traits": {
-          "caution": "8",
-          "diligence": "6",
-          "thrift": "7"
+          "caution": "3",
+          "diligence": "9",
+          "thrift": "0"
         }
       },
       "n/1/0": {
         "home": "s/1",
         "controller": "internal",
         "traits": {
-          "caution": "3",
-          "diligence": "6",
+          "caution": "4",
+          "diligence": "2",
           "thrift": "8"
         }
       },
@@ -268,27 +268,27 @@
         "home": "s/1",
         "controller": "internal",
         "traits": {
-          "caution": "5",
-          "diligence": "9",
-          "thrift": "3"
+          "caution": "8",
+          "diligence": "3",
+          "thrift": "8"
         }
       },
       "n/2/0": {
         "home": "s/2",
         "controller": "internal",
         "traits": {
-          "caution": "1",
-          "diligence": "5",
-          "thrift": "4"
+          "caution": "4",
+          "diligence": "1",
+          "thrift": "3"
         }
       },
       "n/2/1": {
         "home": "s/2",
         "controller": "internal",
         "traits": {
-          "caution": "8",
-          "diligence": "0",
-          "thrift": "8"
+          "caution": "3",
+          "diligence": "1",
+          "thrift": "0"
         }
       }
     },
@@ -312,20 +312,20 @@
     "settlements": {
       "s/0": {
         "settlementId": "s/0",
-        "x": "2",
-        "y": "3",
+        "x": "6",
+        "y": "6",
         "radius": "1"
       },
       "s/1": {
         "settlementId": "s/1",
-        "x": "1",
-        "y": "8",
+        "x": "7",
+        "y": "3",
         "radius": "1"
       },
       "s/2": {
         "settlementId": "s/2",
-        "x": "4",
-        "y": "8",
+        "x": "7",
+        "y": "10",
         "radius": "1"
       }
     },
@@ -365,8 +365,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "2",
-          "y": "3"
+          "x": "6",
+          "y": "6"
         }
       },
       "n/1/0": {
@@ -378,8 +378,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "1",
-          "y": "8"
+          "x": "7",
+          "y": "3"
         }
       },
       "n/1/1": {
@@ -391,8 +391,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "1",
-          "y": "8"
+          "x": "7",
+          "y": "3"
         }
       },
       "n/2/0": {
@@ -404,8 +404,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "4",
-          "y": "8"
+          "x": "7",
+          "y": "10"
         }
       },
       "n/2/1": {
@@ -417,8 +417,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "4",
-          "y": "8"
+          "x": "7",
+          "y": "10"
         }
       }
     },

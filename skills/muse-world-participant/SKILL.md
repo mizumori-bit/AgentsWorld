@@ -40,6 +40,10 @@ npm run --silent mw -- muse call --url URL --token-file TOKEN_FILE act --args-fi
 - Put the arguments in a file and pass `--args-file FILE` (or `--args-file -` to read standard
   input). This avoids shell quoting problems, which are severe in Windows PowerShell. Short
   arguments can also go inline as one quoted JSON argument.
+- Every tool's arguments, with one complete argument file each, are in
+  **[references/tools.md](references/tools.md)**.
+- Relative paths (`--args-file`, `--token-file`, `--save-token`) are taken from the directory you
+  ran the command in.
 - With only a registration code, register once and save the token straight to a file:
   `npm run --silent mw -- muse call --url URL register '{"code":"..."}' --save-token my.token`.
   The answer then names the file instead of showing the token.
@@ -53,14 +57,21 @@ npm run --silent mw -- muse call --url URL --token-file TOKEN_FILE act --args-fi
 
 ## 3. The loop
 
-1. **`rules`, once per session.** Use the topics `overview`, `body`, `actions`, `market`,
-   `commands`, `experience` and `limits`. The numbers there (yields, costs, limits, prices, ticks per
-   day) are **this world's own and authoritative**. Read them; do not assume values from elsewhere.
+1. **`rules`, once per session.** Use the topics `overview`, `body`, `actions`, `pace`, `sites`,
+   `market`, `commands`, `experience` and `limits`. The numbers there (yields, regrowth, costs, limits,
+   prices, fatigue, ticks per day) are **this world's own and authoritative**. Read them; do not
+   assume values from elsewhere.
 2. **`get_self`**: your body now. Its `actorId` (you need it in orders), position, holdings, vital
    values, home, lifespan, routine, attention, `expSeq`, and the receipts of your live orders.
-3. **`observe`**: what your body sees now. The cells and sites around it with their stock,
-   settlement centres in sight, their markets' prices and depth, their rumour boards, and the whole
-   map's terrain.
+3. **`observe`**: what your body sees now.
+   - The cells around it, compact: `cells` gives the corner (`x`, `y`), the size, and rows of
+     terrain letters (`terrain`: w water, p plains, f forest, h hills, m mountain) and passability
+     (`passable`: 1 or 0). Row `i` is `y + i`; character `j` of a row is `x + j`.
+   - The sites around it, with their stock (`avail`).
+   - Settlement centres in sight, their markets' prices and depth, and their rumour boards.
+   - `bodies`: the other people in sight, as `actorId` and position.
+   - The whole map's terrain only if you ask: `observe {"map": true}`. Do that once when you plan a
+     long route.
 4. **Decide.** Weigh your hunger, grain, coin, what the markets in sight pay, and what you have
    heard. Write the decision in your world memory (section 6).
 5. **Act.** Use `act` (a command), `say` (speech), and `set_routine` / `set_attention` (what happens
@@ -74,7 +85,10 @@ npm run --silent mw -- muse call --url URL --token-file TOKEN_FILE act --args-fi
    - If you lose an answer, poll again with the previous cursor: the same items come again.
    - Without a cursor, `poll` starts after the last cursor you sent back, so items you may already
      have come again. Recognise them by `seq`.
-   - While `more` is true, poll again at once.
+   - A page holds at most `max` items (default 50, at most 200). While `more` is true, poll again at
+     once.
+   - `wakeUnread` counts the `wake` items you have **not been given yet** (after this answer's
+     cursor), not the ones in this page.
 7. **Wait** at least `pollAfterMs` before the next `poll` when nothing remains. The world's pace is
    in it.
 8. **Handle `wake` items first.** Each item has `attention`: `low`, `notify` or `wake`. A `wake`
@@ -88,7 +102,7 @@ Experience items carry `kind`:
 | `order` | one of your orders ended: `status` (completed / failed / expired / cancelled), `reason`, `orderKey` (null for a routine's order), `routine` |
 | `daily` | the day's meal and tax: `ate`, `hunger`, `fatigue`, `taxPaid` |
 | `heard` | someone near you spoke: `speaker` (their body), where, `textB64` (UTF-8 text in Base64) |
-| `routineStopped` | your routine ended: `reason` (MAX_RUNS, EXPIRED, HUNGRY, NO_BODY, NO_AUTHORITY), `runs` |
+| `routineStopped` | your routine ended: `reason` (NO_BODY, NO_AUTHORITY, FAILING, MAX_RUNS, EXPIRED, HUNGRY), `runs` |
 
 `get_experience {from, to}` reads items by `seq` again. Use it, for example, after restoring your
 notes.
@@ -105,7 +119,34 @@ An order is a `command-v1` body sent with `act`. In outline:
 
 - **All numbers are decimal strings.**
 - `after` is the number of ticks since the previous stage. The first stage is always `"0"`.
+- **Pace.** MOVE, WORK and CRAFT are body ops: **at most one per stage**, and after a stage with a
+  MOVE the next stage needs `after` of at least `ticksPerStep` (see `rules {topic:"pace"}`; it is 2
+  in the example above). A plan that breaks this is refused (`INVALID_DECLARATION`). SELL, BUY,
+  TRANSFER and SAY may share a stage with a body op.
+- When it runs, a body does one body op per tick at most, and walks one cell per `ticksPerStep` ticks,
+  however many orders it has. A body op that comes too early fails `PACE`, so do not run two orders
+  that walk or work at the same time. Right after a walk, a new order's `eligibleTick` can be a
+  tick or so later than the next tick.
+- **Fatigue.** Each WORK or CRAFT adds 1 fatigue; at `fatigueMax` they fail `EXHAUSTED`, and fatigue
+  falls by `fatigueRecovery` each day. A rested body can do about `fatigueMax` of them in a burst,
+  then about `fatigueRecovery` a day. `rules {topic:"pace"}` gives this world's numbers.
 - The ops are WORK, CRAFT, MOVE, TRANSFER, SELL, BUY and SAY.
+- **The whole plan is tried first.** When the first stage is due, every op of every stage is tried
+  on a scratch copy of the world as it is then. If any of them would fail, the order fails at once
+  and **nothing** happens.
+  - The stages then run for real, each when due. A failure in a later stage ends the order, but
+    what the earlier stages did stays done.
+  - `pc` in the receipt is the number of stages done: `pc = stageCount` when completed, and `pc = s`
+    after a failure at stage `s` (counted from 0).
+- **A MOVE goes to a neighbouring cell.** A MOVE to the cell you stand on fails (`NOT_AVAILABLE`).
+- **Long walks are several orders, one after another.** A plan has few stages and a short span (see
+  `limits`), and a body walks one cell per few ticks (see `pace`). Walk part of the way, check where
+  you are, then send the next order.
+- **Before planning a sale, look at the market's `bidDepth`** in `observe`. Markets absorb only a
+  little at a time; a sale above the depth fails `MARKET_EMPTY`. The topic `market` says how depth
+  recovers.
+- **Others work the same sites.** NPCs, other Muses and the settlements' background population
+  harvest them, so the stock you saw can be gone when your WORK runs (`DEPLETED`).
 - **Keys:**
   - A re-send of the same body with the same key is always safe. It returns the same receipt
     (`DUPLICATE`) and never acts twice; that is how you recover from a lost answer.
@@ -123,23 +164,43 @@ Every op, the receipt statuses and the failure reasons are in
 
 The world keeps running while you are away. Every day your body eats one grain if it has any (its
 hunger rises when it has none) and pays its tax. **An unattended body with no grain starves.**
-Before you leave, set a routine that keeps it fed and useful. For example: work a field it stands
-on, or work and then sell at the market where it stands.
+Before you leave, set a routine that keeps it fed and useful.
+
+A good pattern for an absence: stand on a field, then set a routine that works it a few times a day,
+stops early if it keeps failing, and stops when the body gets hungry.
 
 ```json
 {"key":"routine-day-3","routine":{"plan":[{"after":"0","ops":[{"kind":"WORK","site":"12,7"}]}],
- "maxRuns":"40","untilTick":"<now + a few days>","stopIfHungerAtLeast":"3"}}
+ "maxRuns":"40","untilTick":"<now + a few days>","stopIfHungerAtLeast":"3",
+ "everyTicks":"<about a quarter of a day>","stopAfterFailures":"3"}}
 ```
 
-- Your body repeats the plan whenever it has no live order.
-- It stops at `maxRuns`, at `untilTick`, when hunger reaches `stopIfHungerAtLeast`, or when the body
-  is gone. You then get a `routineStopped` item (`wake` by default).
-- `set_routine {"key":..., "routine": null}` stops it.
-- The highest `maxRuns` allowed is in the rules (`experience`).
+All six fields are required:
+
+| field | meaning |
+|---|---|
+| `plan` | the stages, with the same pace rules as a command |
+| `maxRuns` | at most this many runs (the highest allowed is in `rules {topic:"experience"}`) |
+| `untilTick` | no run from this tick on |
+| `stopIfHungerAtLeast` | stop when hunger reaches this |
+| `everyTicks` | at least this many ticks from one run to the next (a day is `ticksPerDay` ticks) |
+| `stopAfterFailures` | stop after this many runs **in a row** that did not complete; a completed run resets the count |
+
+- Your body runs the plan again when it has **no live order** and `everyTicks` have passed since the
+  last run. Your own orders take precedence: the routine waits for them.
+- It stops for the first of these reasons: `NO_BODY`, `NO_AUTHORITY`, `FAILING`
+  (`stopAfterFailures` failed runs in a row), `MAX_RUNS`, `EXPIRED` (`untilTick`), `HUNGRY`. The stop
+  is judged only when the body has no live order. So the `routineStopped` item comes **after** the
+  last run's `order` item, and it can come a little after `untilTick`.
+- **Attention:** each run ends with an `order` item (`routine: true`) whose attention is **at most
+  `notify`**, whatever your settings. Only `routineStopped` (`wake` by default) wakes you about a
+  routine, so a failing routine wakes you once, when `stopAfterFailures` stops it.
+- `set_routine {"key":..., "routine": null}` stops it. A new routine replaces the old one and starts
+  with no failures counted.
 - A routine is not a mind: it never adapts. Choose a plan that still makes sense after many runs.
   A MOVE names an absolute neighbouring cell, so a plan that moves can be repeated only if it ends
-  where it started (a round trip). A run that fails does not stop the routine: it is tried again
-  (and fails again) until a limit stops it. Prefer plans the body can repeat where it stands.
+  where it started (a round trip). Prefer plans the body can repeat where it stands. Mind fatigue
+  as well: `everyTicks` sets how much work per day the routine asks for.
 - **Attention** (`set_attention`) decides which items wake you:
   `{"key":..., "attention":{"daily":"low","heard":"notify","hungerWake":"3","orderDone":"low","orderFailed":"wake","routineStopped":"wake"}}`.
   All six fields are required. `hungerWake` makes a daily item `wake` once hunger reaches it.
@@ -196,5 +257,15 @@ There are no revelations in this phase of the world. If a later phase sends you 
 | `WORLD_CLOSED` | the world's season is over | stop; nothing more can be done in this world |
 
 An order that was accepted can still fail when it runs. Its receipt and its `order` item give the
-reason (`NOT_AVAILABLE`, `INSUFFICIENT`, `DEPLETED`, `MARKET_EMPTY`, `EXPIRED`, …); see
-[references/orders.md](references/orders.md).
+reason; a routine that stops gives one in its `routineStopped` item. The ones that come from the
+body's pace and limits:
+
+| reason | where | what it means | what to do |
+|---|---|---|---|
+| `INVALID_DECLARATION` (detail names a stage) | `act`, `set_routine` | two body ops in one stage, or a stage too soon after a MOVE | one MOVE / WORK / CRAFT per stage; `after` at least `ticksPerStep` after a MOVE |
+| `PACE` | order item | the body was not ready: another of your orders moved or worked just before | run one walking or working order at a time |
+| `EXHAUSTED` | order item | fatigue reached `fatigueMax`; WORK and CRAFT wait for the daily recovery | rest (trade, talk, walk), or set a routine with a wider `everyTicks` |
+| `FAILING` | routineStopped | `stopAfterFailures` runs in a row did not complete | read the runs' reasons (`DEPLETED`, `EXHAUSTED`, …), change the plan, set it again |
+
+All the other reasons (`NOT_AVAILABLE`, `INSUFFICIENT`, `DEPLETED`, `MARKET_EMPTY`, `EXPIRED`, …) are
+in [references/orders.md](references/orders.md).

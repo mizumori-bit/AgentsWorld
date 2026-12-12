@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { parseStrict } from '@mw/canon';
 import type { G2Params } from '@mw/core';
 import { GatewayStore, MuseGateway, RULE_TOPICS, TOOL_SPECS, toCallToolResult } from '../src/index.ts';
-import type { WorldLink } from '../src/index.ts';
+import type { Sight, WorldLink } from '../src/index.ts';
 
 const PARAMS = parseStrict(readFileSync(new URL('../../../fixtures/g2/params.json', import.meta.url))) as unknown as G2Params;
 
@@ -19,12 +19,13 @@ function fakeLink(sent: Sent[]): WorldLink {
     mode: 'writer',
     worldId: 'w-1',
     params: PARAMS,
+    dir: null,
     submit: (principalId, rawBody) => {
       sent.push({ principalId, raw: typeof rawBody === 'string' ? rawBody : Buffer.from(rawBody).toString('utf8') });
       return Promise.resolve({ code: 'BUSY', retryable: true, retryAfterTick: '7' });
     },
     self: (principalId) => Promise.resolve(principalId === 'pA' ? ({ code: 'OK', retryable: false, tick: '3', self: { actorId: 'n/0/0' } } as never) : { code: 'NOT_AVAILABLE', retryable: false }),
-    perceive: (principalId) => Promise.resolve(principalId === 'pA' ? ({ code: 'OK', retryable: false, tick: '3', view: {} } as never) : { code: 'NOT_AVAILABLE', retryable: false }),
+    perceive: (principalId) => Promise.resolve(principalId === 'pA' ? ({ code: 'OK', retryable: false, tick: '3', view: { actorId: 'n/0/0', cells: [{ x: '2', y: '5', terrain: 'plains', passable: true }, { x: '3', y: '5', terrain: 'water', passable: false }, { x: '2', y: '6', terrain: 'forest', passable: true }, { x: '3', y: '6', terrain: 'mountain', passable: false }], map: { width: '48' } } } as never) : { code: 'NOT_AVAILABLE', retryable: false }),
     poll: (principalId, positions) =>
       Promise.resolve(
         principalId === 'pA' && positions.every(([a]) => a === 'n/0/0')
@@ -41,7 +42,7 @@ afterEach(() => {
   for (const c of cleanups.splice(0)) c();
 });
 
-function setup(limits = { readsPerMinute: 3, writesPerMinute: 2 }): { gw: MuseGateway; store: GatewayStore; sent: Sent[]; clock: { t: number } } {
+function setup(limits = { readsPerMinute: 3, writesPerMinute: 2 }, sight?: Sight): { gw: MuseGateway; store: GatewayStore; sent: Sent[]; clock: { t: number } } {
   const dir = mkdtempSync(join(tmpdir(), 'mw-gw-'));
   const store = GatewayStore.open(dir, 'w-1');
   cleanups.push(() => {
@@ -50,7 +51,7 @@ function setup(limits = { readsPerMinute: 3, writesPerMinute: 2 }): { gw: MuseGa
   });
   const sent: Sent[] = [];
   const clock = { t: 600_000 };
-  const gw = new MuseGateway({ link: fakeLink(sent), store, clock: { nowMs: () => clock.t }, limits });
+  const gw = new MuseGateway({ link: fakeLink(sent), store, clock: { nowMs: () => clock.t }, limits, ...(sight === undefined ? {} : { sight }) });
   return { gw, store, sent, clock };
 }
 
@@ -108,6 +109,43 @@ describe('rate limits', () => {
   });
 });
 
+describe('observe', () => {
+  it('adds the other bodies in sight; the whole map only when asked for', async () => {
+    const asked: string[] = [];
+    const sight: Sight = {
+      bodiesNear: (observer, tick, radius) => {
+        asked.push(`${observer}@${tick}/${radius.toString()}`);
+        return [{ actorId: 'm/1', x: '1', y: '2' }];
+      },
+      close: () => undefined,
+    };
+    const { gw, store } = setup({ readsPerMinute: 100, writesPerMinute: 100 }, sight);
+    const t = await tokenFor(gw, store, 'pA');
+    const small = await gw.call('observe', t, {});
+    expect(small).toEqual({
+      code: 'OK',
+      retryable: false,
+      tick: '3',
+      view: { actorId: 'n/0/0', cells: { x: '2', y: '5', width: '2', height: '2', terrain: ['pw', 'fm'], passable: ['10', '10'] }, bodies: [{ actorId: 'm/1', x: '1', y: '2' }] },
+    });
+    expect(await gw.call('observe', t, { map: false })).toEqual(small);
+    expect((await gw.call('observe', t, { map: true }))['view']).toMatchObject({ map: { width: '48' }, bodies: [{ actorId: 'm/1' }] });
+    expect(asked[0]).toBe(`n/0/0@3/${PARAMS.laws.sightRadius}`);
+    expect(await gw.call('observe', t, { map: 'yes' })).toMatchObject({ code: 'INVALID_DECLARATION' });
+  });
+
+  it('asks again while a tick commits in between; UNAVAILABLE if the ticks never meet', async () => {
+    let n = 0;
+    const flaky: Sight = { bodiesNear: () => (++n < 3 ? null : []), close: () => undefined };
+    const a = setup({ readsPerMinute: 100, writesPerMinute: 100 }, flaky);
+    expect((await a.gw.call('observe', await tokenFor(a.gw, a.store, 'pA'), {}))['code']).toBe('OK');
+    expect(n).toBe(3);
+    const never: Sight = { bodiesNear: () => null, close: () => undefined };
+    const b = setup({ readsPerMinute: 100, writesPerMinute: 100 }, never);
+    expect(await b.gw.call('observe', await tokenFor(b.gw, b.store, 'pA'), {})).toEqual({ code: 'UNAVAILABLE', retryable: true });
+  });
+});
+
 describe('cursors', () => {
   it('a cursor works only for its own world and principal; anything else is the same NOT_AVAILABLE', async () => {
     const { gw, store } = setup({ readsPerMinute: 100, writesPerMinute: 100 });
@@ -152,6 +190,18 @@ describe('bodies and answers', () => {
       expect(typeof r['text']).toBe('string');
     }
     expect(String((await gw.call('rules', t, { topic: 'market' }))['text'])).toContain(`${PARAMS.market.bidPerMille} / 1000`);
+    const text = async (topic: string): Promise<string> => String((await gw.call('rules', t, { topic }))['text']);
+    expect(await text('sites')).toContain(`up to ${PARAMS.laws.fieldCap}`);
+    expect(await text('sites')).toContain(`${PARAMS.laws.timberGrowth} wood every day`);
+    expect(await text('market')).toContain('bidDepth = min(');
+    expect(await text('commands')).toContain('the whole plan is tried first');
+    expect(await text('commands')).toContain('pc in a receipt');
+    expect(await text('pace')).toContain(`falls by ${PARAMS.laws.fatigueRecovery}`);
+    expect(await text('experience')).toContain('wakeUnread');
+    expect(await text('pace')).toContain(`At ${PARAMS.laws.fatigueMax} or more, WORK and CRAFT fail EXHAUSTED`);
+    expect(await text('pace')).toContain('fails PACE');
+    expect(await text('experience')).toContain('NO_BODY, NO_AUTHORITY, FAILING');
+    expect(await text('experience')).toContain('at most notify');
     expect(await gw.call('rules', t, { topic: 'gossip' })).toMatchObject({ code: 'INVALID_DECLARATION' });
   });
 

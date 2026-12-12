@@ -1,8 +1,8 @@
 {
   "name": "g2-daily",
-  "seed": "00000000000000000000000000000000000000000000000000000000002c9d1b",
+  "seed": "0000000000000000000000000000000000000000000000000000000000001c4f",
   "params": {
-    "schema": "g2-params-v6",
+    "schema": "g2-params-v7",
     "map": {
       "width": "10",
       "height": "10",
@@ -39,10 +39,11 @@
       "growingSeasons": [],
       "hungerMax": "2",
       "sightRadius": "6",
-      "ticksPerStep": "2",
+      "ticksPerStep": "1",
       "restTicks": "36",
       "fatigueRecovery": "0",
-      "stepCost": "15"
+      "stepCost": "15",
+      "fatigueMax": "12"
     },
     "principals": {
       "pA": [

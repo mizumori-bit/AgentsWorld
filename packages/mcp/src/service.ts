@@ -115,6 +115,7 @@ export async function startGatewayService(dir: string, options: GatewayServiceOp
       if (closed) return;
       closed = true;
       await server.close();
+      gateway.close();
       store.close();
       engine?.close();
     },

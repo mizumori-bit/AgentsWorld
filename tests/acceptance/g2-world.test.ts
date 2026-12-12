@@ -98,10 +98,20 @@ describe('a principal steering its external NPC (pA controls n/0/0)', slow, () =
       writeFileSync(path, JSON.stringify(body));
       return path;
     };
-    // one stage: step onto the field and work it (the NPC holds a tool: yieldField + toolBonus)
-    const work = { schema: 'command-v1', key: 'work-1', actor: 'n/0/0', expiresTick: '50', plan: [{ after: '0', ops: [{ kind: 'MOVE', toX: near.x, toY: near.y }, { kind: 'WORK', site: `${near.x},${near.y}` }] }] };
+    // step onto the field, then work it (the NPC holds a tool: yieldField + toolBonus); under r9 a body does one
+    // MOVE / WORK / CRAFT a stage, and the stage after a MOVE waits ticksPerStep = 2 ticks (phase2-rules-m3 §3.4)
+    const work = {
+      schema: 'command-v1',
+      key: 'work-1',
+      actor: 'n/0/0',
+      expiresTick: '50',
+      plan: [
+        { after: '0', ops: [{ kind: 'MOVE', toX: near.x, toY: near.y }] },
+        { after: '2', ops: [{ kind: 'WORK', site: `${near.x},${near.y}` }] },
+      ],
+    };
     expect(await ok('submit', '--dir', dir, '--as', 'pA', '--file', file('work', work))).toMatchObject({ code: 'ACCEPTED', receipt: { key: 'work-1', principalSeq: '1', status: 'accepted' } });
-    expect(await untilDone(dir, 'work-1')).toMatchObject({ status: 'completed', deltaCount: '1', reason: null });
+    expect(await untilDone(dir, 'work-1')).toMatchObject({ status: 'completed', deltaCount: '2', reason: null });
     const worked = await ok('observe', '--dir', dir, '--as', 'pA');
     expect(worked['actors'][0].position).toEqual({ x: near.x, y: near.y });
     expect(qty(worked, 'grain') - qty(before, 'grain')).toBe(6); // yieldField 4 + toolBonus 2

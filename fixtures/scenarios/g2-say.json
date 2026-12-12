@@ -1,8 +1,8 @@
 {
   "name": "g2-say",
-  "seed": "0000000000000000000000000000000000000000000000000000000000000005",
+  "seed": "00000000000000000000000000000000000000000000000000000000016cc028",
   "params": {
-    "schema": "g2-params-v6",
+    "schema": "g2-params-v7",
     "map": {
       "width": "10",
       "height": "10",
@@ -41,10 +41,11 @@
       ],
       "hungerMax": "255",
       "sightRadius": "6",
-      "ticksPerStep": "2",
+      "ticksPerStep": "1",
       "restTicks": "36",
       "fatigueRecovery": "6",
-      "stepCost": "15"
+      "stepCost": "15",
+      "fatigueMax": "12"
     },
     "principals": {
       "pA": [
@@ -157,79 +158,6 @@
                 "kind": "MOVE",
                 "toX": "8",
                 "toY": "6"
-              },
-              {
-                "kind": "MOVE",
-                "toX": "8",
-                "toY": "7"
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "op": "accept",
-      "as": "pX",
-      "payload": {
-        "schema": "command-v1",
-        "key": "x1",
-        "actor": "m/1",
-        "expiresTick": "60",
-        "plan": [
-          {
-            "after": "0",
-            "ops": [
-              {
-                "kind": "SAY",
-                "textB64": "aGk="
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "op": "accept",
-      "as": "pZ",
-      "payload": {
-        "schema": "command-v1",
-        "key": "z1",
-        "actor": "m/3",
-        "expiresTick": "60",
-        "plan": [
-          {
-            "after": "0",
-            "ops": [
-              {
-                "kind": "MOVE",
-                "toX": "8",
-                "toY": "6"
-              },
-              {
-                "kind": "SAY",
-                "textB64": "eW8="
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "op": "accept",
-      "as": "pA",
-      "payload": {
-        "schema": "command-v1",
-        "key": "a1",
-        "actor": "n/0/0",
-        "expiresTick": "60",
-        "plan": [
-          {
-            "after": "0",
-            "ops": [
-              {
-                "kind": "SAY",
-                "textB64": "bm8="
               }
             ]
           },
@@ -237,9 +165,9 @@
             "after": "1",
             "ops": [
               {
-                "kind": "BUY",
-                "resource": "tools",
-                "qty": "1"
+                "kind": "MOVE",
+                "toX": "8",
+                "toY": "7"
               }
             ]
           }
@@ -454,6 +382,88 @@
       "op": "acceptRaw",
       "as": "pX",
       "utf8": "{\"schema\":\"command-v1\",\"key\":\"xr3\",\"actor\":\"m/1\",\"expiresTick\":\"60\",\"plan\":[{\"after\":\"0\",\"ops\":[{\"kind\":\"SAY\",\"textB64\":\"9JCAgA==\"}]}]}"
+    },
+    {
+      "op": "tick",
+      "count": "1"
+    },
+    {
+      "op": "accept",
+      "as": "pX",
+      "payload": {
+        "schema": "command-v1",
+        "key": "x1",
+        "actor": "m/1",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "SAY",
+                "textB64": "aGk="
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pZ",
+      "payload": {
+        "schema": "command-v1",
+        "key": "z1",
+        "actor": "m/3",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "MOVE",
+                "toX": "8",
+                "toY": "6"
+              },
+              {
+                "kind": "SAY",
+                "textB64": "eW8="
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "a1",
+        "actor": "n/0/0",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "SAY",
+                "textB64": "bm8="
+              }
+            ]
+          },
+          {
+            "after": "1",
+            "ops": [
+              {
+                "kind": "BUY",
+                "resource": "tools",
+                "qty": "1"
+              }
+            ]
+          }
+        ]
+      }
     },
     {
       "op": "tick",

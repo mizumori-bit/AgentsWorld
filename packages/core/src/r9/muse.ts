@@ -9,6 +9,15 @@ import type { Attention, AttentionLevel, ExpItem, ExpRow, G2Env, JobRow, MuseRow
 // The bodies of external Muses (phase2-rules-m1 §4, §8): their control rows, the
 // experience log and the routine phase.
 
+/**
+ * The due tick of a new order's first stage job (phase2-rules-m3 §3.3): max(d, body.readyTick), the body as
+ * the state has it now; d when there is no body.
+ */
+export function firstDueTick(reader: RowReader, actorId: string, d: bigint): bigint {
+  const ready = BigInt(reader.get('body', actorId)?.readyTick ?? '0');
+  return ready > d ? ready : d;
+}
+
 /** The issuer principal of every routine order (phase2-rules-m1 §8). */
 export const ROUTINE_ISSUER = 'sys/routine';
 
@@ -32,13 +41,16 @@ export function isRoutineOrder(order: OrderRow): boolean {
   return order.issuer[0] === ROUTINE_ISSUER;
 }
 
-/** The attention level of an item under a body's settings (phase2-rules-m1 §4.2). */
+/** The attention level of an item under a body's settings (phase2-rules-m1 §4.2, phase2-rules-m3 §6). */
 export function attentionFor(attention: Attention, item: ExpItem): AttentionLevel {
   switch (item.kind) {
     case 'born':
       return 'notify';
-    case 'order':
-      return item.status === 'completed' ? attention.orderDone : attention.orderFailed;
+    case 'order': {
+      const level = item.status === 'completed' ? attention.orderDone : attention.orderFailed;
+      // phase2-rules-m3 §6: a routine's order never wakes the Muse (only its routineStopped does)
+      return item.routine && level === 'wake' ? 'notify' : level;
+    }
     case 'daily':
       return BigInt(item.hunger) >= BigInt(attention.hungerWake) ? 'wake' : attention.daily;
     case 'heard':
@@ -88,43 +100,66 @@ export function routineAuthorized(reader: RowReader, order: OrderRow, T: bigint)
   return muse !== undefined && authorityAllows(reader, muse.owner, order.actorId, 'command', T);
 }
 
-/** Why a routine stops at T (phase2-rules-m1 §8 step 1, first reason that applies), or null. */
+/**
+ * Why a routine stops at T (phase2-rules-m3 §5.2 step 3, the first reason that applies, in this order:
+ * NO_BODY, NO_AUTHORITY, FAILING, MAX_RUNS, EXPIRED, HUNGRY), or null.
+ */
 function stopReason(reader: RowReader, muse: MuseRow, routine: RoutineState, T: bigint): string | null {
   const a = muse.actorId;
+  const actor = reader.get('actor', a);
+  const body = reader.get('body', a);
+  if (actor === undefined || actor.status !== 'active' || body === undefined || T >= BigInt(body.end)) return 'NO_BODY';
+  if (!authorityAllows(reader, muse.owner, a, 'command', T + 1n)) return 'NO_AUTHORITY';
+  if (BigInt(routine.failures) >= BigInt(routine.stopAfterFailures)) return 'FAILING';
   if (BigInt(routine.runs) >= BigInt(routine.maxRuns)) return 'MAX_RUNS';
   if (T >= BigInt(routine.untilTick)) return 'EXPIRED';
   const vital = reader.get('vital', a);
   if (vital === undefined) throw new InvariantError(`the body ${a} has no vital row`);
   if (BigInt(vital.hunger) >= BigInt(routine.stopIfHungerAtLeast)) return 'HUNGRY';
-  const actor = reader.get('actor', a);
-  const body = reader.get('body', a);
-  if (actor === undefined || actor.status !== 'active' || body === undefined || T >= BigInt(body.end)) return 'NO_BODY';
-  if (!authorityAllows(reader, muse.owner, a, 'command', T + 1n)) return 'NO_AUTHORITY';
   return null;
 }
 
 /**
- * The routine phase of tick T (phase2-rules-m1 §8), after the jobs and before
- * the think phase: every muse row with a routine, in actorId byte order. A
- * routine that must stop is set to null and the body gets a "routineStopped"
- * item; a body with any live order (whoever issued it) waits; otherwise a
- * routine order "r/T/actorId" with the routine's plan, its first job due at
- * T + 1 (enqueueSeq issued here), and runs + 1. Control rows only.
+ * The routine phase of tick T (phase2-rules-m3 §5.2, replacing phase2-rules-m1 §8), after the jobs and
+ * before the think phase: every muse row with a routine, in actorId byte order.
+ *  1. A body with any live order (whoever issued it) waits: nothing changes.
+ *  2. The outcome of the routine's last order (now ended) is counted: completed resets `failures` to 0,
+ *     anything else adds 1; `lastOrder` becomes null.
+ *  3. A routine that must stop is set to null and the body gets a "routineStopped" item.
+ *  4. Within everyTicks of the last run's order nothing more happens (step 2's counting stays).
+ *  5. Otherwise a routine order "r/T/actorId" with the routine's plan, its first job due at
+ *     max(T + 1, readyTick) (enqueueSeq issued here); runs + 1, lastRunTick = T, lastOrder = the order.
+ * Control rows only.
  */
 export function routinePhase(draft: StateDraft, env: G2Env, T: bigint, nextEnqueueSeq: () => string): void {
   const n = g2Numbers(env.params);
   const tStr = toIntString(T);
   for (const muse of draft.rows('muse')) {
-    const routine = muse.routine;
-    if (routine === null) continue;
+    if (muse.routine === null) continue;
     const a = muse.actorId;
+    // 1. wait for every live order of the body
+    if (draft.liveOrderCountOfActor(a) > 0) continue;
+    // 2. count the outcome of the last run
+    let routine: RoutineState = muse.routine;
+    if (routine.lastOrder !== null) {
+      const last = draft.get('order', routine.lastOrder);
+      if (last === undefined) throw new InvariantError(`the routine of ${a} names a missing order ${routine.lastOrder}`);
+      routine = { ...routine, failures: last.status === 'completed' ? '0' : toIntString(BigInt(routine.failures) + 1n), lastOrder: null };
+    }
+    // 3. stop
     const stop = stopReason(draft, muse, routine, T);
     if (stop !== null) {
       draft.put('muse', a, { ...muse, routine: null });
       appendExp(draft, a, { kind: 'routineStopped', reason: stop, runs: routine.runs }, tStr);
       continue;
     }
-    if (draft.liveOrderCountOfActor(a) > 0) continue;
+    // 4. not yet again
+    // as mathematical integers (§10): T − lastRunTick < everyTicks
+    if (routine.lastRunTick !== null && T - BigInt(routine.lastRunTick) < BigInt(routine.everyTicks)) {
+      if (routine !== muse.routine) draft.put('muse', a, { ...muse, routine });
+      continue;
+    }
+    // 5. the next run
     const orderId = `r/${tStr}/${a}`;
     const issuer = [ROUTINE_ISSUER, a] as const;
     const order: OrderRow = {
@@ -147,14 +182,14 @@ export function routinePhase(draft: StateDraft, env: G2Env, T: bigint, nextEnque
       orderId,
       stage: '0',
       issuer,
-      dueTick: toIntString(T + 1n),
+      dueTick: toIntString(firstDueTick(draft, a, T + 1n)),
       enqueueSeq: nextEnqueueSeq(),
       status: 'pending',
       outcome: null,
     };
     draft.put('order', orderId, order);
     draft.put('job', job.jobId, job);
-    draft.put('muse', a, { ...muse, routine: { ...routine, runs: toIntString(BigInt(routine.runs) + 1n) } });
+    draft.put('muse', a, { ...muse, routine: { ...routine, runs: toIntString(BigInt(routine.runs) + 1n), lastRunTick: tStr, lastOrder: orderId } });
   }
 }
 

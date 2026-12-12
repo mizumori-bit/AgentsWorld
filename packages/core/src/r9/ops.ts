@@ -5,11 +5,15 @@ import type { G2Numbers } from '../g2/params.ts';
 import { applyOp as applyR2Op } from '../r2/ops.ts';
 import type { OpApplier, OpFailure, WorkingCopy } from '../r2/ops.ts';
 import type { RowReader } from '../state.ts';
-import type { G2Env, LedgerRow, MuseRow, SiteRow, VitalRow } from '../types.ts';
+import type { BodyRow, G2Env, LedgerRow, MuseRow, SiteRow, VitalRow } from '../types.ts';
 import { availableStock, dayOf } from './calendar.ts';
 import { appendExp } from './muse.ts';
 
-// Ops of rule bundle r8 (phase1-rules-m1 §6, phase1-rules-m2 §4, phase1-rules-m3 §5, phase2-rules-m1 §6).
+// Ops of rule bundle r9 (phase1-rules-m1 §6, phase1-rules-m2 §4, phase1-rules-m3 §5, phase2-rules-m1 §6,
+// phase2-rules-m3 §3, §4). The body ops MOVE, WORK and CRAFT keep the body's pace: right after their
+// NOT_AVAILABLE checks, T < body.readyTick fails PACE (in the execution of a stage only, never in the
+// stage-0 dry run); on success readyTick becomes T + ticksPerStep (MOVE) or T + 1 (WORK, CRAFT). WORK and
+// CRAFT then fail EXHAUSTED at fatigue >= fatigueMax (dry run included).
 // MOVE and TRANSFER are r2's; WORK, CRAFT, SELL and BUY are checked in the order of
 // their tables, on the working copy. A successful WORK or CRAFT tires the actor
 // (fatigue + 1); SELL and BUY do not.
@@ -55,16 +59,48 @@ function vitalOf(view: WorkingCopy, actorId: string): VitalRow {
   return vital;
 }
 
+/** The readyTick a body op leaves: min(T + by, 2^63 − 1) (phase2-rules-m3 §3.2, §10). */
+function readyAfter(T: bigint, by: bigint): string {
+  return toIntString(T + by < INT64_MAX ? T + by : INT64_MAX);
+}
+
+/** The pace of a body op at T (phase2-rules-m3 §3.2): PACE before readyTick, checked in step 5 only. */
+function paced(body: BodyRow, T: bigint, dryRun: boolean): boolean {
+  return !dryRun && T < BigInt(body.readyTick ?? '0');
+}
+
+/**
+ * MOVE (profile v2 §7 with phase2-rules-m3 §3.2):
+ *  - NOT_AVAILABLE: no "move" capability / no body / not Manhattan distance 1 / no such cell / impassable;
+ *  - PACE: T < readyTick (not in the dry run).
+ * Success: the body moves, readyTick = T + ticksPerStep.
+ */
+function move(n: G2Numbers, T: bigint, view: WorkingCopy, actorId: string, toX: string, toY: string, dryRun: boolean): OpFailure | null {
+  const actor = view.get('actor', actorId);
+  if (actor === undefined || !actor.capabilities.includes('move')) return 'NOT_AVAILABLE';
+  const body = view.get('body', actorId);
+  if (body === undefined) return 'NOT_AVAILABLE';
+  const dx = BigInt(toX) - BigInt(body.x);
+  const dy = BigInt(toY) - BigInt(body.y);
+  if ((dx < 0n ? -dx : dx) + (dy < 0n ? -dy : dy) !== 1n) return 'NOT_AVAILABLE';
+  const cell = view.get('cell', `${toX},${toY}`);
+  if (cell === undefined || !cell.passable) return 'NOT_AVAILABLE';
+  if (paced(body, T, dryRun)) return 'PACE';
+  view.put('body', actorId, { ...body, x: cell.x, y: cell.y, readyTick: readyAfter(T, n.ticksPerStep) });
+  return null;
+}
+
 /**
  * WORK at site "x,y" on day `day`:
  *  - NOT_AVAILABLE: no "work" capability / no body / body not on the site / no site row;
+ *  - PACE: T < readyTick (not in the dry run); EXHAUSTED: fatigue >= fatigueMax (phase2-rules-m3 §3.2, §4);
  *  - DEPLETED: the settled stock is 0;
  *  - NOT_AVAILABLE: the actor's holding or a ledger counter would leave the IntString range.
  * Success: fatigue + 1 (phase1-rules-m2 §4); settle the stock (stock = avail, asOfDay = day), yield q = min(stock, y) with
  * y = base (+ toolBonus with a tool) to the actor, sources.harvest += q; a tool wears by
- * one use and breaks at toolLife (tools - 1, sinks.wear + 1, toolWear back to 0).
+ * one use and breaks at toolLife (tools - 1, sinks.wear + 1, toolWear back to 0); readyTick = T + 1.
  */
-function work(n: G2Numbers, view: WorkingCopy, actorId: string, siteKey: string, day: bigint): OpFailure | null {
+function work(n: G2Numbers, T: bigint, view: WorkingCopy, actorId: string, siteKey: string, day: bigint, dryRun: boolean): OpFailure | null {
   const actor = view.get('actor', actorId);
   if (actor === undefined || !actor.capabilities.includes('work')) return 'NOT_AVAILABLE';
   const body = view.get('body', actorId);
@@ -72,6 +108,8 @@ function work(n: G2Numbers, view: WorkingCopy, actorId: string, siteKey: string,
   if (`${body.x},${body.y}` !== siteKey) return 'NOT_AVAILABLE';
   const site = view.get('site', siteKey);
   if (site === undefined) return 'NOT_AVAILABLE';
+  if (paced(body, T, dryRun)) return 'PACE';
+  if (BigInt(vitalOf(view, actorId).fatigue) >= n.fatigueMax) return 'EXHAUSTED';
   const stock = availableStock(n, site, day);
   if (stock === 0n) return 'DEPLETED';
 
@@ -98,6 +136,7 @@ function work(n: G2Numbers, view: WorkingCopy, actorId: string, siteKey: string,
   setQty(view, actorId, resource, held);
   view.put('ledger', resource, { ...ledger, sources: { ...ledger.sources, harvest: toIntString(harvest) } });
   view.put('vital', actorId, { ...vital, fatigue: toIntString(fatigue), toolWear: toIntString(wear === null ? BigInt(vital.toolWear) : wear.toolWear) });
+  view.put('body', actorId, { ...body, readyTick: readyAfter(T, 1n) });
   if (wear !== null) {
     if (wear.broke) {
       setQty(view, actorId, 'tools', tools - 1n);
@@ -111,16 +150,20 @@ function work(n: G2Numbers, view: WorkingCopy, actorId: string, siteKey: string,
 /**
  * CRAFT "tools":
  *  - NOT_AVAILABLE: no "craft" capability / no body / body not on the (x, y) of a `settlement` row (phase1-rules-m2 §3.1);
+ *  - PACE: T < readyTick (not in the dry run); EXHAUSTED: fatigue >= fatigueMax (phase2-rules-m3 §3.2, §4);
  *  - INSUFFICIENT: wood < 2 or ore < 1;
  *  - NOT_AVAILABLE: the tools holding or a ledger counter would leave the IntString range.
- * Success: wood - 2, ore - 1, tools + 1; ledger wood/ore sinks.craft + 2/1, tools sources.craft + 1; fatigue + 1.
+ * Success: wood - 2, ore - 1, tools + 1; ledger wood/ore sinks.craft + 2/1, tools sources.craft + 1; fatigue + 1;
+ * readyTick = T + 1.
  */
-function craft(centres: () => ReadonlySet<string>, view: WorkingCopy, actorId: string): OpFailure | null {
+function craft(n: G2Numbers, T: bigint, centres: () => ReadonlySet<string>, view: WorkingCopy, actorId: string, dryRun: boolean): OpFailure | null {
   const actor = view.get('actor', actorId);
   if (actor === undefined || !actor.capabilities.includes('craft')) return 'NOT_AVAILABLE';
   const body = view.get('body', actorId);
   if (body === undefined) return 'NOT_AVAILABLE';
   if (!centres().has(`${body.x},${body.y}`)) return 'NOT_AVAILABLE';
+  if (paced(body, T, dryRun)) return 'PACE';
+  if (BigInt(vitalOf(view, actorId).fatigue) >= n.fatigueMax) return 'EXHAUSTED';
   const wood = qtyOf(view, actorId, 'wood');
   const ore = qtyOf(view, actorId, 'ore');
   if (wood < 2n || ore < 1n) return 'INSUFFICIENT';
@@ -142,6 +185,7 @@ function craft(centres: () => ReadonlySet<string>, view: WorkingCopy, actorId: s
   view.put('ledger', 'ore', { ...oreLedger, sinks: { ...oreLedger.sinks, craft: toIntString(oreSink) } });
   view.put('ledger', 'tools', { ...toolsLedger, sources: { ...toolsLedger.sources, craft: toIntString(toolsSource) } });
   view.put('vital', actorId, { ...vital, fatigue: toIntString(fatigue) });
+  view.put('body', actorId, { ...body, readyTick: readyAfter(T, 1n) });
   return null;
 }
 
@@ -301,8 +345,8 @@ function say(n: G2Numbers, bodies: () => readonly string[], view: WorkingCopy, a
 
 type MuseRows = { rows(table: 'muse'): readonly MuseRow[] };
 
-/** The op semantics of r8 during tick T; `reader` is the state of the tick (for the settlement and muse tables). */
-export function r8OpsAt(env: G2Env, T: bigint, reader: RowReader & SettlementRows & MuseRows): OpApplier {
+/** The op semantics of r9 during tick T; `reader` is the state of the tick (for the settlement and muse tables). */
+export function r9OpsAt(env: G2Env, T: bigint, reader: RowReader & SettlementRows & MuseRows): OpApplier {
   const n = g2Numbers(env.params);
   const day = dayOf(n, T);
   const tick = toIntString(T);
@@ -314,15 +358,16 @@ export function r8OpsAt(env: G2Env, T: bigint, reader: RowReader & SettlementRow
   const at = (): ReadonlyMap<string, string> => (known ??= settlementAt(reader));
   let knownCentres: ReadonlySet<string> | null = null;
   const centres = (): ReadonlySet<string> => (knownCentres ??= new Set(at().keys()));
-  return (view, actorId, op) => {
+  return (view, actorId, op, dryRun) => {
     switch (op.kind) {
       case 'MOVE':
+        return move(n, T, view, actorId, op.toX, op.toY, dryRun);
       case 'TRANSFER':
         return applyR2Op(view, actorId, op);
       case 'WORK':
-        return work(n, view, actorId, op.site, day);
+        return work(n, T, view, actorId, op.site, day, dryRun);
       case 'CRAFT':
-        return craft(centres, view, actorId);
+        return craft(n, T, centres, view, actorId, dryRun);
       case 'SELL':
       case 'BUY':
         return trade(n, at, view, actorId, op.kind, op.resource, BigInt(op.qty));

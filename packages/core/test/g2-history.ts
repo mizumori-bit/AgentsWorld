@@ -8,7 +8,7 @@
 // Actions are resolved against the live world by the driver so that a useful
 // share of the WORK / CRAFT ops can succeed.
 import fc from 'fast-check';
-import { RULES_R2_DIGEST, RULES_R8V2_DIGEST, RULES_R8_DIGEST, accept, g2Layout, genesis, incarnate, makeWorldEnv, switchRules, testRegistry, tick } from '../src/index.ts';
+import { RULES_R2_DIGEST, RULES_R9V2_DIGEST, RULES_R9_DIGEST, accept, g2Layout, genesis, incarnate, makeWorldEnv, switchRules, testRegistry, tick } from '../src/index.ts';
 import type { CommitBundle, G2Params, WorldEnv, WorldState } from '../src/index.ts';
 import { g2With, movesAlong, pathTo } from './g2-helpers.ts';
 import type { AttentionJson, ConfigJson, G2CommandJson, G2OpJson, G2StageJson } from './g2-helpers.ts';
@@ -91,6 +91,8 @@ export const g2ParamsArb: fc.Arbitrary<G2Params> = fc
     ticksPerStep: small(1, 2),
     restTicks: small(1, 6),
     fatigueRecovery: small(0, 2),
+    // phase2-rules-m3 §2, §4: low enough for bodies to wear out
+    fatigueMax: fc.constantFrom('1', '2', '4', '12'),
     tickBudget: fc.constantFrom('12', '20', '128', '128'),
     maxAdmissionsPerPrincipalPerTick: fc.constantFrom('2', '4'),
     maxLiveOrdersPerPrincipal: fc.constantFrom('3', '16'),
@@ -149,6 +151,7 @@ export const g2ParamsArb: fc.Arbitrary<G2Params> = fc
           restTicks: p.restTicks,
           fatigueRecovery: p.fatigueRecovery,
           stepCost: p.stepCost,
+          fatigueMax: p.fatigueMax,
           growingSeasons: Array.from({ length: p.seasons }, (_, s) => s)
             .filter((s) => (p.growingMask >> s) & 1)
             .map(String),
@@ -208,6 +211,8 @@ export type G2Action =
       readonly maxRuns: number;
       readonly until: number;
       readonly stopHunger: number;
+      readonly every: number;
+      readonly failures: number;
     };
 
 const actionArb: fc.Arbitrary<G2Action> = fc.oneof(
@@ -295,6 +300,9 @@ const actionArb: fc.Arbitrary<G2Action> = fc.oneof(
       maxRuns: fc.constantFrom(1, 2, 3, 3, 1000, 1000, 0),
       until: fc.constantFrom(2, 3, 5, 12, 30, 30, 0),
       stopHunger: fc.constantFrom(1, 2, 3, 99, 99, 0),
+      // phase2-rules-m3 §5.1
+      every: fc.constantFrom(1, 1, 2, 4),
+      failures: fc.constantFrom(1, 2, 99, 99, 0),
     }),
   },
 );
@@ -336,10 +344,20 @@ function positionOf(state: WorldState, actor: string): string {
 }
 
 /** Split ops into stages of at most 8 ops (after 1 between stages when `split`, else one stage when it fits). */
+/**
+ * Ops as an r9 plan of at most 8 stages (phase2-rules-m3 §3.4: one body op per stage, at least ticksPerStep
+ * after a MOVE — 2 here, the largest ticksPerStep of the random worlds); with `split`, non-body ops get
+ * stages of their own too.
+ */
 function stagesOf(ops: readonly G2OpJson[], split: boolean): G2StageJson[] {
-  const size = split ? 3 : 8;
+  const body = (op: G2OpJson): boolean => op.kind === 'MOVE' || op.kind === 'WORK' || op.kind === 'CRAFT';
   const out: G2StageJson[] = [];
-  for (let i = 0; i < ops.length; i += size) out.push({ after: out.length === 0 ? '0' : '1', ops: ops.slice(i, i + size) });
+  for (const op of ops) {
+    const current = out.at(-1);
+    if (current === undefined || split || (body(op) && current.ops.some(body))) {
+      out.push({ after: current === undefined ? '0' : current.ops.some((o) => o.kind === 'MOVE') ? '2' : '1', ops: [op] });
+    } else current.ops.push(op);
+  }
   return out.slice(0, 8);
 }
 
@@ -388,7 +406,7 @@ function resolve(
     const text = SAY_TEXTS[action.text]!;
     const next = action.move ? step() : null;
     const ops: G2OpJson[] = next === null ? [] : movesAlong([next]);
-    if (action.split && next !== null) return commandFor(state, as, actor, [{ after: '0', ops }, { after: '1', ops: [{ kind: 'SAY', textB64: text }] }]);
+    if (action.split && next !== null) return commandFor(state, as, actor, [{ after: '0', ops }, { after: '2', ops: [{ kind: 'SAY', textB64: text }] }]);
     return commandFor(state, as, actor, [{ after: '0', ops: [...ops, { kind: 'SAY', textB64: text }] }]);
   }
 
@@ -418,16 +436,17 @@ function resolve(
       }
       return best;
     };
+    // under r9 one body op a stage and 8 stages a plan (phase2-rules-m3 §3.4): the materials of a tool are
+    // gathered phase by phase, one command each — wood, then ore, then home to craft
     const ops: G2OpJson[] = [];
-    const woodlot = nearest(at, 'woodlot');
-    const mine = woodlot === null ? null : nearest(woodlot.key, 'mine');
+    const held = (r: string): bigint => BigInt(state.get('balance', [actor, r])?.qty ?? '0');
     const home = centres[Number(actor.split('/')[1])] ?? centres[0]!;
-    const back = mine === null ? null : pathTo(state, mine.key, home);
-    if (woodlot === null || mine === null || back === null) ops.push({ kind: 'CRAFT', recipe: 'tools' });
-    else {
-      ops.push(...movesAlong(woodlot.path), { kind: 'WORK', site: woodlot.key }, { kind: 'WORK', site: woodlot.key });
-      ops.push(...movesAlong(mine.path), { kind: 'WORK', site: mine.key }, ...movesAlong(back), { kind: 'CRAFT', recipe: 'tools' });
-    }
+    const woodlot = nearest(at, 'woodlot');
+    const mine = nearest(at, 'mine');
+    const back = at === home ? [] : pathTo(state, at, home);
+    if (held('wood') < 2n && woodlot !== null) ops.push(...movesAlong(woodlot.path), { kind: 'WORK', site: woodlot.key }, { kind: 'WORK', site: woodlot.key });
+    else if (held('ore') < 1n && mine !== null) ops.push(...movesAlong(mine.path), { kind: 'WORK', site: mine.key });
+    else ops.push(...movesAlong((back ?? []).slice(0, 7)), { kind: 'CRAFT', recipe: 'tools' });
     return commandFor(state, as, actor, stagesOf(ops, false));
   }
   if (action.t === 'here') {
@@ -485,7 +504,15 @@ function configFor(action: Extract<G2Action, { t: 'config' }>, state: WorldState
   }
   const now = BigInt(state.head().tick);
   const routine = (plan: G2StageJson[]): void => {
-    body.routine = { plan, maxRuns: String(action.maxRuns), untilTick: (now + BigInt(action.until)).toString(), stopIfHungerAtLeast: String(action.stopHunger) };
+    body.routine = {
+      plan,
+      maxRuns: String(action.maxRuns),
+      untilTick: (now + BigInt(action.until)).toString(),
+      stopIfHungerAtLeast: String(action.stopHunger),
+      everyTicks: String(action.every),
+      // phase2-rules-m3 §5.1: 1 <= stopAfterFailures <= maxRuns (99: as many as maxRuns)
+      stopAfterFailures: action.failures === 99 ? String(action.maxRuns) : String(action.failures),
+    };
   };
   if (action.routine === 'null') body.routine = null;
   else if (action.routine === 'work') routine([{ after: '0', ops: [{ kind: 'WORK', site: at }] }]);
@@ -495,12 +522,12 @@ function configFor(action: Extract<G2Action, { t: 'config' }>, state: WorldState
   else if (action.routine === 'trip') {
     const next = step();
     const [x, y] = at.split(',') as [string, string];
-    routine(next === null ? [{ after: '0', ops: [{ kind: 'WORK', site: at }] }] : [{ after: '0', ops: movesAlong([next]) }, { after: '1', ops: [{ kind: 'MOVE', toX: x, toY: y }] }]);
+    routine(next === null ? [{ after: '0', ops: [{ kind: 'WORK', site: at }] }] : [{ after: '0', ops: movesAlong([next]) }, { after: '2', ops: [{ kind: 'MOVE', toX: x, toY: y }] }]);
   }
   return { as, body };
 }
 
-const SWITCH_TARGET = { v1: RULES_R8_DIGEST, v2: RULES_R8V2_DIGEST, r2: RULES_R2_DIGEST } as const;
+const SWITCH_TARGET = { v1: RULES_R9_DIGEST, v2: RULES_R9V2_DIGEST, r2: RULES_R2_DIGEST } as const;
 
 /** Drive a g2 scenario through the pure transitions (testRegistry), reporting every step. */
 export function driveG2(
@@ -553,7 +580,14 @@ export function driveG2(
             schema: 'config-v1',
             key: `g${String(keyCounter % 40)}`,
             actor: result.actorId,
-            routine: { plan: [{ after: '0', ops: [{ kind: 'SAY', textB64: SAY_TEXTS[0]! }] }], maxRuns: scenario.params.muse.maxRoutineRuns, untilTick: until, stopIfHungerAtLeast: '99' },
+            routine: {
+              plan: [{ after: '0', ops: [{ kind: 'SAY', textB64: SAY_TEXTS[0]! }] }],
+              maxRuns: scenario.params.muse.maxRoutineRuns,
+              untilTick: until,
+              stopIfHungerAtLeast: '99',
+              everyTicks: '1',
+              stopAfterFailures: scenario.params.muse.maxRoutineRuns,
+            },
           };
           const submission: G2Submission = { as: principal, body };
           submitted.push(submission);

@@ -47,7 +47,9 @@ npm run --silent mw -- muse call --url URL --token-file muse.token TOOL [--args-
   `set_attention`, `poll`, `get_experience`.
 - The arguments are one JSON object: in a file (`--args-file FILE`), on standard input
   (`--args-file -`), or inline. Prefer the file: Windows PowerShell strips the inner quotes of
-  inline JSON.
+  inline JSON. Each tool's arguments, with a complete file each, are in [tools.md](tools.md).
+- Relative paths in `--args-file`, `--token-file` and `--save-token` are taken from the directory
+  you ran the command in, also under `npm run`.
 - Output: one line of JSON with `code` and `retryable`, the tool's answer exactly.
 - Exit value: 0 when the call succeeded (`OK`, `ACCEPTED`, `DUPLICATE`), 2 when it was refused,
   3 when it can be tried again later (`BUSY`, `UNAVAILABLE`, `NOT_INCARNATE`).

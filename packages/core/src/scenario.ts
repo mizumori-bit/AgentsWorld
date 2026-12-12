@@ -1,6 +1,6 @@
 import { CanonError, canonicalize, isIntString } from '@mw/canon';
 import { adoptDecision } from './decision.ts';
-import { GEN_G2_DIGEST, RULES_R8_DIGEST } from './digests.ts';
+import { GEN_G2_DIGEST, RULES_R9_DIGEST } from './digests.ts';
 import { InvalidParamsError } from './errors.ts';
 import type { GenesisStage } from './errors.ts';
 import { TERRAIN_LETTER, g2Layout } from './g2/generate.ts';
@@ -179,7 +179,7 @@ function rawBodyOf(step: Record<string, unknown>, where: string): string | Uint8
  * `hex`, like `acceptRaw` but without `as`) and `incarnate` (`principal`,
  * `settlement`; phase2-rules-m1 §10); adoptions are checked against the
  * scenario's `worldId`, default "w-test". Unless a registry is passed, the
- * runner uses `testRegistry()` (r2 and r8, each with its test alias version 2),
+ * runner uses `testRegistry()` (r2 and r9, each with its test alias version 2),
  * like the reference tooling. `final.receipts` holds the public receipt of
  * every inbox row, by principal and key (profile §10).
  *
@@ -394,7 +394,7 @@ function g2Output(
     name,
     genesis: {
       genDigest: GEN_G2_DIGEST,
-      rulesDigest: RULES_R8_DIGEST,
+      rulesDigest: RULES_R9_DIGEST,
       paramsDigest: paramsDigestOf(env.params),
       stateRoot: genesisState.stateRoot,
       controlRoot: genesisState.controlRoot,

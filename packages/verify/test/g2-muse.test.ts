@@ -6,7 +6,7 @@
 // live order and an incarnation that skips the population decrement are caught
 // even when every root, hash and digest is consistent.
 import { describe, expect, it, vi } from 'vitest';
-import { RULES_R8V2_DIGEST, incarnate, testRegistry } from '../../core/src/index.ts';
+import { RULES_R9V2_DIGEST, incarnate, testRegistry } from '../../core/src/index.ts';
 import type { ExpRow, WorldState } from '../../core/src/index.ts';
 import { G2World, T_PARAMS, g2Command, g2Stage, g2With } from '../../core/test/g2-helpers.ts';
 import type { G2OpJson } from '../../core/test/g2-helpers.ts';
@@ -38,13 +38,13 @@ if (inc.code !== 'INCARNATED') throw new Error(inc.code);
 w.state = inc.state;
 w.commits.push(inc.commit);
 record(); // commit 1: the incarnation of m/1
-w.mustAccept('pM', { schema: 'config-v1', key: 'g1', actor: 'm/1', routine: { plan: [g2Stage(0, SAY_HI)], maxRuns: '3', untilTick: '40', stopIfHungerAtLeast: '9' } });
+w.mustAccept('pM', { schema: 'config-v1', key: 'g1', actor: 'm/1', routine: { plan: [g2Stage(0, SAY_HI)], maxRuns: '3', untilTick: '40', stopIfHungerAtLeast: '9', everyTicks: '1', stopAfterFailures: '3' } });
 record(); // commit 2: m/1's routine
 w.mustAccept('pA', g2Command('k1', 'n/0/0', 20, g2Stage(0, SAY_HI), g2Stage(3, SAY_HI)));
 record(); // commit 3: n/0/0 speaks at 1 and 4
 w.mustAccept('pA', { schema: 'config-v1', key: 'g2', actor: 'n/0/1', attention: { daily: 'notify', heard: 'wake', hungerWake: '1', orderDone: 'low', orderFailed: 'low', routineStopped: 'low' } });
 record(); // commit 4
-w.mustAccept('pA', { schema: 'config-v1', key: 'g3', actor: 'n/0/2', routine: { plan: [g2Stage(0, SAY_HI)], maxRuns: '5', untilTick: '40', stopIfHungerAtLeast: '9' } });
+w.mustAccept('pA', { schema: 'config-v1', key: 'g3', actor: 'n/0/2', routine: { plan: [g2Stage(0, SAY_HI)], maxRuns: '5', untilTick: '40', stopIfHungerAtLeast: '9', everyTicks: '1', stopAfterFailures: '3' } });
 record(); // commit 5: n/0/2's routine waits for k4 below
 w.mustAccept('pA', g2Command('k4', 'n/0/2', 20, g2Stage(0, SAY_HI), g2Stage(5, SAY_HI)));
 record(); // commit 6
@@ -188,10 +188,10 @@ describe('experience, routine and incarnation forgeries', () => {
 describe('a rules switch and routine orders (phase2-rules-m1 §12)', () => {
   it('a switch that leaves a live routine order running (and writes no "order" item): replay accepts it, verify does not', () => {
     const v = new G2World();
-    v.mustAccept('pA', { schema: 'config-v1', key: 'g1', actor: 'n/0/0', routine: { plan: [g2Stage(0, SAY_HI), g2Stage(2, SAY_HI)], maxRuns: '9', untilTick: '40', stopIfHungerAtLeast: '9' } });
+    v.mustAccept('pA', { schema: 'config-v1', key: 'g1', actor: 'n/0/0', routine: { plan: [g2Stage(0, SAY_HI), g2Stage(2, SAY_HI)], maxRuns: '9', untilTick: '40', stopIfHungerAtLeast: '9', everyTicks: '1', stopAfterFailures: '3' } });
     v.tick(2); // r/1/n/0/0 waits for its stage 1, due at 4
     const before = v.state;
-    expect(v.switchRules(RULES_R8V2_DIGEST).code).toBe('RULES_SWITCHED');
+    expect(v.switchRules(RULES_R9V2_DIGEST).code).toBe('RULES_SWITCHED');
     const index = v.commits.length - 1;
     const honest = v.commits[index]!;
     expect(honest.record.control.map((ch) => `${ch.table} ${indepC1(ch.key)}`)).toEqual([
@@ -208,7 +208,7 @@ describe('a rules switch and routine orders (phase2-rules-m1 §12)', () => {
     const h = historyOf({ commits: v.commits.slice(0, index), env: v.env }).put(asRecorded(forged.commit));
     const replayed = replay(h, { resume: true }).state;
     expect(replayed.get('order', 'r/1/n/0/0')?.status).toBe('waiting');
-    expect(replayed.get('rules', 'rules')?.rules).toBe(RULES_R8V2_DIGEST);
+    expect(replayed.get('rules', 'rules')?.rules).toBe(RULES_R9V2_DIGEST);
     expect(verify(historyOf(v), testRegistry())).toMatchObject({ ok: true });
     expectMismatch(verify(h, testRegistry()), { commitNo: String(index), what: 'control', table: 'exp', key: ['n/0/0', '1'] });
   });

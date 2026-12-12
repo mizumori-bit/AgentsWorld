@@ -55,11 +55,18 @@ export function acceptR2(
 }
 
 /**
+ * When a command's first stage job is due (r9, phase2-rules-m3 §3.3): from E, the eligible tick, and the
+ * state. The reachability check (step 5) counts from it and the public receipt shows it as eligibleTick
+ * (§10); the inbox row keeps E. Absent: E (profile v2 §6.4).
+ */
+export type FirstDue = (state: WorldState, actorId: string, E: bigint) => bigint;
+
+/**
  * The acceptance procedure of profile v2 §6.4 with a bundle's own payload
  * validator (r3 admits WORK and CRAFT ops, phase1-rules-m1 §6; nothing else
  * of the procedure differs).
  *
- * `config-v1` (phase2-rules-m1 §7; only r8's validator admits it): step 3 needs
+ * `config-v1` (phase2-rules-m1 §7; only r9's validator admits it): step 3 needs
  * command authority at E and that the principal owns the body (its muse row);
  * step 4 counts it among the admissions per tick only; there is no step 5;
  * step 6 issues acceptSeq, enqueueSeq and principalSeq as for every acceptance,
@@ -72,6 +79,7 @@ export function acceptWith(
   env: WorldEnv,
   principalId: string,
   rawBody: Uint8Array | string,
+  firstDueOf?: FirstDue,
 ): AcceptResult {
   assertEnvMatches(state, env);
   const limits = limitsOf(env.params);
@@ -161,9 +169,11 @@ export function acceptWith(
     return { code: 'BUSY', retryAfterTick: eStr, detail: DETAIL.admissions };
   }
 
-  // 5. reachability (command only): the last stage must be able to run before expiry
+  // 5. reachability (command only): the last stage must be able to run before expiry, counted from the first
+  // job's due tick (r9: max(E, body.readyTick), phase2-rules-m3 §3.3 and §10; E otherwise)
+  const firstDueTick = payload.schema === 'command-v1' && firstDueOf !== undefined ? firstDueOf(state, actorId, E) : E;
   if (payload.schema === 'command-v1') {
-    if (!(E + spanOf(payload.plan) < BigInt(payload.expiresTick))) {
+    if (!(firstDueTick + spanOf(payload.plan) < BigInt(payload.expiresTick))) {
       return { code: 'INVALID_DECLARATION', detail: DETAIL.unreachable };
     }
   }
@@ -178,6 +188,9 @@ export function acceptWith(
   draft.put('counters', 'counters', { ...counters, acceptSeq, enqueueSeq });
   draft.put('principal', principalId, { ...principalRow, seq: principalSeq });
   const issuer = [principalId, payload.key] as const;
+  // a command's first job may wait for the body (r9: phase2-rules-m3 §3.3); the inbox row keeps E, so that the
+  // admissions per tick are counted as before (§10); the public receipt shows the job's due tick
+  const firstDue = toIntString(firstDueTick);
   const inboxRow: InboxRow = {
     principalId,
     key: payload.key,
@@ -212,7 +225,7 @@ export function acceptWith(
       orderId,
       stage: '0',
       issuer,
-      dueTick: eStr,
+      dueTick: firstDue,
       enqueueSeq,
       status: 'pending',
       outcome: null,
@@ -224,7 +237,9 @@ export function acceptWith(
     if (muse === undefined) throw new InvariantError('a config was accepted for an actor without a muse row');
     let next: MuseRow = muse;
     if (payload.attention !== undefined) next = { ...next, attention: { ...payload.attention } };
-    if (payload.routine !== undefined) next = { ...next, routine: payload.routine === null ? null : { ...payload.routine, runs: '0' } };
+    if (payload.routine !== undefined) {
+      next = { ...next, routine: payload.routine === null ? null : { ...payload.routine, runs: '0', failures: '0', lastRunTick: null, lastOrder: null } };
+    }
     draft.put('muse', actorId, next);
   } else {
     if (targetOrderId === null) throw new InvariantError('cancel without a resolved target');

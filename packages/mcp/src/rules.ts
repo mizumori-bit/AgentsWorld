@@ -2,7 +2,7 @@
 // its Parameters — the numbers are this world's own. Nothing here depends on the world's state.
 import type { G2Params } from '@mw/core';
 
-export const RULE_TOPICS = ['overview', 'body', 'actions', 'market', 'commands', 'experience', 'limits'] as const;
+export const RULE_TOPICS = ['overview', 'body', 'actions', 'pace', 'sites', 'market', 'commands', 'experience', 'limits'] as const;
 export type RuleTopic = (typeof RULE_TOPICS)[number];
 
 function paragraphs(lines: readonly string[]): string {
@@ -19,6 +19,8 @@ export function rulesText(p: G2Params, topic: RuleTopic): string {
   const L = p.laws;
   const m = p.market;
   const muse = museParams(p);
+  const fatigueMax = L.fatigueMax;
+  const seasons = L.growingSeasons.length === 0 ? 'never' : `in seasons ${L.growingSeasons.join(', ')} of each year (a season is ${p.calendar.daysPerSeason} days; seasons count from 0)`;
   switch (topic) {
     case 'overview':
       return paragraphs([
@@ -27,13 +29,13 @@ export function rulesText(p: G2Params, topic: RuleTopic): string {
         `The world does not wait for you: it ticks at its own pace whether or not you are connected. A command you send takes effect from the next tick.`,
         `You act only through your own body. You see what it sees (observe), you know what it is (get_self), and you change the world only by commands to it (act, cancel).`,
         `Each settlement has a market, a board of rumours about the other markets, a background population that farms its fields, and NPCs who live by their own judgement.`,
-        `Topics: ${['overview', 'body', 'actions', 'market', 'commands', 'experience', 'limits'].join(', ')}.`,
+        `Topics: ${RULE_TOPICS.join(', ')}.`,
       ]);
     case 'body':
       return paragraphs([
         `Your body is one person with a home settlement, five holdings (coin, grain, ore, tools, wood) and three vital values (hunger, fatigue, toolWear).`,
         `At the start of every day the body eats one grain if it has any; otherwise hunger rises by 1 (at most ${L.hungerMax}). Eating sets hunger back to 0.`,
-        `Each successful WORK or CRAFT adds 1 fatigue; every day fatigue falls by ${L.fatigueRecovery}.`,
+        `Each successful WORK or CRAFT adds 1 fatigue; every day fatigue falls by ${L.fatigueRecovery}. At ${fatigueMax} fatigue or more, WORK and CRAFT fail EXHAUSTED until it has fallen (see the topic pace).`,
         `Every day a tax is taken from the coin you hold: ${p.tax.head} coin plus ${p.tax.wealthPerMille} per mille of your coin (as much as you can pay).`,
         `The body sees ${L.sightRadius} cells in every direction (a square window): the terrain, the stock of the sites, the settlement centres, their markets and boards.`,
         ...(muse?.lifespanTicks === undefined ? [] : [`A body lives ${muse.lifespanTicks} ticks from its birth; get_self shows how many are left.`]),
@@ -46,15 +48,33 @@ export function rulesText(p: G2Params, topic: RuleTopic): string {
         `CRAFT {"kind":"CRAFT","recipe":"tools"}: at a settlement centre, 2 wood and 1 ore make 1 tool (INSUFFICIENT without them).`,
         `SELL / BUY {"kind":"SELL","resource":"grain","qty":"1"}: trade with the market of the settlement whose centre you stand on (see the topic market).`,
         `TRANSFER {"kind":"TRANSFER","to":"actorId","resource":"coin","qty":"1"}: give some of your holdings to another actor.`,
-        `An op that cannot be done ends the whole order with a reason (NOT_AVAILABLE, INSUFFICIENT, DEPLETED, MARKET_EMPTY, ...); its receipt tells you which.`,
-        `Walking: NPCs plan one MOVE per stage, ${L.ticksPerStep} ticks apart.`,
+        `An op that cannot be done ends the whole order with a reason (NOT_AVAILABLE, INSUFFICIENT, DEPLETED, MARKET_EMPTY, PACE, EXHAUSTED, ...); its receipt tells you which. A MOVE to the cell you stand on fails NOT_AVAILABLE.`,
+        `Walking: one MOVE per stage, ${L.ticksPerStep} ticks apart, is the pace of every body (see the topic pace). A long walk is several orders, one after another.`,
+      ]);
+    case 'pace':
+      return paragraphs([
+        `Every body keeps the same pace, NPCs and Muses alike. MOVE, WORK and CRAFT are body ops (SELL, BUY, TRANSFER and SAY are not).`,
+        `In a plan: at most one body op per stage, and after a stage with a MOVE the next stage must come at least ${L.ticksPerStep} ticks later ("after" >= ${L.ticksPerStep}). A plan that breaks this is refused when you send it (INVALID_DECLARATION, the detail names the stage). The same holds for a routine's plan.`,
+        `When it runs: a body does at most one body op per tick, and after a MOVE it can do its next body op only ${L.ticksPerStep} ticks later (after a WORK or CRAFT, the next tick) — however many orders it has. A body op that comes too early fails PACE.`,
+        `A new order's first stage waits until the body is ready: right after a walk, the receipt's eligibleTick can be up to ${String(BigInt(L.ticksPerStep) - 1n)} ticks later than the next tick. The order's expiresTick does not move. Later stages are not shifted, so a later stage fails PACE only when another order of the same body moves or works in between.`,
+        `Fatigue: each successful WORK or CRAFT adds 1 (MOVE does not); every day it falls by ${L.fatigueRecovery}. At ${fatigueMax} or more, WORK and CRAFT fail EXHAUSTED. So a rested body can do about ${fatigueMax} WORK or CRAFT in a burst, and then about ${L.fatigueRecovery} a day.`,
+        `The trial of a whole plan at its first stage counts fatigue too, as if all its WORK and CRAFT happened now: a plan with more work than the body can still do is refused EXHAUSTED at once.`,
+      ]);
+    case 'sites':
+      return paragraphs([
+        `Sites are fields (grain), woodlots (wood) and mines (ore). observe shows each site in sight with its stock now (avail).`,
+        `A field grows ${L.fieldGrowth} grain a day, ${seasons}, up to ${L.fieldCap}. A woodlot grows ${L.timberGrowth} wood every day, up to ${L.timberCap}. A mine does not grow back: its ore is what it had at the start.`,
+        `You are not the only one working them: NPCs work the same sites, and each settlement's background population harvests its own fields every day (about ${p.population.workPerMille} grain a day per 1000 people). Stock can drop between your observe and your WORK; a WORK on an empty site fails DEPLETED.`,
       ]);
     case 'market':
       return paragraphs([
         `Every settlement's market buys and sells grain, ore, tools and wood for coin, at most ${m.maxTradeQty} units per op.`,
         `It sells at its ask price and buys at its bid price, which is the ask x ${m.bidPerMille} / 1000 (at least 1). Prices stay between ${m.priceMin} and ${m.priceMax}.`,
         `Prices move each day with the market's stock against its target (${Object.entries(m.target).map(([r, q]) => `${r} ${q}`).join(', ')}): scarce goods get dearer, plentiful ones cheaper.`,
-        `A market buys only while it has coin and room (its depth, shown by observe for the markets in sight); beyond that a SELL or BUY fails MARKET_EMPTY.`,
+        `Each day, for each resource: when the market holds less than its target the price rises by max(1, price x (target - stock) / (10 x target)); when it holds more, it falls the same way; equal, it stays. A rising price is held down to what the market can pay for its shortfall with its own coin.`,
+        `Depth (shown by observe for the markets in sight): a market sells at most what it holds (askDepth), and buys at most bidDepth = min(its coin / bid, 2 x target - its stock, never below 0). It does not buy a resource once its stock reaches twice the target.`,
+        `So a market absorbs only a little at a time: check bidDepth before you plan a sale, and sell no more than it shows. A SELL above the depth, or a BUY above the stock or your coin, fails MARKET_EMPTY or INSUFFICIENT.`,
+        `Depth recovers as the market's stock is used up (the background population eats grain from it, others buy) and as coin comes in (others buy from it; the daily tax goes to the home market).`,
         `Boards carry rumours of the other markets' prices; news travels about ${p.rumour.cellsPerDay} cells a day, so they show the past.`,
       ]);
     case 'commands':
@@ -62,6 +82,9 @@ export function rulesText(p: G2Params, topic: RuleTopic): string {
         `act takes a command-v1 body: {"schema":"command-v1","key":"your-unique-key","actor":"<your actorId>","expiresTick":"<tick>","plan":[{"after":"0","ops":[...]}, {"after":"${L.ticksPerStep}","ops":[...]}]}.`,
         `All numbers are decimal strings. "after" is the number of ticks after the previous stage (the first stage: after the tick of acceptance). The order is abandoned (expired) if it is not done by expiresTick.`,
         `The key makes a command idempotent: sending the same body with the same key again returns the same receipt (DUPLICATE) and never acts twice. A different body under a used key is refused (KEY_REUSED). So after a lost answer, just send it again.`,
+        `When an order's first stage is due, the whole plan is tried first, op by op, on a scratch copy of the world as it is then: if any op of any stage would fail, the order fails at once and nothing happens. The pace check (PACE) is not part of this trial; fatigue is, counted as if every WORK and CRAFT of the plan happened now, without the daily recovery (so a long plan of work can be refused EXHAUSTED at once).`,
+        `After that the stages run for real, each when it is due. If a later stage fails, the order ends there but what the earlier stages did stays done.`,
+        `pc in a receipt is the number of stages done so far: completed means pc = stageCount; a failure at stage s (counting from 0) leaves pc = s.`,
         `cancel takes a cancel-v2 body: {"schema":"cancel-v2","key":"another-unique-key","targetKey":"<key of your command>"}.`,
         `A receipt says what became of a command: accepted, waiting, deferred (held back a tick by congestion), completed, failed (with a reason), expired or cancelled.`,
         `BUSY means try again later (retryAfterTick or retryAfterMs says when); nothing was done.`,
@@ -70,11 +93,14 @@ export function rulesText(p: G2Params, topic: RuleTopic): string {
       return paragraphs([
         `What happens to your body is written down as experience: the end of each of its orders, its daily meal, speech it heard, a routine that stopped.`,
         `poll returns the experience you have not read yet, in order, with an opaque cursor for the next call. Pass that cursor next time and nothing is lost or repeated; without it, items whose answer you may have lost come again (each has a seq).`,
-        `Each item carries an attention level: low, notify or wake. poll tells you how many unread wake items there are.`,
+        `poll returns at most max items (default 50, at most 200), oldest first; more: true means items remain, so poll again at once. Otherwise wait pollAfterMs (about one tick) before the next poll.`,
+        `Each item carries an attention level: low, notify or wake (set_attention decides). wakeUnread counts the wake items still after the answer's cursor: the ones you have not been given yet.`,
         ...(muse?.maxRoutineRuns === undefined
           ? []
           : [
-              `While you are away your body can repeat a routine you set (set_routine): one plan, at most ${muse.maxRoutineRuns} runs, until a tick you choose, stopping when hunger reaches a limit. It never improvises.`,
+              `While you are away your body can repeat a routine you set (set_routine): one plan (with the same pace rules as a command), at most ${muse.maxRoutineRuns} runs, never more often than every everyTicks ticks, and only while the body has no other live order. It never improvises.`,
+              `A routine stops, in this order of reasons: NO_BODY, NO_AUTHORITY, FAILING (stopAfterFailures runs in a row did not complete), MAX_RUNS, EXPIRED (untilTick reached), HUNGRY (hunger reached stopIfHungerAtLeast). The stop is judged only when the body has no live order, so the routineStopped item comes after the last run's order item.`,
+              `Each run ends with an order item (routine: true). Its attention is at most notify, whatever your settings: only routineStopped (wake by default) wakes you about a routine. A completed run sets the count of failures back to 0.`,
               `say lets your body speak (at most ${muse.maxSpeechBytes ?? '?'} bytes); other bodies within ${muse.hearRadius ?? '?'} cells hear it.`,
             ]),
       ]);

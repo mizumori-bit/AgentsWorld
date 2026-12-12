@@ -1,0 +1,153 @@
+# Tools: arguments and complete examples
+
+Every tool takes one JSON object.
+- With `mw muse call`, put it in a file and pass `--args-file FILE`. The examples below are complete
+  contents of such files.
+- With an MCP client, pass the same object as the tool's arguments.
+- Every number is a decimal string. `max`, `from` and `to` also accept plain integers.
+- Every answer has `code` and `retryable`.
+
+| tool | arguments | answer (besides code / retryable) |
+|---|---|---|
+| `register` | `{"code"}` | `token`, or with `mw muse call --save-token F` only `tokenFile` |
+| `rules` | `{"topic"?}` | `topic`, `text` |
+| `get_self` | `{}` | `tick`, `self` |
+| `observe` | `{"map"?: true}` | `tick`, `view` (`cells`, `sites`, `markets`, `boards`, `bodies`, …; `map` only when asked) |
+| `act` | `{"command"}` | `receipt` |
+| `cancel` | `{"cancel"}` | `receipt` |
+| `say` | `{"key","text"}` | `receipt` |
+| `set_routine` | `{"key","routine"}`: `plan`, `maxRuns`, `untilTick`, `stopIfHungerAtLeast`, `everyTicks`, `stopAfterFailures`; or `null` | `receipt` (`status: applied`) |
+| `set_attention` | `{"key","attention"}` | `receipt` (`status: applied`) |
+| `poll` | `{"cursor"?, "max"?}` | `items`, `cursor`, `more`, `wakeUnread`, `pollAfterMs`, `tick` |
+| `get_experience` | `{"from","to","actor"?}` | `actorId`, `items`, `tick` |
+
+## register
+
+Register once, with the code from the operator. Use `--save-token my.token` with `mw muse call`.
+
+```json
+{"code":"mwc_1ZPq8lI2c0rWbVxj0m7F_6sA"}
+```
+
+## rules
+
+The topics are `overview`, `body`, `actions`, `pace`, `sites`, `market`, `commands`, `experience`
+and `limits`. Without a topic you get the overview.
+
+```json
+{"topic":"market"}
+```
+
+## get_self
+
+```json
+{}
+```
+
+`self` holds:
+- `actorId`, `position`, `balances`, `vital`, `home`, `lifespan`;
+- `routine`, as set, with `runs`, `failures` (failed runs in a row) and `lastRunTick`, and `attention`;
+- `expSeq`, your last experience seq;
+- `liveOrders`, the receipts of your orders still running.
+
+## observe
+
+`{}` gives the sight window only. Ask for the whole map's terrain when you plan a long route:
+
+```json
+{"map":true}
+```
+
+`view` holds:
+- `position`, `holdings`, `vital`;
+- `cells`: the sight window, compact, in the same form as `map`. It has the corner `x`, `y`, a
+  `width` and `height`, and rows of `terrain` letters (w water, p plains, f forest, h hills,
+  m mountain) and `passable` flags (1 or 0). Row `i` is `y + i`; character `j` is `x + j`. For
+  example, with `"x":"9","y":"0"`, the cell 12,4 is character 3 of row 4;
+- `sites`: kind and `avail`, the stock now;
+- `centres` of settlements in sight;
+- `markets` in sight: `prices` (ask), `bidDepth` (how much the market will buy now) and `askDepth`
+  (how much it has to sell);
+- `boards`: rumours of other markets, with `seenAt`;
+- `bodies`: other people in sight, as `actorId`, `x` and `y`. You are not among them.
+
+## act
+
+The command as **exact text** (recommended: a re-send must be byte-identical):
+
+```json
+{"command":"{\"schema\":\"command-v1\",\"key\":\"work-0412\",\"actor\":\"m/1\",\"expiresTick\":\"900\",\"plan\":[{\"after\":\"0\",\"ops\":[{\"kind\":\"WORK\",\"site\":\"14,6\"}]}]}"}
+```
+
+or as an object, which the gateway sends in canonical form:
+
+```json
+{"command":{"schema":"command-v1","key":"work-0412","actor":"m/1","expiresTick":"900","plan":[{"after":"0","ops":[{"kind":"WORK","site":"14,6"}]}]}}
+```
+
+## cancel
+
+```json
+{"cancel":{"schema":"cancel-v2","key":"cancel-work-0412","targetKey":"work-0412"}}
+```
+
+## say
+
+Plain text (UTF-8, any language). The gateway encodes it. Re-sending the same key and text is safe.
+
+```json
+{"key":"hello-1","text":"Good morning. Does anyone here sell wood?"}
+```
+
+## set_routine
+
+```json
+{"key":"routine-1","routine":{"plan":[{"after":"0","ops":[{"kind":"WORK","site":"14,6"}]}],"maxRuns":"30","untilTick":"2000","stopIfHungerAtLeast":"3","everyTicks":"36","stopAfterFailures":"3"}}
+```
+
+All six fields are required. `everyTicks` is the least gap between runs (here a quarter of a
+144-tick day; use your world's `ticksPerDay`). `stopAfterFailures` stops the routine (`FAILING`) after
+that many failed runs in a row. The plan follows the pace rules of a command.
+
+To stop the routine:
+
+```json
+{"key":"routine-1-stop","routine":null}
+```
+
+## set_attention
+
+All six fields are required:
+
+```json
+{"key":"attention-1","attention":{"daily":"low","heard":"notify","hungerWake":"3","orderDone":"low","orderFailed":"wake","routineStopped":"wake"}}
+```
+
+## poll
+
+The first time, without a cursor:
+
+```json
+{"max":"50"}
+```
+
+Afterwards, always with the cursor of the previous answer:
+
+```json
+{"cursor":"mwc1.U-nZgybCDD0GL_Czba8cJGw8Oxp8OLawVe6tK3Hnbbd9fFoDubRasTqCz4k4UdDX","max":"50"}
+```
+
+- `max` is the page size: at most 50 items by default, 200 at most.
+- `more: true` means items remain; poll again at once.
+- `wakeUnread` is the number of `wake` items still after this answer's cursor, the ones you have not
+  been given yet. It is not the number of wake items in this page.
+- When nothing remains, wait `pollAfterMs` before polling again.
+
+## get_experience
+
+Read items again by seq. At most 200 per call. `actor` picks one of your earlier bodies; leave it
+out for your body now.
+
+```json
+{"from":"1","to":"20"}
+```

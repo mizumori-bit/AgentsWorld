@@ -15,10 +15,10 @@ import type { OpJson } from './helpers.ts';
 export const G2_PARAMS = JSON.parse(readFileSync(new URL('../../../fixtures/g2/params.json', import.meta.url), 'utf8')) as G2Params;
 export const G2_SEED = readFileSync(new URL('../../../fixtures/g2/seed.txt', import.meta.url), 'utf8').trim();
 
-/** Digests derived by hand from phase2-rules-m1 §1. */
-export const GEN_G2 = indepH('gen-v1', { id: 'g2', version: '6' });
-export const RULES_R8 = indepH('rules-v1', { id: 'r8', version: '1' });
-export const RULES_R8V2 = indepH('rules-v1', { id: 'r8', version: '2' });
+/** Digests derived by hand from phase2-rules-m3 §1. */
+export const GEN_G2 = indepH('gen-v1', { id: 'g2', version: '7' });
+export const RULES_R9 = indepH('rules-v1', { id: 'r9', version: '1' });
+export const RULES_R9V2 = indepH('rules-v1', { id: 'r9', version: '2' });
 
 type Writable<T> = { -readonly [K in keyof T]: T[K] };
 export type G2Patch = {
@@ -45,7 +45,7 @@ export type G2Patch = {
 /** A derived g2 world: G2 params with some fields replaced. */
 export function g2With(patch: G2Patch, base: G2Params = G2_PARAMS): G2Params {
   return {
-    schema: 'g2-params-v6',
+    schema: 'g2-params-v7',
     map: { ...base.map, ...patch.map },
     calendar: { ...base.calendar, ...patch.calendar },
     settlements: { ...base.settlements, ...patch.settlements },
@@ -156,7 +156,7 @@ export type G2OpJson =
 export type G2StageJson = { after: string; ops: G2OpJson[] };
 /** phase2-rules-m1 §4.1, §7. */
 export type AttentionJson = { daily: string; heard: string; hungerWake: string; orderDone: string; orderFailed: string; routineStopped: string };
-export type RoutineJson = { plan: G2StageJson[]; maxRuns: string; untilTick: string; stopIfHungerAtLeast: string };
+export type RoutineJson = { plan: G2StageJson[]; maxRuns: string; untilTick: string; stopIfHungerAtLeast: string; everyTicks: string; stopAfterFailures: string };
 export type ConfigJson = { schema: 'config-v1'; key: string; actor: string; attention?: AttentionJson; routine?: RoutineJson | null };
 export type G2CommandJson = { schema: 'command-v1'; key: string; actor: string; expiresTick: string; plan: G2StageJson[] };
 
@@ -164,6 +164,25 @@ export const work = (site: string): G2OpJson => ({ kind: 'WORK', site });
 export const craft = (recipe = 'tools'): G2OpJson => ({ kind: 'CRAFT', recipe });
 export const sell = (resource: string, qty: string | number): G2OpJson => ({ kind: 'SELL', resource, qty: String(qty) });
 export const buy = (resource: string, qty: string | number): G2OpJson => ({ kind: 'BUY', resource, qty: String(qty) });
+
+/** The body ops of phase2-rules-m3 §3: MOVE, WORK and CRAFT. */
+export const isBodyOp = (op: G2OpJson): boolean => op.kind === 'MOVE' || op.kind === 'WORK' || op.kind === 'CRAFT';
+
+/**
+ * Ops as an r9 plan (phase2-rules-m3 §3.4): a new stage for every body op but the first; other ops join the
+ * current stage; a stage after a stage with a MOVE waits ticksPerStep ticks, any other stage 1.
+ */
+export function stagedPlan(ops: readonly G2OpJson[], ticksPerStep: bigint): G2StageJson[] {
+  const plan: G2StageJson[] = [];
+  for (const op of ops) {
+    const current = plan.at(-1);
+    if (current === undefined || (isBodyOp(op) && current.ops.some(isBodyOp))) {
+      const after = current === undefined ? 0n : current.ops.some((o) => o.kind === 'MOVE') ? ticksPerStep : 1n;
+      plan.push({ after: after.toString(), ops: [op] });
+    } else current.ops.push(op);
+  }
+  return plan;
+}
 /** SAY of UTF-8 text (phase2-rules-m1 §6), Base64-encoded here with Node's encoder. */
 export const say = (text: string): G2OpJson => ({ kind: 'SAY', textB64: Buffer.from(text, 'utf8').toString('base64') });
 /** The default attention of phase2-rules-m1 §4.1, written out here. */
@@ -214,12 +233,30 @@ export class G2World {
     return result.receipt;
   }
 
-  /** Accept a one-stage command of `ops` for `actor` under a fresh key; returns the key. */
+  /**
+   * Accept a command of `ops` for `actor` under a fresh key, staged as r9 demands (phase2-rules-m3 §3.4: one
+   * body op per stage, after = ticksPerStep after a MOVE, else 1; see `stagedPlan`); returns the key. Its
+   * expiresTick leaves room for the plan and for a first job that waits for the body (§3.3).
+   */
   order(as: string, actor: string, ...ops: G2OpJson[]): string {
     const key = `t${String(++this.#key)}`;
     const t = BigInt(this.state.head().tick);
-    this.mustAccept(as, g2Command(key, actor, (t + 3n).toString(), g2Stage(0, ...ops)));
+    const plan = stagedPlan(ops, BigInt((this.env.params as G2Params).laws.ticksPerStep));
+    const span = plan.reduce((sum, st) => sum + BigInt(st.after), 0n);
+    this.mustAccept(as, g2Command(key, actor, (t + 3n + span + BigInt((this.env.params as G2Params).laws.ticksPerStep)).toString(), ...plan));
     return key;
+  }
+
+  /** `order`, then tick until that order has ended; returns the key and the commits of those ticks. */
+  run(as: string, actor: string, ...ops: G2OpJson[]): { readonly key: string; readonly commits: CommitBundle[] } {
+    const key = this.order(as, actor, ...ops);
+    const commits: CommitBundle[] = [];
+    for (let i = 0; i < 100; i++) {
+      commits.push(...this.tick());
+      const o = this.outcome(as, key);
+      if (!o.startsWith('pending') && !o.startsWith('waiting')) return { key, commits };
+    }
+    throw new Error(`order ${key} did not end`);
   }
 
   tick(n = 1): CommitBundle[] {
@@ -346,8 +383,7 @@ export function nearestSite(state: WorldState, centre: string, settlement: strin
 /** Walk `actor` (commanded by `as`) along `path`, at most 8 moves per one-stage command and one tick each. */
 export function walk(w: G2World, as: string, actor: string, path: readonly string[]): void {
   for (let i = 0; i < path.length; i += 8) {
-    const key = w.order(as, actor, ...movesAlong(path.slice(i, i + 8)));
-    w.tick();
+    const { key } = w.run(as, actor, ...movesAlong(path.slice(i, i + 8)));
     expect(w.outcome(as, key)).toBe('completed');
   }
 }
@@ -442,15 +478,15 @@ export function indepSites(seed: string, params: G2Params, layout: IndepLayout):
  * with no background population and no tax: the stale-belief reproduction of
  * phase1-rules-m3 §11.1 runs in it. Kept here so that the tests do not follow
  * later edits of fixtures/scenarios/g2-belief.json. The genDigest enters the map
- * draws, so every g2 version lays out M3's seed 0x8e differently; under g2 v6 seed
- * 0x012 is the first seed (found once, by trying) on which the story plays
+ * draws, so every g2 version lays out M3's seed 0x8e differently; under g2 v7 seed
+ * 0x0cf is one of the first seeds (found once, by trying) on which the story plays
  * out again: n/0/1 works two cells from the centre, out of sight, when it plans to
  * sell its ore.
  * Since phase1-rules-m4 §8a a price below its target is held at what the market can
  * pay for its shortfall, so the market here has 30 coin and ore at its target (no
  * cap on ore): a principal's sale can then leave too little for the NPC's ore.
  */
-export const BELIEF_SEED = '0000000000000000000000000000000000000000000000000000000000000012';
+export const BELIEF_SEED = '00000000000000000000000000000000000000000000000000000000000000cf';
 export const BELIEF_PARAMS: G2Params = g2With(
   {
     map: { width: '10', height: '10', lattice: '3' },

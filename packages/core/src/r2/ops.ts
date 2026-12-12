@@ -2,11 +2,18 @@ import { INT64_MAX, canonicalize, compareUtf8, toIntString } from '@mw/canon';
 import type { RowReader, StateDraft } from '../state.ts';
 import type { Key, Op, Row, RowChange, StateTable, TableName, TableRows } from '../types.ts';
 
-/** Terminal reasons an op can fail with: r2's two, DEPLETED (phase1-rules-m1 §6) and MARKET_EMPTY (phase1-rules-m3 §5). */
-export type OpFailure = 'NOT_AVAILABLE' | 'INSUFFICIENT' | 'DEPLETED' | 'MARKET_EMPTY';
+/**
+ * Terminal reasons an op can fail with: r2's two, DEPLETED (phase1-rules-m1 §6), MARKET_EMPTY
+ * (phase1-rules-m3 §5), PACE and EXHAUSTED (phase2-rules-m3 §3.2, §4).
+ */
+export type OpFailure = 'NOT_AVAILABLE' | 'INSUFFICIENT' | 'DEPLETED' | 'MARKET_EMPTY' | 'PACE' | 'EXHAUSTED';
 
-/** The op semantics of a rule bundle: check and apply one op on a working copy; null on success. */
-export type OpApplier = (view: WorkingCopy, actorId: string, op: Op) => OpFailure | null;
+/**
+ * The op semantics of a rule bundle: check and apply one op on a working copy; null on success.
+ * `dryRun` is true for the stage-0 simulation of every stage (profile v2 §7 step 4), false for the
+ * execution of a stage (step 5); r9 checks the pace in step 5 only (phase2-rules-m3 §3.2).
+ */
+export type OpApplier = (view: WorkingCopy, actorId: string, op: Op, dryRun: boolean) => OpFailure | null;
 
 type Slot = { readonly table: StateTable; readonly key: Key; readonly keyC1: string; row: Row };
 

@@ -8,12 +8,16 @@
 // nothing that depends on what other principals did.
 import { createHash } from 'node:crypto';
 import { canonicalize, isId, isWellFormedUnicode, parseStrict } from '@mw/canon';
+import { TERRAIN_LETTER } from '@mw/core';
+import type { ViewCell } from '@mw/core';
 import type { AcceptResponse } from '@mw/engine';
 import { McpServer, createMcpHandler, fromJsonSchema } from '@modelcontextprotocol/server';
 import type { CallToolResult, JsonSchemaType, McpHttpHandler } from '@modelcontextprotocol/server';
 import { CursorCodec } from './cursor.ts';
 import type { WorldLink } from './link.ts';
 import { RULE_TOPICS, rulesText } from './rules.ts';
+import { NO_SIGHT, WorldSight } from './sight.ts';
+import type { Sight } from './sight.ts';
 import type { RuleTopic } from './rules.ts';
 import { secretHash } from './store.ts';
 import type { GatewayStore } from './store.ts';
@@ -91,8 +95,13 @@ export const TOOL_SPECS: readonly ToolSpec[] = [
     bucket: 'read',
     title: 'Observe',
     description:
-      "What your body perceives now: the cells and sites within sight, the settlement centres, their markets' prices and depth, their rumour boards, and the map. Only what your body can see.",
-    input: EMPTY_INPUT,
+      "What your body perceives now: the cells and sites within sight, the settlement centres, their markets' prices and depth, their rumour boards, " +
+      'and the other people within sight (bodies). Only what your body can see. Pass {"map": true} to get the whole map terrain too.',
+    input: {
+      type: 'object',
+      properties: { map: { type: 'boolean', description: 'Also return the whole map (terrain and passability of every cell). Default false.' } },
+      additionalProperties: false,
+    },
     readOnly: true,
   },
   {
@@ -168,8 +177,9 @@ export const TOOL_SPECS: readonly ToolSpec[] = [
     bucket: 'write',
     title: 'Set routine',
     description:
-      'What your body repeats while you are away: {"plan":[stages as in a command],"maxRuns":"n","untilTick":"t","stopIfHungerAtLeast":"h"} — or null to stop it. ' +
-      'Your body runs the plan again whenever it has no live order, and stops at maxRuns, untilTick or the hunger limit (you get a routineStopped item). Idempotent by `key`.',
+      'What your body repeats while you are away: {"plan":[stages as in a command],"maxRuns":"n","untilTick":"t","stopIfHungerAtLeast":"h","everyTicks":"e","stopAfterFailures":"f"} (all six required) — or null to stop it. ' +
+      'Your body runs the plan again when it has no live order and at least everyTicks ticks have passed since the last run; it stops after stopAfterFailures failed runs in a row (FAILING), at maxRuns, at untilTick, or at the hunger limit, and you get a routineStopped item. ' +
+      'Run items are at most notify; the stop is what wakes you. Idempotent by `key`.',
     input: {
       type: 'object',
       properties: { key: { type: 'string' }, routine: { anyOf: [{ type: 'object' }, { type: 'null' }] } },
@@ -200,7 +210,12 @@ export type MuseGatewayOptions = {
   readonly store: GatewayStore;
   readonly clock?: GatewayClock;
   readonly limits?: Partial<GatewayLimits>;
+  /** Other bodies in sight. Default: read from the world's database when the link has a directory, else none. */
+  readonly sight?: Sight;
 };
+
+/** How often observe asks again when a tick commits between the perception and the sight read. */
+const SIGHT_ATTEMPTS = 8;
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -230,6 +245,47 @@ function bodyOf(value: unknown, schema: string): Body {
   return { ok: true, raw };
 }
 
+/**
+ * The sight window's cells in the form of the whole map (`map`): the window is a rectangle (the
+ * square around the body, clipped to the map); row i of `terrain` and `passable` is y = y + i, and
+ * character j of a row is x = x + j. Terrain letters as in `map` (w water, p plains, f forest,
+ * h hills, m mountain); passable "1", impassable "0". A few hundred bytes instead of an object per cell.
+ */
+export type CompactCells = { readonly x: string; readonly y: string; readonly width: string; readonly height: string; readonly terrain: readonly string[]; readonly passable: readonly string[] };
+
+function compactCells(cells: readonly ViewCell[]): CompactCells {
+  if (cells.length === 0) return { x: '0', y: '0', width: '0', height: '0', terrain: [], passable: [] };
+  const xs = cells.map((c) => BigInt(c.x));
+  const ys = cells.map((c) => BigInt(c.y));
+  const min = (v: bigint[]): bigint => v.reduce((a, b) => (b < a ? b : a));
+  const max = (v: bigint[]): bigint => v.reduce((a, b) => (b > a ? b : a));
+  const x0 = min(xs);
+  const y0 = min(ys);
+  const width = Number(max(xs) - x0) + 1;
+  const height = Number(max(ys) - y0) + 1;
+  const terrain = Array.from({ length: height }, () => Array<string>(width).fill('?'));
+  const passable = Array.from({ length: height }, () => Array<string>(width).fill('0'));
+  for (const c of cells) {
+    const i = Number(BigInt(c.y) - y0);
+    const j = Number(BigInt(c.x) - x0);
+    const letter = (TERRAIN_LETTER as { readonly [name: string]: string | undefined })[c.terrain] ?? '?';
+    const rowT = terrain[i];
+    const rowP = passable[i];
+    if (rowT !== undefined && rowP !== undefined) {
+      rowT[j] = letter;
+      rowP[j] = c.passable ? '1' : '0';
+    }
+  }
+  return {
+    x: x0.toString(),
+    y: y0.toString(),
+    width: String(width),
+    height: String(height),
+    terrain: terrain.map((r) => r.join('')),
+    passable: passable.map((r) => r.join('')),
+  };
+}
+
 /** A count argument: a non-negative integer as a JSON number or a decimal string; `fallback` when absent. */
 function countOf(v: unknown, fallback: number | null): number | null {
   if (v === undefined) return fallback;
@@ -249,6 +305,7 @@ export class MuseGateway {
   readonly clock: GatewayClock;
   readonly limits: GatewayLimits;
   readonly cursors: CursorCodec;
+  readonly #sight: Sight;
 
   constructor(options: MuseGatewayOptions) {
     this.link = options.link;
@@ -256,7 +313,13 @@ export class MuseGateway {
     this.clock = options.clock ?? systemGatewayClock;
     this.limits = { ...DEFAULT_GATEWAY_LIMITS, ...options.limits };
     this.cursors = new CursorCodec(options.store.cursorKey);
+    this.#sight = options.sight ?? (options.link.dir === null ? NO_SIGHT : new WorldSight(options.link.dir));
     if (options.store.worldId !== options.link.worldId) throw new TypeError('the gateway table belongs to another world');
+  }
+
+  /** Release what the gateway holds besides its table (the sight's read-only connection). */
+  close(): void {
+    this.#sight.close();
   }
 
   /**
@@ -302,7 +365,7 @@ export class MuseGateway {
         case 'get_self':
           return await this.#self(principalId);
         case 'observe':
-          return await this.#observe(principalId);
+          return await this.#observe(principalId, input['map']);
         case 'act':
           return await this.#submit(principalId, input['command'], 'command-v1');
         case 'cancel':
@@ -332,10 +395,20 @@ export class MuseGateway {
     return { code: 'OK', retryable: false, token: registered.token };
   }
 
+  /**
+   * `get_self`. The routine is shown without `lastOrder`: that is the id of the routine's order
+   * row, an internal id a principal is never given (profile v2 §8.3). Its outcome arrives as an
+   * `order` item; `failures` and `lastRunTick` say the rest.
+   */
   async #self(principalId: string): Promise<ToolResult> {
     const r = await this.link.self(principalId);
     if (r.code === 'NOT_AVAILABLE') return NOT_INCARNATE;
-    return r;
+    if (r.code !== 'OK' || !('self' in r)) return r;
+    // (read defensively: a world without routines, or an older reader, may leave it out)
+    const kept = r.self.routine as { readonly lastOrder?: unknown } | null | undefined;
+    if (kept === null || kept === undefined) return r;
+    const { lastOrder: _internal, ...routine } = kept;
+    return { ...r, self: { ...r.self, routine } };
   }
 
   /**
@@ -445,10 +518,24 @@ export class MuseGateway {
     return fromAccept(await this.link.submit(principalId, raw));
   }
 
-  async #observe(principalId: string): Promise<ToolResult> {
-    const r = await this.link.perceive(principalId);
-    if (r.code === 'NOT_AVAILABLE') return NOT_INCARNATE;
-    return r;
+  /**
+   * `observe`: the body's perception view, with the other bodies in its sight window (read-side only,
+   * phase2-trial-1 §3.2) and, only when asked for, the whole map. The bodies must be read at the
+   * view's tick: when a tick commits in between, the whole observation is taken again.
+   */
+  async #observe(principalId: string, wantMap: unknown): Promise<ToolResult> {
+    if (wantMap !== undefined && typeof wantMap !== 'boolean') return { code: 'INVALID_DECLARATION', retryable: false, detail: 'map is true or false' };
+    const radius = BigInt(this.link.params.laws.sightRadius);
+    for (let attempt = 0; attempt < SIGHT_ATTEMPTS; attempt++) {
+      const r = await this.link.perceive(principalId);
+      if (r.code === 'NOT_AVAILABLE') return NOT_INCARNATE;
+      if (r.code !== 'OK' || !('view' in r)) return r;
+      const bodies = this.#sight.bodiesNear(r.view.actorId, r.tick, radius);
+      if (bodies === null) continue;
+      const { map, cells, ...rest } = r.view;
+      return { code: 'OK', retryable: false, tick: r.tick, view: { ...rest, cells: compactCells(cells), bodies, ...(wantMap === true ? { map } : {}) } };
+    }
+    return UNAVAILABLE;
   }
 
   async #submit(principalId: string, value: unknown, schema: 'command-v1' | 'cancel-v2'): Promise<ToolResult> {

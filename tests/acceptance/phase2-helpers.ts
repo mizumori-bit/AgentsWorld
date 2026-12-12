@@ -66,7 +66,7 @@ export function answerOf(body: string): Answer {
 }
 
 /** Head fields and internal ids that no principal-facing answer may carry (profile v2 §8.3). */
-export const FORBIDDEN_FIELDS = ['commitNo', 'lastAccept', 'lastDelta', 'stateRoot', 'controlRoot', 'logHead', 'acceptSeq', 'enqueueSeq', 'orderId', 'jobId', 'deltaSeq'];
+export const FORBIDDEN_FIELDS = ['commitNo', 'lastAccept', 'lastDelta', 'stateRoot', 'controlRoot', 'logHead', 'acceptSeq', 'enqueueSeq', 'orderId', 'jobId', 'deltaSeq', 'lastOrder'];
 
 export function expectPrincipalFacing(text: string): void {
   for (const f of FORBIDDEN_FIELDS) expect(text, `answer carries ${f}`).not.toContain(`"${f}"`);
@@ -77,11 +77,22 @@ export function moveCommand(key: string, actor: string, x: string, y: string, ex
   return `{"schema":"command-v1","key":"${key}","actor":"${actor}","expiresTick":"${expiresTick}","plan":[{"after":"0","ops":[{"kind":"MOVE","toX":"${x}","toY":"${y}"}]}]}`;
 }
 
+/** The sight window of an observe answer, compact (rows of terrain letters and passability, like `map`). */
+export type WindowCells = { x: string; y: string; width: string; height: string; terrain: string[]; passable: string[] };
+
+/** Whether (x, y) is passable in the window (false outside it). */
+export function passableAt(cells: WindowCells, x: number, y: number): boolean {
+  const row = cells.passable[y - Number(cells.y)];
+  return row !== undefined && row.charAt(x - Number(cells.x)) === '1';
+}
+
 /** A passable cell next to (x, y) (Manhattan distance 1) in an observe view. */
-export function passableNeighbour(view: { cells: { x: string; y: string; passable: boolean }[] }, x: string, y: string): { x: string; y: string } {
+export function passableNeighbour(view: { cells: WindowCells }, x: string, y: string): { x: string; y: string } {
   const X = Number(x);
   const Y = Number(y);
-  const cell = view.cells.find((c) => c.passable && Math.abs(Number(c.x) - X) + Math.abs(Number(c.y) - Y) === 1);
-  if (cell === undefined) throw new Error(`no passable neighbour of ${x},${y}`);
-  return { x: cell.x, y: cell.y };
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+    if (passableAt(view.cells, X + dx, Y + dy)) return { x: String(X + dx), y: String(Y + dy) };
+  }
+  throw new Error(`no passable neighbour of ${x},${y}`);
 }
+

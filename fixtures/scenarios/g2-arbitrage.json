@@ -1,8 +1,8 @@
 {
   "name": "g2-arbitrage",
-  "seed": "00000000000000000000000000000000000000000000000000000000004dacec",
+  "seed": "0000000000000000000000000000000000000000000000000000000002b9d35c",
   "params": {
-    "schema": "g2-params-v6",
+    "schema": "g2-params-v7",
     "map": {
       "width": "10",
       "height": "8",
@@ -44,7 +44,8 @@
       "ticksPerStep": "1",
       "restTicks": "10",
       "fatigueRecovery": "0",
-      "stepCost": "25"
+      "stepCost": "25",
+      "fatigueMax": "12"
     },
     "principals": {
       "pA": [

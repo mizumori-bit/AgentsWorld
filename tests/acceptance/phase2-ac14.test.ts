@@ -31,6 +31,7 @@ async function world(): Promise<World> {
   const server = await serveGateway(gw);
   onCleanup(async () => {
     await server.close();
+    gw.close();
     store.close();
     engine.close();
   });
@@ -69,7 +70,7 @@ describe('AC-14 at the gateway: pA is told the same, whatever pB does', { timeou
     expect(busy.engine.incarnate(otherPrincipal, 's/1').code).toBe('INCARNATED');
     const other = answerOf((await rawCall(busy.url, null, 1, 'register', { code: otherMuse.code })).body)['token'] as string;
     const b64 = (s: string): string => Buffer.from(s, 'utf8').toString('base64');
-    expect(answerOf((await rawCall(busy.url, other, 2, 'set_routine', { key: 'r', routine: { plan: [{ after: '0', ops: [{ kind: 'SAY', textB64: b64('nobody hears this') }] }], maxRuns: '50', untilTick: '100000', stopIfHungerAtLeast: '50' } })).body)['code']).toBe('ACCEPTED');
+    expect(answerOf((await rawCall(busy.url, other, 2, 'set_routine', { key: 'r', routine: { plan: [{ after: '0', ops: [{ kind: 'SAY', textB64: b64('nobody hears this') }] }], maxRuns: '50', untilTick: '100000', stopIfHungerAtLeast: '50', everyTicks: '1', stopAfterFailures: '5' } })).body)['code']).toBe('ACCEPTED');
     let pollCursor: string | undefined;
 
     let pbKey = 0;
@@ -117,7 +118,7 @@ describe('AC-14 at the gateway: pA is told the same, whatever pB does', { timeou
       await both('get_experience', { from: '1', to: '3', actor: 'm/1' }, pa); // the other Muse's body (busy) / nobody (quiet)
       await both('say', { key: `s${String(round)}`, text: `round ${String(round)}` }, pa);
       if (round === 1) await both('set_attention', { key: 'att', attention: { daily: 'notify', heard: 'wake', hungerWake: '2', orderDone: 'low', orderFailed: 'wake', routineStopped: 'wake' } }, pa);
-      if (round === 2) await both('set_routine', { key: 'rt', routine: { plan: [{ after: '0', ops: [{ kind: 'SAY', textB64: b64('mine') }] }], maxRuns: '4', untilTick: '1000', stopIfHungerAtLeast: '9' } }, pa);
+      if (round === 2) await both('set_routine', { key: 'rt', routine: { plan: [{ after: '0', ops: [{ kind: 'SAY', textB64: b64('mine') }] }], maxRuns: '4', untilTick: '1000', stopIfHungerAtLeast: '9', everyTicks: '2', stopAfterFailures: '2' } }, pa);
       quiet.engine.step(3);
       busy.engine.step(3);
       await both('get_self', {}, pa);
@@ -141,5 +142,43 @@ describe('AC-14 at the gateway: pA is told the same, whatever pB does', { timeou
     const items = answers.quiet.map((b) => answerOf(b)).filter((a) => a['code'] === 'OK' && Array.isArray(a['items'])).flatMap((a) => a['items'] as any[]);
     expect(items.some((i) => i.kind === 'order' && i.routine === true)).toBe(true);
     expect(items.every((i) => i.actorId === 'n/0/0')).toBe(true);
+    // what pA sees of others stayed the same: the people of s/0, never pB's body or the other Muse in s/1
+    const seen = answers.quiet.map((b) => answerOf(b)).filter((a) => a['code'] === 'OK' && a['view'] !== undefined);
+    expect(seen.length).toBeGreaterThan(0);
+    for (const a of seen) {
+      const ids = (a['view'].bodies as { actorId: string }[]).map((b) => b.actorId);
+      expect(ids.length).toBeGreaterThan(0);
+      expect(ids.every((id) => id.startsWith('n/0/') && id !== 'n/0/0')).toBe(true);
+      expect(ids).toEqual([...ids].sort());
+      expect(a['view'].map).toBeUndefined();
+    }
+  });
+
+  it('a body that comes into sight does appear — the answers then differ, as they should', async () => {
+    const near = await world();
+    const far = await world();
+    const pa = { near: await register(near, 'pA'), far: await register(far, 'pA') };
+    // another Muse: born at the centre of s/0, where pA's body stands — or in s/1, out of sight
+    const nearMuse = near.store.invite({ nowMs: 0, label: 'neighbour' });
+    const farMuse = far.store.invite({ nowMs: 0, label: 'stranger' });
+    const inc = near.engine.incarnate(near.store.principalFor(nearMuse.museId), 's/0');
+    expect(inc).toMatchObject({ code: 'INCARNATED', actorId: 'm/1' });
+    expect(far.engine.incarnate(far.store.principalFor(farMuse.museId), 's/1').code).toBe('INCARNATED');
+    const observe = async (w: World, token: string): Promise<any> => answerOf((await rawCall(w.url, token, 7, 'observe')).body);
+    const a = await observe(near, pa.near);
+    const b = await observe(far, pa.far);
+    const centre = near.engine.head(); // (only to show the worlds are at the same tick)
+    expect(a['tick']).toBe(centre.tick);
+    expect(a['view'].bodies).toContainEqual({ actorId: 'm/1', x: a['view'].position.x, y: a['view'].position.y });
+    expect((b['view'].bodies as { actorId: string }[]).some((x) => x.actorId === 'm/1')).toBe(false);
+    expect((a['view'].bodies as { actorId: string }[]).some((x) => x.actorId === 'n/0/0')).toBe(false); // never itself
+    // the neighbour steps away and stays in sight, at its new place
+    const token = answerOf((await rawCall(near.url, null, 1, 'register', { code: nearMuse.code })).body)['token'] as string;
+    const view = answerOf((await rawCall(near.url, token, 2, 'observe')).body)['view'];
+    const to = passableNeighbour(view, view.position.x, view.position.y);
+    const step = `{"schema":"command-v1","key":"step","actor":"m/1","expiresTick":"500","plan":[{"after":"0","ops":[{"kind":"MOVE","toX":"${to.x}","toY":"${to.y}"}]}]}`;
+    expect(answerOf((await rawCall(near.url, token, 3, 'act', { command: step })).body)['code']).toBe('ACCEPTED');
+    near.engine.step(5);
+    expect((await observe(near, pa.near))['view'].bodies).toContainEqual({ actorId: 'm/1', x: to.x, y: to.y });
   });
 });

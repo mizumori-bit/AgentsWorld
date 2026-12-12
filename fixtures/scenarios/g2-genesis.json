@@ -2,7 +2,7 @@
   "name": "g2-genesis",
   "seed": "0000000000000000000000000000000000000000000000000000000000000001",
   "params": {
-    "schema": "g2-params-v6",
+    "schema": "g2-params-v7",
     "map": {
       "width": "48",
       "height": "32",
@@ -46,7 +46,8 @@
       "ticksPerStep": "2",
       "restTicks": "36",
       "fatigueRecovery": "6",
-      "stepCost": "15"
+      "stepCost": "15",
+      "fatigueMax": "12"
     },
     "principals": {
       "pA": [
