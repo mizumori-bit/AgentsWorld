@@ -9,7 +9,8 @@
 // world goes through the same WorldEngine entrance as everything else.
 // `run` prints its start-up document and keeps running; if its runner halts,
 // it prints one more document (the reason) and exits with that code's value.
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { canonicalize, isIntString, parseStrict } from '@mw/canon';
 import { CorruptHistoryError, InvalidParamsError, defaultRegistry, isG2Params, isTableName, paramsDigestOf } from '@mw/core';
@@ -431,9 +432,69 @@ async function museIncarnate(args: readonly string[]): Promise<CliOutcome> {
   return done({ ...result, muse: museId, principal: principalId });
 }
 
+/**
+ * `mw muse call --url URL (--token T | --token-file F) TOOL ['<json args>' | --args-file F|-]`: one
+ * MCP tool call to a Muse gateway, for an agent that cannot add an MCP server at runtime. Prints
+ * the tool's answer (its canonical JSON) as the one document, and exits 0 when it succeeded, 2 when
+ * it was refused, 3 when it can be tried again later. `register` needs no token; with
+ * `--save-token F` its token goes to the new file F (owner-only) instead of the screen.
+ */
+async function museCall(args: readonly string[]): Promise<CliOutcome> {
+  const names = ['url', 'token', 'token-file', 'args-file', 'save-token', 'timeout-ms'];
+  let parsed: { values: Values; positionals: string[]; tokens: readonly { kind: string; name?: string }[] };
+  try {
+    const options = Object.fromEntries(names.map((n) => [n, { type: 'string' as const }]));
+    parsed = parseArgs({ args: [...args], options, strict: true, allowPositionals: true, tokens: true });
+  } catch (e) {
+    throw new UsageError(e instanceof Error ? e.message : 'malformed arguments');
+  }
+  const seen = new Set<string>();
+  for (const token of parsed.tokens) {
+    if (token.kind !== 'option' || token.name === undefined) continue;
+    if (seen.has(token.name)) throw new UsageError(`--${token.name} is given more than once`);
+    seen.add(token.name);
+  }
+  const v = parsed.values;
+  const [tool, inline, ...extra] = parsed.positionals;
+  if (tool === undefined || extra.length > 0) throw new UsageError("usage: mw muse call --url URL (--token T | --token-file F) TOOL ['<json args>' | --args-file F]");
+  const url = need(v, 'url');
+  if (v['token'] !== undefined && v['token-file'] !== undefined) throw new UsageError('give at most one of --token and --token-file');
+  let token: string | null = v['token'] ?? null;
+  const tokenFile = v['token-file'];
+  if (tokenFile !== undefined) token = Buffer.from(readInput(tokenFile, 'token file')).toString('utf8').trim();
+  if (token === null && tool !== 'register') throw new UsageError('give --token or --token-file (only register goes without)');
+  if (inline !== undefined && v['args-file'] !== undefined) throw new UsageError('give the arguments inline or with --args-file, not both');
+  let text = inline ?? '{}';
+  const argsFile = v['args-file'];
+  if (argsFile !== undefined) text = argsFile === '-' ? readFileSync(0, 'utf8') : Buffer.from(readInput(argsFile, 'arguments file')).toString('utf8');
+  let toolArgs: unknown;
+  try {
+    toolArgs = JSON.parse(text);
+  } catch {
+    throw new UsageError('the arguments must be a JSON object');
+  }
+  if (typeof toolArgs !== 'object' || toolArgs === null || Array.isArray(toolArgs)) throw new UsageError('the arguments must be a JSON object');
+  const saveTo = v['save-token'];
+  if (saveTo !== undefined) {
+    if (tool !== 'register') throw new UsageError('--save-token goes with register only');
+    // checked before the code is spent: a token that cannot be saved would be lost
+    if (existsSync(saveTo)) throw new UsageError(`${saveTo} exists already`);
+  }
+  const timeout = intOption(v, 'timeout-ms');
+  const { callTool, exitCodeOfAnswer } = await import('@mw/mcp/client');
+  const result = await callTool(url, tool, toolArgs as Record<string, unknown>, { token, ...(timeout === undefined ? {} : { timeoutMs: Number(timeout) }) });
+  let output: CliOutput = result.answer;
+  if (saveTo !== undefined && result.answer.code === 'OK' && typeof result.answer['token'] === 'string') {
+    writeFileSync(saveTo, `${result.answer['token']}\n`, { flag: 'wx', mode: 0o600 });
+    output = { code: 'OK', retryable: false, tokenFile: resolve(saveTo) };
+  }
+  return { exitCode: exitCodeOfAnswer(output), output };
+}
+
 const MUSE_COMMANDS: { readonly [name: string]: (args: readonly string[]) => CliOutcome | Promise<CliOutcome> } = {
   invite: museInvite,
   incarnate: museIncarnate,
+  call: museCall,
 };
 
 function muse(args: readonly string[]): CliOutcome | Promise<CliOutcome> {

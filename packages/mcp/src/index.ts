@@ -21,3 +21,5 @@ export { startGatewayService } from './service.ts';
 export type { GatewayService, GatewayServiceOptions } from './service.ts';
 export { GATEWAY_DB, GATEWAY_SCHEMA, GatewayStore, GatewayStoreError, secretHash, systemRandom } from './store.ts';
 export type { GatewayStoreOptions, MuseRecord, RandomSource } from './store.ts';
+export { CLIENT_PROTOCOL, SUCCESS_CODES, callTool, exitCodeOfAnswer } from './client.ts';
+export type { CallResult, CallToolOptions, ToolAnswer } from './client.ts';

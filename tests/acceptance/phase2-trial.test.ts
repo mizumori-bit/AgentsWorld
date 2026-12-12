@@ -1,0 +1,98 @@
+// Phase 2 M3a: the participant's thin client `mw muse call`, and the operator's trial kit
+// (apps/mw/bench/muse-trial.ts start / report / stop) that puts Muses into a fresh G2 world.
+import { execFile } from 'node:child_process';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { canonicalize } from '@mw/canon';
+import { SLOW_TEST_TIMEOUT_MS, eventually, mw, ok, onCleanup, tempDir } from './helpers.ts';
+
+const TRIAL = fileURLToPath(new URL('../../apps/mw/bench/muse-trial.ts', import.meta.url));
+
+function trial(...args: string[]): Promise<{ exit: number; out: Record<string, any>; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    execFile(process.execPath, ['--import', 'tsx', TRIAL, ...args], { windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => {
+      if (error !== null && typeof error.code !== 'number') {
+        reject(new Error(`muse-trial ${args.join(' ')}: ${error.message}\n${stderr}`));
+        return;
+      }
+      try {
+        resolve({ exit: error === null ? 0 : (error.code as number), out: JSON.parse(stdout) as Record<string, any>, stderr });
+      } catch (e) {
+        reject(new Error(`muse-trial ${args.join(' ')} printed no JSON: ${stdout}\n${stderr}`, { cause: e }));
+      }
+    });
+  });
+}
+
+describe('a trial: two Muses through `mw muse call`', { timeout: SLOW_TEST_TIMEOUT_MS }, () => {
+  it('start → call (token file, args file, exit codes, --save-token) → report → stop', async () => {
+    const dir = join(tempDir('mw-trial-'), 'trial');
+    const started = await trial('start', '--dir', dir, '--muses', 'ana@s/0,ben@s/0', '--interval-ms', '50');
+    onCleanup(async () => {
+      await trial('stop', '--dir', dir).catch(() => undefined);
+    });
+    expect(started.exit, started.stderr).toBe(0);
+    expect(started.out).toMatchObject({ code: 'OK', intervalMs: 50, muses: [{ name: 'ana', body: 'm/1' }, { name: 'ben', body: 'm/2' }] });
+    const url = started.out['url'] as string;
+    const [ana, ben] = started.out['muses'] as { tokenFile: string }[];
+    // the token is only in its file: never printed
+    const anaToken = readFileSync(ana!.tokenFile, 'utf8').trim();
+    expect(JSON.stringify(started.out)).not.toContain(anaToken);
+    const record = JSON.parse(readFileSync(join(dir, 'trial.json'), 'utf8')) as Record<string, any>;
+    expect(record['muses'].map((m: any) => m.principal)).toEqual([expect.stringMatching(/^pm-/), expect.stringMatching(/^pm-/)]);
+
+    // the thin client: the answer is the tool's canonical JSON, the exit value its class
+    const self = await mw('muse', 'call', '--url', url, '--token-file', ana!.tokenFile, 'get_self');
+    expect(self.exit).toBe(0);
+    expect(self.out).toMatchObject({ code: 'OK', self: { actorId: 'm/1', home: 's/0' } });
+    expect(self.stdout).toBe(`${canonicalize(self.out)}\n`);
+    expect((await mw('muse', 'call', '--url', url, '--token-file', ana!.tokenFile, 'say', '{"key":"hi","text":"ben, are you there?"}')).out['code']).toBe('ACCEPTED');
+    const again = await mw('muse', 'call', '--url', url, '--token-file', ana!.tokenFile, 'say', '{"key":"hi","text":"ben, are you there?"}');
+    expect(again).toMatchObject({ exit: 0, out: { code: 'DUPLICATE' } });
+    const argsFile = join(dir, 'poll.json');
+    writeFileSync(argsFile, '{"max":"50"}');
+    const heard = await eventually(async () => {
+      const r = await mw('muse', 'call', '--url', url, '--token-file', ben!.tokenFile, 'poll', '--args-file', argsFile);
+      const item = (r.out['items'] as any[]).find((i) => i.kind === 'heard');
+      if (item === undefined) throw new Error('not yet');
+      return item;
+    }, 60_000, 200);
+    expect(Buffer.from(heard.textB64, 'base64').toString('utf8')).toBe('ben, are you there?');
+    expect(heard.speaker).toBe('m/1');
+    // refused (exit 2), try again later (exit 3), malformed (exit 2)
+    expect(await mw('muse', 'call', '--url', url, '--token', 'mwt_forged', 'observe')).toMatchObject({ exit: 2, out: { code: 'UNAUTHORIZED' } });
+    expect(await mw('muse', 'call', '--url', url, '--token-file', ana!.tokenFile, 'poll', '{"max":"0"}')).toMatchObject({ exit: 2, out: { code: 'INVALID_DECLARATION' } });
+    expect(await mw('muse', 'call', '--url', 'http://127.0.0.1:9/mcp', '--token', 'x', 'get_self')).toMatchObject({ exit: 3, out: { code: 'UNAVAILABLE', retryable: true } });
+    expect(await mw('muse', 'call', '--url', url, 'get_self')).toMatchObject({ exit: 2, out: { code: 'INVALID_DECLARATION' } }); // no token
+    expect(await mw('muse', 'call', '--url', url, '--token-file', ana!.tokenFile, 'poll', '[1]')).toMatchObject({ exit: 2 });
+
+    // register with --save-token: the token goes to a new file, not to the screen; an existing file is refused before the code is spent
+    const invited = await ok('muse', 'invite', '--dir', join(dir, 'world'), '--principal', 'pA');
+    const taken = join(dir, 'taken.token');
+    writeFileSync(taken, 'something\n');
+    expect(await mw('muse', 'call', '--url', url, 'register', JSON.stringify({ code: invited['registrationCode'] }), '--save-token', taken)).toMatchObject({ exit: 2 });
+    const saved = join(dir, 'tokens', 'pa.token');
+    const reg = await mw('muse', 'call', '--url', url, 'register', JSON.stringify({ code: invited['registrationCode'] }), '--save-token', saved);
+    expect(reg).toMatchObject({ exit: 0, out: { code: 'OK', tokenFile: saved } });
+    expect(reg.stdout).not.toMatch(/mwt_/);
+    expect(existsSync(saved)).toBe(true);
+    expect((await mw('muse', 'call', '--url', url, '--token-file', saved, 'get_self')).out).toMatchObject({ code: 'OK', self: { actorId: 'n/0/0' } });
+
+    // the operator's report
+    const report = await trial('report', '--dir', dir);
+    expect(report.exit, report.stderr).toBe(0);
+    expect(report.out).toMatchObject({ code: 'OK', running: true, verify: { code: 'VERIFIED', ok: true, storedState: 'matches' } });
+    const [ra, rb] = report.out['muses'] as any[];
+    expect(ra).toMatchObject({ name: 'ana', body: 'm/1', experience: { byKind: { born: 1 } }, orders: { theirs: { completed: 1 } }, holds: { coin: '0' } });
+    expect(rb).toMatchObject({ name: 'ben', body: 'm/2', heard: [{ from: 'm/1', text: 'ben, are you there?' }] });
+
+    // stop, and stop again
+    expect((await trial('stop', '--dir', dir)).out).toMatchObject({ code: 'OK', stopped: true });
+    expect((await trial('stop', '--dir', dir)).out).toMatchObject({ code: 'OK', stopped: false });
+    expect(await mw('muse', 'call', '--url', url, '--token-file', ana!.tokenFile, 'get_self')).toMatchObject({ exit: 3, out: { code: 'UNAVAILABLE' } });
+    // the report still works on the stopped world, and it still verifies
+    expect((await trial('report', '--dir', dir)).out).toMatchObject({ running: false, verify: { ok: true } });
+  });
+});

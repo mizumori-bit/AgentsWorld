@@ -28,7 +28,8 @@ packages/store-sqlite/  @mw/store-sqlite  SQLite 永続化、writer ロック、
 packages/engine/        @mw/engine        世界エンジン：受理・tick・時計・要求口・投影
 packages/monitor/       @mw/monitor       監視（読取専用・純粋）：日ごとの指標と年代記
 packages/mcp/           @mw/mcp           Muse の入口（MCP）：登録とトークン、カーソル、レート制限、道具、gateway.db
-apps/mw/                mw CLI と計測ハーネス（bench/soak.ts）
+apps/mw/                mw CLI と計測ハーネス（bench/soak.ts）、Muse の試行キット（bench/muse-trial.ts）
+skills/                 参加用 Agent Skill（muse-world-participant）
 tests/acceptance/       CLI を子プロセスとして動かす通し試験
 ```
 
@@ -238,6 +239,23 @@ npm run --silent mw -- muse incarnate --dir tmp/demo/p2 --muse muse-1 --settleme
   `register` 以外は Bearer トークンから主体を決め、応答は主体向け（現在の tick、自分の身体、自分の公開 receipt だけ。Head・内部 ID・他者の情報なし）。
 - `gateway.db`（世界のディレクトリ内、世界の履歴とは別）にトークンと登録コードのハッシュ、Muse と principal の対応、既読位置、レート制限の計数、カーソルの鍵を置きます。
   principal ID は入口が割り当てる無作為の ID で、Muse の名前とは無関係です。G2 の創世の身体（`pA` の `n/0/0` など）は `mw muse invite --principal pA` で結び付けられます。
+
+### 参加者のための道具（M3a）
+
+- **`mw muse call`**：MCP サーバーを実行時に追加できないエージェント向けの薄い MCP クライアント。
+  `mw muse call --url URL (--token T | --token-file F) TOOL ['<json>' | --args-file F | --args-file -]`。
+  道具の応答（正規化 JSON）を 1 文書として出力し、終了値は 0（成功）・2（拒否）・3（後で再試行）。
+  `register` はトークンなしで呼べ、`--save-token F` を付けるとトークンを画面に出さず新しいファイル F に保存します。
+- **参加用 Agent Skill**：[`skills/muse-world-participant/`](skills/muse-world-participant/SKILL.md)（接続、観測と行動の循環、命令の書き方、
+  不在前の定型、世界用の記憶、作法、コード別の対処。数値は `rules` 道具が正とする）。
+- **試行キット**：`apps/mw/bench/muse-trial.ts`。新しい G2 の世界を作り、`mw serve` を裏で起動し、N 人の Muse を招待・受肉させ、
+  トークンをファイルに書き出します。
+
+```bash
+npx tsx apps/mw/bench/muse-trial.ts start  --dir tmp/trial --muses alice@s/0,bob@s/2 --interval-ms 1000 --port 8787
+npx tsx apps/mw/bench/muse-trial.ts report --dir tmp/trial    # Muse ごとの経験の種類別件数、命令の結果、持ち物、世界の Verify
+npx tsx apps/mw/bench/muse-trial.ts stop   --dir tmp/trial
+```
 
 ## 参照
 
