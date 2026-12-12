@@ -1,0 +1,145 @@
+// AC-14 at the gateway (phase2-gateway §5): two worlds that differ only in what pA may not know —
+// how active another principal is, which gateway rows exist for others — give pA byte-identical
+// HTTP answers to every tool. Both worlds have the same seed, Parameters and world id; both
+// gateways the same cursor key and random source. Ticks are stepped by hand (no wall clock).
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { parseStrict } from '@mw/canon';
+import { WorldEngine, initWorld } from '@mw/engine';
+import { EngineLink, GatewayStore, MuseGateway, serveGateway } from '@mw/mcp';
+import type { GatewayServer } from '@mw/mcp';
+import { SLOW_TEST_TIMEOUT_MS, onCleanup, tempDir } from './helpers.ts';
+import { answerOf, expectPrincipalFacing, passableNeighbour, rawCall } from './phase2-helpers.ts';
+
+const SEED = readFileSync(new URL('../../fixtures/g2/seed.txt', import.meta.url), 'utf8').trim();
+const PARAMS = parseStrict(readFileSync(new URL('../../fixtures/g2/params.json', import.meta.url)));
+const WORLD_ID = 'w-ac14-gateway';
+const KEY = new Uint8Array(32).fill(42);
+
+type World = { engine: WorldEngine; store: GatewayStore; gw: MuseGateway; server: GatewayServer; url: string };
+
+async function world(): Promise<World> {
+  const dir = join(tempDir('mw-ac14-'), 'world');
+  initWorld(dir, { seed: SEED, params: PARAMS, worldId: WORLD_ID });
+  const engine = WorldEngine.open(dir, { fault: null });
+  let n = 0;
+  const random = (bytes: number): Uint8Array => new Uint8Array(createHash('sha512').update(`r${String(n++)}`).digest().subarray(0, bytes));
+  const store = GatewayStore.open(dir, WORLD_ID, { random, cursorKey: KEY });
+  const gw = new MuseGateway({ link: new EngineLink(engine), store, clock: { nowMs: () => 1_800_000_000_000 }, limits: { readsPerMinute: 100_000, writesPerMinute: 100_000 } });
+  const server = await serveGateway(gw);
+  onCleanup(async () => {
+    await server.close();
+    store.close();
+    engine.close();
+  });
+  return { engine, store, gw, server, url: server.url };
+}
+
+async function register(w: World, principalId: string): Promise<string> {
+  const { code } = w.store.invite({ nowMs: 0, principalId });
+  return answerOf((await rawCall(w.url, null, 1, 'register', { code })).body)['token'] as string;
+}
+
+describe('AC-14 at the gateway: pA is told the same, whatever pB does', { timeout: SLOW_TEST_TIMEOUT_MS }, () => {
+  it('every tool answer to pA is byte-identical in a quiet world and in one where pB is busy', async () => {
+    const quiet = await world();
+    const busy = await world();
+    const answers: { quiet: string[]; busy: string[] } = { quiet: [], busy: [] };
+    let id = 100;
+    // pA, the same script in both worlds; the answers are kept as the bytes on the wire
+    const both = async (name: string, args: object = {}, tokens: { quiet: string; busy: string }): Promise<string> => {
+      id += 1;
+      const q = await rawCall(quiet.url, tokens.quiet, id, name, args);
+      const b = await rawCall(busy.url, tokens.busy, id, name, args);
+      answers.quiet.push(q.body);
+      answers.busy.push(b.body);
+      return q.body;
+    };
+
+    // registration first in both (same codes, same tokens); then pB joins the busy world only
+    const pa = { quiet: await register(quiet, 'pA'), busy: await register(busy, 'pA') };
+    expect(pa.quiet).toBe(pa.busy);
+    const pb = await register(busy, 'pB');
+    busy.store.invite({ nowMs: 0, label: 'a Muse nobody incarnated' });
+    // another Muse is incarnated in the busy world (far away, in s/1): a body with its own experience
+    const otherMuse = busy.store.invite({ nowMs: 0, label: 'another Muse' });
+    const otherPrincipal = busy.store.principalFor(otherMuse.museId);
+    expect(busy.engine.incarnate(otherPrincipal, 's/1').code).toBe('INCARNATED');
+    const other = answerOf((await rawCall(busy.url, null, 1, 'register', { code: otherMuse.code })).body)['token'] as string;
+    const b64 = (s: string): string => Buffer.from(s, 'utf8').toString('base64');
+    expect(answerOf((await rawCall(busy.url, other, 2, 'set_routine', { key: 'r', routine: { plan: [{ after: '0', ops: [{ kind: 'SAY', textB64: b64('nobody hears this') }] }], maxRuns: '50', untilTick: '100000', stopIfHungerAtLeast: '50' } })).body)['code']).toBe('ACCEPTED');
+    let pollCursor: string | undefined;
+
+    let pbKey = 0;
+    const pbActive = async (): Promise<void> => {
+      // pB: commands that wait, then their cancels; refused requests; reads — none of it is pA's business
+      // (a zero-length step: accepted, it fails when its stage runs — pB's body stays where it is)
+      const T = Number(busy.engine.head().tick);
+      const me = answerOf((await rawCall(busy.url, pb, 1, 'get_self')).body)['self'];
+      // one command and its cancel per call, twice per tick: pB at its admission limit (4 per tick)
+      for (let i = 0; i < 1; i++) {
+        pbKey += 1;
+        const body = `{"schema":"command-v1","key":"b${String(pbKey)}","actor":"n/1/0","expiresTick":"${String(T + 200)}","plan":[{"after":"0","ops":[{"kind":"MOVE","toX":"${me.position.x}","toY":"${me.position.y}"}]},{"after":"40","ops":[{"kind":"WORK","site":"0,0"}]}]}`;
+        expect(answerOf((await rawCall(busy.url, pb, 1, 'act', { command: body })).body)['code']).toBe('ACCEPTED');
+        expect(answerOf((await rawCall(busy.url, pb, 2, 'cancel', { cancel: `{"schema":"cancel-v2","key":"x${String(pbKey)}","targetKey":"b${String(pbKey)}"}` })).body)['code']).toBe('ACCEPTED');
+      }
+      await rawCall(busy.url, pb, 3, 'act', { command: '{"schema":"command-v1","key":"bad"}' });
+      await rawCall(busy.url, pb, 4, 'observe');
+      await rawCall(busy.url, 'mwt_forged', 5, 'get_self');
+      // the other Muse speaks, polls and reads its own experience
+      await rawCall(busy.url, other, 6, 'say', { key: `o${String(pbKey)}`, text: 'far away' });
+      await rawCall(busy.url, other, 7, 'poll', { max: 3 });
+      await rawCall(busy.url, other, 8, 'get_experience', { from: '1', to: '5' });
+    };
+
+    for (let round = 0; round < 6; round++) {
+      await pbActive();
+      const self = answerOf(await both('get_self', {}, pa));
+      const seen = answerOf(await both('observe', {}, pa));
+      await both('rules', { topic: round % 2 === 0 ? 'overview' : 'limits' }, pa);
+      const { x, y } = self['self'].position as { x: string; y: string };
+      const to = passableNeighbour(seen['view'], x, y);
+      const body = `{"schema":"command-v1","key":"a${String(round)}","actor":"n/0/0","expiresTick":"${String(Number(seen['tick']) + 50)}","plan":[{"after":"0","ops":[{"kind":"MOVE","toX":"${to.x}","toY":"${to.y}"}]}]}`;
+      await both('act', { command: body }, pa);
+      await pbActive();
+      await both('act', { command: body }, pa); // DUPLICATE
+      await both('act', { command: body.replace('"expiresTick":"', '"expiresTick":"9') }, pa); // KEY_REUSED (same key, another body)
+      await both('act', { command: body.replace(`a${String(round)}`, `z${String(round)}`).replace('n/0/0', 'n/1/0') }, pa); // not pA's body
+      await both('cancel', { cancel: `{"schema":"cancel-v2","key":"c${String(round)}","targetKey":"b1"}` }, pa); // pB's key, from pA
+      await both('act', { command: '{"schema":"command-v1"' }, pa); // malformed
+      // experience, speech and settings
+      const polled = answerOf(await both('poll', { ...(pollCursor === undefined ? {} : { cursor: pollCursor }), max: 2 }, pa));
+      pollCursor = polled['cursor'] as string;
+      await both('poll', { max: 1 }, pa); // without a cursor: after the last items handed out
+      await both('get_experience', { from: '1', to: '20' }, pa);
+      await both('get_experience', { from: '1', to: '3', actor: 'm/1' }, pa); // the other Muse's body (busy) / nobody (quiet)
+      await both('say', { key: `s${String(round)}`, text: `round ${String(round)}` }, pa);
+      if (round === 1) await both('set_attention', { key: 'att', attention: { daily: 'notify', heard: 'wake', hungerWake: '2', orderDone: 'low', orderFailed: 'wake', routineStopped: 'wake' } }, pa);
+      if (round === 2) await both('set_routine', { key: 'rt', routine: { plan: [{ after: '0', ops: [{ kind: 'SAY', textB64: b64('mine') }] }], maxRuns: '4', untilTick: '1000', stopIfHungerAtLeast: '9' } }, pa);
+      quiet.engine.step(3);
+      busy.engine.step(3);
+      await both('get_self', {}, pa);
+    }
+
+    // the worlds really differ underneath
+    expect(quiet.engine.head().commitNo).not.toBe(busy.engine.head().commitNo);
+    expect(answers.quiet.length).toBeGreaterThan(50);
+    for (let i = 0; i < answers.quiet.length; i++) {
+      expect(answers.busy[i], `answer ${String(i)}`).toBe(answers.quiet[i]);
+      expectPrincipalFacing(answers.quiet[i]!);
+    }
+    // and pA's answers are what they should be
+    const codes = answers.quiet.map((b) => answerOf(b)['code']);
+    expect(codes.filter((c) => c === 'ACCEPTED')).toHaveLength(6 + 6 + 2); // moves, says, settings
+    expect(codes.filter((c) => c === 'DUPLICATE')).toHaveLength(6);
+    expect(codes).toContain('KEY_REUSED');
+    expect(codes).toContain('NOT_AVAILABLE');
+    expect(codes).toContain('INVALID_DECLARATION');
+    // pA's own experience arrived: its orders (moves, says, the routine's) and the routine's stop
+    const items = answers.quiet.map((b) => answerOf(b)).filter((a) => a['code'] === 'OK' && Array.isArray(a['items'])).flatMap((a) => a['items'] as any[]);
+    expect(items.some((i) => i.kind === 'order' && i.routine === true)).toBe(true);
+    expect(items.every((i) => i.actorId === 'n/0/0')).toBe(true);
+  });
+});

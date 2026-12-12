@@ -8,10 +8,10 @@
 // Actions are resolved against the live world by the driver so that a useful
 // share of the WORK / CRAFT ops can succeed.
 import fc from 'fast-check';
-import { RULES_R2_DIGEST, RULES_R7V2_DIGEST, RULES_R7_DIGEST, accept, g2Layout, genesis, makeWorldEnv, switchRules, testRegistry, tick } from '../src/index.ts';
+import { RULES_R2_DIGEST, RULES_R8V2_DIGEST, RULES_R8_DIGEST, accept, g2Layout, genesis, incarnate, makeWorldEnv, switchRules, testRegistry, tick } from '../src/index.ts';
 import type { CommitBundle, G2Params, WorldEnv, WorldState } from '../src/index.ts';
 import { g2With, movesAlong, pathTo } from './g2-helpers.ts';
-import type { G2CommandJson, G2OpJson, G2StageJson } from './g2-helpers.ts';
+import type { AttentionJson, ConfigJson, G2CommandJson, G2OpJson, G2StageJson } from './g2-helpers.ts';
 import { cancel } from './helpers.ts';
 import type { CancelJson } from './helpers.ts';
 
@@ -19,7 +19,8 @@ const SMALL = g2With({
   map: { width: '16', height: '12', lattice: '4' },
   settlements: { count: '2', radius: '2', minSpacing: '5' },
   npcsPerSettlement: '4',
-  principals: { pA: ['n/0/0', 'n/0/1'], pB: ['n/1/0', 'n/1/1'], pC: ['n/0/2', 'n/1/2'] },
+  // pD shares n/0/1 with pA, its owner (phase2-rules-m1 §4.1): pD's commands are not the owner's
+  principals: { pA: ['n/0/0', 'n/0/1'], pB: ['n/1/0', 'n/1/1'], pC: ['n/0/2', 'n/1/2'], pD: ['n/0/1'] },
 });
 
 /** Seeds for which the small map places both settlements (found once, by trying). */
@@ -38,8 +39,28 @@ export const G2_SMALL_SEEDS: readonly string[] = (() => {
   return out;
 })();
 
-const PRINCIPALS = ['pA', 'pB', 'pC', 'pX'] as const;
-const OWN: { readonly [p: string]: readonly string[] } = { pA: ['n/0/0', 'n/0/1'], pB: ['n/1/0', 'n/1/1'], pC: ['n/0/2', 'n/1/2'], pX: ['n/0/0'] };
+const PRINCIPALS = ['pA', 'pB', 'pC', 'pX', 'pM', 'pN', 'pD'] as const;
+/** Who asks for an incarnation: pA already has bodies (ALREADY_INCARNATE), pM / pN are new Muses, "sys/x" is reserved. */
+const INCARNATING = ['pA', 'pM', 'pN', 'pM', 'pN', 'sys/x'] as const;
+const b64 = (bytes: number[]): string => Buffer.from(bytes).toString('base64');
+const utf8 = (text: string): string => Buffer.from(text, 'utf8').toString('base64');
+/** Speech of phase2-rules-m1 §6: valid (1-, 2-, 3- and 4-byte characters), too long for a small maxSpeechBytes, and invalid. */
+export const SAY_TEXTS: readonly string[] = [
+  utf8('hi'),
+  utf8('\u00e9'),
+  utf8('\u3053\u3093\u306b\u3061\u306f'),
+  utf8('\u{1f642}'),
+  utf8('hello there'),
+  'aGl=', // non-canonical trailing bits
+  'aGk', // unpadded
+  '', // no bytes
+  b64([0xc0, 0x80]), // overlong
+  b64([0xed, 0xa0, 0x80]), // a surrogate
+];
+const LEVELS = ['low', 'notify', 'wake'] as const;
+/** Who sends a config: mostly the Muses of this history's incarnations, whose bodies can end (lifespanTicks). */
+const CONFIGURING = ['pA', 'pB', 'pC', 'pX', 'pM', 'pN', 'pM', 'pN'] as const;
+const OWN: { readonly [p: string]: readonly string[] } = { pA: ['n/0/0', 'n/0/1'], pB: ['n/1/0', 'n/1/1'], pC: ['n/0/2', 'n/1/2'], pX: ['n/0/0'], pD: ['n/0/1'] };
 const ACTORS = ['n/0/0', 'n/0/1', 'n/0/2', 'n/1/0', 'n/1/1', 'n/1/2', 'n/0/3', 's/0', 's/1'];
 const RESOURCES = ['coin', 'grain', 'ore', 'tools', 'wood', 'wood', 'ore', 'gold'];
 
@@ -96,6 +117,14 @@ export const g2ParamsArb: fc.Arbitrary<G2Params> = fc
     }),
     tax: fc.record({ head: fc.constantFrom('0', '1', '3'), wealthPerMille: fc.constantFrom('0', '20', '500', '1000') }),
     cellsPerDay: fc.constantFrom('1', '3', '10'),
+    // phase2-rules-m1 §2, §3
+    mindBudget: fc.constantFrom('5', '8', '12', '128', '128'),
+    muse: fc.record({
+      lifespanTicks: fc.constantFrom('6', '6', '12', '5184000'),
+      hearRadius: fc.constantFrom('0', '1', '3', '20'),
+      maxSpeechBytes: fc.constantFrom('4', '280'),
+      maxRoutineRuns: fc.constantFrom('1', '3', '1000', '1000'),
+    }),
   })
   .map((p) =>
     g2With(
@@ -128,7 +157,9 @@ export const g2ParamsArb: fc.Arbitrary<G2Params> = fc
           tickBudget: p.tickBudget,
           maxAdmissionsPerPrincipalPerTick: p.maxAdmissionsPerPrincipalPerTick,
           maxLiveOrdersPerPrincipal: p.maxLiveOrdersPerPrincipal,
+          mindBudget: p.mindBudget,
         },
+        muse: p.muse,
         // "tight" pins prices into [2, 8] so that the daily moves hit both bounds
         market: {
           coin: p.marketCoin,
@@ -158,7 +189,26 @@ export type G2Action =
   | { readonly t: 'raw'; readonly as: number; readonly text: string }
   | { readonly t: 'tick'; readonly n: number }
   | { readonly t: 'resend'; readonly back: number }
-  | { readonly t: 'switch'; readonly to: 'v1' | 'v2' | 'r2' };
+  | { readonly t: 'switch'; readonly to: 'v1' | 'v2' | 'r2' }
+  /**
+   * phase2-rules-m1 §5: an operator incarnates a principal at a settlement (2: one that does not exist); with
+   * `routine`, the new Muse at once gives its body a long-lived speaking routine (so that bodies outlive routines
+   * and routines outlive bodies).
+   */
+  | { readonly t: 'incarnate'; readonly as: number; readonly settlement: number; readonly routine: boolean }
+  /** phase2-rules-m1 §6: SAY where the actor stands, or after one step, or after one stage. */
+  | { readonly t: 'say'; readonly as: number; readonly actor: number; readonly text: number; readonly move: boolean; readonly split: boolean }
+  /** phase2-rules-m1 §7: config-v1 with attention and/or a routine (or a null routine, or a malformed one). */
+  | {
+      readonly t: 'config';
+      readonly as: number;
+      readonly actor: number;
+      readonly attention: readonly [number, number, number, number, number, number] | null;
+      readonly routine: 'none' | 'null' | 'work' | 'say' | 'trip' | 'market' | 'bad';
+      readonly maxRuns: number;
+      readonly until: number;
+      readonly stopHunger: number;
+    };
 
 const actionArb: fc.Arbitrary<G2Action> = fc.oneof(
   {
@@ -218,6 +268,35 @@ const actionArb: fc.Arbitrary<G2Action> = fc.oneof(
   { weight: 8, arbitrary: fc.record({ t: fc.constant('tick' as const), n: fc.integer({ min: 1, max: 4 }) }) },
   { weight: 1, arbitrary: fc.record({ t: fc.constant('resend' as const), back: fc.nat({ max: 5 }) }) },
   { weight: 1, arbitrary: fc.record({ t: fc.constant('switch' as const), to: fc.constantFrom('v1' as const, 'v2' as const, 'v2' as const, 'r2' as const) }) },
+  {
+    weight: 3,
+    arbitrary: fc.record({ t: fc.constant('incarnate' as const), as: fc.nat({ max: INCARNATING.length - 1 }), settlement: fc.nat({ max: 2 }), routine: fc.boolean() }),
+  },
+  {
+    weight: 4,
+    arbitrary: fc.record({
+      t: fc.constant('say' as const),
+      as: fc.nat({ max: PRINCIPALS.length - 1 }),
+      actor: fc.nat({ max: 1 }),
+      text: fc.nat({ max: SAY_TEXTS.length - 1 }),
+      move: fc.boolean(),
+      split: fc.boolean(),
+    }),
+  },
+  {
+    weight: 6,
+    arbitrary: fc.record({
+      t: fc.constant('config' as const),
+      as: fc.nat({ max: CONFIGURING.length - 1 }),
+      actor: fc.nat({ max: 1 }),
+      // mostly valid settings, sometimes not (hungerWake 0, maxRuns 0 or above maxRoutineRuns, stopIfHungerAtLeast 0, untilTick <= E)
+      attention: fc.option(fc.tuple(fc.nat({ max: 2 }), fc.nat({ max: 2 }), fc.constantFrom(1, 1, 2, 3, 3, 0), fc.nat({ max: 2 }), fc.nat({ max: 2 }), fc.nat({ max: 2 })), { freq: 3 }),
+      routine: fc.constantFrom('none' as const, 'null' as const, 'work' as const, 'work' as const, 'say' as const, 'trip' as const, 'trip' as const, 'market' as const, 'bad' as const),
+      maxRuns: fc.constantFrom(1, 2, 3, 3, 1000, 1000, 0),
+      until: fc.constantFrom(2, 3, 5, 12, 30, 30, 0),
+      stopHunger: fc.constantFrom(1, 2, 3, 99, 99, 0),
+    }),
+  },
 );
 
 export type G2Scenario = { readonly seed: string; readonly params: G2Params; readonly actions: readonly G2Action[] };
@@ -228,7 +307,7 @@ export const g2ScenarioArb: fc.Arbitrary<G2Scenario> = fc.record({
   actions: fc.array(actionArb, { minLength: 8, maxLength: 40, size: 'max' }),
 });
 
-export type G2Submission = { readonly as: string; readonly body: G2CommandJson | CancelJson | string };
+export type G2Submission = { readonly as: string; readonly body: G2CommandJson | CancelJson | ConfigJson | string };
 
 export type G2Step =
   | {
@@ -240,7 +319,16 @@ export type G2Step =
       readonly commit: CommitBundle | null;
     }
   | { readonly kind: 'tick'; readonly code: 'TICKED'; readonly before: WorldState; readonly after: WorldState; readonly commit: CommitBundle }
-  | { readonly kind: 'rules'; readonly code: string; readonly before: WorldState; readonly after: WorldState; readonly commit: CommitBundle | null };
+  | { readonly kind: 'rules'; readonly code: string; readonly before: WorldState; readonly after: WorldState; readonly commit: CommitBundle | null }
+  | {
+      readonly kind: 'incarnate';
+      readonly code: string;
+      readonly principal: string;
+      readonly settlement: string;
+      readonly before: WorldState;
+      readonly after: WorldState;
+      readonly commit: CommitBundle | null;
+    };
 
 function positionOf(state: WorldState, actor: string): string {
   const body = state.get('body', actor);
@@ -265,8 +353,14 @@ function commandFor(state: WorldState, as: string, actor: string, plan: G2StageJ
   return { as, body: { schema: 'command-v1', key: `k${String(keyCounter % 40)}`, actor, expiresTick, plan } };
 }
 
-function resolve(action: Exclude<G2Action, { t: 'tick' | 'resend' | 'switch' }>, state: WorldState, centres: readonly string[]): G2Submission {
+function resolve(
+  action: Exclude<G2Action, { t: 'tick' | 'resend' | 'switch' | 'incarnate' }>,
+  state: WorldState,
+  centres: readonly string[],
+  own: ReadonlyMap<string, readonly string[]>,
+): G2Submission {
   if (action.t === 'raw') return { as: PRINCIPALS[action.as]!, body: action.text };
+  if (action.t === 'config') return configFor(action, state, own);
   if (action.t === 'cancel') {
     const orders = state.rows('order');
     // live principal orders (a mind order's issuer is a reserved sys/ principal: its cancel is refused at acceptance)
@@ -277,8 +371,27 @@ function resolve(action: Exclude<G2Action, { t: 'tick' | 'resend' | 'switch' }>,
     return { as: target?.issuer[0] ?? 'pA', body: cancel(`c${String(keyCounter % 40)}`, target?.issuer[1] ?? 'k999') };
   }
   const as = PRINCIPALS[action.as]!;
-  const actor = OWN[as]![action.actor % OWN[as]!.length]!;
+  const bodies = own.get(as) ?? ['m/1'];
+  const actor = bodies[action.actor % bodies.length]!;
   const at = positionOf(state, actor);
+  // a neighbouring passable cell (the first step towards the nearest other site), or null
+  const step = (): string | null => {
+    for (const s of state.rows('site')) {
+      const key = `${s.x},${s.y}`;
+      if (key === at) continue;
+      const path = pathTo(state, at, key);
+      if (path !== null && path.length >= 1) return path[0]!;
+    }
+    return null;
+  };
+  if (action.t === 'say') {
+    const text = SAY_TEXTS[action.text]!;
+    const next = action.move ? step() : null;
+    const ops: G2OpJson[] = next === null ? [] : movesAlong([next]);
+    if (action.split && next !== null) return commandFor(state, as, actor, [{ after: '0', ops }, { after: '1', ops: [{ kind: 'SAY', textB64: text }] }]);
+    return commandFor(state, as, actor, [{ after: '0', ops: [...ops, { kind: 'SAY', textB64: text }] }]);
+  }
+
   if (action.t === 'transfer') {
     const op: G2OpJson = { kind: 'TRANSFER', to: ACTORS[action.to]!, resource: RESOURCES[action.resource]!, qty: String(action.qty) };
     return commandFor(state, as, actor, [{ after: '0', ops: [op] }]);
@@ -348,7 +461,46 @@ function resolve(action: Exclude<G2Action, { t: 'tick' | 'resend' | 'switch' }>,
   return commandFor(state, as, actor, stagesOf(ops, action.split));
 }
 
-const SWITCH_TARGET = { v1: RULES_R7_DIGEST, v2: RULES_R7V2_DIGEST, r2: RULES_R2_DIGEST } as const;
+/** A config-v1 (phase2-rules-m1 §7) of the action's principal for one of its bodies. */
+function configFor(action: Extract<G2Action, { t: 'config' }>, state: WorldState, own: ReadonlyMap<string, readonly string[]>): G2Submission {
+  const as = CONFIGURING[action.as]!;
+  const bodies = own.get(as) ?? ['m/1'];
+  const actor = bodies[action.actor % bodies.length]!;
+  const at = positionOf(state, actor);
+  const step = (): string | null => {
+    for (const s of state.rows('site')) {
+      const key = `${s.x},${s.y}`;
+      if (key === at) continue;
+      const path = pathTo(state, at, key);
+      if (path !== null && path.length >= 1) return path[0]!;
+    }
+    return null;
+  };
+  keyCounter += 1;
+  const body: ConfigJson = { schema: 'config-v1', key: `g${String(keyCounter % 40)}`, actor };
+  if (action.attention !== null) {
+    const [d, h, w, od, of, rs] = action.attention;
+    const attention: AttentionJson = { daily: LEVELS[d]!, heard: LEVELS[h]!, hungerWake: String(w), orderDone: LEVELS[od]!, orderFailed: LEVELS[of]!, routineStopped: LEVELS[rs]! };
+    body.attention = attention;
+  }
+  const now = BigInt(state.head().tick);
+  const routine = (plan: G2StageJson[]): void => {
+    body.routine = { plan, maxRuns: String(action.maxRuns), untilTick: (now + BigInt(action.until)).toString(), stopIfHungerAtLeast: String(action.stopHunger) };
+  };
+  if (action.routine === 'null') body.routine = null;
+  else if (action.routine === 'work') routine([{ after: '0', ops: [{ kind: 'WORK', site: at }] }]);
+  else if (action.routine === 'say') routine([{ after: '0', ops: [{ kind: 'SAY', textB64: SAY_TEXTS[0]! }] }]);
+  else if (action.routine === 'market') routine([{ after: '0', ops: [{ kind: 'SELL', resource: 'grain', qty: '1' }] }]);
+  else if (action.routine === 'bad') routine([{ after: '0', ops: [{ kind: 'SAY', textB64: 'aGl=' }] }]);
+  else if (action.routine === 'trip') {
+    const next = step();
+    const [x, y] = at.split(',') as [string, string];
+    routine(next === null ? [{ after: '0', ops: [{ kind: 'WORK', site: at }] }] : [{ after: '0', ops: movesAlong([next]) }, { after: '1', ops: [{ kind: 'MOVE', toX: x, toY: y }] }]);
+  }
+  return { as, body };
+}
+
+const SWITCH_TARGET = { v1: RULES_R8_DIGEST, v2: RULES_R8V2_DIGEST, r2: RULES_R2_DIGEST } as const;
 
 /** Drive a g2 scenario through the pure transitions (testRegistry), reporting every step. */
 export function driveG2(
@@ -359,6 +511,8 @@ export function driveG2(
   const env = makeWorldEnv(scenario.seed, scenario.params, testRegistry());
   const g = genesis(env);
   const centres = [0, 1].map((k) => positionOf(g.state, `n/${String(k)}/0`));
+  // the bodies each principal tries to drive: its own (and pX's forged claim), plus those incarnated in this history
+  const own = new Map<string, string[]>(Object.entries(OWN).map(([p, a]) => [p, [...a]]));
   let state = g.state;
   const commits: CommitBundle[] = [g.commit];
   const submitted: G2Submission[] = [];
@@ -383,12 +537,46 @@ export function driveG2(
       }
       continue;
     }
+    if (action.t === 'incarnate') {
+      const principal = INCARNATING[action.as]!;
+      const settlement = action.settlement === 2 ? 's/9' : `s/${String(action.settlement)}`;
+      const result = incarnate(state, env, principal, settlement);
+      if (result.code === 'INCARNATED') {
+        commits.push(result.commit);
+        own.set(principal, [result.actorId, ...(own.get(principal) ?? [])]);
+        onStep({ kind: 'incarnate', code: result.code, principal, settlement, before: state, after: result.state, commit: result.commit }, env);
+        state = result.state;
+        if (action.routine) {
+          keyCounter += 1;
+          const until = (BigInt(state.head().tick) + 40n).toString();
+          const body: ConfigJson = {
+            schema: 'config-v1',
+            key: `g${String(keyCounter % 40)}`,
+            actor: result.actorId,
+            routine: { plan: [{ after: '0', ops: [{ kind: 'SAY', textB64: SAY_TEXTS[0]! }] }], maxRuns: scenario.params.muse.maxRoutineRuns, untilTick: until, stopIfHungerAtLeast: '99' },
+          };
+          const submission: G2Submission = { as: principal, body };
+          submitted.push(submission);
+          const r = accept(state, env, principal, JSON.stringify(body));
+          if (r.code === 'ACCEPTED') {
+            commits.push(r.commit);
+            onStep({ kind: 'accept', submission, code: r.code, before: state, after: r.state, commit: r.commit }, env);
+            state = r.state;
+          } else {
+            onStep({ kind: 'accept', submission, code: r.code, before: state, after: state, commit: null }, env);
+          }
+        }
+      } else {
+        onStep({ kind: 'incarnate', code: result.code, principal, settlement, before: state, after: state, commit: null }, env);
+      }
+      continue;
+    }
     let submission: G2Submission | undefined;
     if (action.t === 'resend') {
       submission = submitted.length === 0 ? undefined : submitted[submitted.length - 1 - (action.back % submitted.length)];
       if (submission === undefined) continue;
     } else {
-      submission = resolve(action, state, centres);
+      submission = resolve(action, state, centres, own);
       submitted.push(submission);
     }
     const text = typeof submission.body === 'string' ? submission.body : JSON.stringify(submission.body);

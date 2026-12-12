@@ -8,6 +8,7 @@ import {
   genOfParams,
   generatorOf,
   genesis,
+  incarnate,
   makeWorldEnv,
   paramsDigestOf,
   switchRules,
@@ -167,6 +168,15 @@ function reexecute(state: WorldState, env: WorldEnv, worldId: string, recorded: 
       const request = isRecordObject(payload) ? payload['request'] : undefined;
       const requestId = isRecordObject(request) && typeof request['requestId'] === 'string' ? request['requestId'] : null;
       return rejected(`the recorded adoption is ${result.code} (${result.detail})`, 'decision', requestId);
+    }
+    case 'incarnate': {
+      // phase2-rules-m1 §5: input = {principalId, settlementId}
+      if (!isRecordObject(input) || typeof input['principalId'] !== 'string' || typeof input['settlementId'] !== 'string') {
+        return rejected('incarnate commit without a principal and a settlement');
+      }
+      const result = incarnate(state, env, input['principalId'], input['settlementId']);
+      if (result.code === 'INCARNATED') return { kind: 'ok', produced: { state: result.state, commit: result.commit } };
+      return rejected(`the rules answer ${result.code} to the recorded incarnation`, 'muse', null);
     }
     case 'genesis':
       return rejected('a genesis commit can only be commit 0');
@@ -373,10 +383,10 @@ export function verify(source: HistorySource, registry: RuleRegistry, options: V
   let state: WorldState;
   let at: bigint;
   if (fromSnapshot === null) {
-    // the bundle the generator's worlds are generated under: r2 version 1 for g1, r7 version 1 for g2 version 5
+    // the bundle the generator's worlds are generated under: r2 version 1 for g1, r8 version 1 for g2 version 6
     if (generator === undefined || !registry.hasFor(generator.digest, generator.initialRules)) {
       const initial = generator?.initialRules ?? genOfParams(env.params);
-      const bundle = generator?.name === 'g2' ? 'r7 version 1' : 'r2 version 1';
+      const bundle = generator?.name === 'g2' ? 'r8 version 1' : 'r2 version 1';
       return unsupported(initial, 0n, `the world was generated under rule bundle ${bundle}, which is not registered`);
     }
     let generated: ReturnType<typeof genesis>;

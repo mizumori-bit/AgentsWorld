@@ -1,9 +1,10 @@
 import { canonicalize, compareUtf8, divNonNeg, draw64, toIntString } from '@mw/canon';
 import { CANON_VERSION, RNG_VERSION } from '../params.ts';
-import { GEN_G2_DIGEST, RULES_R7_DIGEST } from '../digests.ts';
+import { GEN_G2_DIGEST, RULES_R8_DIGEST } from '../digests.ts';
 import { InvalidParamsError } from '../errors.ts';
 import type { G2Params, Key, Row, TableName } from '../types.ts';
-import { marketDepth } from '../r7/ops.ts';
+import { newMuseRow } from '../r8/muse.ts';
+import { marketDepth } from '../r8/ops.ts';
 import { G2_RESOURCES, TRADED, g2Numbers } from './params.ts';
 
 /** Terrain of a g2 cell (phase1-rules-m1 §3.1). */
@@ -165,6 +166,17 @@ export function traitsOf(seed: string, actorId: string): { caution: string; dili
   return { caution: value('caution'), diligence: value('diligence'), thrift: value('thrift') };
 }
 
+/**
+ * The owner of each external actor (phase2-rules-m1 §4.1): of the principals
+ * whose list names it, the first in key byte order.
+ */
+export function genesisOwners(params: G2Params): Map<string, string> {
+  const out = new Map<string, string>();
+  const principals = Object.keys(params.principals).sort(compareUtf8);
+  for (const p of principals) for (const a of params.principals[p] ?? []) if (!out.has(a)) out.set(a, p);
+  return out;
+}
+
 /** The actors any principal of the Parameters names: their NPCs are "external" (phase1-rules-m2 §3.2). */
 export function externalActors(params: G2Params): Set<string> {
   const out = new Set<string>();
@@ -173,16 +185,18 @@ export function externalActors(params: G2Params): Set<string> {
 }
 
 /**
- * Every genesis row of generator g2 version 5 (phase1-rules-m1 §3 with
- * phase1-rules-m2 §3, phase1-rules-m3 §3, phase1-rules-m4 §3): cells, sites,
- * settlements, markets, populations, actors, bodies, npc rows, balances,
- * vital, ledger, the control rows of profile v2 §4.2, the mind and belief rows
- * (no board rows: they appear with the first rumour).
+ * Every genesis row of generator g2 version 6 (phase1-rules-m1 §3 with
+ * phase1-rules-m2 §3, phase1-rules-m3 §3, phase1-rules-m4 §3, phase2-rules-m1
+ * §4.1, §5): cells, sites, settlements, markets, populations, actors, bodies,
+ * npc rows, balances, vital, ledger, the control rows of profile v2 §4.2, the
+ * mind and belief rows (no board rows: they appear with the first rumour) and a
+ * muse row for every external person (no experience rows).
  */
 export function g2Rows(seed: string, params: G2Params, paramsDigest: string): G2Row[] {
   const n = g2Numbers(params);
   const layout = g2Layout(seed, params);
   const external = externalActors(params);
+  const owners = genesisOwners(params);
   const rows: G2Row[] = [];
   // every market starts alike: market.coin and market.stock at market.price
   const genesisDepth = marketDepth((r) => (r === 'coin' ? n.marketCoin : n.stock[r as keyof typeof n.stock]), params.market.price, n.bidPerMille, n.target);
@@ -239,7 +253,7 @@ export function g2Rows(seed: string, params: G2Params, paramsDigest: string): G2
     rows.push({
       table: 'population',
       key: settlement,
-      row: { settlementId: settlement, count: toIntString(n.popStart), hungerDays: '0', birthAcc: '0', toolAcc: '0', births: '0', deaths: '0', migratedIn: '0', migratedOut: '0' },
+      row: { settlementId: settlement, count: toIntString(n.popStart), hungerDays: '0', birthAcc: '0', toolAcc: '0', births: '0', deaths: '0', migratedIn: '0', migratedOut: '0', incarnated: '0' },
     });
     // its NPCs
     for (let i = 0n; i < n.npcs; i += 1n) {
@@ -263,6 +277,12 @@ export function g2Rows(seed: string, params: G2Params, paramsDigest: string): G2
       // the NPC (phase1-rules-m2 §3.2) and, for an internally controlled one, its mind (§3.4)
       const controller = external.has(actorId) ? 'external' : 'internal';
       rows.push({ table: 'npc', key: actorId, row: { actorId, home: settlement, controller, traits: traitsOf(seed, actorId) } });
+      if (controller === 'external') {
+        // the body of an external Muse (phase2-rules-m1 §4.1)
+        const owner = owners.get(actorId);
+        if (owner === undefined) throw new RangeError(`external actor ${actorId} has no owner`);
+        rows.push({ table: 'muse', key: actorId, row: newMuseRow(actorId, owner) });
+      }
       if (controller === 'internal') {
         rows.push({ table: 'mind', key: actorId, row: { actorId, thinkAt: '1', intent: null, lastOrder: null } });
         // an internal NPC knows its home market from the start, with its genesis prices and depth (phase1-rules-m3 §3, §7.2)
@@ -309,14 +329,14 @@ export function g2Rows(seed: string, params: G2Params, paramsDigest: string): G2
     rows.push({ table: 'principal', key: principalId, row: { principalId, seq: '0' } });
   }
   rows.push({ table: 'clock', key: 'clock', row: { id: 'clock', tick: '0' } });
-  rows.push({ table: 'counters', key: 'counters', row: { id: 'counters', acceptSeq: '0', enqueueSeq: '0', deltaSeq: '0' } });
+  rows.push({ table: 'counters', key: 'counters', row: { id: 'counters', acceptSeq: '0', enqueueSeq: '0', deltaSeq: '0', incarnations: '0' } });
   rows.push({
     table: 'rules',
     key: 'rules',
     row: {
       id: 'rules',
       gen: GEN_G2_DIGEST,
-      rules: RULES_R7_DIGEST,
+      rules: RULES_R8_DIGEST,
       params: paramsDigest,
       canon: CANON_VERSION,
       rng: RNG_VERSION,

@@ -108,6 +108,13 @@ export type SystemJob = {
   readonly control?: (draft: StateDraft) => void;
 };
 
+/**
+ * The budget pools of a tick (phase2-rules-m1 §3): jobs of the NPCs' minds
+ * (issuer[0] == "sys/mind") are charged to the mind pool, every other job
+ * (principals' stage and cancel jobs, routine jobs) to the principal pool.
+ */
+export type BudgetPool = 'principal' | 'mind';
+
 /** What distinguishes one bundle's tick from another's; everything else is profile v2 §7. */
 export type TickDialect = {
   /** The op semantics in force during tick T (`reader`: the state being ticked). */
@@ -120,10 +127,21 @@ export type TickDialect = {
   readonly stageAuthorized: (reader: RowReader, order: OrderRow, T: bigint) => boolean;
   /**
    * A phase after every job (budget cut-off included) and before the commit
-   * (r4–r7: thinking, phase1-rules-m2 §6). It may change control rows only;
+   * (r4–r8: thinking, phase1-rules-m2 §6). It may change control rows only;
    * `nextEnqueueSeq` issues the next enqueue sequence number.
    */
   readonly afterJobs?: (draft: StateDraft, env: WorldEnv, T: bigint, nextEnqueueSeq: () => string) => void;
+  /**
+   * Split budgets (phase2-rules-m1 §3): the pool each job is charged to and the
+   * mind pool's budget (the principal pool has tickBudget). Absent: one pool of
+   * tickBudget for every job (profile v2 §7).
+   */
+  readonly pools?: { readonly poolOf: (job: JobRow) => BudgetPool; readonly mindBudget: (env: WorldEnv) => bigint };
+  /**
+   * Called the moment an order becomes completed, failed, expired or cancelled
+   * during the jobs (phase2-rules-m1 §4.3), with its final row. Control rows only.
+   */
+  readonly orderEnded?: (draft: StateDraft, order: OrderRow, T: bigint) => void;
 };
 
 /** profile v2 §7 step 2: the issuer's command authority over the actor, valid at T. */
@@ -164,6 +182,12 @@ type TickRun = {
  * system jobs first (each one delta, outside the tick budget), then the due
  * order jobs in (dueTick, enqueueSeq) order with the bundle's op semantics,
  * then the bundle's after-jobs phase, then the clock and counters.
+ *
+ * Budget (profile v2 §7 step 0, phase2-rules-m1 §3): each job is charged to its
+ * pool. A job of a pool that was already cut off is deferred; a job whose cost
+ * exceeds what its pool has left cuts that pool off and is deferred too. Cutting
+ * one pool off does not affect the other. With a single pool this is the
+ * profile's "stop here; this job and all later ones are deferred".
  */
 function runTick(dialect: TickDialect, draft: StateDraft, env: WorldEnv): TickRun {
   const limits = limitsOf(env.params);
@@ -176,7 +200,28 @@ function runTick(dialect: TickDialect, draft: StateDraft, env: WorldEnv): TickRu
   const cutoff = counters.acceptSeq;
   let enqueueSeq = BigInt(counters.enqueueSeq);
   let deltaSeq = BigInt(counters.deltaSeq);
-  let remaining = limits.tickBudget;
+  const pools = dialect.pools;
+  const remaining = new Map<BudgetPool, bigint>([
+    ['principal', limits.tickBudget],
+    ['mind', pools === undefined ? 0n : pools.mindBudget(env)],
+  ]);
+  const cut = new Set<BudgetPool>();
+  const poolCount = pools === undefined ? 1 : 2;
+  const poolOf = (job: JobRow): BudgetPool => (pools === undefined ? 'principal' : pools.poolOf(job));
+  /** Charge `cost` to the job's pool; false when the job is deferred (its pool is, or now gets, cut off). */
+  const charge = (pool: BudgetPool, cost: bigint): boolean => {
+    if (cut.has(pool)) return false;
+    const left = remaining.get(pool) ?? 0n;
+    if (left < cost) {
+      cut.add(pool);
+      return false;
+    }
+    remaining.set(pool, left - cost);
+    return true;
+  };
+  const ended = (order: OrderRow): void => {
+    dialect.orderEnded?.(draft, order, T);
+  };
   const applyOpAtT = dialect.opsAt(env, T, draft);
 
   // Pending jobs with dueTick <= T in (dueTick, enqueueSeq) order, fixed at the start of the tick.
@@ -215,16 +260,25 @@ function runTick(dialect: TickDialect, draft: StateDraft, env: WorldEnv): TickRu
     if (job === undefined || job.status !== 'pending') continue;
     const order = draft.get('order', job.orderId);
     if (order === undefined) throw new InvariantError(`job ${job.jobId} refers to a missing order`);
+    const pool = poolOf(job);
+    // a job of a pool that is cut off is deferred: nothing about it changes
+    if (cut.has(pool)) {
+      if (cut.size === poolCount) break;
+      continue;
+    }
 
     if (job.kind === 'cancel') {
       // 0. budget
-      if (remaining < CANCEL_COST) break;
-      remaining -= CANCEL_COST;
+      if (!charge(pool, CANCEL_COST)) {
+        if (cut.size === poolCount) break;
+        continue;
+      }
       let outcome: JobRow['outcome'];
       if (!authorityAllows(draft, job.issuer[0], order.actorId, 'cancel', T)) {
         outcome = 'not_available';
       } else if (order.status === 'pending' || order.status === 'waiting') {
-        draft.put('order', order.orderId, { ...order, status: 'cancelled', reason: 'CANCELLED', resultTick: tStr });
+        const cancelled: OrderRow = { ...order, status: 'cancelled', reason: 'CANCELLED', resultTick: tStr };
+        draft.put('order', order.orderId, cancelled);
         // the order's pending stage jobs, as of now (including any created earlier in this tick)
         for (const ref of draft.pendingJobs()) {
           const other = draft.get('job', ref.key);
@@ -232,6 +286,7 @@ function runTick(dialect: TickDialect, draft: StateDraft, env: WorldEnv): TickRu
             draft.put('job', other.jobId, { ...other, status: 'cancelled' });
           }
         }
+        ended(cancelled);
         outcome = 'cancelled';
       } else {
         outcome = 'already_terminal';
@@ -250,20 +305,24 @@ function runTick(dialect: TickDialect, draft: StateDraft, env: WorldEnv): TickRu
     const s = stageIndex(plan, pc);
     if (job.stage !== order.pc) throw new InvariantError(`job ${job.jobId} does not match the order pc`);
     const cost = stageCost(plan, s);
-    // 0. budget: stop here; this job and all later ones stay untouched (deferred)
-    if (remaining < cost) break;
-    remaining -= cost;
+    // 0. budget: this job stays untouched (deferred), and so does every later job of its pool
+    if (!charge(pool, cost)) {
+      if (cut.size === poolCount) break;
+      continue;
+    }
     const budgetUsed = toIntString(BigInt(order.budgetUsed) + cost);
 
     const result = evaluateStage(dialect, draft, order, plan, s, T, applyOpAtT);
     if (result.outcome !== 'ok') {
-      draft.put('order', order.orderId, {
+      const failed: OrderRow = {
         ...order,
         budgetUsed,
         status: result.outcome,
         reason: result.reason,
         resultTick: tStr,
-      });
+      };
+      draft.put('order', order.orderId, failed);
+      ended(failed);
       draft.put('job', job.jobId, { ...job, status: 'done', outcome: result.outcome });
       executed.push({ jobId: job.jobId, outcome: result.outcome, reason: result.reason, deltaSeq: null });
       continue;
@@ -310,7 +369,9 @@ function runTick(dialect: TickDialect, draft: StateDraft, env: WorldEnv): TickRu
       });
       draft.put('order', order.orderId, { ...advanced, status: 'waiting' });
     } else {
-      draft.put('order', order.orderId, { ...advanced, status: 'completed', resultTick: tStr });
+      const completed: OrderRow = { ...advanced, status: 'completed', resultTick: tStr };
+      draft.put('order', order.orderId, completed);
+      ended(completed);
     }
     draft.put('job', job.jobId, { ...job, status: 'done', outcome: 'ok' });
     executed.push({ jobId: job.jobId, outcome: 'ok', reason: null, deltaSeq: deltaSeqStr });

@@ -99,7 +99,9 @@ describe('population and rumour forgeries', () => {
   });
 
   it('a board row written outside the daily job (a mid-day tick): replay accepts it, verify does not', () => {
-    const index = day1 + 5;
+    // five ticks after the first day start that wrote a board row (how soon depends on the distances of the layout)
+    const index = states.findIndex((st, i) => i > 0 && st.size('board') > 0) + 5;
+    expect(index > 5 && index < w.commits.length).toBe(true);
     const T = w.commits[index]!.record.tickAfter;
     const board = states[index - 1]!.rows('board')[0]!;
     const h = forgeAt(index, (c) => {

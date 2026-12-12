@@ -89,10 +89,22 @@ function validateCommand(v: { readonly [k: string]: CValue }, limits: ParsedLimi
   if (!isId(v['key'])) return fail('command-v1: key must be an Id');
   if (!isId(v['actor'])) return fail('command-v1: actor must be an Id');
   if (!isIntString(v['expiresTick'])) return fail('command-v1: expiresTick must be an IntString');
-  const plan = v['plan'];
-  if (!isArray(plan)) return fail('command-v1: plan must be an array');
+  const plan = validatePlan(v['plan'], limits, opOf, 'command-v1');
+  if (!plan.ok) return plan;
+  return { ok: true, value: v as unknown as CommandV1 };
+}
+
+/**
+ * The structural checks of a plan (profile v2 §6.4 step 1): 1 <= stages <=
+ * maxStages, 1 <= ops <= maxOpsPerStage, after "0" first and >= 1 afterwards,
+ * every op valid, span <= maxSpanTicks, rootCost <= rootBudget, cost(0) <=
+ * tickBudget. `label` prefixes the details ("command-v1"; a routine's plan,
+ * phase2-rules-m1 §7, is checked the same way).
+ */
+export function validatePlan(plan: CValue | undefined, limits: ParsedLimits, opOf: OpValidator, label: string): Validation<readonly Stage[]> {
+  if (!isArray(plan)) return fail(`${label}: plan must be an array`);
   const n = BigInt(plan.length);
-  if (n < 1n || n > limits.maxStages) return fail('command-v1: stage count out of range');
+  if (n < 1n || n > limits.maxStages) return fail(`${label}: stage count out of range`);
   for (let i = 0; i < plan.length; i++) {
     const stage: CValue | undefined = plan[i];
     const where = `plan[${String(i)}]`;
@@ -112,11 +124,11 @@ function validateCommand(v: { readonly [k: string]: CValue }, limits: ParsedLimi
       if (!op.ok) return op;
     }
   }
-  const command = v as unknown as CommandV1;
-  if (spanOf(command.plan) > limits.maxSpanTicks) return fail('command-v1: plan span exceeds maxSpanTicks');
-  if (rootCost(command.plan) > limits.rootBudget) return fail('command-v1: root cost exceeds rootBudget');
-  if (stageCost(command.plan, 0) > limits.tickBudget) return fail('command-v1: first stage cost exceeds tickBudget');
-  return { ok: true, value: command };
+  const stages = plan as unknown as readonly Stage[];
+  if (spanOf(stages) > limits.maxSpanTicks) return fail(`${label}: plan span exceeds maxSpanTicks`);
+  if (rootCost(stages) > limits.rootBudget) return fail(`${label}: root cost exceeds rootBudget`);
+  if (stageCost(stages, 0) > limits.tickBudget) return fail(`${label}: first stage cost exceeds tickBudget`);
+  return { ok: true, value: stages };
 }
 
 function validateCancel(v: { readonly [k: string]: CValue }): Validation<CancelV2> {

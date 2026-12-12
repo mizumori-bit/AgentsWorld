@@ -5,10 +5,11 @@ import type { G2Numbers } from '../g2/params.ts';
 import { applyOp as applyR2Op } from '../r2/ops.ts';
 import type { OpApplier, OpFailure, WorkingCopy } from '../r2/ops.ts';
 import type { RowReader } from '../state.ts';
-import type { G2Env, LedgerRow, SiteRow, VitalRow } from '../types.ts';
+import type { G2Env, LedgerRow, MuseRow, SiteRow, VitalRow } from '../types.ts';
 import { availableStock, dayOf } from './calendar.ts';
+import { appendExp } from './muse.ts';
 
-// Ops of rule bundle r7 (phase1-rules-m1 §6, phase1-rules-m2 §4, phase1-rules-m3 §5).
+// Ops of rule bundle r8 (phase1-rules-m1 §6, phase1-rules-m2 §4, phase1-rules-m3 §5, phase2-rules-m1 §6).
 // MOVE and TRANSFER are r2's; WORK, CRAFT, SELL and BUY are checked in the order of
 // their tables, on the working copy. A successful WORK or CRAFT tires the actor
 // (fatigue + 1); SELL and BUY do not.
@@ -264,10 +265,50 @@ function trade(
   return null;
 }
 
-/** The op semantics of r7 during tick T; `reader` is the state of the tick (for the settlement table). */
-export function r7OpsAt(env: G2Env, T: bigint, reader: RowReader & SettlementRows): OpApplier {
+/**
+ * SAY (phase2-rules-m1 §6): NOT_AVAILABLE without a body. Otherwise it succeeds
+ * and changes no state row; every other body with a muse row, status "active"
+ * and a body within Chebyshev distance hearRadius of the speaker (positions as
+ * the working copy has them now) hears it, in actorId byte order. The "heard"
+ * items are written only when the working copy is applied — never by the dry
+ * run of stage 0, nor by a stage that fails later.
+ */
+function say(n: G2Numbers, bodies: () => readonly string[], view: WorkingCopy, actorId: string, textB64: string, tick: string): OpFailure | null {
+  const speaker = view.get('body', actorId);
+  if (speaker === undefined) return 'NOT_AVAILABLE';
+  const sx = BigInt(speaker.x);
+  const sy = BigInt(speaker.y);
+  const listeners: string[] = [];
+  for (const other of bodies()) {
+    if (other === actorId) continue;
+    if (view.get('actor', other)?.status !== 'active') continue;
+    const body = view.get('body', other);
+    if (body === undefined) continue;
+    const dx = BigInt(body.x) - sx;
+    const dy = BigInt(body.y) - sy;
+    const ax = dx < 0n ? -dx : dx;
+    const ay = dy < 0n ? -dy : dy;
+    if ((ax > ay ? ax : ay) > n.hearRadius) continue;
+    listeners.push(other);
+  }
+  const x = speaker.x;
+  const y = speaker.y;
+  view.onApply((draft) => {
+    for (const listener of listeners) appendExp(draft, listener, { kind: 'heard', speaker: actorId, x, y, textB64 }, tick);
+  });
+  return null;
+}
+
+type MuseRows = { rows(table: 'muse'): readonly MuseRow[] };
+
+/** The op semantics of r8 during tick T; `reader` is the state of the tick (for the settlement and muse tables). */
+export function r8OpsAt(env: G2Env, T: bigint, reader: RowReader & SettlementRows & MuseRows): OpApplier {
   const n = g2Numbers(env.params);
   const day = dayOf(n, T);
+  const tick = toIntString(T);
+  // the bodies with a muse row: no row is added or removed during the jobs of a tick (only incarnate adds one)
+  let museIds: readonly string[] | null = null;
+  const bodies = (): readonly string[] => (museIds ??= reader.rows('muse').map((m) => m.actorId));
   // settlement rows never change, so the centres are read once per tick, when the first CRAFT / SELL / BUY needs them
   let known: ReadonlyMap<string, string> | null = null;
   const at = (): ReadonlyMap<string, string> => (known ??= settlementAt(reader));
@@ -285,6 +326,8 @@ export function r7OpsAt(env: G2Env, T: bigint, reader: RowReader & SettlementRow
       case 'SELL':
       case 'BUY':
         return trade(n, at, view, actorId, op.kind, op.resource, BigInt(op.qty));
+      case 'SAY':
+        return say(n, bodies, view, actorId, op.textB64, tick);
     }
   };
 }

@@ -5,9 +5,10 @@ import type { G2Numbers } from '../g2/params.ts';
 import type { WorkingCopy } from '../r2/ops.ts';
 import type { SystemJob } from '../r2/tick.ts';
 import type { StateDraft } from '../state.ts';
-import type { BoardRow, G2Env, PopulationRow } from '../types.ts';
+import type { BoardRow, ExpItem, G2Env, PopulationRow } from '../types.ts';
 import { availableStock, dayOf, isDayStart } from './calendar.ts';
 import { mapSteps } from './mind.ts';
+import { appendExp } from './muse.ts';
 import { ledgerOf, marketDepth, qtyOf, setQty } from './ops.ts';
 
 /** jobId of the daily system job of day d (phase1-rules-m1 §7). */
@@ -31,14 +32,24 @@ const max = (a: bigint, b: bigint): bigint => (a > b ? a : b);
  * market's coin can pay for the shortfall (phase1-rules-m4 §8a). Then (6) the
  * rumour writes board rows (§7), control rows of the commit, from the state the
  * delta left (none when cellsPerDay is 0).
+ *
+ * After 3 and before 4 every active person with a muse row (the persons of the
+ * meals), in actorId byte order, gets a "daily" experience item
+ * (phase2-rules-m1 §4.3, §12): whether it ate grain
+ * in 1, its hunger and fatigue after 1–3 and the coin it paid in 3. They are
+ * the only experience items of the job, written as control rows right after its
+ * delta is applied (before any order job of the tick).
  */
 export function dailyJob(env: G2Env, T: bigint): SystemJob {
   const n = g2Numbers(env.params);
   const day = dayOf(n, T);
+  const daily: { readonly actorId: string; readonly item: ExpItem }[] = [];
   return {
     jobId: dailyJobId(day),
     run: (view, reader) => {
       let eaten = 0n;
+      const ate = new Set<string>();
+      const taxPaid = new Map<string, bigint>();
       // 1–2. meals and rest; rows come in C1(key) byte order, which for actor ids (Ids) is their byte order
       for (const actor of reader.rows('actor')) {
         if (actor.kind !== 'person' || actor.status !== 'active') continue;
@@ -49,6 +60,7 @@ export function dailyJob(env: G2Env, T: bigint): SystemJob {
         if (grain >= 1n) {
           setQty(view, actor.actorId, 'grain', grain - 1n);
           eaten += 1n;
+          ate.add(actor.actorId);
           hunger = 0n;
         } else {
           const hungrier = BigInt(vital.hunger) + 1n;
@@ -69,7 +81,25 @@ export function dailyJob(env: G2Env, T: bigint): SystemJob {
           if (pay === 0n) continue;
           setQty(view, actor.actorId, 'coin', coin - pay);
           setQty(view, npc.home, 'coin', qtyOf(view, npc.home, 'coin') + pay);
+          taxPaid.set(actor.actorId, pay);
         }
+      }
+      // the day of each external body, as 1–3 left it (phase2-rules-m1 §4.3)
+      for (const muse of reader.rows('muse')) {
+        const actor = reader.get('actor', muse.actorId);
+        if (actor?.kind !== 'person' || actor.status !== 'active') continue;
+        const vital = view.get('vital', muse.actorId);
+        if (vital === undefined) throw new InvariantError(`person ${muse.actorId} has no vital row`);
+        daily.push({
+          actorId: muse.actorId,
+          item: {
+            kind: 'daily',
+            ate: ate.has(muse.actorId),
+            hunger: vital.hunger,
+            fatigue: vital.fatigue,
+            taxPaid: toIntString(taxPaid.get(muse.actorId) ?? 0n),
+          },
+        });
       }
       // 4. the background population: its work on its settlement's fields (phase1-rules-m5 §4a), then its
       // meals, deaths, births and migration (phase1-rules-m4 §6)
@@ -96,8 +126,10 @@ export function dailyJob(env: G2Env, T: bigint): SystemJob {
         view.put('market', settlement.settlementId, { ...market, prices });
       }
     },
-    // 6. the rumour (phase1-rules-m4 §7)
+    // the daily experience items, then 6. the rumour (phase1-rules-m4 §7)
     control: (draft) => {
+      const tick = toIntString(T);
+      for (const d of daily) appendExp(draft, d.actorId, d.item, tick);
       rumour(draft, n, T, day);
     },
   };
@@ -326,7 +358,7 @@ export function adjustedPrice(n: Pick<G2Numbers, 'priceMin' | 'priceMax'>, p: bi
   return p;
 }
 
-/** The system jobs of tick T under r7: the daily job when T starts a day, else none. */
-export function r7SystemJobsAt(env: G2Env, T: bigint): readonly SystemJob[] {
+/** The system jobs of tick T under r8: the daily job when T starts a day, else none. */
+export function r8SystemJobsAt(env: G2Env, T: bigint): readonly SystemJob[] {
   return isDayStart(g2Numbers(env.params), T) ? [dailyJob(env, T)] : [];
 }

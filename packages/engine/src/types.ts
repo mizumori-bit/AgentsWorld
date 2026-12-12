@@ -116,6 +116,15 @@ export type AdoptResponse =
   | WorldClosed
   | Fatal;
 
+/** Incarnation (phase2-rules-m1 §5): an operator's answer, so it carries the new body's actor and the head. */
+export type IncarnateResponse =
+  | { readonly code: 'INCARNATED'; readonly retryable: false; readonly actorId: string; readonly head: Head }
+  | AdminRejection<'INVALID_DECLARATION' | 'NOT_AVAILABLE' | 'ALREADY_INCARNATE' | 'NO_POPULATION'>
+  | NotAvailable
+  | Unavailable
+  | WorldClosed
+  | Fatal;
+
 export type RunnerMetrics = {
   /** Pulses that produced a committed tick. */
   readonly ticks: number;

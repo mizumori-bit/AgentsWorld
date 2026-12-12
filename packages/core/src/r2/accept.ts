@@ -6,7 +6,7 @@ import { limitsOf } from '../params.ts';
 import { publicReceiptOf } from '../receipt.ts';
 import { assertEnvMatches, clockOf, countersOf, sealCommit } from '../records.ts';
 import type { WorldState } from '../state.ts';
-import type { AcceptResult, InboxRow, JobRow, OrderRow, PrincipalRow, WorldEnv } from '../types.ts';
+import type { AcceptResult, InboxRow, JobRow, MuseRow, OrderRow, PrincipalRow, WorldEnv } from '../types.ts';
 import { authorityAllows } from './authority.ts';
 import { spanOf, validatePayload } from './schema.ts';
 import type { PayloadValidator } from './schema.ts';
@@ -22,6 +22,7 @@ const DETAIL = {
   principalReserved: 'principal ids starting with "sys/" are reserved for the system',
   keyReused: 'key was already used with a different body',
   noCommandAuthority: 'no command authority over the actor',
+  notOwner: 'the actor is not a body this principal owns',
   noCancelTarget: 'targetKey does not name a running command of this principal that it may still cancel',
   liveOrders: 'maxLiveOrdersPerPrincipal reached',
   cancelWaiting: 'a cancel of this principal is still waiting to run',
@@ -57,6 +58,13 @@ export function acceptR2(
  * The acceptance procedure of profile v2 §6.4 with a bundle's own payload
  * validator (r3 admits WORK and CRAFT ops, phase1-rules-m1 §6; nothing else
  * of the procedure differs).
+ *
+ * `config-v1` (phase2-rules-m1 §7; only r8's validator admits it): step 3 needs
+ * command authority at E and that the principal owns the body (its muse row);
+ * step 4 counts it among the admissions per tick only; there is no step 5;
+ * step 6 issues acceptSeq, enqueueSeq and principalSeq as for every acceptance,
+ * makes an inbox row of kind "config" and, in the same commit, applies the
+ * attention and/or routine to the muse row. No order or job is made.
  */
 export function acceptWith(
   validate: PayloadValidator,
@@ -109,6 +117,13 @@ export function acceptWith(
     actorId = payload.actor;
     if (!authorityAllows(state, principalId, actorId, 'command', E)) {
       return { code: 'NOT_AVAILABLE', detail: DETAIL.noCommandAuthority };
+    }
+  } else if (payload.schema === 'config-v1') {
+    // phase2-rules-m1 §7 step 3: command authority at E, and the body's owner (missing body, no authority
+    // and another owner are one and the same answer)
+    actorId = payload.actor;
+    if (!authorityAllows(state, principalId, actorId, 'command', E) || state.get('muse', actorId)?.owner !== principalId) {
+      return { code: 'NOT_AVAILABLE', detail: DETAIL.notOwner };
     }
   } else {
     // cancel-v2: the target is resolved in the caller's own inbox only; it must name a command whose
@@ -166,7 +181,7 @@ export function acceptWith(
   const inboxRow: InboxRow = {
     principalId,
     key: payload.key,
-    kind: payload.schema === 'command-v1' ? 'command' : 'cancel',
+    kind: payload.schema === 'command-v1' ? 'command' : payload.schema === 'cancel-v2' ? 'cancel' : 'config',
     payloadDigest,
     principalSeq,
     acceptSeq,
@@ -203,6 +218,14 @@ export function acceptWith(
       outcome: null,
     };
     draft.put('job', jobId, jobRow);
+  } else if (payload.schema === 'config-v1') {
+    // phase2-rules-m1 §7: the settings take effect in this commit
+    const muse = state.get('muse', actorId);
+    if (muse === undefined) throw new InvariantError('a config was accepted for an actor without a muse row');
+    let next: MuseRow = muse;
+    if (payload.attention !== undefined) next = { ...next, attention: { ...payload.attention } };
+    if (payload.routine !== undefined) next = { ...next, routine: payload.routine === null ? null : { ...payload.routine, runs: '0' } };
+    draft.put('muse', actorId, next);
   } else {
     if (targetOrderId === null) throw new InvariantError('cancel without a resolved target');
     const jobId = `c/${acceptSeq}`;

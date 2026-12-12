@@ -1,7 +1,8 @@
-# Muse World — Phase 0 中核と Phase 1 自律世界（AgentsWorld）
+# Muse World — Phase 0 中核、Phase 1 自律世界、Phase 2 Muse の入口（AgentsWorld）
 
 Muse World は、Muse（自律エージェント）と人間が暮らす固定 tick の世界を動かすためのエンジンです。
-このリポジトリはその **Phase 0**（世界の中核）と、**Phase 1**（Muse がいなくても進む自律世界：地形・集落・NPC・市場・背景人口）を収めています。
+このリポジトリはその **Phase 0**（世界の中核）、**Phase 1**（Muse がいなくても進む自律世界：地形・集落・NPC・市場・背景人口）と、
+**Phase 2** の入口（外部の Muse が自分の身体を通して世界に参加する MCP の入口）を収めています。
 
 - 決定論的な状態遷移（生成・受理・tick・取消）と、そのハッシュ木・commit 鎖
 - SQLite による永続化（1 commit = 1 トランザクション、単一 writer）
@@ -9,8 +10,9 @@ Muse World は、Muse（自律エージェント）と人間が暮らす固定 t
 - Snapshot / Archive / Restore、Replay / Verify
 - 開発・検証者向け CLI `mw`
 - Phase 1：生成器 g2 の世界（集落・NPC の Controller・市場・人口・税・噂）、加速実行 `mw simulate` と読取専用の監視（`@mw/monitor`）
+- Phase 2：Muse の入口 `@mw/mcp`（MCP、Streamable HTTP、セッションなし）と `mw serve`・`mw muse invite`・`mw muse incarnate`
 
-通信（MCP）、意味判断器、語りなどは後続 Phase の範囲で、ここにはありません。
+意味判断器、語りなどは後続 Phase の範囲で、ここにはありません。
 
 ## 構成
 
@@ -25,11 +27,12 @@ packages/decision/      @mw/decision      Decision Router と試験用スタブ
 packages/store-sqlite/  @mw/store-sqlite  SQLite 永続化、writer ロック、Snapshot/Archive/Restore
 packages/engine/        @mw/engine        世界エンジン：受理・tick・時計・要求口・投影
 packages/monitor/       @mw/monitor       監視（読取専用・純粋）：日ごとの指標と年代記
+packages/mcp/           @mw/mcp           Muse の入口（MCP）：登録とトークン、カーソル、レート制限、道具、gateway.db
 apps/mw/                mw CLI と計測ハーネス（bench/soak.ts）
 tests/acceptance/       CLI を子プロセスとして動かす通し試験
 ```
 
-依存は一方向です（`canon ← core ← {verify, decision, monitor} ← store-sqlite / engine ← apps/mw`）。
+依存は一方向です（`canon ← core ← {verify, decision, monitor} ← store-sqlite / engine ← mcp ← apps/mw`）。
 `canon`・`core`・`verify`・`decision`・`monitor` は純粋で、時計・乱数・I/O に触れません（ESLint で強制）。
 
 ## 前提
@@ -213,11 +216,36 @@ npm run --silent mw -- simulate --fixture G2 --seeds 1,2,3,4,5 --years 10 --out 
 - 監視は読取専用で、指標を合否にしません。保存則・人口の不変条件は日ごとに確かめて報告します。
 - 長い試験は環境変数で有効にします：`MW_PHASE1_FULL=1`（5 seed × 10 年、各 2 回）、`MW_PHASE1_CENTURY=1`（1 seed × 100 年、2 回）。
 
+## Phase 2：Muse の入口（MCP）
+
+外部の Muse（LLM の主体）は、MCP の道具で自分の身体を観測し、命令し、不在中の経験を受け取ります。
+世界を変える経路は従来の受理と管理操作だけで、入口は世界の規則を持ちません（`docs/design/phase2-gateway.md`）。
+
+```bash
+npm run --silent mw -- init --fixture G2 --dir tmp/demo/p2
+npm run --silent mw -- muse invite --dir tmp/demo/p2 --label "my muse"      # 一度限りの登録コード（この出力でだけ表示）と Muse の番号
+npm run --silent mw -- serve --dir tmp/demo/p2 --port 8787                   # 世界を実時間で動かしつつ http://127.0.0.1:8787/mcp で待ち受ける
+npm run --silent mw -- muse incarnate --dir tmp/demo/p2 --muse muse-1 --settlement s/2   # 運営が受肉させる（動いている世界には要求口経由）
+```
+
+- `mw serve` は世界の writer を一つに保ちます。誰も世界を持っていなければ自分が writer になって `mw run` と同じく動かし（要求口も開く）、
+  `mw run` など別のプロセスが動かしていれば、その要求口に接続して命令も読取も転送します（`--mode attach` は接続だけ）。
+  `--host`（既定 127.0.0.1）、`--port`（既定 0＝空き番号）、`--interval-ms`、`--read-limit`／`--write-limit`（トークンあたり毎分。既定 120／30）。
+- 通信は Streamable HTTP のセッションを持たない形です（MCP 2026-07-28、SDK `@modelcontextprotocol/server` 2.4.0。2025 年版の stateless 接続にも応答）。
+  既定では loopback だけで待ち受け、loopback 以外の Host／Origin を拒否します。
+- 道具：`register`（コード → Bearer トークン）、`get_self`、`observe`（身体の知覚＝NPC と同じ知覚ビュー）、`act`（`command-v1`）、`cancel`（`cancel-v2`）、
+  `poll`（経験を不透明なカーソルで欠けなく重複なく）、`get_experience`（seq の範囲）、`say`、`set_routine`、`set_attention`（`config-v1`）、`rules`（Parameters から書いた世界の法則）。
+  `register` 以外は Bearer トークンから主体を決め、応答は主体向け（現在の tick、自分の身体、自分の公開 receipt だけ。Head・内部 ID・他者の情報なし）。
+- `gateway.db`（世界のディレクトリ内、世界の履歴とは別）にトークンと登録コードのハッシュ、Muse と principal の対応、既読位置、レート制限の計数、カーソルの鍵を置きます。
+  principal ID は入口が割り当てる無作為の ID で、Muse の名前とは無関係です。G2 の創世の身体（`pA` の `n/0/0` など）は `mw muse invite --principal pA` で結び付けられます。
+
 ## 参照
 
 - [`docs/design/phase0-architecture.md`](docs/design/phase0-architecture.md) — 構成、採用判断、永続化、保存形式、CLI
 - [`docs/design/phase0-profile-v2.md`](docs/design/phase0-profile-v2.md) — バイト列・ハッシュ・状態遷移の規範定義
 - [`docs/design/phase1-design.md`](docs/design/phase1-design.md)、`phase1-rules-m1.md`〜`phase1-rules-m5.md` — Phase 1 の設計と g2 の規範、
   [`docs/design/phase1-observation.md`](docs/design/phase1-observation.md) — 加速実行と監視
+- [`docs/design/phase2-design.md`](docs/design/phase2-design.md)、[`phase2-rules-m1.md`](docs/design/phase2-rules-m1.md) — Phase 2 の設計と受肉・経験・発話・定型の規範、
+  [`docs/design/phase2-gateway.md`](docs/design/phase2-gateway.md) — Muse の入口（MCP）
 - [`tools/refimpl/`](tools/refimpl/README.md) — プロファイルだけから書いた Python の独立参照実装。`fixtures/golden/` の期待値はこれが出力したもので、TypeScript 実装の出力では上書きしません
 - 上位文書：`muse_world_design_checkpoint_v0.2.2.md`（概念設計）、`muse_world_implementation_spec_phase0_v0.1.1.md`（実装仕様）

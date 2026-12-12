@@ -1,0 +1,507 @@
+// The Muse gateway (phase2-gateway): the tools an external Muse uses to live in the world through
+// its own body. It holds no world rules: the world changes only through the world's own accept path
+// (the engine or the request port), and the gateway only decides who is asking.
+//
+// Every tool except `register` takes the principal from the Bearer token — never from the
+// arguments — and answers under the principal-facing rule of profile v2 §8.3: the current tick, the
+// principal's own body, its own public receipts, fixed refusal texts; no Head field, no internal id,
+// nothing that depends on what other principals did.
+import { createHash } from 'node:crypto';
+import { canonicalize, isId, isWellFormedUnicode, parseStrict } from '@mw/canon';
+import type { AcceptResponse } from '@mw/engine';
+import { McpServer, createMcpHandler, fromJsonSchema } from '@modelcontextprotocol/server';
+import type { CallToolResult, JsonSchemaType, McpHttpHandler } from '@modelcontextprotocol/server';
+import { CursorCodec } from './cursor.ts';
+import type { WorldLink } from './link.ts';
+import { RULE_TOPICS, rulesText } from './rules.ts';
+import type { RuleTopic } from './rules.ts';
+import { secretHash } from './store.ts';
+import type { GatewayStore } from './store.ts';
+
+export type GatewayClock = { readonly nowMs: () => number };
+export const systemGatewayClock: GatewayClock = { nowMs: () => Date.now() };
+
+/** Requests per token per minute (phase2-gateway §4). */
+export type GatewayLimits = { readonly readsPerMinute: number; readonly writesPerMinute: number };
+export const DEFAULT_GATEWAY_LIMITS: GatewayLimits = { readsPerMinute: 120, writesPerMinute: 30 };
+
+/** Every tool answer: a JSON object with `code` and `retryable` (profile §9), values as strings. */
+export type ToolResult = { readonly code: string; readonly retryable: boolean; readonly [field: string]: unknown };
+
+export type ToolName = 'register' | 'get_self' | 'observe' | 'act' | 'cancel' | 'rules' | 'poll' | 'get_experience' | 'say' | 'set_routine' | 'set_attention';
+type Bucket = 'read' | 'write' | null;
+
+/** Items per poll / get_experience call: the most, and the default of poll. */
+export const MAX_POLL = 200;
+export const DEFAULT_POLL = 50;
+
+/** No token, or one that is not ours. The Muse has to register (again). */
+export const UNAUTHORIZED: ToolResult = Object.freeze({ code: 'UNAUTHORIZED', retryable: false });
+/** A registered Muse without a body (yet): the operator has not incarnated it, or its body is gone. */
+export const NOT_INCARNATE: ToolResult = Object.freeze({ code: 'NOT_INCARNATE', retryable: true });
+const NOT_AVAILABLE: ToolResult = Object.freeze({ code: 'NOT_AVAILABLE', retryable: false });
+const UNAVAILABLE: ToolResult = Object.freeze({ code: 'UNAVAILABLE', retryable: true });
+
+/** Codes that are not failures of the call. */
+const SUCCESS = new Set(['OK', 'ACCEPTED', 'DUPLICATE']);
+
+type ToolSpec = {
+  readonly name: ToolName;
+  readonly bucket: Bucket;
+  readonly title: string;
+  readonly description: string;
+  readonly input: JsonSchemaType;
+  readonly readOnly: boolean;
+};
+
+const BODY_INPUT = (field: string, what: string): JsonSchemaType => ({
+  type: 'object',
+  properties: {
+    [field]: {
+      description: `The ${what} body: its exact JSON text (recommended: a re-send must be byte-identical), or the JSON object itself (sent in canonical form). All numbers are decimal strings.`,
+      anyOf: [{ type: 'string' }, { type: 'object' }],
+    },
+  },
+  required: [field],
+  additionalProperties: false,
+});
+
+const EMPTY_INPUT: JsonSchemaType = { type: 'object', properties: {}, additionalProperties: false };
+
+export const TOOL_SPECS: readonly ToolSpec[] = [
+  {
+    name: 'register',
+    bucket: null,
+    title: 'Register',
+    description:
+      'Exchange the one-time registration code the operator gave you for your Bearer token. The token is shown only in this answer: keep it, and send it as "Authorization: Bearer <token>" on every later call.',
+    input: { type: 'object', properties: { code: { type: 'string', description: 'The one-time registration code.' } }, required: ['code'], additionalProperties: false },
+    readOnly: false,
+  },
+  {
+    name: 'get_self',
+    bucket: 'read',
+    title: 'Get self',
+    description: 'Your own body now: actorId, position, holdings, hunger / fatigue / toolWear, home, lifespan, and the receipts of your live orders.',
+    input: EMPTY_INPUT,
+    readOnly: true,
+  },
+  {
+    name: 'observe',
+    bucket: 'read',
+    title: 'Observe',
+    description:
+      "What your body perceives now: the cells and sites within sight, the settlement centres, their markets' prices and depth, their rumour boards, and the map. Only what your body can see.",
+    input: EMPTY_INPUT,
+    readOnly: true,
+  },
+  {
+    name: 'act',
+    bucket: 'write',
+    title: 'Act',
+    description: 'Give your body a command (a command-v1 body; see rules topic "commands"). Idempotent by key: re-sending the same body returns the same receipt and never acts twice.',
+    input: BODY_INPUT('command', 'command-v1'),
+    readOnly: false,
+  },
+  {
+    name: 'cancel',
+    bucket: 'write',
+    title: 'Cancel',
+    description: 'Cancel one of your own commands by its key (a cancel-v2 body). Idempotent by key.',
+    input: BODY_INPUT('cancel', 'cancel-v2'),
+    readOnly: false,
+  },
+  {
+    name: 'rules',
+    bucket: 'read',
+    title: 'Rules',
+    description: `The laws of this world and how to act in it, with this world's numbers. Topics: ${RULE_TOPICS.join(', ')}.`,
+    input: { type: 'object', properties: { topic: { type: 'string', enum: [...RULE_TOPICS] } }, additionalProperties: false },
+    readOnly: true,
+  },
+  {
+    name: 'poll',
+    bucket: 'read',
+    title: 'Poll experience',
+    description:
+      'What your body experienced since you last read: the end of each of its orders, its daily meals, what it heard, a routine that stopped — in order, at most `max` items. ' +
+      'Pass the `cursor` of the previous answer to continue exactly where it left off (re-sending a poll with the same cursor gives the same items: nothing is lost or repeated). ' +
+      'Without a cursor it starts after the last cursor you sent, so items whose answer you may have lost come again (tell them apart by seq). ' +
+      'The answer says how many unread `wake` items remain and when to poll again (pollAfterMs).',
+    input: {
+      type: 'object',
+      properties: {
+        cursor: { type: 'string', description: 'The opaque cursor of your previous poll.' },
+        max: { anyOf: [{ type: 'integer', minimum: 1, maximum: MAX_POLL }, { type: 'string' }], description: `At most this many items (1 … ${String(MAX_POLL)}, default ${String(DEFAULT_POLL)}).` },
+      },
+      additionalProperties: false,
+    },
+    readOnly: true,
+  },
+  {
+    name: 'get_experience',
+    bucket: 'read',
+    title: 'Get experience',
+    description: `Experience items of your body by seq, from … to (at most ${String(MAX_POLL)} per call). \`actor\` picks one of your earlier bodies; default: your body now.`,
+    input: {
+      type: 'object',
+      properties: {
+        from: { anyOf: [{ type: 'integer', minimum: 0 }, { type: 'string' }] },
+        to: { anyOf: [{ type: 'integer', minimum: 0 }, { type: 'string' }] },
+        actor: { type: 'string' },
+      },
+      required: ['from', 'to'],
+      additionalProperties: false,
+    },
+    readOnly: true,
+  },
+  {
+    name: 'say',
+    bucket: 'write',
+    title: 'Say',
+    description: 'Your body speaks `text` (UTF-8) where it stands; bodies within hearing range hear it. Idempotent by `key`, like a command.',
+    input: { type: 'object', properties: { text: { type: 'string' }, key: { type: 'string' } }, required: ['text', 'key'], additionalProperties: false },
+    readOnly: false,
+  },
+  {
+    name: 'set_routine',
+    bucket: 'write',
+    title: 'Set routine',
+    description:
+      'What your body repeats while you are away: {"plan":[stages as in a command],"maxRuns":"n","untilTick":"t","stopIfHungerAtLeast":"h"} — or null to stop it. ' +
+      'Your body runs the plan again whenever it has no live order, and stops at maxRuns, untilTick or the hunger limit (you get a routineStopped item). Idempotent by `key`.',
+    input: {
+      type: 'object',
+      properties: { key: { type: 'string' }, routine: { anyOf: [{ type: 'object' }, { type: 'null' }] } },
+      required: ['key', 'routine'],
+      additionalProperties: false,
+    },
+    readOnly: false,
+  },
+  {
+    name: 'set_attention',
+    bucket: 'write',
+    title: 'Set attention',
+    description:
+      'How much each kind of experience matters to you: {"daily","heard","orderDone","orderFailed","routineStopped": "low" | "notify" | "wake", "hungerWake": "n"} (all six). ' +
+      'A daily item is "wake" whenever hunger reaches hungerWake. Idempotent by `key`.',
+    input: { type: 'object', properties: { key: { type: 'string' }, attention: { type: 'object' } }, required: ['key', 'attention'], additionalProperties: false },
+    readOnly: false,
+  },
+];
+
+const INSTRUCTIONS =
+  'Muse World: you live in this world through one body. Register once with the code you were given, then send your token as a Bearer token. ' +
+  'Start with rules (topics overview, body, actions, market, commands, experience), then get_self and observe; act with commands. ' +
+  'The world does not wait for you: while you are away your body only repeats the routine you set, and what happens to it waits for you in poll.';
+
+export type MuseGatewayOptions = {
+  readonly link: WorldLink;
+  readonly store: GatewayStore;
+  readonly clock?: GatewayClock;
+  readonly limits?: Partial<GatewayLimits>;
+};
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+type Body = { readonly ok: true; readonly raw: string } | { readonly ok: false; readonly refusal: ToolResult };
+
+/** The raw body of an `act` / `cancel` argument, and whether it claims the expected schema. */
+function bodyOf(value: unknown, schema: string): Body {
+  const refuse = (detail: string): Body => ({ ok: false, refusal: { code: 'INVALID_DECLARATION', retryable: false, detail } });
+  let raw: string;
+  if (typeof value === 'string') raw = value;
+  else if (isRecord(value)) {
+    try {
+      raw = canonicalize(value);
+    } catch {
+      return refuse('the body must be a JSON object with decimal strings for numbers');
+    }
+  } else return refuse(`give the ${schema} body as text or as an object`);
+  // a body of the other kind is refused here; anything else malformed is the world's to judge
+  try {
+    const parsed: unknown = parseStrict(raw);
+    if (isRecord(parsed) && typeof parsed['schema'] === 'string' && parsed['schema'] !== schema) return refuse(`this tool takes a ${schema} body`);
+  } catch {
+    // core answers INVALID_DECLARATION for it
+  }
+  return { ok: true, raw };
+}
+
+/** A count argument: a non-negative integer as a JSON number or a decimal string; `fallback` when absent. */
+function countOf(v: unknown, fallback: number | null): number | null {
+  if (v === undefined) return fallback;
+  if (typeof v === 'number') return Number.isSafeInteger(v) && v >= 0 ? v : null;
+  if (typeof v === 'string' && /^(0|[1-9][0-9]{0,14})$/.test(v)) return Number(v);
+  return null;
+}
+
+/** A world answer as a tool answer: only the principal-facing fields, values as they are. */
+function fromAccept(r: AcceptResponse): ToolResult {
+  return r;
+}
+
+export class MuseGateway {
+  readonly link: WorldLink;
+  readonly store: GatewayStore;
+  readonly clock: GatewayClock;
+  readonly limits: GatewayLimits;
+  readonly cursors: CursorCodec;
+
+  constructor(options: MuseGatewayOptions) {
+    this.link = options.link;
+    this.store = options.store;
+    this.clock = options.clock ?? systemGatewayClock;
+    this.limits = { ...DEFAULT_GATEWAY_LIMITS, ...options.limits };
+    this.cursors = new CursorCodec(options.store.cursorKey);
+    if (options.store.worldId !== options.link.worldId) throw new TypeError('the gateway table belongs to another world');
+  }
+
+  /**
+   * Who is asking, and may they: the token's Muse (UNAUTHORIZED), the token's request budget of
+   * this minute (BUSY with retryAfterMs), the Muse's principal (NOT_INCARNATE).
+   */
+  #authorize(
+    token: string | null,
+    bucket: Bucket,
+    needsBody: boolean,
+  ): { readonly ok: true; readonly principalId: string | null } | { readonly ok: false; readonly refusal: ToolResult } {
+    const refuse = (refusal: ToolResult): { readonly ok: false; readonly refusal: ToolResult } => ({ ok: false, refusal });
+    if (token === null) return refuse(UNAUTHORIZED);
+    const muse = this.store.museOfToken(token);
+    if (muse === null) return refuse(UNAUTHORIZED);
+    if (bucket !== null) {
+      const now = this.clock.nowMs();
+      const minute = Math.floor(now / 60_000);
+      const limit = bucket === 'read' ? this.limits.readsPerMinute : this.limits.writesPerMinute;
+      const taken = this.store.takeRate(secretHash(token), bucket, BigInt(minute), BigInt(limit));
+      if (!taken.allowed) {
+        return refuse({ code: 'BUSY', retryable: true, reason: 'RATE_LIMITED', retryAfterMs: String((minute + 1) * 60_000 - now) });
+      }
+    }
+    if (needsBody && muse.principalId === null) return refuse(NOT_INCARNATE);
+    return { ok: true, principalId: muse.principalId };
+  }
+
+  /** Run one tool for the bearer of `token` (null: no Authorization). Never throws. */
+  async call(name: string, token: string | null, args: unknown): Promise<ToolResult> {
+    const spec = TOOL_SPECS.find((t) => t.name === name);
+    if (spec === undefined) return { code: 'INVALID_DECLARATION', retryable: false, detail: `unknown tool ${name}` };
+    const input = isRecord(args) ? args : {};
+    try {
+      if (spec.name === 'register') return this.#register(input['code']);
+      // the rules are for anyone registered, with or without a body
+      const who = this.#authorize(token, spec.bucket, spec.name !== 'rules');
+      if (!who.ok) return who.refusal;
+      if (spec.name === 'rules') return this.#rules(input['topic']);
+      const principalId = who.principalId;
+      if (principalId === null) return NOT_INCARNATE;
+      switch (spec.name) {
+        case 'get_self':
+          return await this.#self(principalId);
+        case 'observe':
+          return await this.#observe(principalId);
+        case 'act':
+          return await this.#submit(principalId, input['command'], 'command-v1');
+        case 'cancel':
+          return await this.#submit(principalId, input['cancel'], 'cancel-v2');
+        case 'poll':
+          return await this.#poll(principalId, input['cursor'], input['max']);
+        case 'get_experience':
+          return await this.#experience(principalId, input['from'], input['to'], input['actor']);
+        case 'say':
+          return await this.#say(principalId, input['text'], input['key']);
+        case 'set_routine':
+          return await this.#config(principalId, input['key'], 'routine', input['routine']);
+        case 'set_attention':
+          return await this.#config(principalId, input['key'], 'attention', input['attention']);
+      }
+    } catch {
+      // the gateway's own table could not be read or written: nothing was done in the world by this call
+      return UNAVAILABLE;
+    }
+  }
+
+  #register(code: unknown): ToolResult {
+    if (typeof code !== 'string' || code.length > 256) return NOT_AVAILABLE;
+    const registered = this.store.register(code, this.clock.nowMs());
+    // an unknown code and a used one look the same
+    if (registered === null) return NOT_AVAILABLE;
+    return { code: 'OK', retryable: false, token: registered.token };
+  }
+
+  async #self(principalId: string): Promise<ToolResult> {
+    const r = await this.link.self(principalId);
+    if (r.code === 'NOT_AVAILABLE') return NOT_INCARNATE;
+    return r;
+  }
+
+  /**
+   * The next items (phase2-gateway §3 `poll`). From the cursor's positions when one is given (it
+   * must be this gateway's, for this world and this principal: otherwise NOT_AVAILABLE, whatever is
+   * wrong with it), else from the stored read positions. The positions reached are sealed into the
+   * next cursor.
+   *
+   * The stored read position only advances to what the Muse has proven it received (the ruling on
+   * phase2-gateway §3 "既読"): a poll that carries cursor C proves that everything before C arrived,
+   * so the stored positions become C (they never move back). A poll's own answer proves nothing — it
+   * may be lost — so a cursor-less poll after a lost answer delivers those items again rather than
+   * skipping them; their `seq` tells the Muse which ones it already has.
+   */
+  async #poll(principalId: string, cursor: unknown, maxArg: unknown): Promise<ToolResult> {
+    const max = countOf(maxArg, DEFAULT_POLL);
+    if (max === null || max < 1 || max > MAX_POLL) return { code: 'INVALID_DECLARATION', retryable: false, detail: `max must be 1 … ${String(MAX_POLL)}` };
+    let positions: readonly (readonly [string, bigint])[];
+    if (cursor !== undefined) {
+      const opened = this.cursors.open(cursor);
+      if (opened?.worldId !== this.link.worldId || opened.principalId !== principalId) return NOT_AVAILABLE;
+      positions = opened.positions;
+    } else {
+      positions = this.store.readPositions(principalId);
+    }
+    const r = await this.link.poll(
+      principalId,
+      positions.map(([a, s]) => [a, s.toString()] as const),
+      max,
+    );
+    if (r.code === 'NOT_AVAILABLE') return cursor === undefined ? NOT_INCARNATE : NOT_AVAILABLE;
+    if (r.code !== 'OK' || !('positions' in r)) return r;
+    // the cursor was valid for this world's bodies: what it names has been received
+    if (cursor !== undefined) for (const [a, s] of positions) this.store.advanceReadPosition(principalId, a, s);
+    const reached = r.positions.map(([a, s]) => [a, BigInt(s)] as const);
+    const interval = r.more ? 0 : ((await this.link.intervalMs()) ?? 1000);
+    return {
+      code: 'OK',
+      retryable: false,
+      tick: r.tick,
+      items: r.items,
+      cursor: this.cursors.seal({ worldId: this.link.worldId, principalId, positions: reached }),
+      more: r.more,
+      wakeUnread: r.wakeUnread,
+      pollAfterMs: String(interval),
+    };
+  }
+
+  async #experience(principalId: string, fromArg: unknown, toArg: unknown, actor: unknown): Promise<ToolResult> {
+    const from = countOf(fromArg, null);
+    const to = countOf(toArg, null);
+    if (from === null || to === null) return { code: 'INVALID_DECLARATION', retryable: false, detail: 'from and to are seq numbers' };
+    if (to >= from && to - from + 1 > MAX_POLL) return { code: 'INVALID_DECLARATION', retryable: false, detail: `at most ${String(MAX_POLL)} items per call` };
+    if (actor !== undefined && typeof actor !== 'string') return { code: 'INVALID_DECLARATION', retryable: false, detail: 'actor is an actor id' };
+    const r = await this.link.experience({ principalId, from: String(from), to: String(to), ...(actor === undefined ? {} : { actorId: actor }) });
+    if (r.code === 'NOT_AVAILABLE') return actor === undefined ? NOT_INCARNATE : NOT_AVAILABLE;
+    if (r.code !== 'OK' || !('items' in r)) return r;
+    return { code: 'OK', retryable: false, tick: r.tick, actorId: r.actorId, items: r.items };
+  }
+
+  /** The principal's living body and the current tick, or the refusal to give instead. */
+  async #living(principalId: string): Promise<{ readonly ok: true; readonly actorId: string; readonly tick: bigint } | { readonly ok: false; readonly refusal: ToolResult }> {
+    const r = await this.link.self(principalId);
+    if (r.code === 'NOT_AVAILABLE') return { ok: false, refusal: NOT_INCARNATE };
+    if (r.code !== 'OK' || !('self' in r)) return { ok: false, refusal: r };
+    return { ok: true, actorId: r.self.actorId, tick: BigInt(r.tick) };
+  }
+
+  /**
+   * `say`: one SAY stage as a command of the living body (the gateway encodes the text as Base64,
+   * phase2-rules-m1 §6). The body is built once per (key, text, body) and kept, so a re-send is the
+   * same command — a DUPLICATE in the world, never a second utterance.
+   */
+  async #say(principalId: string, text: unknown, key: unknown): Promise<ToolResult> {
+    if (typeof text !== 'string' || !isWellFormedUnicode(text)) return { code: 'INVALID_DECLARATION', retryable: false, detail: 'text must be a well-formed Unicode string' };
+    if (!isId(key)) return { code: 'INVALID_DECLARATION', retryable: false, detail: 'key must be an Id' };
+    const body = await this.#living(principalId);
+    if (!body.ok) return body.refusal;
+    const days = BigInt(this.link.params.calendar.ticksPerDay);
+    const request = createHash('sha256').update(canonicalize({ actor: body.actorId, key, text: Buffer.from(text, 'utf8').toString('base64') })).digest('hex');
+    const raw = this.store.generatedBody(principalId, key, request, () =>
+      canonicalize({
+        actor: body.actorId,
+        expiresTick: (body.tick + 1n + days).toString(),
+        key,
+        plan: [{ after: '0', ops: [{ kind: 'SAY', textB64: Buffer.from(text, 'utf8').toString('base64') }] }],
+        schema: 'command-v1',
+      }),
+    );
+    return fromAccept(await this.link.submit(principalId, raw));
+  }
+
+  /** `set_routine` / `set_attention`: a config-v1 body for the living body (phase2-rules-m1 §7), in canonical form. */
+  async #config(principalId: string, key: unknown, field: 'routine' | 'attention', value: unknown): Promise<ToolResult> {
+    if (!isId(key)) return { code: 'INVALID_DECLARATION', retryable: false, detail: 'key must be an Id' };
+    if (value === undefined || (field === 'attention' && !isRecord(value)) || (field === 'routine' && value !== null && !isRecord(value))) {
+      return { code: 'INVALID_DECLARATION', retryable: false, detail: field === 'routine' ? 'routine is an object or null' : 'attention is an object' };
+    }
+    const body = await this.#living(principalId);
+    if (!body.ok) return body.refusal;
+    let raw: string;
+    try {
+      raw = canonicalize({ actor: body.actorId, key, [field]: value, schema: 'config-v1' });
+    } catch {
+      return { code: 'INVALID_DECLARATION', retryable: false, detail: 'the setting must be JSON with decimal strings for numbers' };
+    }
+    return fromAccept(await this.link.submit(principalId, raw));
+  }
+
+  async #observe(principalId: string): Promise<ToolResult> {
+    const r = await this.link.perceive(principalId);
+    if (r.code === 'NOT_AVAILABLE') return NOT_INCARNATE;
+    return r;
+  }
+
+  async #submit(principalId: string, value: unknown, schema: 'command-v1' | 'cancel-v2'): Promise<ToolResult> {
+    const body = bodyOf(value, schema);
+    if (!body.ok) return body.refusal;
+    return fromAccept(await this.link.submit(principalId, body.raw));
+  }
+
+  #rules(topic: unknown): ToolResult {
+    const t: RuleTopic = topic === undefined ? 'overview' : (RULE_TOPICS as readonly unknown[]).includes(topic) ? (topic as RuleTopic) : 'overview';
+    if (topic !== undefined && t !== topic) return { code: 'INVALID_DECLARATION', retryable: false, detail: `topics: ${RULE_TOPICS.join(', ')}` };
+    return { code: 'OK', retryable: false, topic: t, text: rulesText(this.link.params, t) };
+  }
+
+  /** The MCP server instance of one request (stateless serving: a fresh one per HTTP request). */
+  mcpServer(token: string | null): McpServer {
+    const server = new McpServer({ name: 'muse-world', version: '0.1.0' }, { instructions: INSTRUCTIONS });
+    for (const spec of TOOL_SPECS) {
+      server.registerTool(
+        spec.name,
+        {
+          title: spec.title,
+          description: spec.description,
+          inputSchema: fromJsonSchema(spec.input),
+          annotations: { readOnlyHint: spec.readOnly, idempotentHint: true, openWorldHint: false },
+        },
+        async (args: unknown) => toCallToolResult(await this.call(spec.name, token, args)),
+      );
+    }
+    return server;
+  }
+
+  /** The web-standard MCP handler (Streamable HTTP, stateless; 2026-07-28 and the 2025 stateless fallback). */
+  handler(options: { readonly maxRequestBodySize?: number } = {}): McpHttpHandler {
+    return createMcpHandler((ctx) => this.mcpServer(ctx.authInfo?.token ?? null), {
+      // single JSON answers: no tool emits anything before its result
+      responseMode: 'auto',
+      legacy: 'stateless',
+      maxRequestBodySize: options.maxRequestBodySize ?? 1 << 20,
+    });
+  }
+}
+
+/** A tool answer as an MCP tool result: the canonical JSON text and the same object as structured content. */
+export function toCallToolResult(r: ToolResult): CallToolResult {
+  return {
+    content: [{ type: 'text', text: canonicalize(r) }],
+    structuredContent: r,
+    ...(SUCCESS.has(r.code) ? {} : { isError: true }),
+  };
+}
+
+/** A principal ID the gateway may hand to the world (an Id, not a system principal). */
+export function isPrincipalId(v: unknown): v is string {
+  return isId(v) && !v.startsWith('sys/');
+}

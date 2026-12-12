@@ -20,9 +20,13 @@ export const CONTROL_TABLES = [
   'principal',
   'rules',
 ] as const;
-/** State tables of generator g2 version 5 (phase1-rules-m2 §3.5, phase1-rules-m3 §3, phase1-rules-m4 §3), ascending byte order. */
+/** State tables of generator g2 version 6 (phase1-rules-m2 §3.5, phase1-rules-m3 §3, phase1-rules-m4 §3, phase2-rules-m1 §9), ascending byte order. */
 export const G2_STATE_TABLES = ['actor', 'balance', 'body', 'cell', 'ledger', 'market', 'npc', 'population', 'settlement', 'site', 'vital'] as const;
-/** Control tables of generator g2 version 5: g1's plus `belief`, `board` and `mind` (phase1-rules-m3 §3, phase1-rules-m4 §3), ascending byte order. */
+/**
+ * Control tables of generator g2 version 6: g1's plus `belief`, `board` and `mind`
+ * (phase1-rules-m3 §3, phase1-rules-m4 §3) and `exp` and `muse` (phase2-rules-m1 §4, §9),
+ * ascending byte order.
+ */
 export const G2_CONTROL_TABLES = [
   'authority',
   'belief',
@@ -30,9 +34,11 @@ export const G2_CONTROL_TABLES = [
   'clock',
   'counters',
   'decision',
+  'exp',
   'inbox',
   'job',
   'mind',
+  'muse',
   'order',
   'principal',
   'rules',
@@ -160,9 +166,24 @@ export type G2Population = {
   readonly migratePerMille: string;
 };
 
-/** Parameters `g2-params-v5` (phase1-rules-m1 §2, phase1-rules-m2 §2, phase1-rules-m3 §2, phase1-rules-m4 §2). */
+/** `limits` of `g2-params-v6` (phase2-rules-m1 §2): g1's plus the tick budget of the NPCs' minds (§3). */
+export type G2Limits = G1Limits & { readonly mindBudget: string };
+
+/** `muse` of `g2-params-v6` (phase2-rules-m1 §2): the bodies of external Muses. */
+export type G2Muse = {
+  /** Ticks an incarnated body lives (body.end = born + lifespanTicks, >= 1). */
+  readonly lifespanTicks: string;
+  /** Chebyshev distance within which a SAY is heard (>= 0). */
+  readonly hearRadius: string;
+  /** The most bytes a SAY may carry (1 .. 4096). */
+  readonly maxSpeechBytes: string;
+  /** The largest maxRuns a routine may ask for (>= 1). */
+  readonly maxRoutineRuns: string;
+};
+
+/** Parameters `g2-params-v6` (phase1-rules-m1 §2 … phase1-rules-m5 §2, phase2-rules-m1 §2). */
 export type G2Params = {
-  readonly schema: 'g2-params-v5';
+  readonly schema: 'g2-params-v6';
   readonly map: { readonly width: string; readonly height: string; readonly lattice: string };
   readonly calendar: { readonly ticksPerDay: string; readonly daysPerYear: string; readonly daysPerSeason: string };
   readonly settlements: { readonly count: string; readonly radius: string; readonly minSpacing: string };
@@ -170,7 +191,8 @@ export type G2Params = {
   readonly start: { readonly grain: string; readonly coin: string; readonly toolsEvery: string };
   readonly laws: G2Laws;
   readonly principals: { readonly [principalId: string]: readonly string[] };
-  readonly limits: G1Limits;
+  /** profile v2 §4.1 plus `mindBudget` (phase2-rules-m1 §2, §3). */
+  readonly limits: G2Limits;
   readonly market: G2Market;
   readonly keep: TradedAmounts;
   /** phase1-rules-m4 §2. */
@@ -179,6 +201,8 @@ export type G2Params = {
   readonly tax: G2Tax;
   /** phase1-rules-m4 §2: cellsPerDay 0 switches the rumour off. */
   readonly rumour: { readonly cellsPerDay: string };
+  /** phase2-rules-m1 §2. */
+  readonly muse: G2Muse;
 };
 
 /** Environment of a g2 world. */
@@ -251,6 +275,8 @@ export type PopulationRow = {
   readonly deaths: string;
   readonly migratedIn: string;
   readonly migratedOut: string;
+  /** People made into external bodies by `incarnate` (phase2-rules-m1 §5). */
+  readonly incarnated: string;
 };
 /**
  * Row of the g2 `board` control table (phase1-rules-m4 §3, §7), key [host, about]:
@@ -312,6 +338,8 @@ export type CountersRow = {
   readonly acceptSeq: string;
   readonly enqueueSeq: string;
   readonly deltaSeq: string;
+  /** g2 only (phase2-rules-m1 §5): the number of incarnations so far; absent in g1 worlds. */
+  readonly incarnations?: string;
 };
 export type RulesRow = {
   readonly id: 'rules';
@@ -334,11 +362,13 @@ export type TransferOp = {
 export type WorkOp = { readonly kind: 'WORK'; readonly site: string };
 /** r3 only (phase1-rules-m1 §6): make one tool at a settlement centre. */
 export type CraftOp = { readonly kind: 'CRAFT'; readonly recipe: 'tools' };
-/** r7 only (phase1-rules-m3 §5): sell to / buy from the market of the settlement the actor stands at. */
+/** r8 only (phase1-rules-m3 §5): sell to / buy from the market of the settlement the actor stands at. */
 export type SellOp = { readonly kind: 'SELL'; readonly resource: string; readonly qty: string };
 export type BuyOp = { readonly kind: 'BUY'; readonly resource: string; readonly qty: string };
+/** r8 only (phase2-rules-m1 §6): speech, UTF-8 bytes in canonical Base64 (RFC 4648 §4, padded). */
+export type SayOp = { readonly kind: 'SAY'; readonly textB64: string };
 /** Ops of every bundle; r2 admits MOVE and TRANSFER only (anything else is INVALID_DECLARATION). */
-export type Op = MoveOp | TransferOp | WorkOp | CraftOp | SellOp | BuyOp;
+export type Op = MoveOp | TransferOp | WorkOp | CraftOp | SellOp | BuyOp | SayOp;
 export type Stage = { readonly after: string; readonly ops: readonly Op[] };
 
 export type CommandV1 = {
@@ -353,14 +383,46 @@ export type CommandV1 = {
  * the same principal had it accepted. Another principal's order cannot be named.
  */
 export type CancelV2 = { readonly schema: 'cancel-v2'; readonly key: string; readonly targetKey: string };
-export type Payload = CommandV1 | CancelV2;
+
+/** An attention level of an experience item (phase2-rules-m1 §4.1). */
+export type AttentionLevel = 'low' | 'notify' | 'wake';
+/** A body's attention settings (phase2-rules-m1 §4.1); `hungerWake` is an IntString >= 1. */
+export type Attention = {
+  readonly daily: AttentionLevel;
+  readonly heard: AttentionLevel;
+  readonly hungerWake: string;
+  readonly orderDone: AttentionLevel;
+  readonly orderFailed: AttentionLevel;
+  readonly routineStopped: AttentionLevel;
+};
+/** A routine as `config-v1` declares it (phase2-rules-m1 §7). */
+export type Routine = {
+  readonly plan: readonly Stage[];
+  readonly maxRuns: string;
+  readonly untilTick: string;
+  readonly stopIfHungerAtLeast: string;
+};
+/** A routine as the `muse` row keeps it: the declaration plus the orders it has made (phase2-rules-m1 §7, §8). */
+export type RoutineState = Routine & { readonly runs: string };
+/**
+ * `config-v1` (phase2-rules-m1 §7): a body's owner sets its attention and/or its
+ * routine (null stops it). At least one of the two is present.
+ */
+export type ConfigV1 = {
+  readonly schema: 'config-v1';
+  readonly key: string;
+  readonly actor: string;
+  readonly attention?: Attention;
+  readonly routine?: Routine | null;
+};
+export type Payload = CommandV1 | CancelV2 | ConfigV1;
 
 export type Issuer = readonly [principalId: string, key: string];
 
 export type InboxRow = {
   readonly principalId: string;
   readonly key: string;
-  readonly kind: 'command' | 'cancel';
+  readonly kind: 'command' | 'cancel' | 'config';
   readonly payloadDigest: string;
   /** Per-principal acceptance counter (profile §6.4 step 6); the only sequence number that is public. */
   readonly principalSeq: string;
@@ -379,7 +441,7 @@ export type OrderRow = {
   readonly orderId: string;
   readonly issuer: Issuer;
   readonly actorId: string;
-  /** Mind orders only (phase1-rules-m2 §5): the plan lives on the order row, not in an inbox body. */
+  /** Mind and routine orders only (phase1-rules-m2 §5, phase2-rules-m1 §8): the plan lives on the order row, not in an inbox body. */
   readonly plan?: readonly Stage[];
   readonly pc: string;
   readonly stageCount: string;
@@ -405,6 +467,41 @@ export type JobRow = {
   readonly outcome: JobOutcome | null;
 };
 
+/**
+ * Row of the g2 `muse` control table (phase2-rules-m1 §4.1), key actorId: one per
+ * externally controlled person — its owner, the last experience seq, its routine
+ * and its attention settings.
+ */
+export type MuseRow = {
+  readonly actorId: string;
+  readonly owner: string;
+  readonly expSeq: string;
+  readonly routine: RoutineState | null;
+  readonly attention: Attention;
+};
+/** The fields `append` gives every experience item (phase2-rules-m1 §4.2). */
+export type ExpBase = { readonly actorId: string; readonly seq: string; readonly tick: string; readonly attention: AttentionLevel };
+/** An experience item before `append` adds actorId, seq, tick and attention (phase2-rules-m1 §4.2). */
+export type ExpItem =
+  | { readonly kind: 'born'; readonly settlementId: string; readonly x: string; readonly y: string }
+  | {
+      readonly kind: 'order';
+      /** issuer[1] of a principal's order; null for a routine order. */
+      readonly orderKey: string | null;
+      readonly routine: boolean;
+      readonly status: OrderStatus;
+      readonly reason: string | null;
+      readonly pc: string;
+    }
+  | { readonly kind: 'daily'; readonly ate: boolean; readonly hunger: string; readonly fatigue: string; readonly taxPaid: string }
+  | { readonly kind: 'heard'; readonly speaker: string; readonly x: string; readonly y: string; readonly textB64: string }
+  | { readonly kind: 'routineStopped'; readonly reason: string; readonly runs: string };
+/**
+ * Row of the g2 `exp` control table (phase2-rules-m1 §4.2), key [actorId, seq]:
+ * one experience item of an external body. Rows are only ever added.
+ */
+export type ExpRow = ExpBase & ExpItem;
+
 /** Typed view of each table's rows. `decision` is defined by a later wave. */
 export type TableRows = {
   readonly actor: ActorRow;
@@ -422,6 +519,8 @@ export type TableRows = {
   readonly belief: BeliefRow;
   readonly board: BoardRow;
   readonly mind: MindRow;
+  readonly muse: MuseRow;
+  readonly exp: ExpRow;
   readonly clock: ClockRow;
   readonly counters: CountersRow;
   readonly decision: Row;
@@ -472,7 +571,7 @@ export type ExecutedEntry = {
   readonly deltaSeq: string | null;
 };
 
-export type CommitKind = 'genesis' | 'accept' | 'tick' | 'rules' | 'decision';
+export type CommitKind = 'genesis' | 'accept' | 'tick' | 'rules' | 'decision' | 'incarnate';
 
 export type CommitRecord = {
   readonly commitNo: string;
@@ -532,7 +631,9 @@ export type ReceiptStatus =
   | 'failed'
   | 'expired'
   | 'cancelled'
-  | 'deferred';
+  | 'deferred'
+  /** config-v1: applied at acceptance (phase2-rules-m1 §7). */
+  | 'applied';
 
 /**
  * Public receipt (profile §8.3): what the requesting principal is told about
@@ -543,7 +644,7 @@ export type ReceiptStatus =
 export type PublicReceipt = {
   readonly principalId: string;
   readonly key: string;
-  readonly kind: 'command' | 'cancel';
+  readonly kind: 'command' | 'cancel' | 'config';
   readonly payloadDigest: string;
   readonly principalSeq: string;
   readonly eligibleTick: string;
@@ -570,10 +671,10 @@ export type PublicReceipt = {
  */
 export type InternalReceipt = PublicReceipt & {
   readonly acceptSeq: string;
-  /** command: the order created by this command. cancel: the order resolved at acceptance. */
-  readonly orderId: string;
-  /** command: the order's current (or last) stage job; cancel: the cancel job. */
-  readonly jobId: string;
+  /** command: the order created by this command. cancel: the order resolved at acceptance. config: null. */
+  readonly orderId: string | null;
+  /** command: the order's current (or last) stage job; cancel: the cancel job. config: null. */
+  readonly jobId: string | null;
   /** command: the deltaSeqs of the order; cancel: null. */
   readonly deltaSeqs: readonly string[] | null;
 };
@@ -661,6 +762,22 @@ export type DecisionRow = {
   readonly deadlineTick: string;
   readonly adoptedAtTick: string;
 };
+
+// ---------------------------------------------------------------------------
+// Incarnation (phase2-rules-m1 §5)
+// ---------------------------------------------------------------------------
+
+export type IncarnateRejectCode = 'INVALID_DECLARATION' | 'NOT_AVAILABLE' | 'ALREADY_INCARNATE' | 'NO_POPULATION';
+
+export type IncarnateResult =
+  | {
+      readonly code: 'INCARNATED';
+      readonly state: WorldState;
+      readonly commit: CommitBundle;
+      /** The new body's actor id ("m/" + n): internal, never shown to another principal. */
+      readonly actorId: string;
+    }
+  | { readonly code: IncarnateRejectCode; readonly detail: string };
 
 export type AdoptRejectCode =
   | 'INVALID_DECLARATION'

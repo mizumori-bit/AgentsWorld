@@ -2,7 +2,7 @@
   "name": "g2-terrain-params",
   "seed": "0000000000000000000000000000000000000000000000000000000000000011",
   "params": {
-    "schema": "g2-params-v5",
+    "schema": "g2-params-v6",
     "map": {
       "width": "12",
       "height": "9",
@@ -59,7 +59,8 @@
       "rootBudget": "128",
       "tickBudget": "128",
       "maxLiveOrdersPerPrincipal": "16",
-      "maxAdmissionsPerPrincipalPerTick": "4"
+      "maxAdmissionsPerPrincipalPerTick": "4",
+      "mindBudget": "128"
     },
     "market": {
       "coin": "200",
@@ -112,6 +113,12 @@
     },
     "rumour": {
       "cellsPerDay": "10"
+    },
+    "muse": {
+      "lifespanTicks": "5184000",
+      "hearRadius": "3",
+      "maxSpeechBytes": "280",
+      "maxRoutineRuns": "1000"
     }
   },
   "steps": []

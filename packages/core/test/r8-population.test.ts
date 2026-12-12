@@ -90,7 +90,7 @@ describe('the background population (§6): meals, births, hunger, deaths', () =>
     w.tickTo(3);
     const [c] = w.tick(); // day 1: need 100·40 div 1000 = 4 of the 40 in stock
     expect(w.qty('s/0', 'grain')).toBe('36');
-    expect(pop(w, 's/0')).toEqual({ count: '100', hungerDays: '0', birthAcc: '0', toolAcc: '0', births: '0', deaths: '0', migratedIn: '0', migratedOut: '0' });
+    expect(pop(w, 's/0')).toEqual({ count: '100', hungerDays: '0', birthAcc: '0', toolAcc: '0', births: '0', deaths: '0', migratedIn: '0', migratedOut: '0', incarnated: '0' });
     // the stock the price sees is 36 < 40 (without the meal it would be 40: no move): 2 + max(1, 2·4 div 400) = 3
     expect(w.state.get('market', 's/0')?.prices.grain).toBe('3');
     // 24 persons ate one grain each, 3 populations 4 each
@@ -120,7 +120,7 @@ describe('the background population (§6): meals, births, hunger, deaths', () =>
     one.tickTo(8);
     expect(pop(one, 's/0')).toMatchObject({ count: '0', hungerDays: '2', deaths: '2' });
     one.tickTo(12); // need 0: eat 0 is not less than need, so hungerDays is 0; nobody is left to die or be born
-    expect(pop(one, 's/0')).toEqual({ count: '0', hungerDays: '0', birthAcc: '0', toolAcc: '0', births: '0', deaths: '2', migratedIn: '0', migratedOut: '0' });
+    expect(pop(one, 's/0')).toEqual({ count: '0', hungerDays: '0', birthAcc: '0', toolAcc: '0', births: '0', deaths: '2', migratedIn: '0', migratedOut: '0', incarnated: '0' });
     const all = popWorld({ start: '3', grainPerMille: '1000', starveDays: '1', deathPerMille: '1000' }, '0');
     all.tickTo(4); // min(3, max(1, 3)) = 3: the rest all die
     expect(pop(all, 's/0')).toMatchObject({ count: '0', deaths: '3' });
@@ -158,18 +158,16 @@ describe('the background population (§6): meals, births, hunger, deaths', () =>
 });
 
 describe('the background population works its fields (phase1-rules-m5 §4a)', () => {
-  // the G2 map: s/0's fields in key byte order begin 0,13, 0,14, …; each holds 3 at genesis and grows by 2 on day 1
-  // (season 0 grows; fieldCap 6), so each has 5 on day 1
-  it('100 people at 60 per mille want 6: 5 from 0,13, 1 from 0,14; the market gets them before the meal, the ledger counts them', () => {
+  // every field holds 3 at genesis and grows by 2 on day 1 (season 0 grows; fieldCap 6), so each has 5 on day 1;
+  // a settlement's fields are taken in key byte order (the order of rows('site'))
+  it('100 people at 60 per mille want 6: 5 from the first field, 1 from the second; the market gets them before the meal, the ledger counts them', () => {
     const w = popWorld({ workPerMille: '60' });
     const before = JSON.stringify(w.state.get('ledger', 'grain'));
     w.tickTo(3);
     const [c] = w.tick();
     const daily = c!.deltas[0]!;
     expect(daily.changes.filter((ch) => ch.table === 'site').map((ch) => [ch.key, ch.after])).toEqual([
-      ['0,13', { x: '0', y: '13', kind: 'field', settlement: 's/0', stock: '0', asOfDay: '1' }],
-      ['0,14', { x: '0', y: '14', kind: 'field', settlement: 's/0', stock: '4', asOfDay: '1' }],
-      ...['s/1', 's/2'].flatMap((s) => {
+      ...['s/0', 's/1', 's/2'].flatMap((s) => {
         const fields = w.state.rows('site').filter((x) => x.kind === 'field' && x.settlement === s).slice(0, 2);
         return [
           [`${fields[0]!.x},${fields[0]!.y}`, { ...fields[0]!, stock: '0', asOfDay: '1' }],
@@ -185,9 +183,10 @@ describe('the background population works its fields (phase1-rules-m5 §4a)', ()
 
   it('want is rounded up (1 person at 1 per mille wants 1); nobody wants nothing and touches no field', () => {
     const one = popWorld({ start: '1', workPerMille: '1' });
+    const first = one.state.rows('site').find((x) => x.kind === 'field' && x.settlement === 's/0')!;
     one.tickTo(4);
     expect(one.qty('s/0', 'grain')).toBe('40'); // 40 + 1 produced − 1 eaten
-    expect(one.state.get('site', '0,13')).toMatchObject({ stock: '4', asOfDay: '1' });
+    expect(one.state.get('site', `${first.x},${first.y}`)).toMatchObject({ stock: '4', asOfDay: '1' });
     const none = popWorld({ start: '0', workPerMille: '1000' });
     const [c] = none.tickTo(4).slice(-1);
     expect(c!.deltas[0]!.changes.filter((ch) => ch.table === 'site')).toEqual([]);
@@ -320,10 +319,10 @@ describe('migration (§6.4): to the settlement with the most grain, ties in sett
     expect(w.qty('s/2', 'grain')).toBe('360');
     w.tick(); // day 1: s/0, s/1 eat their 40 (hungry); s/2 eats 100 for its 100 people (the migrants are not fed today)
     expect(w.qty('s/2', 'grain')).toBe('260');
-    expect(pop(w, 's/0')).toEqual({ count: '90', hungerDays: '1', birthAcc: '0', toolAcc: '0', births: '0', deaths: '0', migratedIn: '0', migratedOut: '10' });
-    expect(pop(w, 's/1')).toEqual({ count: '90', hungerDays: '1', birthAcc: '0', toolAcc: '0', births: '0', deaths: '0', migratedIn: '0', migratedOut: '10' });
+    expect(pop(w, 's/0')).toEqual({ count: '90', hungerDays: '1', birthAcc: '0', toolAcc: '0', births: '0', deaths: '0', migratedIn: '0', migratedOut: '10', incarnated: '0' });
+    expect(pop(w, 's/1')).toEqual({ count: '90', hungerDays: '1', birthAcc: '0', toolAcc: '0', births: '0', deaths: '0', migratedIn: '0', migratedOut: '10', incarnated: '0' });
     // s/2, fed, has its births after the arrivals (it comes after s/0 and s/1): 120·20 = 2400 per mille, 2 born, 400 carried
-    expect(pop(w, 's/2')).toEqual({ count: '122', hungerDays: '0', birthAcc: '400', toolAcc: '0', births: '2', deaths: '0', migratedIn: '20', migratedOut: '0' });
+    expect(pop(w, 's/2')).toEqual({ count: '122', hungerDays: '0', birthAcc: '400', toolAcc: '0', births: '2', deaths: '0', migratedIn: '20', migratedOut: '0', incarnated: '0' });
     // the next day s/2 feeds 122
     w.tickTo(8);
     expect(w.qty('s/2', 'grain')).toBe('138');
@@ -350,7 +349,7 @@ describe('migration (§6.4): to the settlement with the most grain, ties in sett
   it('no market with more grain than its own: nobody moves', () => {
     const w = hungry({});
     w.tickTo(8);
-    for (const s of ['s/0', 's/1', 's/2']) expect(pop(w, s)).toMatchObject({ count: '100', hungerDays: '2', migratedIn: '0', migratedOut: '0' });
+    for (const s of ['s/0', 's/1', 's/2']) expect(pop(w, s)).toMatchObject({ count: '100', hungerDays: '2', migratedIn: '0', migratedOut: '0', incarnated: '0' });
   });
 });
 

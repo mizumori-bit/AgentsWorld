@@ -12,11 +12,14 @@ type Slot = { readonly table: StateTable; readonly key: Key; readonly keyC1: str
 
 /**
  * A working copy over a reader: ops read through it and write into it, leaving
- * the underlying reader untouched until `applyTo`.
+ * the underlying reader untouched until `applyTo`. An op may also leave an
+ * effect on control rows (a SAY's "heard" items, phase2-rules-m1 §6): it runs
+ * only when the copy is applied, so a dry run or a failed stage leaves none.
  */
 export class WorkingCopy implements RowReader {
   readonly #base: RowReader;
   readonly #slots = new Map<string, Slot>();
+  readonly #effects: ((draft: StateDraft) => void)[] = [];
 
   constructor(base: RowReader) {
     this.#base = base;
@@ -49,8 +52,14 @@ export class WorkingCopy implements RowReader {
     return out;
   }
 
+  /** Run `effect` on the draft when (and only when) this copy is applied, after its rows, in the order added. */
+  onApply(effect: (draft: StateDraft) => void): void {
+    this.#effects.push(effect);
+  }
+
   applyTo(draft: StateDraft): void {
     for (const s of this.#slots.values()) draft.put(s.table, s.key, s.row as TableRows[StateTable]);
+    for (const effect of this.#effects) effect(draft);
   }
 }
 

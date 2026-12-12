@@ -10,6 +10,7 @@ import {
   adoptDecision as coreAdoptDecision,
   defaultRegistry,
   generatorOf,
+  incarnate as coreIncarnate,
   makeWorldEnv,
   paramsDigestOf,
   switchRules as coreSwitchRules,
@@ -22,6 +23,8 @@ import { systemClock } from './clock.ts';
 import type { Clock } from './clock.ts';
 import { PortServer, lineLimitFor } from './port.ts';
 import type { PortRequest } from './port.ts';
+import { experienceOf, perceptionOf, pollOf, selfOf } from './principal.ts';
+import type { ExperienceRequest, ExperienceResponse, PerceptionResponse, PollResponse, ReadPositions, SelfResponse } from './principal.ts';
 import { DEFAULT_INTERVAL_MS, Runner } from './runner.ts';
 import { EngineError, NOT_AVAILABLE, UNAVAILABLE, WORLD_CLOSED, busy, haltAnswer, toEngineError } from './types.ts';
 import type {
@@ -31,6 +34,7 @@ import type {
   Busy,
   Fatal,
   Halt,
+  IncarnateResponse,
   NotAvailable,
   StatusResponse,
   StepResponse,
@@ -520,8 +524,106 @@ export class WorldEngine {
   }
 
   #servePort(request: PortRequest): Promise<object> | object {
-    if (request.op === 'submit') return this.submit(request.request);
-    return this.status({ worldId: request.worldId });
+    switch (request.op) {
+      case 'submit':
+        return this.submit(request.request);
+      case 'status':
+        return this.status({ worldId: request.worldId });
+      case 'self':
+        return this.principalSelf(request);
+      case 'perceive':
+        return this.principalPerception(request);
+      case 'poll':
+        return this.principalPoll(request);
+      case 'experience':
+        return this.principalExperience(request);
+      case 'incarnate':
+        if (request.worldId !== this.manifest.worldId) return NOT_AVAILABLE;
+        return this.incarnate(request.principalId, request.settlementId);
+    }
+  }
+
+  /** The next experience items of the principal's bodies after the given positions (phase2-gateway §3 `poll`). */
+  principalPoll(request: { readonly worldId?: string; readonly principalId: string; readonly positions: ReadPositions; readonly max: number }): PollResponse | Unavailable | Fatal {
+    const gate = this.#readGate(request.worldId, request.principalId);
+    if (gate !== null) return gate;
+    try {
+      return pollOf(this.#state, request);
+    } catch (e) {
+      this.#lastError = e;
+      return UNAVAILABLE;
+    }
+  }
+
+  /** A range of experience items of one of the principal's bodies (phase2-gateway §3 `get_experience`). */
+  principalExperience(request: { readonly worldId?: string } & ExperienceRequest): ExperienceResponse | Unavailable | Fatal {
+    const gate = this.#readGate(request.worldId, request.principalId);
+    if (gate !== null) return gate;
+    try {
+      return experienceOf(this.#state, request);
+    } catch (e) {
+      this.#lastError = e;
+      return UNAVAILABLE;
+    }
+  }
+
+  /**
+   * Incarnation (phase2-rules-m1 §5), an operator's admin transition: one person of the background
+   * population of `settlementId` becomes the body of `principalId`. Goes through the same durable
+   * commit path as every other transition; the tick does not advance.
+   */
+  incarnate(principalId: string, settlementId: string): IncarnateResponse {
+    this.#runner?.tickIfDue();
+    const gate = this.#gate(undefined);
+    if (gate !== null) return gate;
+    let result: ReturnType<typeof coreIncarnate>;
+    try {
+      result = coreIncarnate(this.#state, this.#env, principalId, settlementId);
+    } catch (e) {
+      return this.#coreFailure(e);
+    }
+    if (result.code !== 'INCARNATED') return { code: result.code, retryable: false, detail: result.detail };
+    const failure = this.#commit(result.commit, result.state);
+    if (failure !== null) return failure;
+    return { code: 'INCARNATED', retryable: false, actorId: result.actorId, head: this.#state.head() };
+  }
+
+  // -------------------------------------------------------------------------
+  // principal-facing reads (phase2-gateway §3): the current boundary, as the principal may know it
+  // -------------------------------------------------------------------------
+
+  /** Before a read: the closed engine, another world, an unconfirmed commit to settle first. */
+  #readGate(worldId: string | undefined, principalId: unknown): NotAvailable | Unavailable | Fatal | null {
+    if (this.#closed) return UNAVAILABLE;
+    if (worldId !== undefined && worldId !== this.manifest.worldId) return NOT_AVAILABLE;
+    if (typeof principalId !== 'string') return NOT_AVAILABLE;
+    if (this.#fatal !== null) return this.#fatal;
+    if (this.#needsResync && !this.#resync()) return this.#failure();
+    return null;
+  }
+
+  /** The principal's own body now: position, holdings, vital, home, lifespan, live receipts. NOT_AVAILABLE without one. */
+  principalSelf(request: { readonly worldId?: string; readonly principalId: string }): SelfResponse | Unavailable | Fatal {
+    const gate = this.#readGate(request.worldId, request.principalId);
+    if (gate !== null) return gate;
+    try {
+      return selfOf(this.#state, this.#env, request.principalId);
+    } catch (e) {
+      this.#lastError = e;
+      return UNAVAILABLE;
+    }
+  }
+
+  /** What the principal's own body perceives now (core's perception view). NOT_AVAILABLE without a body. */
+  principalPerception(request: { readonly worldId?: string; readonly principalId: string }): PerceptionResponse | Unavailable | Fatal {
+    const gate = this.#readGate(request.worldId, request.principalId);
+    if (gate !== null) return gate;
+    try {
+      return perceptionOf(this.#state, this.#env, request.principalId);
+    } catch (e) {
+      this.#lastError = e;
+      return UNAVAILABLE;
+    }
   }
 
   /** Resolves when no accept is queued (runner mode). */

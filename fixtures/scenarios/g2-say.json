@@ -1,0 +1,561 @@
+{
+  "name": "g2-say",
+  "seed": "0000000000000000000000000000000000000000000000000000000000000005",
+  "params": {
+    "schema": "g2-params-v6",
+    "map": {
+      "width": "10",
+      "height": "10",
+      "lattice": "3"
+    },
+    "calendar": {
+      "ticksPerDay": "50",
+      "daysPerYear": "4",
+      "daysPerSeason": "1"
+    },
+    "settlements": {
+      "count": "2",
+      "radius": "1",
+      "minSpacing": "3"
+    },
+    "npcsPerSettlement": "2",
+    "start": {
+      "grain": "5",
+      "coin": "10",
+      "toolsEvery": "2"
+    },
+    "laws": {
+      "fieldCap": "40",
+      "fieldGrowth": "2",
+      "timberCap": "60",
+      "timberGrowth": "1",
+      "oreMin": "100",
+      "oreSpan": "201",
+      "yieldField": "4",
+      "yieldWood": "3",
+      "yieldOre": "2",
+      "toolBonus": "2",
+      "toolLife": "10",
+      "growingSeasons": [
+        "0"
+      ],
+      "hungerMax": "255",
+      "sightRadius": "6",
+      "ticksPerStep": "2",
+      "restTicks": "36",
+      "fatigueRecovery": "6",
+      "stepCost": "15"
+    },
+    "principals": {
+      "pA": [
+        "n/0/0"
+      ],
+      "pB": [
+        "n/1/0",
+        "n/1/1"
+      ]
+    },
+    "limits": {
+      "maxStages": "8",
+      "maxOpsPerStage": "8",
+      "maxSpanTicks": "64",
+      "maxCommandBytes": "8192",
+      "rootBudget": "128",
+      "tickBudget": "128",
+      "maxLiveOrdersPerPrincipal": "16",
+      "maxAdmissionsPerPrincipalPerTick": "4",
+      "mindBudget": "128"
+    },
+    "market": {
+      "coin": "200",
+      "stock": {
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      },
+      "target": {
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      },
+      "price": {
+        "grain": "2",
+        "ore": "6",
+        "tools": "30",
+        "wood": "4"
+      },
+      "priceMin": "1",
+      "priceMax": "1000",
+      "bidPerMille": "900",
+      "maxTradeQty": "10"
+    },
+    "keep": {
+      "grain": "8",
+      "ore": "1",
+      "tools": "1",
+      "wood": "2"
+    },
+    "population": {
+      "start": "3",
+      "max": "100000",
+      "grainPerMille": "0",
+      "workPerMille": "0",
+      "toolWearPerMille": "0",
+      "woodPerBirth": "0",
+      "birthPerMille": "0",
+      "birthEveryDays": "30",
+      "starveDays": "3",
+      "deathPerMille": "50",
+      "migrateDays": "5",
+      "migratePerMille": "100"
+    },
+    "tax": {
+      "head": "0",
+      "wealthPerMille": "0"
+    },
+    "rumour": {
+      "cellsPerDay": "10"
+    },
+    "muse": {
+      "lifespanTicks": "5184000",
+      "hearRadius": "1",
+      "maxSpeechBytes": "8",
+      "maxRoutineRuns": "1000"
+    }
+  },
+  "steps": [
+    {
+      "op": "incarnate",
+      "principal": "pX",
+      "settlement": "s/0"
+    },
+    {
+      "op": "incarnate",
+      "principal": "pY",
+      "settlement": "s/0"
+    },
+    {
+      "op": "incarnate",
+      "principal": "pZ",
+      "settlement": "s/0"
+    },
+    {
+      "op": "accept",
+      "as": "pY",
+      "payload": {
+        "schema": "command-v1",
+        "key": "y1",
+        "actor": "m/2",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "MOVE",
+                "toX": "8",
+                "toY": "6"
+              },
+              {
+                "kind": "MOVE",
+                "toX": "8",
+                "toY": "7"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pX",
+      "payload": {
+        "schema": "command-v1",
+        "key": "x1",
+        "actor": "m/1",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "SAY",
+                "textB64": "aGk="
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pZ",
+      "payload": {
+        "schema": "command-v1",
+        "key": "z1",
+        "actor": "m/3",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "MOVE",
+                "toX": "8",
+                "toY": "6"
+              },
+              {
+                "kind": "SAY",
+                "textB64": "eW8="
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "a1",
+        "actor": "n/0/0",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "SAY",
+                "textB64": "bm8="
+              }
+            ]
+          },
+          {
+            "after": "1",
+            "ops": [
+              {
+                "kind": "BUY",
+                "resource": "tools",
+                "qty": "1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pX",
+      "payload": {
+        "schema": "command-v1",
+        "key": "xb0",
+        "actor": "m/1",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "SAY",
+                "textB64": "QUJ="
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pX",
+      "payload": {
+        "schema": "command-v1",
+        "key": "xb1",
+        "actor": "m/1",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "SAY",
+                "textB64": "QUI"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pX",
+      "payload": {
+        "schema": "command-v1",
+        "key": "xb2",
+        "actor": "m/1",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "SAY",
+                "textB64": "QU I="
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pX",
+      "payload": {
+        "schema": "command-v1",
+        "key": "xb3",
+        "actor": "m/1",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "SAY",
+                "textB64": "-_8="
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pX",
+      "payload": {
+        "schema": "command-v1",
+        "key": "xb4",
+        "actor": "m/1",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "SAY",
+                "textB64": ""
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pX",
+      "payload": {
+        "schema": "command-v1",
+        "key": "xb5",
+        "actor": "m/1",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "SAY",
+                "textB64": "MTIzNDU2Nzg5"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pX",
+      "payload": {
+        "schema": "command-v1",
+        "key": "xb6",
+        "actor": "m/1",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "SAY",
+                "textB64": "wK8="
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pX",
+      "payload": {
+        "schema": "command-v1",
+        "key": "xb7",
+        "actor": "m/1",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "SAY",
+                "textB64": "7aCA"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pX",
+      "payload": {
+        "schema": "command-v1",
+        "key": "xb8",
+        "actor": "m/1",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "SAY",
+                "textB64": "9JCAgA=="
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "acceptRaw",
+      "as": "pX",
+      "utf8": "{\"schema\":\"command-v1\",\"key\":\"xr0\",\"actor\":\"m/1\",\"expiresTick\":\"60\",\"plan\":[{\"after\":\"0\",\"ops\":[{\"kind\":\"SAY\",\"textB64\":\"QUJ=\"}]}]}"
+    },
+    {
+      "op": "acceptRaw",
+      "as": "pX",
+      "utf8": "{\"schema\":\"command-v1\",\"key\":\"xr1\",\"actor\":\"m/1\",\"expiresTick\":\"60\",\"plan\":[{\"after\":\"0\",\"ops\":[{\"kind\":\"SAY\",\"textB64\":\"wK8=\"}]}]}"
+    },
+    {
+      "op": "acceptRaw",
+      "as": "pX",
+      "utf8": "{\"schema\":\"command-v1\",\"key\":\"xr2\",\"actor\":\"m/1\",\"expiresTick\":\"60\",\"plan\":[{\"after\":\"0\",\"ops\":[{\"kind\":\"SAY\",\"textB64\":\"7aCA\"}]}]}"
+    },
+    {
+      "op": "acceptRaw",
+      "as": "pX",
+      "utf8": "{\"schema\":\"command-v1\",\"key\":\"xr3\",\"actor\":\"m/1\",\"expiresTick\":\"60\",\"plan\":[{\"after\":\"0\",\"ops\":[{\"kind\":\"SAY\",\"textB64\":\"9JCAgA==\"}]}]}"
+    },
+    {
+      "op": "tick",
+      "count": "1"
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "a2",
+        "actor": "n/0/0",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "MOVE",
+                "toX": "7",
+                "toY": "5"
+              }
+            ]
+          },
+          {
+            "after": "2",
+            "ops": [
+              {
+                "kind": "SAY",
+                "textB64": "bGF0ZXI="
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pX",
+      "payload": {
+        "schema": "command-v1",
+        "key": "x2",
+        "actor": "m/1",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "SAY",
+                "textB64": "MTIzNDU2Nzg="
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pZ",
+      "payload": {
+        "schema": "command-v1",
+        "key": "z2",
+        "actor": "m/3",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "SAY",
+                "textB64": "8J+YgA=="
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pY",
+      "payload": {
+        "schema": "command-v1",
+        "key": "y2",
+        "actor": "m/2",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "SAY",
+                "textB64": "ZcyB"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "3"
+    }
+  ]
+}

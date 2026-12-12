@@ -1,22 +1,22 @@
-# Muse World Phase 0 + Phase 1 (M1–M5a) — reference implementation (Python)
+# Muse World Phase 0 + Phase 1 (M1–M5a) + Phase 2 M1 — reference implementation (Python)
 
 An independent implementation of `docs/design/phase0-profile-v2.md` (generator g1 version 2,
-rules r2) and of `docs/design/phase1-rules-m1.md` to `-m5.md` (generator g2 version 5, rules
-r7), written from the text alone. It exists so that its digests can be compared with the
-production implementation: agreement means the documents are unambiguous and both sides follow
-them. There are no profile v1 code paths (profile §13.3) and no code paths for g2 versions 1–4
-(r3–r6; M5 preamble); earlier versions are in git history.
+rules r2), of `docs/design/phase1-rules-m1.md` to `-m5.md` and of `docs/design/phase2-rules-m1.md`
+(generator g2 version 6, rules r8), written from the text alone. It exists so that its digests can
+be compared with the production implementation: agreement means the documents are unambiguous and
+both sides follow them. There are no profile v1 code paths (profile §13.3) and no code paths for
+g2 versions 1–5 (r3–r7; Phase 2 M1 preamble); earlier versions are in git history.
 
 Requires Python 3.10 or newer, standard library only. Run everything from the repository root.
 
 | File | Purpose |
 |---|---|
-| `mwref.py` | C1 canonical JSON, strict parser, `H`, R1 draws, G1 and G2 genesis, tables and hash tree, change items, accept, tick (daily system job with meals, head tax, background population, prices and rumour boards; mind orders; think phase), WORK/CRAFT/SELL/BUY, the NPC Controller with beliefs, delta and commit records, public receipt |
+| `mwref.py` | C1 canonical JSON, strict parser, `H`, R1 draws, G1 and G2 genesis, tables and hash tree, change items, accept (commands, cancels, `config-v1`), tick (two budget pools; daily system job with meals, head tax, background population, prices and rumour boards; mind and routine orders; routine phase; think phase), WORK/CRAFT/SELL/BUY/SAY, the NPC Controller with beliefs, `incarnate`, experience items, delta and commit records, public receipt |
 | `run_scenario.py` | Runs one scenario file and prints or writes the golden document |
 | `make_scenarios.py` | Writes the scenario inputs `fixtures/scenarios/*.json` |
 | `make_golden.py` | Runs every scenario and writes `fixtures/golden/*.json` (`--check` only compares) |
 | `selfcheck.py` | Known vector, parser and canon checks, hand-derived expectations for every scenario |
-| `expect_g2.py` | Expectations of the g2 Controller / market / population / tax / rumour scenarios from a second whole-world model written from the documents (not from `mwref`); used by `selfcheck.py` next to its hand derivations |
+| `expect_g2.py` | Expectations of the g2 Controller / market / population / tax / rumour / budget-pool scenarios from a second whole-world model written from the documents (not from `mwref`); used by `selfcheck.py` next to its hand derivations |
 
 ## Running
 
@@ -133,14 +133,121 @@ The rule-bundle registry of this implementation holds r2 version 1 and the §11.
 r2 version 2 (`H("rules-v1", {"id":"r2","version":"2"})`, identical semantics); `x3-rules-decision`
 switches to the alias and back, so any implementation running the scenarios must register it.
 
-## Phase 1: generator g2 version 5, rules r7 (M1 to M5a)
+## Phase 2 M1: generator g2 version 6, rules r8
 
-`params.schema` selects the generator: `g2-params-v5` is g2 version 5 (rules r7); any other
-`g2-params-*` schema (`-v1` … `-v4`) is rejected with stage `params`; anything else is g1
-(rules r2, profile v2). No code path of g2 versions 1–4 is kept (M5 preamble): r3–r6 are not
-registered. The registry is chosen by the generator: a g1 world registers r2 v1 and r2 v2, a g2
-world r7 v1 and the M5 test alias r7 v2 (`H("rules-v1", {"id":"r7","version":"2"})`);
-`switchRules` to any other digest is `UNSUPPORTED_VERSION`.
+`docs/design/phase2-rules-m1.md` (normative) replaces g2 version 5 / r7 with g2 version 6 / r8
+(`genDigest = H("gen-v1", {"id":"g2","version":"6"})`, `rulesDigest = H("rules-v1",
+{"id":"r8","version":"1"})`, test alias r8 version 2); `g2-params-v6` adds `limits.mindBudget`
+(≥ 1) and `muse {lifespanTicks ≥ 1, hearRadius ≥ 0, 1 ≤ maxSpeechBytes ≤ 4096, maxRoutineRuns ≥ 1}`.
+No code path of g2 version 5 or r7 is kept. What it adds, in `mwref.py`:
+
+- **Two budget pools (P2 §3)** in `tick`: jobs with `issuer[0] == "sys/mind"` spend `mindBudget`,
+  every other job (principals' stage and cancel jobs, routine jobs) `tickBudget`; each pool is cut
+  off at its own head, the other goes on. A g1 world has the principal pool only (its goldens are
+  unchanged byte for byte).
+- **`muse` and `exp` (P2 §4)**: a muse row per external person (genesis: the first principal by key
+  bytes is the owner), the default attention, `expSeq`; `_append_exp` appends
+  `item + {actorId, seq, tick, attention}` with the level of the item's kind; nothing for an actor
+  without a muse row. Items: `born` (incarnation), `order` (an order of a muse actor ends:
+  completed, failed, expired, cancelled by a cancel job or by a rules switch; `orderKey` is
+  `issuer[1]`, null for a routine order), `daily` (after the tax, before the population; `ate`,
+  `hunger`, `fatigue`, `taxPaid`), `heard` (SAY), `routineStopped`.
+- **`incarnate(principal, settlement)` (P2 §5)**: checks in order (`INVALID_DECLARATION`,
+  `NOT_AVAILABLE`, `ALREADY_INCARNATE`, `NO_POPULATION`), then `m/<n>` at the settlement's centre
+  with nothing held, `npc` traits by the M2 §3.2 draw, authority from `t + 1`, a principal row if
+  missing, the muse row and its `born` item; commit kind `incarnate`, one delta of class `S`
+  (`sys/incarnate/<n>`), `population.count − 1`, `incarnated + 1`, `counters.incarnations + 1`.
+- **`SAY` (P2 §6)**: canonical RFC 4648 §4 Base64 (`decode_b64_canonical`: the strict form, then
+  re-encoding must give the same text), 1 … `maxSpeechBytes` bytes, well-formed UTF-8
+  (`is_well_formed_utf8`, the Unicode table: no overlong form, no surrogate, nothing above
+  U+10FFFF); no NFC requirement. In execution the hearers are the other muse actors that are active,
+  have a body and stand within Chebyshev `hearRadius` of the speaker in the working copy at that
+  moment, in actorId order; the stage-0 dry run appends nothing.
+- **`config-v1` (P2 §7)**: `check_structure` returns `"config"` for the r8 family (attention with
+  its six fields, routine with a plan checked like a command plan, `1 ≤ maxRuns ≤ maxRoutineRuns`,
+  `untilTick > E`, `stopIfHungerAtLeast ≥ 1`); `accept_raw` needs `"command"` at `E` and the muse
+  row's owner, counts the config among the admissions of tick `E` only, makes the inbox row
+  (kind `config`) and rewrites the muse row in the same commit; its receipt is `applied`.
+- **The routine phase (P2 §8)** after the jobs and before the think phase: stop checks in order
+  (`MAX_RUNS`, `EXPIRED`, `HUNGRY`, `NO_BODY`, `NO_AUTHORITY`), waiting while the actor has a live
+  order of any issuer, otherwise the routine order `r/T/actor` (issuer `["sys/routine", actor]`,
+  plan in the order row, first job `r/T/actor/0` due `T + 1`), `runs + 1`. A routine job is
+  permitted while the muse row's owner holds `"command"` at `T`.
+- Golden files add `final.muses` (actorId → muse row) and `final.exp` (actorId → items in seq
+  order); scenario files may hold the step `{"op":"incarnate","principal","settlement"}`.
+
+The rulings of P2 §12 (from the M1 cross-check) are implemented:
+
+1. A config is an accepted input under S6.4 step 6: it draws `acceptSeq`, `enqueueSeq` and
+   `principalSeq` (no job uses the enqueueSeq). `untilTick > E` is part of step 1, so a resend after
+   the deadline is `INVALID_DECLARATION`, not `DUPLICATE`.
+2. A SAY is heard only when its stage succeeds (the items go with the stage's delta); a stage whose
+   later op fails leaves no item. A MOVE before the SAY in the same stage moves the speaker first.
+3. `daily` items go to the muse persons that took part in the day's meals (`status == "active"`);
+   hearers are muse actors that are active and have a body (`body.end` is not looked at).
+4. The incarnation's delta has `tick = t`, `execIndex "0"` and the rules in effect; its authority
+   row has the genesis form (`principalId`, `actorId`, …); `end = min(t + lifespanTicks, 2^63 − 1)`;
+   a principal named in Parameters is `ALREADY_INCARNATE`; a g1 world answers `NOT_AVAILABLE`.
+5. A rules switch also cancels every live routine order (`cancelled`, `RULES_SWITCHED`, its pending
+   jobs cancelled, an `order` item); the routine (`muse.routine`) stays and the routine phase makes
+   the next order from the next tick. Routine orders do not count for quiescence.
+6. M2 §6.7 truncates a mind plan to `cost(0) ≤ min(tickBudget, mindBudget)`, so no mind job waits at
+   the head of the mind pool for ever.
+7. `orderKey` is `issuer[1]` only when `issuer[0]` is the body's owner, otherwise null (another
+   principal's key never enters the owner's experience; routine and mind orders give null).
+8. P2 §11: a routine order is made only into a body with no live order, and a body has at most one
+   live routine order (a principal's command may run beside it).
+9. `final.exp` lists only bodies with experience rows; an exp row is the item's fields, then
+   `actorId`, `seq`, `tick`, `attention` (compare goldens as parsed JSON).
+
+### Phase 2 scenarios
+
+| Scenario | What it pins |
+|---|---|
+| `g2-incarnate` | incarnation at s/0, the second try `ALREADY_INCARNATE`, an empty settlement `NO_POPULATION`, an unknown settlement `NOT_AVAILABLE`, `sys/` and a non-Id `INVALID_DECLARATION`, a genesis owner `ALREADY_INCARNATE`; a command to the new body (born, completed, failed, daily items), another principal's command refused; the population invariant with `incarnated` |
+| `g2-say` | hearRadius 1: in and out of range, several hearers in actorId order, the speaker and the NPC do not hear, a MOVE before the SAY in one stage, a two-stage order whose SAY waits for its stage, a SAY whose dry run fails reaches nobody; nine malformed texts by `accept` and the non-canonical Base64 and the three malformed UTF-8 cases (overlong, surrogate, U+110000) by `acceptRaw`; 8 bytes, a 4-byte character and a non-NFC text accepted |
+| `g2-routine` | configs applied (receipt `applied`); not the owner, no authority, `maxRuns` too large, `untilTick = E`, no field, a cancel of a config refused; a routine order beside the owner's command (not counted in the live-order limit), waiting for the owner's order, `MAX_RUNS`, `EXPIRED`, `HUNGRY`; a non-owner's command in the owner's log with `orderKey` null; a rules switch that cancels a live routine order (its `order` item) and the routine's next order at the next tick |
+| `g2-attention` | every item kind's level under the defaults, `hungerWake`, and after a config replaces the attention (wake at hunger 2, `daily` wake with hunger 0, `orderDone` low, `routineStopped` low) |
+| `g2-budget-pools` | mindBudget 11, tickBudget 8: the mind pool's cut does not defer the principal's job (r7's single budget would have), the principal pool's cut does not stop a later mind job, each pool is cut at its own head |
+
+`selfcheck.py` adds, after every commit of every g2 scenario (on the replayed rows): a muse row for
+every external person and for nobody else, the genesis owner rule, experience rows append-only and
+exactly `1 … expSeq` per muse row, none without a muse row; the items each commit must append,
+typed out independently (born at an incarnation; daily from the independent daily job; heard from
+the executed deltas' SAY ops, with the speaker's position through its MOVEs and the hearers'
+positions delta by delta; order items from the executed jobs; routineStopped with the stop reason
+recomputed), with their seqs and levels; the routine phase (an order exactly when the actor is
+idle, its row and first job, `runs + 1`); the two pools recomputed from the jobs before the tick
+(the executed list must be exactly what the pools admit) and the spending within each budget; the
+population invariant `Σcount = Σstart + Σbirths − Σdeaths − Σincarnated`; every incarnate commit
+typed out (shape, delta, rows, authority, principal and muse rows). Unit checks cover Base64
+(an independent decoder over 6,561 four-character strings) and UTF-8 (the engine's table, a
+decode-and-re-encode reading and Python's codec agree over about 50,000 sequences), config-v1
+structure, `g2-params-v6` and the G2 v6 cells by hand; ad hoc checks cover a SAY in a stage that
+fails later, an inactive hearer, `NO_BODY`, `NO_AUTHORITY` (on planted rows: M1 has no way to end
+an authority), a routine job's tick-time authority, a config by an owner without `"command"`, a
+switch beside a routine order, truncation by `mindBudget`, the lifespan clamp, an incarnation in a
+g1 world and refused incarnations that record nothing.
+
+The Phase 1 g2 scenarios were rebuilt for g2 version 6 with their intent (P2 §10). The new
+`genDigest` redraws every map, ore stock and trait, so each scenario got a new seed from a replica
+search outside the repository (independent of `mwref` for the filters): the traits of the NPCs the
+Controller moves are the v5 ones, the cells the scenario uses (or its whole settlement regions)
+have the v5 terrain, the centres are where they were, and the run's golden (step codes and final
+view, Phase 2 fields aside) equals the v5 golden. So the coordinates, the numbers and the hand
+derivations of the Phase 1 scenarios stand. `g2-mind-fail` is redesigned (its principal hogs can no
+longer starve mind orders): `mindBudget` 8 and a day every tick make both mind orders expire at
+their WORK, then both re-think on the woodlot and the later fails DEPLETED. `g2-year-small` (six
+NPCs) keeps the g2-craft map with new traits; its kinds of thinks come from the second model.
+
+## Phase 1: generator g2 (now version 6), rules r8 (M1 to M5a)
+
+`params.schema` selects the generator: `g2-params-v6` is g2 version 6 (rules r8); any other
+`g2-params-*` schema (`-v1` … `-v5`) is rejected with stage `params`; anything else is g1
+(rules r2, profile v2). No code path of g2 versions 1–5 is kept: r3–r7 are not registered. The
+registry is chosen by the generator: a g1 world registers r2 v1 and r2 v2, a g2 world r8 v1 and
+the test alias r8 v2 (`H("rules-v1", {"id":"r8","version":"2"})`); `switchRules` to any other
+digest is `UNSUPPORTED_VERSION`.
 
 What Phase 1 adds, in `mwref.py`: `validate_params_g2` (M1 §2, §10; M2 §2; M3 §2 market, keep,
 stepCost; M4 §2 population with `max`, rumour; M5 §2 tax `{head, wealthPerMille}` with
@@ -197,7 +304,7 @@ map, unreachable `D(s,u)`, beliefs written at every think, exact integer arithme
 fixture's stock = target) are implemented as written there:
 
 - **Plan truncation (M2 §6.7).** After a mind plan is built, its last stage is removed while
-  `cost(0) > tickBudget`, `rootCost > rootBudget` or `Σafter > maxSpanTicks`; an empty plan is a
+  `cost(0) > min(tickBudget, mindBudget)` (P2 §12), `rootCost > rootBudget` or `Σafter > maxSpanTicks`; an empty plan is a
   rest (`thinkAt = T + restTicks`).
 - **Reserved `sys/` principals (profile §6).** A `principals` key starting with `sys/` is
   rejected; an input from such a principal is `NOT_AVAILABLE`, after the structure check.
@@ -256,20 +363,20 @@ the text is still silent:
 
 | Scenario | Parameters | What it pins |
 |---|---|---|
-| `g2-genesis` | G2 (`fixtures/g2`) | M1 §3, M2 §3, M3 §3, M4 §3 at full size: centres (5,14) (30,21) (18,23), 350 sites, settlement / npc / mind / market / belief / population rows, no board |
+| `g2-genesis` | G2 (`fixtures/g2`) | M1 §3, M2 §3, M3 §3, M4 §3, P2 §4.1 at full size: centres (9,15) (22,25) (31,9), 353 sites, settlement / npc / mind / market / belief / population / muse rows, no board, no experience |
 | `g2-terrain-a`…`d` | 8×8 L2, 12×9 L4, 9×12 L3, 11×10 L3 | lattice that does / does not divide the size, width ≠ height, centre at `x == radius`, picks at exactly `minSpacing` and skips below it |
-| `g2-terrain-fail` | 12×9 L4, 2 settlements, spacing 5 | 19 candidates, none 5 apart: stage `settlements` |
+| `g2-terrain-fail` | 12×9 L4, 2 settlements, spacing 5 | 26 candidates, none 5 apart: stage `settlements` |
 | `g2-terrain-params` | as `-b` with `minSpacing = 2·radius` | stage `params` |
 | `g2-work` | 10×10, `ticksPerDay` 4, toolLife 3, inert market | field / woodlot / mine, with and without a tool, tool worn out, DEPLETED (dry run, stage 1, same day, mine), malformed sites, fatigue and recovery |
 | `g2-growth` | `ticksPerDay` 2, 6-day year, seasons 0 and 2 grow | growth across a non-growing season and a year boundary, caps, unacted sites never rewritten, dry run at the current tick |
 | `g2-daily` | `ticksPerDay` 3, `hungerMax` 2, `tickBudget` 4 | meals, hunger to the cap and back, the daily job first and outside the budget, an empty daily delta |
 | `g2-craft` | two settlements 3 apart | CRAFT at the own and the other centre (settlement table), not at a centre, wood < 2, ore < 1, all-or-nothing `[CRAFT, CRAFT]`, cross-settlement WORK |
-| `g2-ledger` | two settlements, 42 ticks, all persons external | harvest, craft, transfer, meals, wear, a cancel, `switchRules` to r2 refused, to the r7 alias and back, a `gold` transfer; boards every day (centres 3 apart) |
+| `g2-ledger` | two settlements, 42 ticks, all persons external | harvest, craft, transfer, meals, wear, a cancel, `switchRules` to r2 refused, to the r8 alias and back, a `gold` transfer; boards every day (centres 3 apart) |
 | `g2-mind-basic` | one internal NPC, sight 2 | harvest, chop, mine, craft and rest each chosen; the first `sell` candidate |
 | `g2-mind-path` | sight 2, `maxStages` 3 | detour around water, a move-only order and re-thinking, an out-of-window mine not a candidate |
-| `g2-mind-tie` | sight 1 | an exact tie (572) decided by the draw against byte order |
-| `g2-mind-tie-alias` | switch to the r7 alias at tick 0 | an exact tie (592) decided by the alias's draw (r7 v1 would choose the other) |
-| `g2-mind-fail` | two internal NPCs, `tickBudget` 14 | congestion makes both mind orders expire; both re-think, choose the same woodlot, the later fails DEPLETED and re-thinks |
+| `g2-mind-tie` | sight 1 | an exact tie (702) decided by the draw against byte order |
+| `g2-mind-tie-alias` | switch to the r8 alias at tick 0 | an exact tie (592) decided by the alias's draw (r8 v1 would choose the other) |
+| `g2-mind-fail` | two internal NPCs, `mindBudget` 8, a day every tick | the mind pool (one stage-0 job of cost 7 per tick) defers the WORKs until both orders expire; both re-think on the woodlot, the later fails DEPLETED and re-thinks |
 | `g2-mind-external` | the `-basic` world | an external body moved by its principal only; no authority over the internal NPC; two `switchRules` cancel the live mind orders |
 | `g2-mind-limits` / `-span` / `-rest` | `tickBudget` 6 / `ticksPerStep` 5 and `maxSpanTicks` 5 / `tickBudget` 3 | plans cut to one stage / three-stage plans lose their last stage / every plan cut to a rest |
 | `g2-market-basic` | external persons at the centre, market coin 20 | SELL at the bid and BUY at the ask, `INSUFFICIENT` before `MARKET_EMPTY`, `MARKET_EMPTY` for stock and for coin, `NOT_AVAILABLE` away from a centre, `coin` / `gold` / qty 0 / qty > `maxTradeQty` refused at acceptance |
@@ -287,17 +394,17 @@ the text is still silent:
 | `g2-pop-basic` | two settlements, population 5 each (max 10), grainPerMille 100, births 150 per mille every 2nd day, deaths from the 2nd hungry day | 5 people need 1 grain a day (rounded up); s/0's grain is bought away: deaths of the minimum 1 a day down to the last 1 of 1 (T=12), then an empty settlement (hungerDays 0, no birth); s/1's births accumulate in `birthAcc` (750 → 0 born, then 1500 → 1, …) up to `max` 10, where a whole birth is lost. The selfcheck shows that the earlier floors (need 0, births 0) froze both at 5 |
 | `g2-pop-migrate` | three settlements, population 10 each, migration 200 per mille from the 2nd hungry day | s/0's grain is bought away: 2 migrate to s/1 on a tie at 80 grain (settlementId order) and do not eat there that day; then 1 a day to s/2 (more grain); from day 10 hungry s/1 and s/2 have no destination |
 | `g2-tax` | tax 1, three persons with 2 coin | a person with no coin pays nothing (no debt), the internal and the external person pay until their coin is gone; coin moves to the home org without a ledger change |
-| `g2-rumour` | three settlements, s/2 unreachable, cellsPerDay 3 (boards every 2nd day) | no board of a pair with s/2; s/0's coin is gone, so n/0/1 learns s/1 from s/0's board at T=8 (its window never held s/1), sets out at T=13 and sells 6 wood at s/1 at T=20, where s/1's board teaches it s/0 |
-| `g2-year-small` | 6 internal NPCs, no principal, 96 ticks, population 75 each, tax head 1 + 20 per mille, boards every day | an autonomous year with markets, population (working its fields with the markets' tools, born with their wood), tax and rumours: 174 thinks (19 sales, 7 trade choices, 15 grain and 2 tool purchases); 13 tools worn and 40 wood built by the populations; s/0 75 → 73 (6 deaths), s/1 75 → 79 |
+| `g2-rumour` | three settlements, s/2 unreachable, cellsPerDay 3 (boards every 2nd day) | no board of a pair with s/2; s/0's coin is gone, so n/0/1 learns s/1 from s/0's board at T=8 (its window never held s/1), sets out at T=13 and sells 6 wood at s/1 at T=20, where s/1's board teaches it s/0 (a new world: no g2 v6 replica of the v5 one was found; same story, one tick earlier) |
+| `g2-year-small` | 6 internal NPCs, no principal, 96 ticks, population 75 each, tax head 1 + 20 per mille, boards every day | an autonomous year with markets, population (working its fields with the markets' tools, born with their wood), tax and rumours: 181 thinks (24 sales, 10 trade choices, 18 grain and 1 tool purchases); 16 tools worn and 35 wood built by the populations; s/0 75 → 47 (14 deaths, 17 migrants), s/1 75 → 96 |
 
 The M1 ports (`g2-work` … `g2-ledger`) use an inert market (no coin, no stock, every price
 1 = `priceMin` = `priceMax`), so their histories are those of M2. `g2-market-basic`,
 `g2-belief` and `g2-mind-trade` keep the earlier stock (half the targets) on purpose. Every
 scenario except the M4/M5 ones and `g2-year-small` has `population.start` 0 and no tax (M4 §10,
-M5 §5; `g2-pop-basic` and `g2-pop-migrate` also have `workPerMille` 0), so its histories are those of M3 plus the rumour boards. The maps of g2 v5 differ from v4
-(new `genDigest`); the seeds were chosen so that each scenario keeps its M3 intent
-(`g2-craft` / `g2-ledger` lie at the M4 positions reflected by y → 12 − y; the M4 scenarios
-that used one map keep sharing it).
+M5 §5; `g2-pop-basic` and `g2-pop-migrate` also have `workPerMille` 0), so its histories are those of M3 plus the rumour boards. The maps of g2 v6 differ from v5
+(new `genDigest`); the seeds are replicas of the v5 worlds (see "Phase 2 M1" above), so the
+coordinates and histories are those of g2 v5 (the M4 scenarios that used one map keep sharing a
+map with the same fields and used cells).
 
 `selfcheck.py` derives the terrain a second time without `mwref` (`IndepMap`), every think
 a second time without `mwref` (`indep_think`: view, beliefs with failure and board learning,

@@ -1,0 +1,116 @@
+// How the gateway reaches its world, keeping exactly one writer (phase2-gateway §1):
+//  - in the writer's own process (`mw serve` holding the world, like `mw run`): the engine itself;
+//  - beside a running world (`mw run` or another `mw serve` holds the writer lock): its request
+//    port, for commands and for the principal-facing reads alike.
+// Either way commands go through the world's accept queue (BUSY when full), and reads describe one
+// committed boundary of the writer's in-memory state.
+import { isG2Params } from '@mw/core';
+import type { G2Params, WorldParams } from '@mw/core';
+import { principalReadViaPort, requestViaPort, statusViaPort, submitViaPort } from '@mw/engine';
+import type { AcceptResponse, ExperienceRequest, ExperienceResponse, PerceptionResponse, PollResponse, ReadPositions, SelfResponse, WorldEngine } from '@mw/engine';
+
+/** What a link answers besides the world's own answers: the world could not be reached (retryable). */
+export type LinkFailure = { readonly code: string; readonly retryable: boolean };
+
+export interface WorldLink {
+  /** `writer`: the engine is in this process; `attached`: through the request port of another process. */
+  readonly mode: 'writer' | 'attached';
+  readonly worldId: string;
+  readonly params: G2Params;
+  submit(principalId: string, rawBody: Uint8Array | string): Promise<AcceptResponse>;
+  self(principalId: string): Promise<SelfResponse | LinkFailure>;
+  perceive(principalId: string): Promise<PerceptionResponse | LinkFailure>;
+  poll(principalId: string, positions: ReadPositions, max: number): Promise<PollResponse | LinkFailure>;
+  experience(request: ExperienceRequest): Promise<ExperienceResponse | LinkFailure>;
+  /** The real-time pulse of the world in ms (one tick), or null when it is not running. */
+  intervalMs(): Promise<number | null>;
+}
+
+function g2(params: WorldParams): G2Params {
+  if (!isG2Params(params)) throw new TypeError('the Muse gateway serves g2 worlds only');
+  return params;
+}
+
+/** The gateway inside the writer's process. */
+export class EngineLink implements WorldLink {
+  readonly mode = 'writer' as const;
+  readonly worldId: string;
+  readonly params: G2Params;
+  readonly #engine: WorldEngine;
+
+  constructor(engine: WorldEngine) {
+    this.#engine = engine;
+    this.worldId = engine.worldId;
+    this.params = g2(engine.manifest.params);
+  }
+
+  submit(principalId: string, rawBody: Uint8Array | string): Promise<AcceptResponse> {
+    return this.#engine.submit({ worldId: this.worldId, principalId, rawBody });
+  }
+
+  self(principalId: string): Promise<SelfResponse | LinkFailure> {
+    return Promise.resolve(this.#engine.principalSelf({ worldId: this.worldId, principalId }));
+  }
+
+  perceive(principalId: string): Promise<PerceptionResponse | LinkFailure> {
+    return Promise.resolve(this.#engine.principalPerception({ worldId: this.worldId, principalId }));
+  }
+
+  poll(principalId: string, positions: ReadPositions, max: number): Promise<PollResponse | LinkFailure> {
+    return Promise.resolve(this.#engine.principalPoll({ worldId: this.worldId, principalId, positions, max }));
+  }
+
+  experience(request: ExperienceRequest): Promise<ExperienceResponse | LinkFailure> {
+    return Promise.resolve(this.#engine.principalExperience({ worldId: this.worldId, ...request }));
+  }
+
+  intervalMs(): Promise<number | null> {
+    const status = this.#engine.status();
+    return Promise.resolve(status.code === 'OK' ? status.intervalMs : null);
+  }
+}
+
+/** The gateway beside a running world: everything through its request port. */
+export class PortLink implements WorldLink {
+  readonly mode = 'attached' as const;
+  readonly worldId: string;
+  readonly params: G2Params;
+  readonly #dir: string;
+  readonly #timeoutMs: number;
+
+  constructor(dir: string, worldId: string, params: WorldParams, options: { readonly timeoutMs?: number } = {}) {
+    this.#dir = dir;
+    this.worldId = worldId;
+    this.params = g2(params);
+    this.#timeoutMs = options.timeoutMs ?? 10_000;
+  }
+
+  submit(principalId: string, rawBody: Uint8Array | string): Promise<AcceptResponse> {
+    return submitViaPort(
+      this.#dir,
+      { worldId: this.worldId, principalId, rawBody },
+      { maxCommandBytes: BigInt(this.params.limits.maxCommandBytes), timeoutMs: this.#timeoutMs },
+    );
+  }
+
+  async self(principalId: string): Promise<SelfResponse | LinkFailure> {
+    return (await principalReadViaPort(this.#dir, 'self', this.worldId, principalId, { timeoutMs: this.#timeoutMs }));
+  }
+
+  async perceive(principalId: string): Promise<PerceptionResponse | LinkFailure> {
+    return (await principalReadViaPort(this.#dir, 'perceive', this.worldId, principalId, { timeoutMs: this.#timeoutMs }));
+  }
+
+  async poll(principalId: string, positions: ReadPositions, max: number): Promise<PollResponse | LinkFailure> {
+    return (await requestViaPort(this.#dir, { op: 'poll', worldId: this.worldId, principalId, positions, max }, { timeoutMs: this.#timeoutMs }));
+  }
+
+  async experience(request: ExperienceRequest): Promise<ExperienceResponse | LinkFailure> {
+    return (await requestViaPort(this.#dir, { op: 'experience', worldId: this.worldId, ...request }, { timeoutMs: this.#timeoutMs }));
+  }
+
+  async intervalMs(): Promise<number | null> {
+    const status = await statusViaPort(this.#dir, this.worldId, { timeoutMs: this.#timeoutMs });
+    return status.code === 'OK' ? status.intervalMs : null;
+  }
+}

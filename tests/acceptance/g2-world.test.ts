@@ -44,7 +44,7 @@ describe('a g2 world in storage, engine and CLI', slow, () => {
     expect(dump.manifest.params.schema).toMatch(/^g2-params-v\d+$/);
     // the g2 table set, empty tables included
     expect(Object.keys(dump.state).sort()).toEqual(['actor', 'balance', 'body', 'cell', 'ledger', 'market', 'npc', 'population', 'settlement', 'site', 'vital']);
-    expect(Object.keys(dump.control).sort()).toEqual(['authority', 'belief', 'board', 'clock', 'counters', 'decision', 'inbox', 'job', 'mind', 'order', 'principal', 'rules']);
+    expect(Object.keys(dump.control).sort()).toEqual(['authority', 'belief', 'board', 'clock', 'counters', 'decision', 'exp', 'inbox', 'job', 'mind', 'muse', 'order', 'principal', 'rules']);
     expect(rows(dump, 'settlement').length).toBe(3);
     expect(rows(dump, 'npc').length).toBe(24);
     // the NPCs thought and acted on their own: mind orders exist, and the day-1 job ran (grain was eaten)

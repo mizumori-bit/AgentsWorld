@@ -1,0 +1,863 @@
+{
+  "name": "g2-attention",
+  "genesis": {
+    "genDigest": "98def2e274e06d5e2638d53bbf7ffa40ebda7b62169456d5b4c1e6b5e3132113",
+    "rulesDigest": "c304119c9f8d991ceb06d3f203fce4b5b8fe2284e27c5f7461eeb991e042b2fa",
+    "paramsDigest": "d93f4a05af7490faf476aac155e2e9d6d2897ba99a128b78729553a0d91deeb8",
+    "stateRoot": "389960409038a974a3eab34b1eaf6b16e06fcf614846a7c62d1b625d63790daf",
+    "controlRoot": "14be7a4929440fb03c170edec2fa931eefa804f3fb6bbce5bac1321053be7cf7",
+    "logHead": "6a271784c2316ec438f3f0e2af14a642ec11e75c8ff161699b2122532e65bb2c",
+    "cells": [
+      "ppffffffpw",
+      "ppffffffpw",
+      "ffphhhhfpw",
+      "wfhmmmmfpw",
+      "fpphhhhfpw",
+      "pppphhhppw",
+      "pppppppppp",
+      "pppppppppp",
+      "pfffffpppp",
+      "ffffffwwpp"
+    ],
+    "settlements": [
+      [
+        "8",
+        "5"
+      ],
+      [
+        "2",
+        "5"
+      ]
+    ]
+  },
+  "steps": [
+    {
+      "code": "INCARNATED",
+      "commitNo": "1",
+      "tick": "0",
+      "stateRoot": "ca6a0cacac1334090539634fc54d7f135ca0dac2f800863dce64dbeef1e512dc",
+      "controlRoot": "1a96fe6854f8be8e78f17eebf9385b02680ae75b745238621fc5857962db7f30",
+      "logHead": "a0e514d3e402d2caf317e6a332461462a509afc9e6c0ef5141734e6500b06e6d"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "2",
+      "tick": "0",
+      "stateRoot": "ca6a0cacac1334090539634fc54d7f135ca0dac2f800863dce64dbeef1e512dc",
+      "controlRoot": "a54d293a63b7207ffb6cee8e7efac9bbd741fc80f0ea038680328be12fb06935",
+      "logHead": "83bbe9af8415d866537485b83de4815d594b4b4630f8bfb7ec2a4feae632bca0"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "3",
+      "tick": "0",
+      "stateRoot": "ca6a0cacac1334090539634fc54d7f135ca0dac2f800863dce64dbeef1e512dc",
+      "controlRoot": "3b1d9adf4de09b283c8c46e4d6d35bf15594ad097608e4f947413b5dece2d228",
+      "logHead": "ebeaed9b1a9c4f318591e08fcd16caedafc9f1a1be42505b8167920f720ae522"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "4",
+      "tick": "0",
+      "stateRoot": "ca6a0cacac1334090539634fc54d7f135ca0dac2f800863dce64dbeef1e512dc",
+      "controlRoot": "223dfe437ac06a0b799817eac214c6e78d9b75c03aa0f3be90e563672f5e586b",
+      "logHead": "8ef97190073be774bcb99150f4337f248665caa1a6c6226471e0531839026414"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "5",
+      "tick": "0",
+      "stateRoot": "ca6a0cacac1334090539634fc54d7f135ca0dac2f800863dce64dbeef1e512dc",
+      "controlRoot": "c13155c9a937bf2edd980620a4cc693efd8c64a4d22291bd6a638d8661c7f399",
+      "logHead": "f1cef063be388bd5c6a83640616e6ff926416b5f0834b6a4a01e3657bce4676b"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "6",
+      "tick": "1",
+      "stateRoot": "5834eef92254ff7543a24bf6f9b2a67fbc78d34f5390cac53af9ecc8cd762e72",
+      "controlRoot": "59428cb9f491489b207d209cc37bc006669a7ae5878785aa4824d9f4a46a49c0",
+      "logHead": "854c3814728eda60e23f6e1cb4340b8bef7907c6d3e58357a27e916f19884407"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "7",
+      "tick": "1",
+      "stateRoot": "5834eef92254ff7543a24bf6f9b2a67fbc78d34f5390cac53af9ecc8cd762e72",
+      "controlRoot": "7df5fa66e47da881c330772e04a2bb489a8474da836c88d8d8d21dc8df9d1aae",
+      "logHead": "0ec97d5e5c40217373fb0cfe3e606dd33d1542b6601cc74f366b9fa9888c8e14"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "8",
+      "tick": "2",
+      "stateRoot": "457e5affc1cd6e19b548287495ae954016d50a182e9301dd74274bbe3a645e7e",
+      "controlRoot": "3b707f0ede0a867e899d552c71471e1ea7e2a1282b25a778d90f49b4dd6b5e69",
+      "logHead": "c515588be1931e9f63c54419e7a0826acb780f21604347ead53e191a321aea56"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "9",
+      "tick": "2",
+      "stateRoot": "457e5affc1cd6e19b548287495ae954016d50a182e9301dd74274bbe3a645e7e",
+      "controlRoot": "969a7fd8a4f698ab2a9026403d728016ba04d6967e54e2b988fb4e9d659ef323",
+      "logHead": "a17c2ec84a242b37ef10a39e7e0ab821b73a184f0e5d2e4ea89fe532dce00668"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "10",
+      "tick": "2",
+      "stateRoot": "457e5affc1cd6e19b548287495ae954016d50a182e9301dd74274bbe3a645e7e",
+      "controlRoot": "fcf76490786ece90bf60f0de51d8d7daff9c200e0fd74dd0cf8dad6348463613",
+      "logHead": "e12271fd2add8d29ec9c7f2592a75425f93e6c8f5929b7ce8b0f9948b6b1df16"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "11",
+      "tick": "2",
+      "stateRoot": "457e5affc1cd6e19b548287495ae954016d50a182e9301dd74274bbe3a645e7e",
+      "controlRoot": "c1bdc300b175300ba1d042ac9531828fb02888331d2a206a4d83934d214423b4",
+      "logHead": "c381e9e11096c22185c473f08f2098c8d7ff98d1087c4953524dde7b153ccca3"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "12",
+      "tick": "3",
+      "stateRoot": "457e5affc1cd6e19b548287495ae954016d50a182e9301dd74274bbe3a645e7e",
+      "controlRoot": "6c9d35ab35abe817507df07b32f4e9e95347cdcfb3e96957783c08537a500b81",
+      "logHead": "bc9fdc31f7458e2745ba727e70ece6cee789312c3613cef25f7c416496edc71e"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "13",
+      "tick": "4",
+      "stateRoot": "ae807863ec3d10b7bf64aa542c20092c1625ac014e53a57a195e0d2072e3e157",
+      "controlRoot": "1b65e719c2132449a5c40264f32af0bb010d2097273c681aea5d31b5d8275649",
+      "logHead": "d4ebd01c2fa1ebb3e29e1f894839eaa1b32d7d26f9d827341fed6da9f85c678e"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "14",
+      "tick": "5",
+      "stateRoot": "ae807863ec3d10b7bf64aa542c20092c1625ac014e53a57a195e0d2072e3e157",
+      "controlRoot": "a55a53b0d63052c2e88292f834ab880bd086636c75d13b1feb8d9a10ca85b641",
+      "logHead": "396925f48003f81d71d8f47919a62187ff063abdeb92685cebb301663b275ff1"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "15",
+      "tick": "6",
+      "stateRoot": "1b36a9371d60ff53f8896b48c497e1589d72253c17314a9a6cef481aa7cfdefc",
+      "controlRoot": "4612d8877b78f1d43ff9bd82d0fc130f13e1a193416c67dd3978598800852300",
+      "logHead": "f6df135d78f8d8b2a3c05c1ccf3f823ab3093945d5d5acdaa30a1afea15921ff"
+    }
+  ],
+  "final": {
+    "balances": {
+      "m/1": {
+        "coin": "0",
+        "grain": "0",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "n/0/0": {
+        "coin": "10",
+        "grain": "2",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/1/0": {
+        "coin": "10",
+        "grain": "2",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "s/0": {
+        "coin": "200",
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      },
+      "s/1": {
+        "coin": "200",
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      }
+    },
+    "bodies": {
+      "m/1": [
+        "8",
+        "4"
+      ],
+      "n/0/0": [
+        "8",
+        "5"
+      ],
+      "n/1/0": [
+        "2",
+        "5"
+      ]
+    },
+    "orders": {
+      "o/1": {
+        "status": "completed",
+        "pc": "1",
+        "reason": null
+      },
+      "o/2": {
+        "status": "failed",
+        "pc": "0",
+        "reason": "NOT_AVAILABLE"
+      },
+      "o/3": {
+        "status": "cancelled",
+        "pc": "1",
+        "reason": "CANCELLED"
+      },
+      "o/4": {
+        "status": "completed",
+        "pc": "1",
+        "reason": null
+      },
+      "o/8": {
+        "status": "completed",
+        "pc": "1",
+        "reason": null
+      },
+      "r/3/m/1": {
+        "status": "completed",
+        "pc": "1",
+        "reason": null
+      }
+    },
+    "receipts": {
+      "pA": {
+        "a1": {
+          "principalId": "pA",
+          "key": "a1",
+          "kind": "command",
+          "payloadDigest": "4b33d8c5dfc891928ad20cf3c1f5d8a0a35afd05bad38aab11c3730e7e78e9ea",
+          "principalSeq": "1",
+          "eligibleTick": "1",
+          "status": "completed",
+          "reason": null,
+          "resultTick": "1",
+          "pc": "1",
+          "stageCount": "1",
+          "deltaCount": "1",
+          "targetKey": null,
+          "outcome": null
+        },
+        "a2": {
+          "principalId": "pA",
+          "key": "a2",
+          "kind": "command",
+          "payloadDigest": "5bdf06dc03d9241bbbda66d9b0f6ee64013d7f73d1d6bc18b37cd03c67b6c6ba",
+          "principalSeq": "3",
+          "eligibleTick": "3",
+          "status": "completed",
+          "reason": null,
+          "resultTick": "3",
+          "pc": "1",
+          "stageCount": "1",
+          "deltaCount": "1",
+          "targetKey": null,
+          "outcome": null
+        },
+        "c2": {
+          "principalId": "pA",
+          "key": "c2",
+          "kind": "config",
+          "payloadDigest": "f26dba3d5ac0e0ce81b8bd4bc900dc156d18c412bbdd0ccfb4ade38b980bdeab",
+          "principalSeq": "2",
+          "eligibleTick": "3",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        }
+      },
+      "pX": {
+        "c1": {
+          "principalId": "pX",
+          "key": "c1",
+          "kind": "config",
+          "payloadDigest": "e874b534f027754214745e92fb6c902f10219768371b0569f9fc71231eca4962",
+          "principalSeq": "5",
+          "eligibleTick": "3",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        },
+        "k1": {
+          "principalId": "pX",
+          "key": "k1",
+          "kind": "cancel",
+          "payloadDigest": "17966ca0f19bd94a2e58c99eb33a088db8bde2ae3924814607ad90cce0fd36cd",
+          "principalSeq": "4",
+          "eligibleTick": "2",
+          "status": "completed",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": "x3",
+          "outcome": "cancelled"
+        },
+        "x1": {
+          "principalId": "pX",
+          "key": "x1",
+          "kind": "command",
+          "payloadDigest": "86f03a6227af80402c1b4193f2a4d2c89ec0547f67fcfac2c821260d44128fc5",
+          "principalSeq": "1",
+          "eligibleTick": "1",
+          "status": "completed",
+          "reason": null,
+          "resultTick": "1",
+          "pc": "1",
+          "stageCount": "1",
+          "deltaCount": "1",
+          "targetKey": null,
+          "outcome": null
+        },
+        "x2": {
+          "principalId": "pX",
+          "key": "x2",
+          "kind": "command",
+          "payloadDigest": "80f5b04b58b0987906733152a0f5fd38e5dc7e8c9c56c7e2d34d6e6b665b1c4e",
+          "principalSeq": "2",
+          "eligibleTick": "1",
+          "status": "failed",
+          "reason": "NOT_AVAILABLE",
+          "resultTick": "1",
+          "pc": "0",
+          "stageCount": "1",
+          "deltaCount": "0",
+          "targetKey": null,
+          "outcome": null
+        },
+        "x3": {
+          "principalId": "pX",
+          "key": "x3",
+          "kind": "command",
+          "payloadDigest": "c9d494c9acf63bb524dc43c3efa1130a729b751aadd4782907e4d30d9b8a5616",
+          "principalSeq": "3",
+          "eligibleTick": "1",
+          "status": "cancelled",
+          "reason": "CANCELLED",
+          "resultTick": "2",
+          "pc": "1",
+          "stageCount": "2",
+          "deltaCount": "1",
+          "targetKey": null,
+          "outcome": null
+        }
+      }
+    },
+    "ledger": {
+      "coin": {
+        "resource": "coin",
+        "genesis": "420",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "build": "0",
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      },
+      "grain": {
+        "resource": "grain",
+        "genesis": "90",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "build": "0",
+          "craft": "0",
+          "eat": "6",
+          "wear": "0"
+        }
+      },
+      "ore": {
+        "resource": "ore",
+        "genesis": "20",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "build": "0",
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      },
+      "tools": {
+        "resource": "tools",
+        "genesis": "10",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "build": "0",
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      },
+      "wood": {
+        "resource": "wood",
+        "genesis": "40",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "build": "0",
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      }
+    },
+    "sites": {},
+    "vital": {
+      "m/1": {
+        "fatigue": "0",
+        "hunger": "3",
+        "toolWear": "0"
+      },
+      "n/0/0": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/1/0": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      }
+    },
+    "npc": {
+      "m/1": {
+        "home": "s/0",
+        "controller": "external",
+        "traits": {
+          "caution": "6",
+          "diligence": "1",
+          "thrift": "6"
+        }
+      },
+      "n/0/0": {
+        "home": "s/0",
+        "controller": "external",
+        "traits": {
+          "caution": "7",
+          "diligence": "7",
+          "thrift": "7"
+        }
+      },
+      "n/1/0": {
+        "home": "s/1",
+        "controller": "external",
+        "traits": {
+          "caution": "5",
+          "diligence": "2",
+          "thrift": "2"
+        }
+      }
+    },
+    "mind": {},
+    "settlements": {
+      "s/0": {
+        "settlementId": "s/0",
+        "x": "8",
+        "y": "5",
+        "radius": "1"
+      },
+      "s/1": {
+        "settlementId": "s/1",
+        "x": "2",
+        "y": "5",
+        "radius": "1"
+      }
+    },
+    "markets": {
+      "s/0": {
+        "prices": {
+          "grain": "2",
+          "ore": "6",
+          "tools": "30",
+          "wood": "4"
+        }
+      },
+      "s/1": {
+        "prices": {
+          "grain": "2",
+          "ore": "6",
+          "tools": "30",
+          "wood": "4"
+        }
+      }
+    },
+    "beliefs": {},
+    "population": {
+      "s/0": {
+        "settlementId": "s/0",
+        "count": "0",
+        "hungerDays": "0",
+        "birthAcc": "0",
+        "toolAcc": "0",
+        "births": "0",
+        "deaths": "0",
+        "migratedIn": "0",
+        "migratedOut": "0",
+        "incarnated": "1"
+      },
+      "s/1": {
+        "settlementId": "s/1",
+        "count": "1",
+        "hungerDays": "0",
+        "birthAcc": "0",
+        "toolAcc": "0",
+        "births": "0",
+        "deaths": "0",
+        "migratedIn": "0",
+        "migratedOut": "0",
+        "incarnated": "0"
+      }
+    },
+    "boards": {
+      "s/0": {
+        "s/1": {
+          "prices": {
+            "grain": "2",
+            "ore": "6",
+            "tools": "30",
+            "wood": "4"
+          },
+          "seenAt": "6"
+        }
+      },
+      "s/1": {
+        "s/0": {
+          "prices": {
+            "grain": "2",
+            "ore": "6",
+            "tools": "30",
+            "wood": "4"
+          },
+          "seenAt": "6"
+        }
+      }
+    },
+    "muses": {
+      "m/1": {
+        "actorId": "m/1",
+        "owner": "pX",
+        "expSeq": "11",
+        "routine": null,
+        "attention": {
+          "daily": "notify",
+          "heard": "wake",
+          "hungerWake": "2",
+          "orderDone": "low",
+          "orderFailed": "notify",
+          "routineStopped": "low"
+        }
+      },
+      "n/0/0": {
+        "actorId": "n/0/0",
+        "owner": "pA",
+        "expSeq": "7",
+        "routine": null,
+        "attention": {
+          "daily": "wake",
+          "heard": "notify",
+          "hungerWake": "3",
+          "orderDone": "notify",
+          "orderFailed": "wake",
+          "routineStopped": "wake"
+        }
+      },
+      "n/1/0": {
+        "actorId": "n/1/0",
+        "owner": "pB",
+        "expSeq": "3",
+        "routine": null,
+        "attention": {
+          "daily": "low",
+          "heard": "notify",
+          "hungerWake": "3",
+          "orderDone": "notify",
+          "orderFailed": "wake",
+          "routineStopped": "wake"
+        }
+      }
+    },
+    "exp": {
+      "m/1": [
+        {
+          "kind": "born",
+          "settlementId": "s/0",
+          "x": "8",
+          "y": "5",
+          "actorId": "m/1",
+          "seq": "1",
+          "tick": "0",
+          "attention": "notify"
+        },
+        {
+          "kind": "order",
+          "orderKey": "x1",
+          "routine": false,
+          "status": "completed",
+          "reason": null,
+          "pc": "1",
+          "actorId": "m/1",
+          "seq": "2",
+          "tick": "1",
+          "attention": "notify"
+        },
+        {
+          "kind": "order",
+          "orderKey": "x2",
+          "routine": false,
+          "status": "failed",
+          "reason": "NOT_AVAILABLE",
+          "pc": "0",
+          "actorId": "m/1",
+          "seq": "3",
+          "tick": "1",
+          "attention": "wake"
+        },
+        {
+          "kind": "heard",
+          "speaker": "n/0/0",
+          "x": "8",
+          "y": "5",
+          "textB64": "eW8=",
+          "actorId": "m/1",
+          "seq": "4",
+          "tick": "1",
+          "attention": "notify"
+        },
+        {
+          "kind": "daily",
+          "ate": false,
+          "hunger": "1",
+          "fatigue": "0",
+          "taxPaid": "0",
+          "actorId": "m/1",
+          "seq": "5",
+          "tick": "2",
+          "attention": "low"
+        },
+        {
+          "kind": "order",
+          "orderKey": "x3",
+          "routine": false,
+          "status": "cancelled",
+          "reason": "CANCELLED",
+          "pc": "1",
+          "actorId": "m/1",
+          "seq": "6",
+          "tick": "2",
+          "attention": "wake"
+        },
+        {
+          "kind": "heard",
+          "speaker": "n/0/0",
+          "x": "8",
+          "y": "5",
+          "textB64": "eW8=",
+          "actorId": "m/1",
+          "seq": "7",
+          "tick": "3",
+          "attention": "wake"
+        },
+        {
+          "kind": "daily",
+          "ate": false,
+          "hunger": "2",
+          "fatigue": "0",
+          "taxPaid": "0",
+          "actorId": "m/1",
+          "seq": "8",
+          "tick": "4",
+          "attention": "wake"
+        },
+        {
+          "kind": "order",
+          "orderKey": null,
+          "routine": true,
+          "status": "completed",
+          "reason": null,
+          "pc": "1",
+          "actorId": "m/1",
+          "seq": "9",
+          "tick": "4",
+          "attention": "low"
+        },
+        {
+          "kind": "routineStopped",
+          "reason": "MAX_RUNS",
+          "runs": "1",
+          "actorId": "m/1",
+          "seq": "10",
+          "tick": "4",
+          "attention": "low"
+        },
+        {
+          "kind": "daily",
+          "ate": false,
+          "hunger": "3",
+          "fatigue": "0",
+          "taxPaid": "0",
+          "actorId": "m/1",
+          "seq": "11",
+          "tick": "6",
+          "attention": "wake"
+        }
+      ],
+      "n/0/0": [
+        {
+          "kind": "heard",
+          "speaker": "m/1",
+          "x": "8",
+          "y": "4",
+          "textB64": "aGk=",
+          "actorId": "n/0/0",
+          "seq": "1",
+          "tick": "1",
+          "attention": "notify"
+        },
+        {
+          "kind": "order",
+          "orderKey": "a1",
+          "routine": false,
+          "status": "completed",
+          "reason": null,
+          "pc": "1",
+          "actorId": "n/0/0",
+          "seq": "2",
+          "tick": "1",
+          "attention": "notify"
+        },
+        {
+          "kind": "daily",
+          "ate": true,
+          "hunger": "0",
+          "fatigue": "0",
+          "taxPaid": "0",
+          "actorId": "n/0/0",
+          "seq": "3",
+          "tick": "2",
+          "attention": "low"
+        },
+        {
+          "kind": "order",
+          "orderKey": "a2",
+          "routine": false,
+          "status": "completed",
+          "reason": null,
+          "pc": "1",
+          "actorId": "n/0/0",
+          "seq": "4",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "daily",
+          "ate": true,
+          "hunger": "0",
+          "fatigue": "0",
+          "taxPaid": "0",
+          "actorId": "n/0/0",
+          "seq": "5",
+          "tick": "4",
+          "attention": "wake"
+        },
+        {
+          "kind": "heard",
+          "speaker": "m/1",
+          "x": "8",
+          "y": "4",
+          "textB64": "cGluZw==",
+          "actorId": "n/0/0",
+          "seq": "6",
+          "tick": "4",
+          "attention": "notify"
+        },
+        {
+          "kind": "daily",
+          "ate": true,
+          "hunger": "0",
+          "fatigue": "0",
+          "taxPaid": "0",
+          "actorId": "n/0/0",
+          "seq": "7",
+          "tick": "6",
+          "attention": "wake"
+        }
+      ],
+      "n/1/0": [
+        {
+          "kind": "daily",
+          "ate": true,
+          "hunger": "0",
+          "fatigue": "0",
+          "taxPaid": "0",
+          "actorId": "n/1/0",
+          "seq": "1",
+          "tick": "2",
+          "attention": "low"
+        },
+        {
+          "kind": "daily",
+          "ate": true,
+          "hunger": "0",
+          "fatigue": "0",
+          "taxPaid": "0",
+          "actorId": "n/1/0",
+          "seq": "2",
+          "tick": "4",
+          "attention": "low"
+        },
+        {
+          "kind": "daily",
+          "ate": true,
+          "hunger": "0",
+          "fatigue": "0",
+          "taxPaid": "0",
+          "actorId": "n/1/0",
+          "seq": "3",
+          "tick": "6",
+          "attention": "low"
+        }
+      ]
+    }
+  }
+}

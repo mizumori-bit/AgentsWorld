@@ -3,8 +3,8 @@ import { InvalidParamsError } from '../errors.ts';
 import { LIMIT_FIELDS, hasExactKeys, isPlainObject, isSystemPrincipal } from '../params-common.ts';
 import type { G2Params } from '../types.ts';
 
-/** Schema name of the g2 Parameters (phase1-rules-m5 §2; g2-params-v1 to -v4 are not accepted any more). */
-export const G2_PARAMS_SCHEMA = 'g2-params-v5';
+/** Schema name of the g2 Parameters (phase2-rules-m1 §2; g2-params-v1 to -v5 are not accepted any more). */
+export const G2_PARAMS_SCHEMA = 'g2-params-v6';
 
 /** The five resources of g2, in ascending byte order (phase1-rules-m1 §3.5). */
 export const G2_RESOURCES = ['coin', 'grain', 'ore', 'tools', 'wood'] as const;
@@ -31,7 +31,13 @@ const FIELDS = [
   'population',
   'tax',
   'rumour',
+  'muse',
 ];
+/** The limits of g2: profile v2 §4.1 plus the mind pool's tick budget (phase2-rules-m1 §2, §3). */
+const G2_LIMIT_FIELDS = [...LIMIT_FIELDS, 'mindBudget'] as const;
+const MUSE_FIELDS = ['lifespanTicks', 'hearRadius', 'maxSpeechBytes', 'maxRoutineRuns'] as const;
+/** The largest maxSpeechBytes (phase2-rules-m1 §2). */
+const MAX_SPEECH_BYTES = 4096n;
 const MAP_FIELDS = ['width', 'height', 'lattice'];
 const CALENDAR_FIELDS = ['ticksPerDay', 'daysPerYear', 'daysPerSeason'];
 const SETTLEMENT_FIELDS = ['count', 'radius', 'minSpacing'];
@@ -72,8 +78,8 @@ export function parsePersonId(id: string): { readonly k: bigint; readonly i: big
 }
 
 /**
- * Validate a `g2-params-v5` object (phase1-rules-m1 §2, §10; phase1-rules-m2 §2;
- * phase1-rules-m3 §2; phase1-rules-m4 §2; phase1-rules-m5 §2): every field required,
+ * Validate a `g2-params-v6` object (phase1-rules-m1 §2, §10; phase1-rules-m2 §2;
+ * phase1-rules-m3 §2; phase1-rules-m4 §2; phase1-rules-m5 §2; phase2-rules-m1 §2): every field required,
  * exact field sets at every level, every constraint of §2. Settlement placement
  * (which also depends on the seed) is checked by generation. Throws
  * InvalidParamsError with stage "params".
@@ -175,9 +181,9 @@ export function validateG2Params(v: unknown): G2Params {
     }
   }
 
-  // limits: as in profile v2 §4.1
-  const limits = section(v, 'limits', LIMIT_FIELDS);
-  for (const f of LIMIT_FIELDS) int(limits, 'limits', f, 1n);
+  // limits: as in profile v2 §4.1, plus mindBudget >= 1 (phase2-rules-m1 §2)
+  const limits = section(v, 'limits', G2_LIMIT_FIELDS);
+  for (const f of G2_LIMIT_FIELDS) int(limits, 'limits', f, 1n);
 
   // market and keep (phase1-rules-m3 §2)
   const market = section(v, 'market', MARKET_FIELDS);
@@ -242,6 +248,13 @@ export function validateG2Params(v: unknown): G2Params {
   if (wealthPerMille > 1000n) return bad('tax.wealthPerMille must be <= 1000');
   const rumour = section(v, 'rumour', ['cellsPerDay']);
   int(rumour, 'rumour', 'cellsPerDay');
+  // the bodies of external Muses (phase2-rules-m1 §2)
+  const muse = section(v, 'muse', MUSE_FIELDS);
+  int(muse, 'muse', 'lifespanTicks', 1n);
+  int(muse, 'muse', 'hearRadius');
+  const maxSpeechBytes = int(muse, 'muse', 'maxSpeechBytes', 1n);
+  if (maxSpeechBytes > MAX_SPEECH_BYTES) return bad('muse.maxSpeechBytes must be <= 4096');
+  int(muse, 'muse', 'maxRoutineRuns', 1n);
   return v as G2Params;
 }
 
@@ -306,6 +319,13 @@ export type G2Numbers = {
   /** phase1-rules-m5 §2: the wealth part of the daily tax, per mille of the coin held. */
   readonly wealthPerMille: bigint;
   readonly cellsPerDay: bigint;
+  /** phase2-rules-m1 §2, §3: the tick budget of the mind pool. */
+  readonly mindBudget: bigint;
+  /** phase2-rules-m1 §2. */
+  readonly lifespanTicks: bigint;
+  readonly hearRadius: bigint;
+  readonly maxSpeechBytes: bigint;
+  readonly maxRoutineRuns: bigint;
   /** growingSeasons as integers, ascending. */
   readonly growingSeasons: readonly bigint[];
 };
@@ -377,6 +397,11 @@ export function g2Numbers(params: G2Params): G2Numbers {
       tax: BigInt(params.tax.head),
       wealthPerMille: BigInt(params.tax.wealthPerMille),
       cellsPerDay: BigInt(params.rumour.cellsPerDay),
+      mindBudget: BigInt(params.limits.mindBudget),
+      lifespanTicks: BigInt(params.muse.lifespanTicks),
+      hearRadius: BigInt(params.muse.hearRadius),
+      maxSpeechBytes: BigInt(params.muse.maxSpeechBytes),
+      maxRoutineRuns: BigInt(params.muse.maxRoutineRuns),
       growingSeasons: laws.growingSeasons.map((s) => BigInt(s)),
     };
     numbersMemo.set(params, n);

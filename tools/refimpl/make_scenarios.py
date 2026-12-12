@@ -525,20 +525,26 @@ scenario("x6-cancel-at-limit", [
 
 
 # ==========================================================================================
-# Phase 1 (phase1-rules-m1.md S8, -m2.md S8, -m3.md S9, -m4.md S10, -m5.md S5): generator g2
-# version 5, rule bundle r7.  The M1, M2 and M3 scenarios are rebuilt for g2 version 5 with the
-# same intent (M4 S10, M5 S5); they have no background population and no tax (population.start 0,
-# tax {head 0, wealthPerMille 0}), so only the rumour boards are new in them.  In the M1 ports every person they
-# command is external (named in principals), so no Controller acts, and the market is inert (no
-# coin, no stock, every price 1 = priceMin = priceMax), so the daily price adjustment never
-# changes a row.
+# Phase 1 (phase1-rules-m1.md S8, -m2.md S8, -m3.md S9, -m4.md S10, -m5.md S5) and Phase 2 M1
+# (phase2-rules-m1.md S10): generator g2 version 6, rule bundle r8.  The Phase 1 scenarios are
+# rebuilt for g2 version 6 with the same intent (P2 S10): the new genDigest redraws every map, ore
+# stock and trait, so each scenario has a new seed, chosen by a replica search (outside the
+# repository, independent of mwref): the persons the Controller moves keep their traits, the cells
+# the scenario uses keep their terrain, the centres stay where they were, and the whole run keeps its
+# meaning (and its numbers), so the coordinates and comments below are those of g2 version 5.
+# They have no background population and no tax unless they say so (population.start 0, tax
+# {head 0, wealthPerMille 0}).  In the M1 ports every person they command is external (named in
+# principals), so no Controller acts, and the market is inert (no coin, no stock, every price 1 =
+# priceMin = priceMax), so the daily price adjustment never changes a row.
 # ==========================================================================================
 # The G2 Parameters (M4 S2) are embedded below; selfcheck.py compares them with hand-typed
 # canonical bytes and with fixtures/g2/params.json (read-only input fixture).
 G2_SEED = "0" * 63 + "1"
 G2_LIMITS = {"maxStages": "8", "maxOpsPerStage": "8", "maxSpanTicks": "64",
              "maxCommandBytes": "8192", "rootBudget": "128", "tickBudget": "128",
-             "maxLiveOrdersPerPrincipal": "16", "maxAdmissionsPerPrincipalPerTick": "4"}
+             "maxLiveOrdersPerPrincipal": "16", "maxAdmissionsPerPrincipalPerTick": "4",
+             "mindBudget": "128"}                                                  # P2 S2
+G2_MUSE = {"lifespanTicks": "5184000", "hearRadius": "3", "maxSpeechBytes": "280", "maxRoutineRuns": "1000"}
 G2_MARKET = {"coin": "200",
              "stock": {"grain": "40", "ore": "10", "tools": "4", "wood": "20"},     # M3 S11: = target
              "target": {"grain": "40", "ore": "10", "tools": "4", "wood": "20"},
@@ -550,7 +556,7 @@ G2_POPULATION = {"start": "100", "max": "100000", "grainPerMille": "40", "workPe
                  "birthEveryDays": "30", "starveDays": "3", "deathPerMille": "50", "migrateDays": "5",
                  "migratePerMille": "100"}
 G2_PARAMS = {
-    "schema": "g2-params-v5",
+    "schema": "g2-params-v6",
     "map": {"width": "48", "height": "32", "lattice": "8"},
     "calendar": {"ticksPerDay": "144", "daysPerYear": "360", "daysPerSeason": "90"},
     "settlements": {"count": "3", "radius": "5", "minSpacing": "11"},
@@ -568,7 +574,8 @@ G2_PARAMS = {
     "keep": dict(G2_KEEP),
     "population": dict(G2_POPULATION),
     "tax": {"head": "1", "wealthPerMille": "20"},
-    "rumour": {"cellsPerDay": "10"}}
+    "rumour": {"cellsPerDay": "10"},
+    "muse": dict(G2_MUSE)}
 
 # The inert market of the M1 ports: nothing to buy, no coin to pay, prices pinned at 1.
 INERT = {"coin": "0",
@@ -579,13 +586,12 @@ INERT = {"coin": "0",
 
 def g2(width, height, lattice, count, radius, spacing, npcs="2", calendar=("4", "4", "2"),
        start=("5", "10", "2"), laws=None, principals=None, limits=None, market=None, keep=None,
-       population=None, tax=("0", "0"), rumour=None):
+       population=None, tax=("0", "0"), rumour=None, muse=None):
     """Small g2 Parameters.  calendar = (ticksPerDay, daysPerYear, daysPerSeason),
     start = (grain, coin, toolsEvery); laws, limits and keep override field by field; market
     overrides field by field, and its stock / target / price per resource.  Without arguments
     there is no background population (start 0) and no tax (M4 S10, M5 S5): tax = (head,
-    wealthPerMille); population and
-    rumour override field by field."""
+    wealthPerMille); population, rumour and muse override field by field."""
     p = copy.deepcopy(G2_PARAMS)
     p["map"] = {"width": width, "height": height, "lattice": lattice}
     p["calendar"] = dict(zip(("ticksPerDay", "daysPerYear", "daysPerSeason"), calendar))
@@ -606,6 +612,7 @@ def g2(width, height, lattice, count, radius, spacing, npcs="2", calendar=("4", 
     p["population"].update(population or {})
     p["tax"] = {"head": tax[0], "wealthPerMille": tax[1]}
     p["rumour"].update(rumour or {})
+    p["muse"].update(muse or {})
     return p
 
 
@@ -641,10 +648,22 @@ def one(key, actor, *ops, expires="60"):
     return cmd(key, actor, expires, ("0", list(ops)))
 
 
-WORK_SEED = "1963"        # g2 v5 seeds (chosen by the design searches, see the scenario comments)
-CEILING_SEED = "1963"
-R7 = mwref.RULES7_DIGEST
-R7A = mwref.RULES7_ALIAS_DIGEST
+WORK_SEED = "2c9d1b"      # g2 v6 seeds (chosen by the replica searches, see above)
+CEILING_SEED = "1052523"   # also g2-price-cap (the same traits of n/0/1)
+TAX_SEED = "2f55e7c"
+FAIL_SEED = "63"
+BASIC_SEED = "acc319f"   # g2-mind-basic, -external, -limits, -limits-span, -limits-rest
+TIE_SEED = "99f7ab75"
+ALIAS_SEED = "d93dc79"
+PATH_SEED = "1215f892"
+BELIEF_SEED = "24a48fa"   # g2-belief, g2-market-learn
+ARB_SEED = "4dacec"
+RUMOUR_SEED = "c7e"       # a new world (see g2-rumour)
+TRADE_SEED = "45c29d"     # g2-mind-trade, g2-market-depth
+MIGRATE_SEED = "462"      # the centres of the v5 g2-terrain-c map
+CRAFT_SEED = "69f7958"    # the fields and the used cells of the v5 g2-craft map
+R8 = mwref.RULES8_DIGEST
+R8A = mwref.RULES8_ALIAS_DIGEST
 A0, A1, A2 = "n/0/0", "n/0/1", "n/0/2"
 C0, D0 = "n/1/0", "n/1/1"
 
@@ -653,20 +672,20 @@ scenario("g2-genesis", [], seed=G2_SEED, params=copy.deepcopy(G2_PARAMS))
 
 # ---- g2-terrain-*: small maps, lattice 2..4 (M1 S3.1, S3.3) -----------------------------------
 # a: 8 x 8, lattice 2 (divides the width), one settlement, all five terrains
-scenario("g2-terrain-a", [], seed=seed_of("12"), params=g2("8", "8", "2", "1", "1", "3"))
+scenario("g2-terrain-a", [], seed=seed_of("11"), params=g2("8", "8", "2", "1", "1", "3"))
 # b: 12 x 9 (width != height), lattice 4 (does not divide 9), two settlements
 scenario("g2-terrain-b", [], seed=seed_of("11"), params=g2("12", "9", "4", "2", "2", "5"))
 # c: 9 x 12, lattice 3, three settlements: a pick at exactly minSpacing 3, skips at 2 and 1
-scenario("g2-terrain-c", [], seed=seed_of("11"), params=g2("9", "12", "3", "3", "1", "3"))
+scenario("g2-terrain-c", [], seed=seed_of("16"), params=g2("9", "12", "3", "3", "1", "3"))
 # d: 11 x 10, lattice 3, a centre on the edge of the candidate band (x == radius)
 scenario("g2-terrain-d", [], seed=seed_of("13"), params=g2("11", "10", "3", "2", "1", "4"))
-# fail: 12 x 9, lattice 4: 19 plains candidates, but no two are 5 apart -> stage settlements
-scenario("g2-terrain-fail", [], seed=seed_of("13"), params=g2("12", "9", "4", "2", "2", "5"))
+# fail: 12 x 9, lattice 4: 26 plains candidates, but no two are 5 apart -> stage settlements
+scenario("g2-terrain-fail", [], seed=seed_of("15"), params=g2("12", "9", "4", "2", "2", "5"))
 # params: minSpacing == 2 x radius (one below the minimum) -> stage params
 scenario("g2-terrain-params", [], seed=seed_of("11"), params=g2("12", "9", "4", "2", "2", "4"))
 
 # ---- g2-work (M1 S5, S6; M2 S4 fatigue) -------------------------------------------------------
-# seed ..1963, 10 x 10, lattice 3: one settlement, centre (7,2).  Around it: woodlot (6,2),
+# seed WORK_SEED (a replica of the v5 ..1963 map), 10 x 10, lattice 3: one settlement, centre (7,2).  Around it: woodlot (6,2),
 # field (8,2), mine (8,3) (oreMin 4, oreSpan 1: stock 4).  ticksPerDay 4; days 2 and 3 of
 # every 4-day year are the only growing days.  n/0/0 (pA) and n/0/2 (pC) hold a tool,
 # n/0/1 (pB) does not; toolLife 3; fatigueRecovery 1.  All three persons are external.
@@ -699,7 +718,7 @@ scenario("g2-work", [
     tick(3),                                                        # T=5..7
     acc("pB", one("b3", A1, MV("7", "2"), MV("6", "2"), WK("6,2"))),   # o/12 regrown 1, no tool
     tick(2),                                                        # T=8 day 2, T=9
-], seed=seed_of("1963"), params=WORK_PARAMS)
+], seed=seed_of(WORK_SEED), params=WORK_PARAMS)
 
 # ---- g2-growth (M1 S4, S5) -------------------------------------------------------------------------
 # Same map.  ticksPerDay 2, 6-day year of three 2-day seasons, growing seasons 0 and 2 (season 1,
@@ -729,7 +748,7 @@ scenario("g2-growth", [
     tick(4),                                                       # T=14..17
     acc("pB", one("h3", A1, WK("6,2"))),                           # o/9 T=18 day 9: 6 days, cap 5
     tick(2),                                                       # T=18, 19
-], seed=seed_of("1963"), params=GROWTH_PARAMS)
+], seed=seed_of(WORK_SEED), params=GROWTH_PARAMS)
 
 # ---- g2-daily (M1 S7, M2 S4) ------------------------------------------------------------------------
 # Same map.  ticksPerDay 3 (day starts at T = 3, 6, 9, ...), a one-day year with one season and
@@ -759,10 +778,10 @@ scenario("g2-daily", [
     acc("pA", one("a7", A0, MV("7", "2"))),                        # o/7 T=21 (day start) runs,
     acc("pB", one("b1", A1, MV("8", "2"))),                        # o/8 ... is deferred to T=22
     tick(5),                                                       # T=21..25 (T=24: empty delta)
-], seed=seed_of("1963"), params=DAILY_PARAMS)
+], seed=seed_of(WORK_SEED), params=DAILY_PARAMS)
 
 # ---- g2-craft (M1 S6, M2 S3.1: centres from the settlement table) --------------------------------
-# seed ..a3a6d, 10 x 10, lattice 3: two settlements, s/0 at (4,7) and s/1 at (7,7) (exactly
+# seed CRAFT_SEED (a replica of the v5 ..a3a6d map), 10 x 10, lattice 3: two settlements, s/0 at (4,7) and s/1 at (7,7) (exactly
 # minSpacing 3 apart).  Mine (3,7) holds oreMin 5 (oreSpan 1); woodlots (4,8), (5,6) (s/0) and
 # (6,7) (s/1).  n/0/0 (pA) and n/1/0 (pC) start with a tool, n/0/1 (pB) does not; n/1/1 (pD)
 # is external and idle.  ticksPerDay 10: no day starts.
@@ -797,13 +816,13 @@ scenario("g2-craft", [
     tick(1),                                                               # T=5
     acc("pC", one("c4", C0, MV("7", "7"), CRAFT)),                        # o/14
     tick(2),                                                               # T=6, 7
-], seed=seed_of("a3a6d"), params=CRAFT_PARAMS)
+], seed=seed_of(CRAFT_SEED), params=CRAFT_PARAMS)
 
 # ---- g2-ledger (M1 S3.6): harvest, craft, transfer, eating and wear mixed over 42 ticks -----------
 # Same map as g2-craft.  Everybody starts with a tool (toolsEvery 1), toolLife 2, ticksPerDay 5,
 # a 4-day year of 1-day seasons with growing seasons 0 and 2, fatigueRecovery 1.  Also: an org
 # receives coin, a multi-stage order is cancelled, switchRules to r2 is UNSUPPORTED_VERSION (the
-# registry holds the r7 family only) and the r7 alias is switched to and back.  All four persons
+# registry holds the r8 family only) and the r8 alias is switched to and back.  All four persons
 # are external, so there is never a mind order.
 LEDGER_PARAMS = g2("10", "10", "3", "2", "1", "3", npcs="2", calendar=("5", "4", "1"),
                    start=("2", "5", "1"),
@@ -838,13 +857,13 @@ scenario("g2-ledger", [
     tick(1),                                                               # T=7
     acc("pD", cancel("x4", "d4")),                                         # c/17
     tick(3),                                                               # T=8, 9, 10 (day 2)
-    switch_to(R7A),                                                        # quiescent: switched
+    switch_to(R8A),                                                        # quiescent: switched
     acc("pB", one("b5", A1, MV("4", "7"), MV("5", "7"), WK("5,7"))),       # o/18
     tick(5),                                                               # T=11..15 (day 3)
     acc("pA", one("a5", A0, MV("4", "6"), WK("4,6"))),                     # o/19
-    switch_to(R7),                                                         # o/19 live: NOT_QUIESCENT
+    switch_to(R8),                                                         # o/19 live: NOT_QUIESCENT
     tick(1),                                                               # T=16
-    switch_to(R7),                                                         # back to version 1
+    switch_to(R8),                                                         # back to version 1
     tick(9),                                                               # T=17..25 (days 4, 5)
     acc("pA", one("a6", A0, TRR(C0, "1", "grain"), TRR(D0, "1", "grain"))),   # o/20
     tick(4),                                                               # T=26..29
@@ -855,17 +874,17 @@ scenario("g2-ledger", [
     # a resource outside the five is a well-formed Id: accepted, INSUFFICIENT (no balance row)
     acc("pA", one("a7", A0, TRR("s/0", "1", "gold"))),                     # o/23
     tick(1),                                                               # T=42
-], seed=seed_of("a3a6d"), params=LEDGER_PARAMS)
+], seed=seed_of(CRAFT_SEED), params=LEDGER_PARAMS)
 
 # ==========================================================================================
-# Phase 1 M2 (phase1-rules-m2.md S8): the Controller, rebuilt for g2 version 5 / r7.  The market
+# Phase 1 M2 (phase1-rules-m2.md S8): the Controller, rebuilt for g2 version 6 / r8.  The market
 # is the G2 fixture's (stock = target: prices stay put without trade): a thinking NPC also weighs
 # the M3 candidates, but in these worlds the M2 candidates win every think.  One settlement:
 # no rumour board (host != about).
 # ==========================================================================================
 
 # ---- g2-mind-basic (M2 S6.4-S6.7) --------------------------------------------------------------
-# seed ..c, 8 x 8, lattice 3: one settlement, centre (4,2); radius 1.  In its region: fields
+# seed BASIC_SEED (the replica of v5 ..c), 8 x 8, lattice 3: one settlement, centre (4,2); radius 1.  In its region: fields
 # (3,2) and (5,1), woodlot (4,1), mine (3,1); the rest is water.  n/0/1 (internal; no
 # tool) thinks; n/0/0 is external and idle.  Start grain 0, coin 0 (so no BUY candidate);
 # yields 5 / 2 / 1; nothing regrows.  sightRadius 2, ticksPerStep 1, restTicks 3, ticksPerDay 10
@@ -878,10 +897,10 @@ MIND_BASIC_PARAMS = g2("8", "8", "3", "1", "1", "3", npcs="2", calendar=("10", "
                              "sightRadius": "2", "ticksPerStep": "1", "restTicks": "3",
                              "fatigueRecovery": "6"},
                        principals={"pA": [A0]})
-scenario("g2-mind-basic", [tick(16)], seed=seed_of("c"), params=MIND_BASIC_PARAMS)
+scenario("g2-mind-basic", [tick(16)], seed=seed_of(BASIC_SEED), params=MIND_BASIC_PARAMS)
 
 # ---- g2-mind-path (M2 S6.3, S6.7) ---------------------------------------------------------------
-# seed ..4b4, 12 x 10, lattice 3: one settlement, centre (4,2), radius 2; the water at (3,2) and
+# seed PATH_SEED (the replica of v5 ..4b4), 12 x 10, lattice 3: one settlement, centre (4,2), radius 2; the water at (3,2) and
 # (3,3) lies between the centre and the woodlot (2,3): the way is 5 steps.  sightRadius 2, maxStages 3,
 # ticksPerStep 1: a goal 3 or more steps away gets a move-only order of 3 stages and a new think
 # on arrival; the window decides what is seen.  n/0/1 (internal; no tool) thinks; n/0/0 is
@@ -894,10 +913,10 @@ MIND_PATH_PARAMS = g2("12", "10", "3", "1", "2", "5", npcs="2", calendar=("50", 
                             "sightRadius": "2", "ticksPerStep": "1", "restTicks": "10",
                             "fatigueRecovery": "6"},
                       principals={"pA": [A0]}, limits={"maxStages": "3"})
-scenario("g2-mind-path", [tick(25)], seed=seed_of("4b4"), params=MIND_PATH_PARAMS)
+scenario("g2-mind-path", [tick(25)], seed=seed_of(PATH_SEED), params=MIND_PATH_PARAMS)
 
 # ---- g2-mind-tie (M2 S6.6) ----------------------------------------------------------------------
-# seed ..34, 8 x 8, lattice 3: centre (3,1), radius 1, sightRadius 1.  n/0/1 (no tool, grain 5)
+# seed TIE_SEED (the replica of v5 ..34), 8 x 8, lattice 3: centre (3,1), radius 1, sightRadius 1.  n/0/1 (no tool, grain 5)
 # sees the mine (3,0) and the woodlot (2,1) one step away: both U = 702, and the draw picks
 # mine:3,0 although chop:2,1 is first in byte order.
 MIND_TIE_PARAMS = g2("8", "8", "3", "1", "1", "3", npcs="2", calendar=("50", "4", "1"),
@@ -908,37 +927,33 @@ MIND_TIE_PARAMS = g2("8", "8", "3", "1", "1", "3", npcs="2", calendar=("50", "4"
                            "sightRadius": "1", "ticksPerStep": "1", "restTicks": "10",
                            "fatigueRecovery": "6"},
                      principals={"pA": [A0]})
-scenario("g2-mind-tie", [tick(6)], seed=seed_of("34"), params=MIND_TIE_PARAMS)
+scenario("g2-mind-tie", [tick(6)], seed=seed_of(TIE_SEED), params=MIND_TIE_PARAMS)
 
 # ---- g2-mind-tie-alias (M2 S6.6: the draw uses the rules digest in effect) ----------------------
-# seed ..225, centre (6,5): for n/0/1 chop:5,5 and mine:6,4 tie at 592.  The world switches to the
-# r7 test alias at tick 0, before the first think: the alias's draw picks mine:6,4 (r7 version 1
+# seed ALIAS_SEED (the replica of v5 ..225), centre (6,5): for n/0/1 chop:5,5 and mine:6,4 tie at 592.  The world switches to the
+# r8 test alias at tick 0, before the first think: the alias's draw picks mine:6,4 (r8 version 1
 # would pick chop:5,5, which is also first in byte order).
-scenario("g2-mind-tie-alias", [switch_to(R7A), tick(6)], seed=seed_of("225"),
+scenario("g2-mind-tie-alias", [switch_to(R8A), tick(6)], seed=seed_of(ALIAS_SEED),
          params=copy.deepcopy(MIND_TIE_PARAMS))
 
-# ---- g2-mind-fail (M2 S5, S6.1) -----------------------------------------------------------------
-# seed ..1c, 8 x 8, lattice 3: centre (6,4), radius 1, sightRadius 1; the only woodlot in view
-# is (6,5) (stock 2), there is no mine.  n/0/1 and n/0/2 (internal, no tool) both choose it.
-# tickBudget 14; pA makes the external n/0/0 send four 6-op commands (back and forth between
-# (7,4) and the centre) at tick 0 (cost 14 each, one per tick at T=1..4), so both mind orders,
-# made at T=1, wait until T=5 and expire there (expiresTick = 1 + 1 + 1 + ticksPerDay 2 = 5).
-# Both think again at T=5, choose the woodlot again, and at T=7 the first takes all of it and
-# the second fails DEPLETED and thinks again.
-MIND_FAIL_PARAMS = g2("8", "8", "3", "1", "1", "3", npcs="3", calendar=("2", "4", "1"),
+# ---- g2-mind-fail (M2 S5, S6.1; with P2 S3 the mind pool is what defers mind orders) ----------
+# seed ..63, 8 x 8, lattice 3: one settlement at (2,3), sightRadius 1; the only woodlot in view (2,4)
+# of the centre holds 2 wood (timberCap 2), there is no mine.  n/0/1 and n/0/2 (internal, no tool)
+# both choose it.  ticksPerDay 1 (a day start every tick), mindBudget 8: one stage-0 job of a
+# two-stage mind order (cost 7) per tick.  T=2: n/0/1's MOVE runs, n/0/2's waits; T=3: n/0/2's MOVE
+# runs, n/0/1's WORK (cost 2 > 1 left) waits; T=4: both WORKs expire (expiresTick 1 + 1 + 1 + 1 = 4).
+# Under r7 the principals' hogs did this; under r8 they no longer can (P2 S3: separate pools).
+# Both think again at T=4 on the woodlot: [WORK] (cost 4 each, 8 together) at T=5: the first takes
+# all of it and the second fails DEPLETED and thinks again.
+MIND_FAIL_PARAMS = g2("8", "8", "3", "1", "1", "3", npcs="3", calendar=("1", "4", "1"),
                       start=("8", "0", "3"),
                       laws={"fieldCap": "10", "fieldGrowth": "0", "timberCap": "2", "timberGrowth": "0",
                             "oreMin": "2", "oreSpan": "1", "yieldField": "2", "yieldWood": "2",
                             "yieldOre": "1", "toolBonus": "1", "toolLife": "5", "hungerMax": "5",
                             "sightRadius": "1", "ticksPerStep": "1", "restTicks": "4",
                             "fatigueRecovery": "1"},
-                      principals={"pA": [A0]}, limits={"tickBudget": "14"})
-HOG = [MV("7", "4"), MV("6", "4")] * 3
-scenario("g2-mind-fail", [
-    acc("pA", one("h1", A0, *HOG)), acc("pA", one("h2", A0, *HOG)),
-    acc("pA", one("h3", A0, *HOG)), acc("pA", one("h4", A0, *HOG)),
-    tick(9),
-], seed=seed_of("1c"), params=MIND_FAIL_PARAMS)
+                      principals={"pA": [A0]}, limits={"mindBudget": "8"})
+scenario("g2-mind-fail", [tick(9)], seed=seed_of(FAIL_SEED), params=MIND_FAIL_PARAMS)
 
 # ---- g2-mind-external (M2 S3.2, S5, S11) --------------------------------------------------------
 # The g2-mind-basic world.  n/0/0 is external: it never thinks and moves only by pA's commands
@@ -953,13 +968,13 @@ scenario("g2-mind-external", [
     acc("pA", one("e2", A1, MV("3", "2"))),                        # internal body: NOT_AVAILABLE
     tick(1),                                                       # T=1: n/0/1 thinks
     acc("pA", cancel("x1", "m/1/n/0/1")),                          # no such key: NOT_AVAILABLE
-    switch_to(R7A),                                                # cancels m/1/n/0/1
+    switch_to(R8A),                                                # cancels m/1/n/0/1
     tick(8),                                                       # T=2..9
     acc("pA", one("e3", A0, MV("3", "1"), WK("3,1"))),             # o/2 T=10: the mine is empty
     tick(2),                                                       # T=10, 11
-    switch_to(R7),                                                 # cancels the craft order
+    switch_to(R8),                                                 # cancels the craft order
     tick(4),                                                       # T=12..15
-], seed=seed_of("c"), params=copy.deepcopy(MIND_BASIC_PARAMS))
+], seed=seed_of(BASIC_SEED), params=copy.deepcopy(MIND_BASIC_PARAMS))
 
 # ---- g2-mind-limits* (M2 S6.7 truncation to the structural limits) -----------------------------
 # The g2-mind-basic world with tighter limits.  The limits are world-wide, so each cause needs its
@@ -969,14 +984,14 @@ scenario("g2-mind-external", [
 # tickBudget 3 (a one-stage plan costs 4): every plan is cut to nothing and is a rest.
 LIMITS_PARAMS = copy.deepcopy(MIND_BASIC_PARAMS)
 LIMITS_PARAMS["limits"]["tickBudget"] = "6"
-scenario("g2-mind-limits", [tick(16)], seed=seed_of("c"), params=LIMITS_PARAMS)
+scenario("g2-mind-limits", [tick(16)], seed=seed_of(BASIC_SEED), params=LIMITS_PARAMS)
 LIMITS_SPAN_PARAMS = copy.deepcopy(MIND_BASIC_PARAMS)
 LIMITS_SPAN_PARAMS["laws"]["ticksPerStep"] = "5"
 LIMITS_SPAN_PARAMS["limits"]["maxSpanTicks"] = "5"
-scenario("g2-mind-limits-span", [tick(36)], seed=seed_of("c"), params=LIMITS_SPAN_PARAMS)
+scenario("g2-mind-limits-span", [tick(36)], seed=seed_of(BASIC_SEED), params=LIMITS_SPAN_PARAMS)
 LIMITS_REST_PARAMS = copy.deepcopy(MIND_BASIC_PARAMS)
 LIMITS_REST_PARAMS["limits"]["tickBudget"] = "3"
-scenario("g2-mind-limits-rest", [tick(12)], seed=seed_of("c"), params=LIMITS_REST_PARAMS)
+scenario("g2-mind-limits-rest", [tick(12)], seed=seed_of(BASIC_SEED), params=LIMITS_REST_PARAMS)
 
 # ==========================================================================================
 # Phase 1 M3 (phase1-rules-m3.md S9): markets, prices, beliefs and trade
@@ -1011,7 +1026,7 @@ scenario("g2-market-basic", [
     acc("pB", one("b5", A1, BUY("tools", "3"))),                   # o/11 coin 45 < 90: INS first
     acc("pB", one("b6", A1, SELL("ore", "10"))),                   # o/12 no ore left: INS
     tick(1),                                                       # T=3
-], seed=seed_of("1963"), params=MARKET_BASIC_PARAMS)
+], seed=seed_of(WORK_SEED), params=MARKET_BASIC_PARAMS)
 
 # ---- g2-market-price (M3 S6) --------------------------------------------------------------------
 # Same map, ticksPerDay 2.  Prices grain 30, ore 3, tools 48, wood 7 within [1, 50]; stock
@@ -1030,10 +1045,10 @@ scenario("g2-market-price", [
     acc("pA", one("a1", A0, BUY("wood", "3"))),                    # o/1 T=3 at 7
     acc("pB", one("b1", A1, BUY("wood", "2"))),                    # o/2 T=3 at 7 (same tick)
     tick(4),                                                       # T=3..6 (days 2, 3)
-], seed=seed_of("1963"), params=MARKET_PRICE_PARAMS)
+], seed=seed_of(WORK_SEED), params=MARKET_PRICE_PARAMS)
 
 # ---- g2-belief (M3 S7.1-S7.4) -------------------------------------------------------------------
-# seed ..40, 10 x 10, lattice 3: centre (3,4), radius 2, sightRadius 1.  n/0/1 (internal; tool;
+# seed BELIEF_SEED (the replica of v5 ..40), 10 x 10, lattice 3: centre (3,4), radius 2, sightRadius 1.  n/0/1 (internal; tool;
 # grain 8, coin 0) mines the hills south-west of the centre.  The market's ore (stock 8 < target
 # 10) rises by 1 a day (ticksPerDay 2); the market holds only 40 coin, whose affordable price
 # (M4 S8a: 40 div 2 = 20 -> 22) is never reached here.  Its belief of s/0 (prices and depth) is
@@ -1050,7 +1065,7 @@ BELIEF_PARAMS = g2("10", "10", "3", "1", "2", "5", npcs="2", calendar=("2", "4",
                          "fatigueRecovery": "1"},
                    principals={"pA": [A0]}, keep={"wood": "0"},
                    market={"coin": "40", "stock": dict(OLD_STOCK, ore="8")})
-scenario("g2-belief", [tick(24)], seed=seed_of("40"), params=BELIEF_PARAMS)
+scenario("g2-belief", [tick(24)], seed=seed_of(BELIEF_SEED), params=BELIEF_PARAMS)
 
 # ---- g2-market-learn (M3 S7.2 learning from failure, S11.1; M4 S8c) ----------------------------
 # The g2-belief world.  After tick 14 pA's n/0/0 sells its tool at the centre (T=15, at the
@@ -1064,10 +1079,10 @@ scenario("g2-market-learn", [
     tick(14),
     acc("pA", one("a1", A0, SELL("tools", "1"))),                  # o/1 T=15: -19 market coin
     tick(12),                                                      # T=15..26
-], seed=seed_of("40"), params=copy.deepcopy(BELIEF_PARAMS))
+], seed=seed_of(BELIEF_SEED), params=copy.deepcopy(BELIEF_PARAMS))
 
 # ---- g2-mind-trade (M3 S7.4: sell, buygrain, buytools) ------------------------------------------
-# seed ..1b, 8 x 8, lattice 3: centre (1,4), woodlot (2,3), mine (0,4); no field (fieldCap 0).
+# seed TRADE_SEED (the replica of v5 ..1b), 8 x 8, lattice 3: centre (1,4), woodlot (2,3), mine (0,4); no field (fieldCap 0).
 # n/0/1 (internal; no tool; grain 2, coin 60) buys a tool, then grain, chops wood (keep wood 0)
 # and sells it.  ticksPerDay 8, sightRadius 1.
 MIND_TRADE_PARAMS = g2("8", "8", "3", "1", "1", "3", npcs="2", calendar=("8", "4", "1"),
@@ -1078,7 +1093,7 @@ MIND_TRADE_PARAMS = g2("8", "8", "3", "1", "1", "3", npcs="2", calendar=("8", "4
                              "sightRadius": "1", "ticksPerStep": "1", "restTicks": "6",
                              "fatigueRecovery": "2"},
                        principals={"pA": [A0]}, keep={"wood": "0"}, market={"stock": OLD_STOCK})
-scenario("g2-mind-trade", [tick(22)], seed=seed_of("1b"), params=MIND_TRADE_PARAMS)
+scenario("g2-mind-trade", [tick(22)], seed=seed_of(TRADE_SEED), params=MIND_TRADE_PARAMS)
 
 # ---- g2-market-depth (M3 S4 depth, S7.4 quantities, S11 the idle retry) -----------------------
 # The g2-mind-trade map (centre (1,4)) with every site empty (fieldCap 0, timberCap 0, oreMin 0).
@@ -1098,10 +1113,10 @@ scenario("g2-market-depth", [
     tick(2),                                                       # T=1 sell 4; T=2 sold, rests
     acc("pA", one("a1", A0, BUY("grain", "2"))),                   # o/1 T=3: +4 coin to the market
     tick(8),                                                       # T=3..10
-], seed=seed_of("1b"), params=MARKET_DEPTH_PARAMS)
+], seed=seed_of(TRADE_SEED), params=MARKET_DEPTH_PARAMS)
 
 # ---- g2-arbitrage (M3 S7.4 trade, M4 S8b carrier commitment) ----------------------------------
-# seed ..c0, 10 x 8, lattice 3: s/0 at (4,4), s/1 at (1,5), 4 steps apart; sightRadius 3.  Wood
+# seed ARB_SEED (the replica of v5 ..c0), 10 x 8, lattice 3: s/0 at (4,4), s/1 at (1,5), 4 steps apart; sightRadius 3.  Wood
 # is priced 40 at both, stock 20 = target 20.  At tick 0 the external n/1/0 (pB) buys 10 wood at
 # s/1, so s/1's wood price rises 2 a day (ticksPerDay 2) while s/0's stays 40.  n/0/1 (internal;
 # coin 400) is tired (fatigue 1 from its harvest; fatigueRecovery 0): at T=13 the trade (455)
@@ -1121,7 +1136,7 @@ ARB_PARAMS = g2("10", "8", "3", "2", "1", "3", npcs="2", calendar=("2", "4", "1"
 scenario("g2-arbitrage", [
     acc("pB", one("b1", C0, BUY("wood", "10"))),                   # o/1 T=1 at s/1
     tick(30),
-], seed=seed_of("c0"), params=ARB_PARAMS)
+], seed=seed_of(ARB_SEED), params=ARB_PARAMS)
 
 # ---- g2-price-cap (M4 S8a: the affordable price) ------------------------------------------------
 # The g2-work map (centre (7,2)).  The market has no wood (target 4), priced 100, and holds 80
@@ -1140,7 +1155,7 @@ PRICE_CAP_PARAMS = g2("10", "10", "3", "1", "2", "5", npcs="2", calendar=("4", "
                       principals={"pA": [A0]}, keep={"wood": "0"},
                       market={"coin": "80", "stock": {"wood": "0"}, "target": {"wood": "4"},
                               "price": {"wood": "100"}})
-scenario("g2-price-cap", [tick(16)], seed=seed_of("1963"), params=PRICE_CAP_PARAMS)
+scenario("g2-price-cap", [tick(16)], seed=seed_of(CEILING_SEED), params=PRICE_CAP_PARAMS)
 
 # ==========================================================================================
 # Phase 1 M4 (phase1-rules-m4.md S10): background population, head tax and rumours
@@ -1166,7 +1181,7 @@ POP_BASIC_PARAMS = g2("10", "10", "3", "2", "1", "3", npcs="1", calendar=("2", "
 scenario("g2-pop-basic", [
     acc("pA", one("a1", A0, BUY("grain", "60"))),                  # o/1 T=1: s/0 has no grain
     tick(30),                                                      # T=1..30 (15 days)
-], seed=seed_of("a3a6d"), params=POP_BASIC_PARAMS)
+], seed=seed_of(CRAFT_SEED), params=POP_BASIC_PARAMS)
 
 # ---- g2-pop-migrate (M4 S6.4) -------------------------------------------------------------------
 # The g2-terrain-c map (s/0 (4,1), s/1 (1,2), s/2 (5,5)), one external person per settlement; no
@@ -1187,7 +1202,7 @@ POP_MIGRATE_PARAMS = g2("9", "12", "3", "3", "1", "3", npcs="1", calendar=("2", 
 scenario("g2-pop-migrate", [
     acc("pA", one("a1", A0, BUY("grain", "100"))),                 # o/1 T=1: s/0 has no grain
     tick(24),                                                      # T=1..24 (12 days)
-], seed=seed_of("11"), params=POP_MIGRATE_PARAMS)
+], seed=seed_of(MIGRATE_SEED), params=POP_MIGRATE_PARAMS)
 
 # ---- g2-pop-work (M5 S4a: the background population works its fields) ------------------------
 # The g2-craft map: s/0 (4,7) owns the fields 4,6 < 5,7 < 5,8, s/1 (7,7) the fields 6,8 < 7,8 < 8,6
@@ -1216,7 +1231,7 @@ scenario("g2-pop-work", [
     tick(6),                                                       # T=1..6 (days 1-3)
     acc("pB", one("b2", C0, TRR("s/1", "10", "grain"))),           # o/3 T=7: s/1 holds 10 grain
     tick(6),                                                       # T=7..12 (days 4-6)
-], seed=seed_of("a3a6d"), params=POP_WORK_PARAMS)
+], seed=seed_of(CRAFT_SEED), params=POP_WORK_PARAMS)
 
 # ---- g2-pop-goods (M5 S4b: the population's tools and wood) ----------------------------------
 # The g2-craft map; fields hold fieldCap 20 div 2 = 10 and never regrow.  Population 10 each: need
@@ -1244,7 +1259,7 @@ scenario("g2-pop-goods", [
     tick(4),                                                       # T=1..4 (days 1, 2)
     acc("pB", one("b1", C0, TRR("s/1", "1", "tools"))),            # o/2 T=5: one tool for s/1
     tick(4),                                                       # T=5..8 (days 3, 4)
-], seed=seed_of("a3a6d"), params=POP_GOODS_PARAMS)
+], seed=seed_of(CRAFT_SEED), params=POP_GOODS_PARAMS)
 
 # ---- g2-tax (M4 S5) -----------------------------------------------------------------------------
 # The g2-work map (centre (7,2)), three persons with 2 coin: n/0/0 (pA) gives its 2 coin to n/0/2
@@ -1260,7 +1275,7 @@ TAX_PARAMS = g2("10", "10", "3", "1", "2", "5", npcs="3", calendar=("4", "4", "1
 scenario("g2-tax", [
     acc("pA", one("a1", A0, TRR(A2, "2", "coin"))),                # o/1 T=1
     tick(20),                                                      # T=1..20 (5 days)
-], seed=seed_of("1963"), params=TAX_PARAMS)
+], seed=seed_of(TAX_SEED), params=TAX_PARAMS)
 
 # ---- g2-tax-wealth (M5 S3: head and wealth tax) --------------------------------------------------
 # The g2-work map (centre (7,2)), three external persons with 100 coin; tax head 2, wealthPerMille
@@ -1302,12 +1317,13 @@ scenario("g2-market-ceiling", [
 ], seed=seed_of(CEILING_SEED), params=CEILING_PARAMS)
 
 # ---- g2-rumour (M4 S7, S8) ----------------------------------------------------------------------
-# seed ..5e, 14 x 10, lattice 3: s/0 (4,5) and s/1 (10,6) are 7 steps apart; s/2 (1,5) lies behind
-# water: no pair with s/2 gets a board.  cellsPerDay 3: board[s/0, s/1] and board[s/1, s/0]
-# are written every 7 div 3 = 2 days (T=8, 16, 24; ticksPerDay 4).  pA's n/0/0 sells its tool to
-# s/0 at tick 0 (bid 27): s/0's 27 coin are gone, so n/0/1 (internal, sightRadius 1) cannot sell
-# its wood at home.  At T=8, beside s/0's centre, it learns s/1 from the board (bidDepth wood 9)
-# and at T=13 sets out to sell its 6 wood there (T=21).
+# seed ..c7e (no v5 replica was found for this three-settlement world; a new world with the same
+# story, found by the second model), 14 x 10, lattice 3: s/0 (5,4) and s/1 (9,8) are 8 steps apart;
+# s/2 (1,8) lies behind water: no pair with s/2 gets a board.  cellsPerDay 3: board[s/0, s/1] and
+# board[s/1, s/0] are written every 8 div 3 = 2 days (T=8, 16, 24; ticksPerDay 4).  pA's n/0/0 sells
+# its tool to s/0 at tick 0 (bid 27): s/0's 27 coin are gone, so n/0/1 (internal, sightRadius 1)
+# cannot sell its wood at home.  At T=8, beside s/0's centre, it learns s/1 from the board (bidDepth
+# wood 9) and at T=13 sets out from the woodlot (6,5) to sell its 6 wood there (T=20).
 RUMOUR_PARAMS = g2("14", "10", "3", "3", "1", "3", npcs="2", calendar=("4", "4", "1"),
                    start=("8", "0", "1"),
                    laws={"fieldCap": "0", "fieldGrowth": "0", "timberCap": "6", "timberGrowth": "0",
@@ -1320,7 +1336,7 @@ RUMOUR_PARAMS = g2("14", "10", "3", "3", "1", "3", npcs="2", calendar=("4", "4",
 scenario("g2-rumour", [
     acc("pA", one("a1", A0, SELL("tools", "1"))),                  # o/1 T=1: s/0's coin 27 -> 0
     tick(24),                                                      # T=1..24
-], seed=seed_of("5e"), params=RUMOUR_PARAMS)
+], seed=seed_of(RUMOUR_SEED), params=RUMOUR_PARAMS)
 
 # ---- g2-year-small: one autonomous year with markets, population, tax and rumours ---------------
 # The g2-craft map, two settlements, three NPCs each, no principal: every person is internal.
@@ -1342,7 +1358,225 @@ YEAR_PARAMS = g2("10", "10", "3", "2", "1", "3", npcs="3", calendar=("4", "24", 
                          "priceMax": "200"},
                  keep={"grain": "4", "ore": "0", "tools": "1", "wood": "0"},
                  population={"start": "75", "birthEveryDays": "6"}, tax=("1", "20"))
-scenario("g2-year-small", [tick(96)], seed=seed_of("a3a6d"), params=YEAR_PARAMS)
+scenario("g2-year-small", [tick(96)], seed=seed_of(CRAFT_SEED), params=YEAR_PARAMS)
+
+
+# ==========================================================================================
+# Phase 2 M1 (phase2-rules-m1.md S10): incarnation, experience, SAY, config-v1 and routines
+# ==========================================================================================
+# All five use seed ..5, 10 x 10, lattice 3: s/0 at (8,5) and s/1 at (2,5).  Around s/0: woodlot
+# (7,4), fields (8,4), (7,5), (7,6), (8,6), (9,6), water (9,4), (9,5); around s/1: fields (1,4),
+# (2,4), (1,5), (3,5), (1,6), (2,6), (3,6), mine (3,4).  Rows 6 and 7 are plains end to end.
+# The background population (when there is one) neither eats, works, wears tools nor grows
+# (grainPerMille, workPerMille, toolWearPerMille, woodPerBirth, birthPerMille 0): it only gives
+# bodies.  The genesis persons named in principals are external and have muse rows (P2 S4.1).
+P2_SEED = "5"
+P2_POP = {"grainPerMille": "0", "workPerMille": "0", "toolWearPerMille": "0", "woodPerBirth": "0",
+          "birthPerMille": "0"}
+
+
+def p2(npcs, ticks_per_day, start, principals, pop_start="0", laws=None, limits=None, muse=None):
+    return g2("10", "10", "3", "2", "1", "3", npcs=npcs, calendar=(ticks_per_day, "4", "1"), start=start,
+              principals=principals, laws=laws, limits=limits, muse=muse,
+              population=dict(P2_POP, start=pop_start))
+
+
+def inc(principal, settlement):
+    """The admin op incarnate (P2 S5, S10)."""
+    return {"op": "incarnate", "principal": principal, "settlement": settlement}
+
+
+def SAY(text_b64):
+    return {"kind": "SAY", "textB64": text_b64}
+
+
+def config(key, actor, attention=None, routine=False):
+    """config-v1 (P2 S7); routine=False leaves the field out, None sends null."""
+    out = {"schema": "config-v1", "key": key, "actor": actor}
+    if attention is not None:
+        out["attention"] = attention
+    if routine is not False:
+        out["routine"] = routine
+    return out
+
+
+def routine(stages, max_runs, until, hunger):
+    return {"plan": [{"after": after, "ops": ops} for after, ops in stages], "maxRuns": max_runs,
+            "untilTick": until, "stopIfHungerAtLeast": hunger}
+
+
+def say_cmd(key, actor, text_b64, expires="60"):
+    return one(key, actor, SAY(text_b64), expires=expires)
+
+
+M1, M2, M3 = "m/1", "m/2", "m/3"
+# Base64 texts (RFC 4648 S4), decoded: "hi", "yo", "no", "later", "ping", "12345678" (8 bytes),
+# U+1F600 (F0 9F 98 80), "e" + U+0301 (65 CC 81, not NFC).  Rejected: "AB" with a non-zero pad
+# bit (QUJ=), without padding (QUI), with a space (QU I=), the URL alphabet (-_8=), nothing (""),
+# 9 bytes (123456789 > maxSpeechBytes 8), and well-formed Base64 of malformed UTF-8: an overlong
+# "/" (C0 AF), a surrogate (ED A0 80 = U+D800) and U+110000 (F4 90 80 80).
+HI, YO, NO, LATER, PING = "aGk=", "eW8=", "bm8=", "bGF0ZXI=", "cGluZw=="
+EIGHT, SMILE, NOT_NFC = "MTIzNDU2Nzg=", "8J+YgA==", "ZcyB"
+BAD_B64 = ["QUJ=", "QUI", "QU I=", "-_8=", "", "MTIzNDU2Nzg5"]
+BAD_UTF8 = ["wK8=", "7aCA", "9JCAgA=="]
+
+
+def say_text(key, actor, text_b64):
+    """The canonical text of a one-SAY command (for acceptRaw)."""
+    return ('{"schema":"command-v1","key":"%s","actor":"%s","expiresTick":"60","plan":[{"after":"0",'
+            '"ops":[{"kind":"SAY","textB64":"%s"}]}]}' % (key, actor, text_b64))
+
+
+# ---- g2-incarnate (P2 S5) ------------------------------------------------------------------------
+# One person per settlement, both external (pA: n/0/0, pB: n/1/0); population 1 per settlement.
+# t=0: pX incarnates at s/0 (m/1 at the centre (8,5)); its second try is ALREADY_INCARNATE; pY finds
+# s/0 empty (NO_POPULATION), names an unknown settlement (NOT_AVAILABLE), sys/ and a non-Id are
+# INVALID_DECLARATION; pA already owns the muse row of n/0/0 (ALREADY_INCARNATE); pY incarnates at
+# s/1 (m/2 at (2,5)).  pX's m/1 moves to the field (8,4) and harvests 4 (no tool); pY cannot command
+# m/1; pY's m/2 has no grain to sell (INSUFFICIENT).  T=4 (day 1): the daily items, then s/0 is
+# still empty.  ticksPerDay 4.
+INC_PARAMS = p2("1", "4", ("5", "10", "1"), {"pA": [A0], "pB": [C0]}, pop_start="1")
+scenario("g2-incarnate", [
+    inc("pX", "s/0"),                                              # m/1: s/0 1 -> 0
+    inc("pX", "s/1"),                                              # ALREADY_INCARNATE
+    inc("pY", "s/0"),                                              # NO_POPULATION
+    inc("pY", "s/7"),                                              # NOT_AVAILABLE
+    inc("sys/admin", "s/1"),                                       # INVALID_DECLARATION
+    inc("pY", "s 1"),                                              # INVALID_DECLARATION
+    inc("pA", "s/1"),                                              # ALREADY_INCARNATE (genesis n/0/0)
+    inc("pY", "s/1"),                                              # m/2: s/1 1 -> 0
+    acc("pX", one("x1", M1, MV("8", "4"), WK("8,4"))),             # o/1 T=1: grain 4
+    acc("pY", one("y1", M1, MV("7", "5"))),                        # not pY's body: NOT_AVAILABLE
+    acc("pY", one("y2", M2, SELL("grain", "1"))),                  # o/2 T=1: INSUFFICIENT
+    tick(4),                                                       # T=1..4 (day 1 at T=4)
+    inc("pZ", "s/0"),                                              # NO_POPULATION
+], seed=seed_of(P2_SEED), params=INC_PARAMS)
+
+# ---- g2-say (P2 S6) ------------------------------------------------------------------------------
+# Two persons per settlement: n/0/0 (pA) and n/1/0, n/1/1 (pB) external, n/0/1 internal (an NPC: no
+# muse row, so it never hears); population 3 at s/0; hearRadius 1, maxSpeechBytes 8; ticksPerDay 50.
+# t=0: pX, pY, pZ incarnate m/1, m/2, m/3 at (8,5).  T=1, in acceptance order: m/2 walks to (8,7)
+# (Chebyshev 2); m/1 says "hi" at (8,5): m/3 and n/0/0 hear it (actorId byte order), m/2 is too far,
+# the speaker and the NPC do not; m/3 steps to (8,6) and says "yo" in the same stage: heard at (8,6)
+# by m/1, m/2 and n/0/0; n/0/0's two-stage order fails in its stage-0 dry run (BUY tools: coin 10
+# < 30): the SAY of its stage 0 never reaches anybody.  Rejections at t=0: six malformed Base64
+# texts and three malformed UTF-8 texts (accept), and acceptRaw of the non-canonical Base64 and of
+# the three UTF-8 cases.  T=2: n/0/0 walks to (7,5) (stage 0; the SAY of stage 1 waits); m/1 says 8
+# bytes, m/3 an emoji, m/2 a text that is not NFC.  T=4: n/0/0's stage 1 speaks at (7,5).
+SAY_PARAMS = p2("2", "50", ("5", "10", "2"), {"pA": [A0], "pB": [C0, D0]}, pop_start="3",
+                muse={"hearRadius": "1", "maxSpeechBytes": "8"})
+scenario("g2-say", [
+    inc("pX", "s/0"), inc("pY", "s/0"), inc("pZ", "s/0"),           # m/1, m/2, m/3 at (8,5)
+    acc("pY", one("y1", M2, MV("8", "6"), MV("8", "7"))),           # o/1 T=1: m/2 to (8,7)
+    acc("pX", say_cmd("x1", M1, HI)),                                # o/2 T=1: "hi" at (8,5)
+    acc("pZ", one("z1", M3, MV("8", "6"), SAY(YO))),                 # o/3 T=1: "yo" at (8,6)
+    acc("pA", cmd("a1", A0, "60", ("0", [SAY(NO)]), ("1", [BUY("tools", "1")]))),   # o/4: dry run fails
+] + [acc("pX", say_cmd("xb%d" % i, M1, t)) for i, t in enumerate(BAD_B64 + BAD_UTF8)] + [
+    raw("pX", say_text("xr0", M1, "QUJ=")),
+    raw("pX", say_text("xr1", M1, "wK8=")),
+    raw("pX", say_text("xr2", M1, "7aCA")),
+    raw("pX", say_text("xr3", M1, "9JCAgA==")),
+    tick(1),                                                         # T=1
+    acc("pA", cmd("a2", A0, "60", ("0", [MV("7", "5")]), ("2", [SAY(LATER)]))),   # o/5 T=2 and T=4
+    acc("pX", say_cmd("x2", M1, EIGHT)),                             # o/6 T=2: 8 bytes
+    acc("pZ", say_cmd("z2", M3, SMILE)),                             # o/7 T=2: 4-byte UTF-8
+    acc("pY", say_cmd("y2", M2, NOT_NFC)),                           # o/8 T=2: not NFC
+    tick(3),                                                         # T=2..4
+], seed=seed_of(P2_SEED), params=SAY_PARAMS)
+
+# ---- g2-routine (P2 S7, S8) ----------------------------------------------------------------------
+# n/0/0 is listed by pA and pB (its owner is pA, the first key), n/1/0 by pC; population 2 per
+# settlement; maxRoutineRuns 5; at most 1 live order per principal; ticksPerDay 4.
+# t=0: m/1 (pX, s/0) walks to the field (8,4); pX sets its routine [WORK 8,4] x 3 (stop at hunger 2);
+# pY sets m/2's routine [SAY "ping"] until tick 3.  Refused: pB's config of n/0/0 (pB holds "command"
+# but is not the owner), pY's config of m/1 (no authority), maxRuns 6 > 5, untilTick = E, a config
+# with neither field, and a cancel naming the config's key.
+# T=1: o/1 runs, then the routine phase makes r/1/m/1 and r/1/m/2 (runs 1).  t=1: pX's two-stage
+# command is admitted although the routine order is live (routine orders do not count), a third
+# command is BUSY.  T=2: both routine orders and stage 0 of o/4 run; m/1 now waits for its owner's
+# order (o/4 waiting until T=5); m/2 gets r/2/m/2.  T=3: m/2's routine EXPIRED (runs 2).  t=3: a new
+# routine for m/2 that stops at hunger 1: T=4 (day 1, m/2 has no grain): HUNGRY (runs 0).  T=5: o/4
+# ends; r/5/m/1 (runs 2), r/6/m/1 (runs 3); T=7: MAX_RUNS.  T=8: day 2.
+# P2 S12 cases: t=8: pB (who shares n/0/0 but is not its owner) commands it: the owner's log shows
+# orderKey null; pX gives m/1 a new routine [SAY "ping"].  T=9: r/9/m/1 is made; the switch to the
+# r8 alias at t=9 cancels it (RULES_SWITCHED, an "order" item) and keeps the routine; T=10 the
+# routine phase makes r/10/m/1, which speaks at T=11.
+ROUTINE_PARAMS = p2("1", "4", ("5", "10", "1"), {"pA": [A0], "pB": [A0], "pC": [C0]}, pop_start="2",
+                    limits={"maxLiveOrdersPerPrincipal": "1"}, muse={"maxRoutineRuns": "5"})
+WORK84 = [("0", [WK("8,4")])]
+scenario("g2-routine", [
+    inc("pX", "s/0"), inc("pY", "s/1"),                              # m/1 (8,5), m/2 (2,5)
+    acc("pX", one("x1", M1, MV("8", "4"))),                          # o/1 T=1
+    acc("pX", config("c1", M1, routine=routine(WORK84, "3", "100", "2"))),          # applied
+    acc("pY", config("c2", M2, routine=routine([("0", [SAY(PING)])], "5", "3", "9"))),   # applied
+    acc("pB", config("c3", A0, attention=dict(mwref.DEFAULT_ATTENTION, daily="wake"))),  # not the owner
+    acc("pY", config("c4", M1, routine=None)),                       # no authority over m/1
+    acc("pX", config("c5", M1, routine=routine(WORK84, "6", "100", "2"))),          # maxRuns > 5
+    acc("pX", config("c6", M1, routine=routine(WORK84, "3", "1", "2"))),            # untilTick = E
+    acc("pX", config("c7", M1)),                                     # neither field: INVALID
+    acc("pX", cancel("k9", "c1")),                                   # a config is no command
+    tick(1),                                                         # T=1
+    acc("pX", cmd("x2", M1, "60", ("0", [SAY(HI)]), ("3", [SAY(HI)]))),   # o/4: not BUSY
+    acc("pX", say_cmd("x3", M1, HI)),                                # BUSY: o/4 is live
+    tick(2),                                                         # T=2, 3
+    acc("pY", config("c8", M2, routine=routine([("0", [SAY(PING)])], "5", "100", "1"))),
+    tick(5),                                                         # T=4..8
+    acc("pB", one("b1", A0, TRR("s/0", "1", "grain"))),              # o/6 T=9: not the owner's
+    acc("pX", config("c9", M1, routine=routine([("0", [SAY(PING)])], "5", "100", "9"))),
+    tick(1),                                                         # T=9: r/9/m/1
+    switch_to(R8A),                                                  # cancels r/9/m/1
+    tick(2),                                                         # T=10, 11
+], seed=seed_of(P2_SEED), params=ROUTINE_PARAMS)
+
+# ---- g2-attention (P2 S4.2) ----------------------------------------------------------------------
+# Population 1 per settlement; n/0/0 (pA) and n/1/0 (pB) external; ticksPerDay 2 (days at T=2, 4,
+# 6).  m/1 (pX) starves (no grain).  Default levels until t=2: born notify, order completed notify,
+# failed and cancelled wake, heard notify, daily low (hunger 1 < hungerWake 3).  t=2: pX sets
+# daily notify, heard wake, hungerWake 2, orderDone low, orderFailed notify, routineStopped low and a
+# one-run routine; pA sets n/0/0's daily to wake.  From then on: heard wake, daily wake at hunger 2
+# (m/1) and with hunger 0 (n/0/0, daily wake), the routine's order low, routineStopped low.
+ATT_PARAMS = p2("1", "2", ("5", "10", "1"), {"pA": [A0], "pB": [C0]}, pop_start="1")
+ATT_NEW = {"daily": "notify", "heard": "wake", "hungerWake": "2", "orderDone": "low",
+           "orderFailed": "notify", "routineStopped": "low"}
+scenario("g2-attention", [
+    inc("pX", "s/0"),                                                # m/1 born (notify)
+    acc("pX", one("x1", M1, MV("8", "4"))),                          # o/1 T=1 completed
+    acc("pX", one("x2", M1, SELL("grain", "1"))),                    # o/2 T=1 at (8,4): NA
+    acc("pX", cmd("x3", M1, "60", ("0", [SAY(HI)]), ("5", [SAY(HI)]))),   # o/3 waiting
+    acc("pA", say_cmd("a1", A0, YO)),                                # o/4 T=1: m/1 hears
+    tick(1),                                                         # T=1
+    acc("pX", cancel("k1", "x3")),                                   # c/5 T=2: cancelled
+    tick(1),                                                         # T=2 (day 1)
+    acc("pX", config("c1", M1, attention=ATT_NEW, routine=routine([("0", [SAY(PING)])], "1", "100", "9"))),
+    acc("pA", config("c2", A0, attention=dict(mwref.DEFAULT_ATTENTION, daily="wake"))),
+    acc("pA", say_cmd("a2", A0, YO)),                                # o/8 T=3: heard (wake)
+    tick(4),                                                         # T=3..6
+], seed=seed_of(P2_SEED), params=ATT_PARAMS)
+
+# ---- g2-budget-pools (P2 S3) ---------------------------------------------------------------------
+# Four persons per settlement: n/0/0 (pA) and every n/1/x (pB) external; n/0/1, n/0/2, n/0/3 are NPCs
+# with no grain, no coin and no tool (toolsEvery 100): at T=1 each chooses a field one step away, a
+# two-stage mind order [MOVE, WORK] costing 7 at stage 0 and 2 at stage 1 (ticksPerStep 1).
+# mindBudget 11, tickBudget 8.  pA's one-stage SAY commands cost 2n + 2 for n SAYs: 4 and 8.
+# T=2: m/1/n/0/1/0 (7) runs, m/1/n/0/2/0 (7 > 4) cuts the mind pool; pA's j/1/0 (4) still runs.  Under
+#   r7 (one budget of 8 for every job) the second mind job would have stopped the tick and deferred
+#   j/1/0.
+# T=3: mind: m/1/n/0/2/0 runs, m/1/n/0/3/0 (7 > 4) is cut and the stage-1 job m/1/n/0/1/1 (2 <= 4)
+#   is deferred behind it; principal: j/2/0 (4) runs, j/3/0 (8 > 4) is cut and j/4/0 (4 <= 4) is
+#   deferred behind it.
+# T=4: m/1/n/0/3/0 and m/1/n/0/1/1 run; j/3/0 (8) empties the principal pool and j/4/0 is cut; the
+#   mind job m/1/n/0/2/1 after it still runs (4 - 2 = 2 left).
+POOLS_PARAMS = p2("4", "50", ("0", "0", "100"), {"pA": [A0], "pB": [C0, D0, "n/1/2", "n/1/3"]},
+                  laws={"ticksPerStep": "1"}, limits={"mindBudget": "11", "tickBudget": "8"})
+scenario("g2-budget-pools", [
+    tick(1),                                                         # T=1: three mind orders
+    acc("pA", say_cmd("a1", A0, HI)),                                # o/1 cost 4
+    tick(1),                                                         # T=2
+    acc("pA", say_cmd("a2", A0, HI)),                                # o/2 cost 4
+    acc("pA", one("a3", A0, SAY(HI), SAY(HI), SAY(HI))),             # o/3 cost 8
+    acc("pA", say_cmd("a4", A0, HI)),                                # o/4 cost 4
+    tick(4),                                                         # T=3..6
+], seed=seed_of(P2_SEED), params=POOLS_PARAMS)
 
 
 def main():

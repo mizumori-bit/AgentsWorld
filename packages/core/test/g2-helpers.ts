@@ -15,10 +15,10 @@ import type { OpJson } from './helpers.ts';
 export const G2_PARAMS = JSON.parse(readFileSync(new URL('../../../fixtures/g2/params.json', import.meta.url), 'utf8')) as G2Params;
 export const G2_SEED = readFileSync(new URL('../../../fixtures/g2/seed.txt', import.meta.url), 'utf8').trim();
 
-/** Digests derived by hand from phase1-rules-m5 §1. */
-export const GEN_G2 = indepH('gen-v1', { id: 'g2', version: '5' });
-export const RULES_R7 = indepH('rules-v1', { id: 'r7', version: '1' });
-export const RULES_R7V2 = indepH('rules-v1', { id: 'r7', version: '2' });
+/** Digests derived by hand from phase2-rules-m1 §1. */
+export const GEN_G2 = indepH('gen-v1', { id: 'g2', version: '6' });
+export const RULES_R8 = indepH('rules-v1', { id: 'r8', version: '1' });
+export const RULES_R8V2 = indepH('rules-v1', { id: 'r8', version: '2' });
 
 type Writable<T> = { -readonly [K in keyof T]: T[K] };
 export type G2Patch = {
@@ -39,12 +39,13 @@ export type G2Patch = {
   population?: Partial<G2Params['population']>;
   tax?: Partial<G2Params['tax']>;
   rumour?: Partial<G2Params['rumour']>;
+  muse?: Partial<G2Params['muse']>;
 };
 
 /** A derived g2 world: G2 params with some fields replaced. */
 export function g2With(patch: G2Patch, base: G2Params = G2_PARAMS): G2Params {
   return {
-    schema: 'g2-params-v5',
+    schema: 'g2-params-v6',
     map: { ...base.map, ...patch.map },
     calendar: { ...base.calendar, ...patch.calendar },
     settlements: { ...base.settlements, ...patch.settlements },
@@ -64,6 +65,7 @@ export function g2With(patch: G2Patch, base: G2Params = G2_PARAMS): G2Params {
     population: { ...base.population, ...patch.population },
     tax: { ...base.tax, ...patch.tax },
     rumour: { ...base.rumour, ...patch.rumour },
+    muse: { ...base.muse, ...patch.muse },
   };
 }
 
@@ -149,14 +151,23 @@ export type G2OpJson =
   | OpJson
   | { kind: 'WORK'; site: string }
   | { kind: 'CRAFT'; recipe: string }
-  | { kind: 'SELL' | 'BUY'; resource: string; qty: string };
+  | { kind: 'SELL' | 'BUY'; resource: string; qty: string }
+  | { kind: 'SAY'; textB64: string };
 export type G2StageJson = { after: string; ops: G2OpJson[] };
+/** phase2-rules-m1 §4.1, §7. */
+export type AttentionJson = { daily: string; heard: string; hungerWake: string; orderDone: string; orderFailed: string; routineStopped: string };
+export type RoutineJson = { plan: G2StageJson[]; maxRuns: string; untilTick: string; stopIfHungerAtLeast: string };
+export type ConfigJson = { schema: 'config-v1'; key: string; actor: string; attention?: AttentionJson; routine?: RoutineJson | null };
 export type G2CommandJson = { schema: 'command-v1'; key: string; actor: string; expiresTick: string; plan: G2StageJson[] };
 
 export const work = (site: string): G2OpJson => ({ kind: 'WORK', site });
 export const craft = (recipe = 'tools'): G2OpJson => ({ kind: 'CRAFT', recipe });
 export const sell = (resource: string, qty: string | number): G2OpJson => ({ kind: 'SELL', resource, qty: String(qty) });
 export const buy = (resource: string, qty: string | number): G2OpJson => ({ kind: 'BUY', resource, qty: String(qty) });
+/** SAY of UTF-8 text (phase2-rules-m1 §6), Base64-encoded here with Node's encoder. */
+export const say = (text: string): G2OpJson => ({ kind: 'SAY', textB64: Buffer.from(text, 'utf8').toString('base64') });
+/** The default attention of phase2-rules-m1 §4.1, written out here. */
+export const DEFAULT_ATTENTION_JSON: AttentionJson = { daily: 'low', heard: 'notify', hungerWake: '3', orderDone: 'notify', orderFailed: 'wake', routineStopped: 'wake' };
 export const g2Stage = (after: string | number, ...ops: G2OpJson[]): G2StageJson => ({ after: String(after), ops });
 export const g2Command = (key: string, actor: string, expiresTick: string | number, ...plan: G2StageJson[]): G2CommandJson => ({
   schema: 'command-v1',
@@ -431,15 +442,15 @@ export function indepSites(seed: string, params: G2Params, layout: IndepLayout):
  * with no background population and no tax: the stale-belief reproduction of
  * phase1-rules-m3 §11.1 runs in it. Kept here so that the tests do not follow
  * later edits of fixtures/scenarios/g2-belief.json. The genDigest enters the map
- * draws, so every g2 version lays out M3's seed 0x8e differently; under g2 v5 seed
- * 0x06f is one of the first seeds (found once, by trying) on which the story plays
+ * draws, so every g2 version lays out M3's seed 0x8e differently; under g2 v6 seed
+ * 0x012 is the first seed (found once, by trying) on which the story plays
  * out again: n/0/1 works two cells from the centre, out of sight, when it plans to
  * sell its ore.
  * Since phase1-rules-m4 §8a a price below its target is held at what the market can
  * pay for its shortfall, so the market here has 30 coin and ore at its target (no
  * cap on ore): a principal's sale can then leave too little for the NPC's ore.
  */
-export const BELIEF_SEED = '000000000000000000000000000000000000000000000000000000000000006f';
+export const BELIEF_SEED = '0000000000000000000000000000000000000000000000000000000000000012';
 export const BELIEF_PARAMS: G2Params = g2With(
   {
     map: { width: '10', height: '10', lattice: '3' },

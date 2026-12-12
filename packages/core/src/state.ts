@@ -108,7 +108,7 @@ type TableData = {
 
 /**
  * Memo of bucket indexes (a pure function of table and key). Every row read
- * needs one, and the think phase of r7 reads the same cells and sites over and
+ * needs one, and the think phase of r8 reads the same cells and sites over and
  * over; the memo is bounded and simply emptied when full.
  */
 const bucketMemo = new Map<string, number>();
@@ -298,6 +298,8 @@ type Indexes = {
   readonly liveOrders: number;
   readonly liveByPrincipal: ReadonlyMap<string, number>;
   readonly liveByIssuer: ReadonlyMap<string, number>;
+  /** Live orders per actorId (phase2-rules-m1 §8 step 2: a routine waits while its body has any). */
+  readonly liveByActor: ReadonlyMap<string, number>;
   readonly pendingCancelsByPrincipal: ReadonlyMap<string, number>;
   readonly pendingCancelsByOrder: ReadonlyMap<string, number>;
   readonly pendingCancelDue: ReadonlyMap<string, ReadonlyMap<string, number>>;
@@ -310,6 +312,7 @@ const EMPTY_INDEXES: Indexes = Object.freeze({
   liveOrders: 0,
   liveByPrincipal: new Map<string, number>(),
   liveByIssuer: new Map<string, number>(),
+  liveByActor: new Map<string, number>(),
   pendingCancelsByPrincipal: new Map<string, number>(),
   pendingCancelsByOrder: new Map<string, number>(),
   pendingCancelDue: new Map<string, ReadonlyMap<string, number>>(),
@@ -382,6 +385,14 @@ function liveIssuerKeyOf(row: Row): string | undefined {
   if (!Array.isArray(issuer) || issuer.length !== 2) return undefined;
   const [principal, key] = issuer as readonly unknown[];
   return typeof principal === 'string' && typeof key === 'string' ? canonicalize([principal, key]) : undefined;
+}
+
+/** For a live order row whose actorId is a string, that actorId; otherwise undefined. */
+function liveActorOf(row: Row): string | undefined {
+  const status = row['status'];
+  if (status !== 'pending' && status !== 'waiting') return undefined;
+  const actorId = row['actorId'];
+  return typeof actorId === 'string' ? actorId : undefined;
 }
 
 /**
@@ -467,9 +478,12 @@ function deriveIndexes(tables: ReadonlyMap<TableName, TableData>): Indexes {
   let liveOrders = 0;
   const liveByPrincipal = new Map<string, number>();
   const liveByIssuer = new Map<string, number>();
+  const liveByActor = new Map<string, number>();
   for (const row of rowsOf(mustTable(tables, 'order'))) {
     const principal = liveIssuerOf(row);
     if (principal === undefined) continue;
+    const actor = liveActorOf(row);
+    if (actor !== undefined) bumpIn(liveByActor, actor, 1);
     liveOrders += 1;
     if (principal !== null) bumpIn(liveByPrincipal, principal, 1);
     const issuer = liveIssuerKeyOf(row);
@@ -481,6 +495,7 @@ function deriveIndexes(tables: ReadonlyMap<TableName, TableData>): Indexes {
     liveOrders,
     liveByPrincipal,
     liveByIssuer,
+    liveByActor,
     pendingCancelsByPrincipal,
     pendingCancelsByOrder,
     pendingCancelDue,
@@ -518,6 +533,7 @@ function indexMismatch(have: Indexes, want: Indexes): string | null {
   const counts =
     countMapMismatch('liveByPrincipal', have.liveByPrincipal, want.liveByPrincipal) ??
     countMapMismatch('liveByIssuer', have.liveByIssuer, want.liveByIssuer) ??
+    countMapMismatch('liveByActor', have.liveByActor, want.liveByActor) ??
     countMapMismatch('pendingCancelsByPrincipal', have.pendingCancelsByPrincipal, want.pendingCancelsByPrincipal) ??
     countMapMismatch('pendingCancelsByOrder', have.pendingCancelsByOrder, want.pendingCancelsByOrder);
   if (counts !== null) return counts;
@@ -575,6 +591,7 @@ class IndexEditor {
   #liveOrders: number;
   #byPrincipal: Map<string, number> | null = null;
   #byIssuer: Map<string, number> | null = null;
+  #byActor: Map<string, number> | null = null;
   #cancelsByPrincipal: Map<string, number> | null = null;
   #cancelsByOrder: Map<string, number> | null = null;
   #cancelDue: Map<string, ReadonlyMap<string, number>> | null = null;
@@ -612,6 +629,7 @@ class IndexEditor {
       liveOrders: this.#liveOrders,
       liveByPrincipal: this.#byPrincipal ?? this.#base.liveByPrincipal,
       liveByIssuer: this.#byIssuer ?? this.#base.liveByIssuer,
+      liveByActor: this.#byActor ?? this.#base.liveByActor,
       pendingCancelsByPrincipal: this.#cancelsByPrincipal ?? this.#base.pendingCancelsByPrincipal,
       pendingCancelsByOrder: this.#cancelsByOrder ?? this.#base.pendingCancelsByOrder,
       pendingCancelDue: this.#cancelDue ?? this.#base.pendingCancelDue,
@@ -628,6 +646,7 @@ class IndexEditor {
       ix.liveOrders === this.#base.liveOrders &&
       ix.liveByPrincipal === this.#base.liveByPrincipal &&
       ix.liveByIssuer === this.#base.liveByIssuer &&
+      ix.liveByActor === this.#base.liveByActor &&
       ix.pendingCancelsByPrincipal === this.#base.pendingCancelsByPrincipal &&
       ix.pendingCancelsByOrder === this.#base.pendingCancelsByOrder &&
       ix.pendingCancelDue === this.#base.pendingCancelDue &&
@@ -690,6 +709,13 @@ class IndexEditor {
       this.#byIssuer ??= new Map(this.#base.liveByIssuer);
       if (oldIssuer !== undefined) bumpIn(this.#byIssuer, oldIssuer, -1);
       if (nowIssuer !== undefined) bumpIn(this.#byIssuer, nowIssuer, 1);
+    }
+    const oldActor = before === undefined ? undefined : liveActorOf(before);
+    const nowActor = after === undefined ? undefined : liveActorOf(after);
+    if (oldActor !== nowActor) {
+      this.#byActor ??= new Map(this.#base.liveByActor);
+      if (oldActor !== undefined) bumpIn(this.#byActor, oldActor, -1);
+      if (nowActor !== undefined) bumpIn(this.#byActor, nowActor, 1);
     }
     const old = before === undefined ? undefined : liveIssuerOf(before);
     const now = after === undefined ? undefined : liveIssuerOf(after);
@@ -935,6 +961,14 @@ export class WorldState implements RowReader {
     return this.#indexes.liveByIssuer.get(canonicalize([principalId, key])) ?? 0;
   }
 
+  /**
+   * Number of order rows with status "pending" or "waiting" whose actorId is
+   * `actorId`, whoever issued them (phase2-rules-m1 §8 step 2).
+   */
+  liveOrderCountOfActor(actorId: string): number {
+    return this.#indexes.liveByActor.get(actorId) ?? 0;
+  }
+
   /** Number of order rows with status "pending" or "waiting" whose issuer principal starts with `prefix`. */
   liveOrderCountOfPrincipalsWithPrefix(prefix: string): number {
     let n = 0;
@@ -1134,6 +1168,11 @@ export class StateDraft implements RowReader {
   /** `WorldState.liveOrderCountOfIssuer` for the rows as edited so far. */
   liveOrderCountOfIssuer(principalId: string, key: string): number {
     return this.#peekIndexes().liveByIssuer.get(canonicalize([principalId, key])) ?? 0;
+  }
+
+  /** `WorldState.liveOrderCountOfActor` for the rows as edited so far. */
+  liveOrderCountOfActor(actorId: string): number {
+    return this.#peekIndexes().liveByActor.get(actorId) ?? 0;
   }
 
   /** `WorldState.pendingCancelCountOf` for the rows as edited so far. */

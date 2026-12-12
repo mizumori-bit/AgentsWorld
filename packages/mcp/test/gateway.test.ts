@@ -1,0 +1,163 @@
+// The gateway's own decisions (phase2-gateway §2–§4), against a fake world: who is asking
+// (UNAUTHORIZED / NOT_INCARNATE), per-token rate limits (BUSY + retryAfterMs), how bodies reach the
+// world, and the tool result shape.
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { parseStrict } from '@mw/canon';
+import type { G2Params } from '@mw/core';
+import { GatewayStore, MuseGateway, RULE_TOPICS, TOOL_SPECS, toCallToolResult } from '../src/index.ts';
+import type { WorldLink } from '../src/index.ts';
+
+const PARAMS = parseStrict(readFileSync(new URL('../../../fixtures/g2/params.json', import.meta.url))) as unknown as G2Params;
+
+type Sent = { principalId: string; raw: string };
+
+function fakeLink(sent: Sent[]): WorldLink {
+  return {
+    mode: 'writer',
+    worldId: 'w-1',
+    params: PARAMS,
+    submit: (principalId, rawBody) => {
+      sent.push({ principalId, raw: typeof rawBody === 'string' ? rawBody : Buffer.from(rawBody).toString('utf8') });
+      return Promise.resolve({ code: 'BUSY', retryable: true, retryAfterTick: '7' });
+    },
+    self: (principalId) => Promise.resolve(principalId === 'pA' ? ({ code: 'OK', retryable: false, tick: '3', self: { actorId: 'n/0/0' } } as never) : { code: 'NOT_AVAILABLE', retryable: false }),
+    perceive: (principalId) => Promise.resolve(principalId === 'pA' ? ({ code: 'OK', retryable: false, tick: '3', view: {} } as never) : { code: 'NOT_AVAILABLE', retryable: false }),
+    poll: (principalId, positions) =>
+      Promise.resolve(
+        principalId === 'pA' && positions.every(([a]) => a === 'n/0/0')
+          ? { code: 'OK', retryable: false, tick: '3', items: [], positions: [['n/0/0', '0']], more: false, wakeUnread: '0' }
+          : { code: 'NOT_AVAILABLE', retryable: false },
+      ),
+    experience: () => Promise.resolve({ code: 'NOT_AVAILABLE', retryable: false }),
+    intervalMs: () => Promise.resolve(1000),
+  };
+}
+
+const cleanups: (() => void)[] = [];
+afterEach(() => {
+  for (const c of cleanups.splice(0)) c();
+});
+
+function setup(limits = { readsPerMinute: 3, writesPerMinute: 2 }): { gw: MuseGateway; store: GatewayStore; sent: Sent[]; clock: { t: number } } {
+  const dir = mkdtempSync(join(tmpdir(), 'mw-gw-'));
+  const store = GatewayStore.open(dir, 'w-1');
+  cleanups.push(() => {
+    store.close();
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  });
+  const sent: Sent[] = [];
+  const clock = { t: 600_000 };
+  const gw = new MuseGateway({ link: fakeLink(sent), store, clock: { nowMs: () => clock.t }, limits });
+  return { gw, store, sent, clock };
+}
+
+async function tokenFor(gw: MuseGateway, store: GatewayStore, principalId?: string): Promise<string> {
+  const { code } = store.invite({ nowMs: 0, ...(principalId === undefined ? {} : { principalId }) });
+  const r = await gw.call('register', null, { code });
+  expect(r.code).toBe('OK');
+  return r['token'] as string;
+}
+
+describe('authentication', () => {
+  it('register: a code once; an unknown and a used code get the same NOT_AVAILABLE', async () => {
+    const { gw, store } = setup();
+    const { code } = store.invite({ nowMs: 0 });
+    const first = await gw.call('register', null, { code });
+    expect(first).toMatchObject({ code: 'OK', retryable: false, token: expect.stringMatching(/^mwt_/) });
+    expect(await gw.call('register', null, { code })).toEqual({ code: 'NOT_AVAILABLE', retryable: false });
+    expect(await gw.call('register', null, { code: 'mwc_nope' })).toEqual({ code: 'NOT_AVAILABLE', retryable: false });
+    expect(await gw.call('register', null, {})).toEqual({ code: 'NOT_AVAILABLE', retryable: false });
+  });
+
+  it('every other tool needs a valid token; a Muse without a principal or body is NOT_INCARNATE', async () => {
+    const { gw, store } = setup({ readsPerMinute: 100, writesPerMinute: 100 });
+    const unbound = await tokenFor(gw, store);
+    const bound = await tokenFor(gw, store, 'pA');
+    const ghost = await tokenFor(gw, store, 'pB'); // a principal with no body in the (fake) world
+    for (const spec of TOOL_SPECS.filter((t) => t.name !== 'register')) {
+      expect(await gw.call(spec.name, null, {}), spec.name).toEqual({ code: 'UNAUTHORIZED', retryable: false });
+      expect(await gw.call(spec.name, 'mwt_forged', {}), spec.name).toEqual({ code: 'UNAUTHORIZED', retryable: false });
+      if (spec.name !== 'rules') expect(await gw.call(spec.name, unbound, {}), spec.name).toEqual({ code: 'NOT_INCARNATE', retryable: true });
+    }
+    expect(await gw.call('get_self', ghost, {})).toEqual({ code: 'NOT_INCARNATE', retryable: true });
+    expect(await gw.call('get_self', bound, {})).toMatchObject({ code: 'OK', self: { actorId: 'n/0/0' } });
+    expect(await gw.call('observe', bound, {})).toMatchObject({ code: 'OK', tick: '3' });
+  });
+});
+
+describe('rate limits', () => {
+  it('per token and per kind: BUSY with retryAfterMs at the limit, other tokens unaffected, a new minute starts afresh', async () => {
+    const { gw, store, clock } = setup({ readsPerMinute: 3, writesPerMinute: 2 });
+    const a = await tokenFor(gw, store, 'pA');
+    const b = await tokenFor(gw, store, 'pA2');
+    clock.t = 600_000 + 15_000;
+    for (let i = 0; i < 3; i++) expect((await gw.call('get_self', a, {})).code).toBe('OK');
+    expect(await gw.call('observe', a, {})).toEqual({ code: 'BUSY', retryable: true, reason: 'RATE_LIMITED', retryAfterMs: '45000' });
+    expect((await gw.call('rules', a, {})).code).toBe('BUSY');
+    // writes have their own budget
+    expect((await gw.call('act', a, { command: '{}' })).code).toBe('BUSY'); // the world's BUSY (fake), not the limit
+    expect((await gw.call('act', a, { command: '{}' })).code).toBe('BUSY');
+    expect(await gw.call('act', a, { command: '{}' })).toMatchObject({ reason: 'RATE_LIMITED' });
+    // another token
+    expect((await gw.call('rules', b, {})).code).toBe('OK');
+    clock.t = 660_000;
+    expect((await gw.call('get_self', a, {})).code).toBe('OK');
+  });
+});
+
+describe('cursors', () => {
+  it('a cursor works only for its own world and principal; anything else is the same NOT_AVAILABLE', async () => {
+    const { gw, store } = setup({ readsPerMinute: 100, writesPerMinute: 100 });
+    const a = await tokenFor(gw, store, 'pA');
+    const first = await gw.call('poll', a, {});
+    expect(first).toMatchObject({ code: 'OK', items: [], more: false, pollAfterMs: '1000', cursor: expect.stringMatching(/^mwc1./) });
+    expect((await gw.call('poll', a, { cursor: first['cursor'] }))['code']).toBe('OK');
+    const NA = { code: 'NOT_AVAILABLE', retryable: false };
+    const otherWorld = gw.cursors.seal({ worldId: 'w-2', principalId: 'pA', positions: [['n/0/0', 0n]] });
+    const otherPrincipal = gw.cursors.seal({ worldId: 'w-1', principalId: 'pB', positions: [['n/1/0', 0n]] });
+    for (const cursor of [otherWorld, otherPrincipal, 'mwc1.AAAA', 7]) expect(await gw.call('poll', a, { cursor })).toEqual(NA);
+    expect(await gw.call('poll', a, { max: '0' })).toMatchObject({ code: 'INVALID_DECLARATION' });
+    expect(await gw.call('poll', a, { max: 201 })).toMatchObject({ code: 'INVALID_DECLARATION' });
+    expect(await gw.call('get_experience', a, { from: '1', to: '500' })).toMatchObject({ code: 'INVALID_DECLARATION' });
+  });
+});
+
+describe('bodies and answers', () => {
+  it('act sends the text as it is, an object in canonical form, and refuses a body of the other kind', async () => {
+    const { gw, store, sent } = setup({ readsPerMinute: 100, writesPerMinute: 100 });
+    const t = await tokenFor(gw, store, 'pA');
+    const text = '{"schema":"command-v1", "key":"k1","actor":"n/0/0","expiresTick":"9","plan":[]}';
+    expect(await gw.call('act', t, { command: text })).toEqual({ code: 'BUSY', retryable: true, retryAfterTick: '7' });
+    await gw.call('act', t, { command: { schema: 'command-v1', key: 'k2', actor: 'n/0/0', expiresTick: '9', plan: [] } });
+    expect(sent).toEqual([
+      { principalId: 'pA', raw: text },
+      { principalId: 'pA', raw: '{"actor":"n/0/0","expiresTick":"9","key":"k2","plan":[],"schema":"command-v1"}' },
+    ]);
+    expect(await gw.call('act', t, { command: { schema: 'cancel-v2', key: 'c', targetKey: 'k1' } })).toMatchObject({ code: 'INVALID_DECLARATION' });
+    expect(await gw.call('cancel', t, { cancel: text })).toMatchObject({ code: 'INVALID_DECLARATION' });
+    expect(await gw.call('act', t, { command: { n: 1 } })).toMatchObject({ code: 'INVALID_DECLARATION' });
+    expect(await gw.call('act', t, { command: 5 })).toMatchObject({ code: 'INVALID_DECLARATION' });
+    expect(sent).toHaveLength(2);
+  });
+
+  it('rules: every topic is text from the Parameters; an unknown topic is refused', async () => {
+    const { gw, store } = setup({ readsPerMinute: 100, writesPerMinute: 100 });
+    const t = await tokenFor(gw, store, 'pA');
+    for (const topic of RULE_TOPICS) {
+      const r = await gw.call('rules', t, { topic });
+      expect(r).toMatchObject({ code: 'OK', topic });
+      expect(typeof r['text']).toBe('string');
+    }
+    expect(String((await gw.call('rules', t, { topic: 'market' }))['text'])).toContain(`${PARAMS.market.bidPerMille} / 1000`);
+    expect(await gw.call('rules', t, { topic: 'gossip' })).toMatchObject({ code: 'INVALID_DECLARATION' });
+  });
+
+  it('a tool result carries the canonical JSON text and the same object; failures are flagged isError', () => {
+    const ok = toCallToolResult({ code: 'OK', retryable: false, b: '2', a: '1' });
+    expect(ok).toEqual({ content: [{ type: 'text', text: '{"a":"1","b":"2","code":"OK","retryable":false}' }], structuredContent: { code: 'OK', retryable: false, b: '2', a: '1' } });
+    expect(toCallToolResult({ code: 'BUSY', retryable: true }).isError).toBe(true);
+  });
+});

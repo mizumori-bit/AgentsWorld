@@ -1,7 +1,8 @@
 import { isHex64, toIntString } from '@mw/canon';
 import { SYSTEM_PRINCIPAL_PREFIX } from './params-common.ts';
 import { assertEnvMatches, clockOf, countersOf, rulesRowOf, sealCommit } from './records.ts';
-import { MIND_ISSUER } from './r7/mind.ts';
+import { MIND_ISSUER } from './r8/mind.ts';
+import { ROUTINE_ISSUER, orderEndedExp } from './r8/muse.ts';
 import type { WorldState } from './state.ts';
 import type { SwitchRulesResult, WorldEnv } from './types.ts';
 
@@ -13,7 +14,7 @@ import type { SwitchRulesResult, WorldEnv } from './types.ts';
  *
  * The registry is consulted for the world's own generator family
  * (phase1-rules-m1 §1, §9): a digest registered only for another generator
- * (r7 in a g1 world, r2 in a g2 world) is UNSUPPORTED_VERSION like an
+ * (r8 in a g1 world, r2 in a g2 world) is UNSUPPORTED_VERSION like an
  * unregistered one.
  *
  * Mind orders (phase1-rules-m2 §11): the quiescence check counts only the
@@ -21,7 +22,11 @@ import type { SwitchRulesResult, WorldEnv } from './types.ts';
  * switch cancels, in the same commit, every live mind order — status
  * "cancelled", reason "RULES_SWITCHED", resultTick = tick, its pending stage
  * jobs "cancelled" — and sets that NPC's mind.thinkAt = tick + 1, so that it
- * thinks again under the new bundle.
+ * thinks again under the new bundle. Live routine orders (issuer "sys/routine",
+ * phase2-rules-m1 §12) are not counted either and end the same way; their
+ * routine (muse.routine) stays, so the routine phase makes a new order under
+ * the new bundle from the next tick. An order so cancelled whose actor has a
+ * muse row gets its "order" experience item (phase2-rules-m1 §4.3).
  */
 export function switchRules(state: WorldState, env: WorldEnv, newRulesDigest: string): SwitchRulesResult {
   assertEnvMatches(state, env);
@@ -45,12 +50,16 @@ export function switchRules(state: WorldState, env: WorldEnv, newRulesDigest: st
   const tickStr = toIntString(tick);
   const draft = state.edit();
   draft.put('rules', 'rules', { ...rules, rules: newRulesDigest, effectiveTick: toIntString(tick + 1n) });
-  if (state.liveOrderCountOfPrincipalsWithPrefix(MIND_ISSUER) > 0) {
+  if (state.liveOrderCountOfPrincipalsWithPrefix(MIND_ISSUER) + state.liveOrderCountOfPrincipalsWithPrefix(ROUTINE_ISSUER) > 0) {
     const cancelled = new Set<string>();
     for (const order of state.rows('order')) {
-      if (order.issuer[0] !== MIND_ISSUER || (order.status !== 'pending' && order.status !== 'waiting')) continue;
-      draft.put('order', order.orderId, { ...order, status: 'cancelled', reason: 'RULES_SWITCHED', resultTick: tickStr });
+      const issuer = order.issuer[0];
+      if ((issuer !== MIND_ISSUER && issuer !== ROUTINE_ISSUER) || (order.status !== 'pending' && order.status !== 'waiting')) continue;
+      const ended = { ...order, status: 'cancelled' as const, reason: 'RULES_SWITCHED', resultTick: tickStr };
+      draft.put('order', order.orderId, ended);
       cancelled.add(order.orderId);
+      if (draft.tableSet.control.includes('muse')) orderEndedExp(draft, ended, tick);
+      if (issuer !== MIND_ISSUER) continue;
       const mind = state.get('mind', order.actorId);
       if (mind !== undefined) draft.put('mind', order.actorId, { ...mind, thinkAt: toIntString(tick + 1n) });
     }

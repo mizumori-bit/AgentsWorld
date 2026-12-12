@@ -8,12 +8,13 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   CorruptHistoryError,
   G2_TABLES,
-  RULES_R7_DIGEST,
+  RULES_R8_DIGEST,
   R2_RULES,
   RuleRegistry,
   accept,
   defaultRegistry,
   genesis,
+  incarnate,
   makeWorldEnv,
   switchRules,
   testRegistry,
@@ -113,8 +114,8 @@ describe('verify and replay a g2 history', () => {
     expect(() => restoreSnapshot(missing as never)).toThrow(/does not hold exactly the state tables/);
   });
 
-  it('a registry without r7 cannot verify a g2 world: UNSUPPORTED_VERSION naming r7 version 1 at commit 0', () => {
-    expect(verify(historyOf(w), new RuleRegistry([R2_RULES]))).toMatchObject({ ok: false, code: 'UNSUPPORTED_VERSION', digest: RULES_R7_DIGEST, commitNo: '0' });
+  it('a registry without r8 cannot verify a g2 world: UNSUPPORTED_VERSION naming r8 version 1 at commit 0', () => {
+    expect(verify(historyOf(w), new RuleRegistry([R2_RULES]))).toMatchObject({ ok: false, code: 'UNSUPPORTED_VERSION', digest: RULES_R8_DIGEST, commitNo: '0' });
   });
 });
 
@@ -234,6 +235,7 @@ describe('the g2 cross-check scenarios (fixtures/scenarios/g2-*) as recorded his
       else if (step['op'] === 'accept') keep(accept(state, env, step['as'] as string, canonicalize(step['payload'])));
       else if (step['op'] === 'acceptRaw') keep(accept(state, env, step['as'] as string, (step['utf8'] as string | undefined) ?? Buffer.from(step['hex'] as string, 'hex')));
       else if (step['op'] === 'switchRules') keep(switchRules(state, env, step['rules'] as string));
+      else if (step['op'] === 'incarnate') keep(incarnate(state, env, step['principal'] as string, step['settlement'] as string));
       else throw new Error(`step ${String(step['op'])} is not used by the g2 scenarios`);
     }
     return { env, commits, heads };

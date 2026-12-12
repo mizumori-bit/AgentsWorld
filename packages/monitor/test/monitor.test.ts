@@ -181,3 +181,34 @@ describe('the chronicle', () => {
     expect(r2.events).toEqual([]);
   });
 });
+
+describe('order kinds', () => {
+  it('an order ending in SAY (phase2-rules-m1 §6) counts as say; every kind is always reported', () => {
+    const actor = 'n/0/1';
+    const T = DAY - 20n;
+    const orderId = `m/${T.toString()}/${actor}`;
+    const day1 = nextDay(START, (d) => {
+      d.put('order', orderId, {
+        orderId,
+        issuer: ['sys/mind', actor],
+        actorId: actor,
+        plan: [{ after: '0', ops: [{ kind: 'SAY', textB64: Buffer.from('hello', 'utf8').toString('base64') }] }],
+        pc: '1',
+        stageCount: '1',
+        status: 'completed',
+        reason: null,
+        expiresTick: '100000',
+        budgetUsed: '1',
+        resultTick: (T + 1n).toString(),
+        deltaSeqs: ['1'],
+      });
+    });
+    const r = new WorldMonitor(PARAMS, START).observeDay(day1);
+    expect(r.activity.mindOrders).toEqual({
+      created: '1',
+      byKind: { harvest: '0', chop: '0', mine: '0', craft: '0', sell: '0', buygrain: '0', buytools: '0', trade: '0', travel: '0', say: '1', other: '0' },
+    });
+    expect(r.activity.mindOutcomes.completed).toBe('1');
+    expect(r.activity.deliveries).toEqual([]);
+  });
+});

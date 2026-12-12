@@ -1,19 +1,20 @@
 import { CanonError, canonicalize, isIntString } from '@mw/canon';
 import { adoptDecision } from './decision.ts';
-import { GEN_G2_DIGEST, RULES_R7_DIGEST } from './digests.ts';
+import { GEN_G2_DIGEST, RULES_R8_DIGEST } from './digests.ts';
 import { InvalidParamsError } from './errors.ts';
 import type { GenesisStage } from './errors.ts';
 import { TERRAIN_LETTER, g2Layout } from './g2/generate.ts';
 import type { Terrain } from './g2/generate.ts';
 import { G2_PARAMS_SCHEMA } from './g2/params.ts';
 import { genesis } from './genesis.ts';
+import { incarnate } from './incarnate.ts';
 import { GEN_G1_DIGEST, RULES_R2_DIGEST, isG2Params, paramsDigestOf } from './params.ts';
 import { publicReceiptOf } from './receipt.ts';
 import type { RuleRegistry } from './registry.ts';
 import { switchRules } from './rules-switch.ts';
 import type { WorldState } from './state.ts';
 import { accept, makeWorldEnv, testRegistry, tick } from './transitions.ts';
-import type { CommitBundle, G2Env, LedgerRow, PopulationRow, PublicReceipt, SettlementRow, TradedAmounts, WorldEnv } from './types.ts';
+import type { CommitBundle, ExpRow, G2Env, LedgerRow, MuseRow, PopulationRow, PublicReceipt, SettlementRow, TradedAmounts, WorldEnv } from './types.ts';
 
 export type ScenarioStepOutput = {
   code: string;
@@ -81,6 +82,10 @@ export type G2ScenarioOutput = {
     population: { [settlementId: string]: PopulationRow };
     /** Every board row, by host, then about: its prices and seenAt (phase1-rules-m4 §9). */
     boards: { [host: string]: { [about: string]: { prices: TradedAmounts; seenAt: string } } };
+    /** The whole muse row of every external body, by actorId (phase2-rules-m1 §10). */
+    muses: { [actorId: string]: MuseRow };
+    /** Every body's experience rows, by actorId, in seq order; bodies without any item are absent (phase2-rules-m1 §10). */
+    exp: { [actorId: string]: ExpRow[] };
   };
 };
 
@@ -171,9 +176,10 @@ function rawBodyOf(step: Record<string, unknown>, where: string): string | Uint8
  * `scenario` is the already decoded scenario document. Step kinds: `accept`
  * (payload), `acceptRaw` (`utf8` text or `hex` bytes), `tick` (count),
  * `switchRules` (rules digest), `adopt` (payload) and `adoptRaw` (`utf8` or
- * `hex`, like `acceptRaw` but without `as`); adoptions are checked against the
+ * `hex`, like `acceptRaw` but without `as`) and `incarnate` (`principal`,
+ * `settlement`; phase2-rules-m1 §10); adoptions are checked against the
  * scenario's `worldId`, default "w-test". Unless a registry is passed, the
- * runner uses `testRegistry()` (r2 and r7, each with its test alias version 2),
+ * runner uses `testRegistry()` (r2 and r8, each with its test alias version 2),
  * like the reference tooling. `final.receipts` holds the public receipt of
  * every inbox row, by principal and key (profile §10).
  *
@@ -184,7 +190,8 @@ function rawBodyOf(step: Record<string, unknown>, where: string): string | Uint8
  * `final.ledger`, `final.sites`, `final.vital`; phase1-rules-m2 §7:
  * `final.npc`, `final.mind`, `final.settlements`, fatigue in `final.vital`,
  * mind orders in `final.orders`; phase1-rules-m3 §8: `final.markets`,
- * `final.beliefs`; phase1-rules-m4 §9: `final.population`, `final.boards`), or, when genesis is refused, the failure form
+ * `final.beliefs`; phase1-rules-m4 §9: `final.population`, `final.boards`; phase2-rules-m1 §10:
+ * `final.muses`, `final.exp`), or, when genesis is refused, the failure form
  * `{name, genesisError: "INVALID_PARAMS", stage: "params" | "settlements"}`.
  */
 export function runScenario(scenario: unknown, registry?: RuleRegistry): AnyScenarioOutput {
@@ -248,6 +255,15 @@ export function runScenario(scenario: unknown, registry?: RuleRegistry): AnyScen
       const body = op === 'adopt' ? payloadText(step['payload'], where) : rawBodyOf(step, where);
       const result = adoptDecision(state, env, worldId, body);
       if (result.code === 'ADOPTED') state = result.state;
+      out.push(stepOutput(result.code, state));
+      return;
+    }
+    if (op === 'incarnate') {
+      const principal = step['principal'];
+      const settlement = step['settlement'];
+      if (typeof principal !== 'string' || typeof settlement !== 'string') return bad(`${where} needs principal and settlement strings`);
+      const result = incarnate(state, env, principal, settlement);
+      if (result.code === 'INCARNATED') state = result.state;
       out.push(stepOutput(result.code, state));
       return;
     }
@@ -362,11 +378,23 @@ function g2Output(
     else setOwn(byAbout, row.about, entry);
   }
 
+  const muses: G2ScenarioOutput['final']['muses'] = {};
+  for (const row of state.rows('muse')) setOwn(muses, row.actorId, row);
+  // only bodies with at least one item appear (a body with an empty log has no entry)
+  const exp: G2ScenarioOutput['final']['exp'] = {};
+  for (const row of state.rows('exp')) {
+    const list = Object.hasOwn(exp, row.actorId) ? exp[row.actorId] : undefined;
+    if (list === undefined) setOwn(exp, row.actorId, [row]);
+    else list.push(row);
+  }
+  // rows come in C1(key) order, which is not seq order ("10" before "9"): sort each log by seq
+  for (const list of Object.values(exp)) list.sort((a, b) => (BigInt(a.seq) < BigInt(b.seq) ? -1 : BigInt(a.seq) > BigInt(b.seq) ? 1 : 0));
+
   return {
     name,
     genesis: {
       genDigest: GEN_G2_DIGEST,
-      rulesDigest: RULES_R7_DIGEST,
+      rulesDigest: RULES_R8_DIGEST,
       paramsDigest: paramsDigestOf(env.params),
       stateRoot: genesisState.stateRoot,
       controlRoot: genesisState.controlRoot,
@@ -375,6 +403,6 @@ function g2Output(
       settlements,
     },
     steps,
-    final: { balances, ...common, ledger, sites, vital, npc, mind, settlements: settlementRows, markets, beliefs, population, boards },
+    final: { balances, ...common, ledger, sites, vital, npc, mind, settlements: settlementRows, markets, beliefs, population, boards, muses, exp },
   };
 }

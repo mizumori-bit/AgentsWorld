@@ -5,7 +5,7 @@ import fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
 import {
   InvalidParamsError,
-  RULES_R7_DIGEST,
+  RULES_R8_DIGEST,
   beliefsAfter,
   candidatesOf,
   decide,
@@ -23,7 +23,7 @@ import {
   tick,
 } from '../src/index.ts';
 import type { CommitBundle, G2Env, G2Params, MindConstants, PerceptionView, StateDraft, WorldState } from '../src/index.ts';
-import { BELIEF_PARAMS, BELIEF_SEED, G2World, G2_PARAMS, G2_SEED, RULES_R7V2, T_PARAMS, g2Command, g2Stage, g2With, sell, work } from './g2-helpers.ts';
+import { BELIEF_PARAMS, BELIEF_SEED, G2World, G2_PARAMS, G2_SEED, RULES_R8V2, T_PARAMS, g2Command, g2Stage, g2With, sell, work } from './g2-helpers.ts';
 import { driveG2, g2ScenarioArb } from './g2-history.ts';
 import { G1_SEED, K1, World, cancel, expectIndexesMatchRows, expectRootsConsistent, indepC1, indepH, paramsWith } from './helpers.ts';
 import { fcParams } from './history.ts';
@@ -37,7 +37,7 @@ vi.setConfig({ testTimeout: 600_000 });
 
 const K: MindConstants = {
   seed: G2_SEED,
-  rulesDigest: RULES_R7_DIGEST,
+  rulesDigest: RULES_R8_DIGEST,
   sightRadius: 2n,
   maxStages: 8n,
   ticksPerStep: 2n,
@@ -625,7 +625,7 @@ describe('ties are broken by draw64("mind", C1([actorId, T, key])) under the act
   it('two fields at the same distance: the smaller draw wins, at every tick and under each digest', () => {
     let left = 0;
     for (let t = 1; t <= 40; t++) {
-      for (const rulesDigest of [RULES_R7_DIGEST, indepH('rules-v1', { id: 'r7', version: '2' })]) {
+      for (const rulesDigest of [RULES_R8_DIGEST, indepH('rules-v1', { id: 'r8', version: '2' })]) {
         const k = { ...K, rulesDigest };
         const v = view({ tick: String(t), vital: { hunger: '2' }, sites: [{ x: 1, y: 2, kind: 'field', avail: 5 }, { x: 3, y: 2, kind: 'field', avail: 5 }] });
         const want = draw(k, String(t), 'harvest:1,2') < draw(k, String(t), 'harvest:3,2') ? 'harvest:1,2' : 'harvest:3,2';
@@ -730,7 +730,7 @@ function changeOutside(state: WorldState, env: G2Env, actorId: string, T: bigint
 function thoughtOf(state: WorldState, env: G2Env, actorId: string, T: bigint): string {
   const draft: StateDraft = state.edit();
   let seq = 1000n;
-  thinkPhase(draft, env, T, RULES_R7_DIGEST, () => (seq += 1n).toString());
+  thinkPhase(draft, env, T, RULES_R8_DIGEST, () => (seq += 1n).toString());
   const orderId = `m/${T.toString()}/${actorId}`;
   const job = draft.get('job', `${orderId}/0`);
   return indepC1({
@@ -760,7 +760,7 @@ describe('§9 the perception boundary: rows outside the view cannot change what 
           expect(s2.stateRoot).not.toBe(s1.stateRoot); // something really changed
           const v1 = perceive(s1, env, actorId, T);
           expect(indepC1(perceive(s2, env, actorId, T))).toBe(indepC1(v1));
-          const k = mindConstants(env, RULES_R7_DIGEST);
+          const k = mindConstants(env, RULES_R8_DIGEST);
           expect(decide(perceive(s2, env, actorId, T), k)).toEqual(decide(v1, k));
           expect(thoughtOf(s2, env, actorId, T)).toBe(thoughtOf(s1, env, actorId, T));
           // guard against a vacuous property: the NPC's own rows do matter — its vital, and its beliefs
@@ -1016,10 +1016,10 @@ describe('plans are cut down to the structural limits of a command (§6.7 上限
 });
 
 describe('a sale planned on a stale belief about a market out of sight (phase1-rules-m3 §7.2 失敗からの学習, §11.1)', () => {
-  // The g2-belief world (one settlement, sight radius 1, n/0/1 internal, n/0/0 pA's; under g2 v5 on seed
-  // 0x06f with a market of 30 coin and ore at its target, see BELIEF_PARAMS) plus one sale by pA after tick
-  // 11: n/0/0 sells its tool at s/0 (7,4) for 14, leaving the market 16 coin. n/0/1, at (5,2), last saw s/0
-  // at T = 4 (ore bidDepth 6) and plans at T = 14 to walk back and sell 5 ore at bid 5: 25 > 16,
+  // The g2-belief world (one settlement, sight radius 1, n/0/1 internal, n/0/0 pA's; under g2 v6 on seed
+  // 0x012 with a market of 30 coin and ore at its target, see BELIEF_PARAMS) plus one sale by pA after tick
+  // 11: n/0/0 sells its tool at s/0 (7,2) for 14, leaving the market 16 coin. n/0/1, at (6,4), last saw s/0
+  // at T = 3 (ore bidDepth 6) and plans at T = 13 to walk back and sell 5 ore at bid 5: 25 > 16,
   // so the stage-0 dry run fails MARKET_EMPTY before any MOVE. Without learning the NPC never got close
   // enough to refresh its belief and rebuilt the same plan every tick (the reference implementer saw it from
   // T = 15 to 25 under M3); now it fails once. (Below its target a price is held at what the market can pay
@@ -1045,22 +1045,22 @@ describe('a sale planned on a stale belief about a market out of sight (phase1-r
     const { w, commits } = run(true);
     expect(w.state.head().tick).toBe('30');
     const failures = failuresOf(w);
-    expect(failures).toEqual([{ orderId: 'm/14/n/0/1', resultTick: '15', last: { kind: 'SELL', resource: 'ore', qty: '5' } }]);
+    expect(failures).toEqual([{ orderId: 'm/13/n/0/1', resultTick: '14', last: { kind: 'SELL', resource: 'ore', qty: '5' } }]);
     // planned out of sight: s/0's centre is two rows away, the sight radius 1
     const centre = w.state.get('settlement', 's/0')!;
-    expect([centre.x, centre.y]).toEqual(['7', '4']);
-    expect(w.position('n/0/1')).toBe('5,2');
-    // the think at T = 15 learnt from the failure: the ore bid depth is 0, dated 15 (phase1-rules-m4 §8c)
-    const atFailure = commits.find((c) => c.record.tickAfter === '15')!;
+    expect([centre.x, centre.y]).toEqual(['7', '2']);
+    expect(w.position('n/0/1')).toBe('6,4');
+    // the think at T = 14 learnt from the failure: the ore bid depth is 0, dated 14 (phase1-rules-m4 §8c)
+    const atFailure = commits.find((c) => c.record.tickAfter === '14')!;
     const learnt = atFailure.record.control.find((ch) => ch.table === 'belief' && indepC1(ch.key) === indepC1(['n/0/1', 's/0']))!;
     const before = learnt.before as { bidDepth: Record<string, string>; seenAt: string };
     expect(before.bidDepth['ore']).toBe('6');
-    expect(before.seenAt).toBe('4');
-    expect(learnt.after).toEqual({ ...before, bidDepth: { ...before.bidDepth, ore: '0' }, seenAt: '15' });
+    expect(before.seenAt).toBe('3');
+    expect(learnt.after).toEqual({ ...before, bidDepth: { ...before.bidDepth, ore: '0' }, seenAt: '14' });
     const mind = atFailure.record.control.find((ch) => ch.table === 'mind')!;
-    expect((mind.before as { lastOrder: string | null }).lastOrder).toBe('m/14/n/0/1');
+    expect((mind.before as { lastOrder: string | null }).lastOrder).toBe('m/13/n/0/1');
     expect((mind.after as { lastOrder: string | null }).lastOrder).toBeNull();
-    expect(w.state.get('belief', ['n/0/1', 's/0'])).toMatchObject({ seenAt: '15', bidDepth: { ore: '0' } });
+    expect(w.state.get('belief', ['n/0/1', 's/0'])).toMatchObject({ seenAt: '14', bidDepth: { ore: '0' } });
     // and no market order of n/0/1 failed again up to T = 30
     expect(commits.flatMap((c) => c.record.executed).filter((e) => e.jobId.includes('/n/0/1/') && e.reason === 'MARKET_EMPTY')).toHaveLength(1);
   });
@@ -1068,11 +1068,11 @@ describe('a sale planned on a stale belief about a market out of sight (phase1-r
   it('without the extra sale the same plan reaches the market and the market pays: no failure, nothing to learn', () => {
     const { w, commits } = run(false);
     expect(failuresOf(w)).toEqual([]);
-    expect(w.state.get('order', 'm/14/n/0/1')).toMatchObject({ status: 'completed', resultTick: '19' });
-    // the think at T = 19 sees the market itself: the belief is refreshed
-    const at17 = commits.find((c) => c.record.tickAfter === '19')!;
+    expect(w.state.get('order', 'm/13/n/0/1')).toMatchObject({ status: 'completed', resultTick: '17' });
+    // the think at T = 17 sees the market itself: the belief is refreshed
+    const at17 = commits.find((c) => c.record.tickAfter === '17')!;
     const seen = at17.record.control.find((ch) => ch.table === 'belief' && indepC1(ch.key) === indepC1(['n/0/1', 's/0']))!;
-    expect((seen.after as { seenAt: string }).seenAt).toBe('19');
+    expect((seen.after as { seenAt: string }).seenAt).toBe('17');
   });
 });
 
@@ -1103,11 +1103,11 @@ describe('switching rules in a world of busy NPCs (phase1-rules-m2 §11)', () =>
   it('live mind orders do not block the switch; it cancels them all in the same commit', () => {
     expect(live.length).toBeGreaterThan(3);
     expect(live.every((o) => o.issuer[0] === 'sys/mind')).toBe(true);
-    const result = w.switchRules(RULES_R7V2);
+    const result = w.switchRules(RULES_R8V2);
     expect(result.code).toBe('RULES_SWITCHED');
     if (result.code !== 'RULES_SWITCHED') return;
     const c = result.commit;
-    expect(c.record).toMatchObject({ kind: 'rules', tickBefore: '10', tickAfter: '10', executed: [], deltas: [], input: { rules: RULES_R7V2 } });
+    expect(c.record).toMatchObject({ kind: 'rules', tickBefore: '10', tickAfter: '10', executed: [], deltas: [], input: { rules: RULES_R8V2 } });
     expect(c.stateChanges).toEqual([]);
     for (const o of live) {
       expect(w.state.get('order', o.orderId)).toEqual({ ...o, status: 'cancelled', reason: 'RULES_SWITCHED', resultTick: '10' });
@@ -1129,14 +1129,14 @@ describe('switching rules in a world of busy NPCs (phase1-rules-m2 §11)', () =>
     w.tick(5);
     const deltas = w.commits.slice(-6).flatMap((x) => x.deltas);
     expect(deltas.length).toBeGreaterThan(0);
-    for (const d of deltas) expect(d.rules).toBe(RULES_R7V2);
+    for (const d of deltas) expect(d.rules).toBe(RULES_R8V2);
   });
 
   it('a principal order still blocks the switch (NOT_QUIESCENT)', () => {
     const x = new G2World(G2_PARAMS);
     x.tick(3);
     x.mustAccept('pA', g2Command('k', 'n/0/0', 99, g2Stage(0, work('0,0')), g2Stage(5, work('0,0'))));
-    expect(x.switchRules(RULES_R7V2).code).toBe('NOT_QUIESCENT');
+    expect(x.switchRules(RULES_R8V2).code).toBe('NOT_QUIESCENT');
   });
 });
 
@@ -1190,7 +1190,7 @@ function ledgerBalanced(state: WorldState): boolean {
 
 describe('§9 determinism: G2 without principals, a world-year sealed and simulated (phase1-rules-m3 §10, phase1-rules-m4 §11)', () => {
   // With the published depth (phase1-rules-m3 §4, §11) NPCs no longer retry sales to a market
-  // without coin every tick: a G2 world-year (g2 v5 / r7, with populations, taxes and rumours) makes
+  // without coin every tick: a G2 world-year (g2 v5 / r8, with populations, taxes and rumours) makes
   // some 3,000–5,000 orders (M4: about 4,800; M5a: about 3,200); a sealed year takes about 30–40 s, a simulated one about 17 s.
   // `MW_YEAR_DAYS` shortens both runs for quick local checks.
   const days = Number(process.env['MW_YEAR_DAYS'] ?? '360');

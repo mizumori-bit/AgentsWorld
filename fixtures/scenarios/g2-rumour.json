@@ -1,8 +1,8 @@
 {
   "name": "g2-rumour",
-  "seed": "000000000000000000000000000000000000000000000000000000000000005e",
+  "seed": "0000000000000000000000000000000000000000000000000000000000000c7e",
   "params": {
-    "schema": "g2-params-v5",
+    "schema": "g2-params-v6",
     "map": {
       "width": "14",
       "height": "10",
@@ -67,7 +67,8 @@
       "rootBudget": "128",
       "tickBudget": "128",
       "maxLiveOrdersPerPrincipal": "16",
-      "maxAdmissionsPerPrincipalPerTick": "4"
+      "maxAdmissionsPerPrincipalPerTick": "4",
+      "mindBudget": "128"
     },
     "market": {
       "coin": "27",
@@ -120,6 +121,12 @@
     },
     "rumour": {
       "cellsPerDay": "3"
+    },
+    "muse": {
+      "lifespanTicks": "5184000",
+      "hearRadius": "3",
+      "maxSpeechBytes": "280",
+      "maxRoutineRuns": "1000"
     }
   },
   "steps": [

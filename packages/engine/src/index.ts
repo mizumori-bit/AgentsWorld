@@ -14,10 +14,23 @@ export {
   deliverSubmit,
   lineLimitFor,
   portPath,
+  principalReadViaPort,
+  requestViaPort,
   statusViaPort,
   submitViaPort,
 } from './port.ts';
-export type { PortCallOptions, PortHandler, PortRequest, PortServerOptions, SubmitViaPortOptions } from './port.ts';
+export type { PortCallOptions, PortHandler, PortRequest, PortServerOptions, PrincipalReadOp, SubmitViaPortOptions } from './port.ts';
+export { MAX_EXPERIENCE_ITEMS, bodiesOf, bodyOf, experienceOf, perceptionOf, pollOf, selfOf } from './principal.ts';
+export type {
+  BodyRecord,
+  BodySelf,
+  ExperienceRequest,
+  ExperienceResponse,
+  PerceptionResponse,
+  PollResponse,
+  ReadPositions,
+  SelfResponse,
+} from './principal.ts';
 export { WorldView } from './projections.ts';
 export type { InspectResponse, ObserveResponse, ObservedActor, ReceiptResponse } from './projections.ts';
 export { DEFAULT_INTERVAL_MS, DEFAULT_MAX_QUEUE, MAX_CONSECUTIVE_FAILURES, Runner } from './runner.ts';
@@ -34,6 +47,7 @@ export type {
   Fatal,
   Halt,
   HaltReason,
+  IncarnateResponse,
   NotAvailable,
   PublicReceipt,
   RunnerMetrics,

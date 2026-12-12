@@ -1,8 +1,8 @@
 {
   "name": "g2-ledger",
-  "seed": "00000000000000000000000000000000000000000000000000000000000a3a6d",
+  "seed": "00000000000000000000000000000000000000000000000000000000069f7958",
   "params": {
-    "schema": "g2-params-v5",
+    "schema": "g2-params-v6",
     "map": {
       "width": "10",
       "height": "10",
@@ -69,7 +69,8 @@
       "rootBudget": "128",
       "tickBudget": "128",
       "maxLiveOrdersPerPrincipal": "16",
-      "maxAdmissionsPerPrincipalPerTick": "4"
+      "maxAdmissionsPerPrincipalPerTick": "4",
+      "mindBudget": "128"
     },
     "market": {
       "coin": "0",
@@ -122,6 +123,12 @@
     },
     "rumour": {
       "cellsPerDay": "10"
+    },
+    "muse": {
+      "lifespanTicks": "5184000",
+      "hearRadius": "3",
+      "maxSpeechBytes": "280",
+      "maxRoutineRuns": "1000"
     }
   },
   "steps": [
@@ -581,7 +588,7 @@
     },
     {
       "op": "switchRules",
-      "rules": "3491bd9c65b618470f3e3d06b933f56300ac773b8f2b83dac269418e2f07d0ef"
+      "rules": "a2f3eef9b317f610bd2b77e1ced4057db07d29812065553d9078bd823879101b"
     },
     {
       "op": "accept",
@@ -646,7 +653,7 @@
     },
     {
       "op": "switchRules",
-      "rules": "27f1d7fd3bde2d135c79682232424622a1653cc444bd9e2a6ab9c2b0be67c061"
+      "rules": "c304119c9f8d991ceb06d3f203fce4b5b8fe2284e27c5f7461eeb991e042b2fa"
     },
     {
       "op": "tick",
@@ -654,7 +661,7 @@
     },
     {
       "op": "switchRules",
-      "rules": "27f1d7fd3bde2d135c79682232424622a1653cc444bd9e2a6ab9c2b0be67c061"
+      "rules": "c304119c9f8d991ceb06d3f203fce4b5b8fe2284e27c5f7461eeb991e042b2fa"
     },
     {
       "op": "tick",

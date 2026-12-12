@@ -1,58 +1,58 @@
 {
   "name": "g2-genesis",
   "genesis": {
-    "genDigest": "90d1d992d95ef55f2062b0d900510f4766c2c76806c9b5f5d64391acd0d4baf4",
-    "rulesDigest": "27f1d7fd3bde2d135c79682232424622a1653cc444bd9e2a6ab9c2b0be67c061",
-    "paramsDigest": "8df8405af95e7895b9bb277920987f3b5b5958d3009b18c3e84381953152290a",
-    "stateRoot": "86dbb872fa47dfebc3b3872d7f75f848d3b80ee47acca36f1b832b60af5ff947",
-    "controlRoot": "cf3f139c084f5cd059031c47e5660a182f8ce57ad657336621e102451ca0bdda",
-    "logHead": "a85015174ce4cd74c228651d8be489f8667df6848cbc999bef1cf58796cb2f99",
+    "genDigest": "98def2e274e06d5e2638d53bbf7ffa40ebda7b62169456d5b4c1e6b5e3132113",
+    "rulesDigest": "c304119c9f8d991ceb06d3f203fce4b5b8fe2284e27c5f7461eeb991e042b2fa",
+    "paramsDigest": "81a2507e25d3f645b73c9d357b408cb813e8b005f6b5592d3f1714d7b4da6f1a",
+    "stateRoot": "278f928eab43e6b242f8245f3b4874f8968f565395e7504ac99a93308e05e4aa",
+    "controlRoot": "c038c0d5e424ff7b9a383334112f880234b7542ee935e3d2929db872999b7faa",
+    "logHead": "dd5d048d1168fc2c8d3f018a4f803cffd9ae898d311d7cf449c0f0b9607ee1b4",
     "cells": [
-      "pppffhhmmmhffffffffffhhmmmmmhhhffffhhhhmmhhppppp",
-      "pppffhhhmhhffffffffffhhmmmmhhhfffffffhhhhhhppppp",
-      "pppfffhhmhhffffffffffhhmmmhhhfffffffffhhhhffpppp",
-      "pfffffhhmhhffffffffffhhhmhhhffffffffffffhfffpppp",
-      "fffffphhhhhfffffffffffhhmhhffffffffffffffffffppp",
-      "ffffpphhhhhpppffffffffhhhhffffffwffffffffffffppp",
-      "ffffpphhhhhppppffffffffhhhfffffwwwffffffffffffpp",
-      "ffffppphhhpppppfffffffffhffffffwwwwwffffffffffph",
-      "ffffppphhhpppppfffffffffffffffwwwwwwwfffffffffhh",
-      "ffffppphhhpppppffffffffffffffffwwwwwfffffffffphh",
-      "fffpppphhhppppfffffffffffffffffpppffffffffffppph",
-      "fffppphhhhppppffffffffffffffffppppppfffffffppppp",
-      "ffpppphhhhpppffffffffffffffffppppppppppwwppppppp",
-      "pppppphhhhhpfffffffffffffffppppppppppppwwwpppppp",
-      "pppppphhhhhfffffffffffffffppppphhpppppwwwwwppppp",
-      "ppppphhhhhhffffffffffffffpppphhhhhppppwwwwwppppp",
-      "ppppphhhhhhfffffffffffffppppphhmmhhpppwwwwwwpppp",
-      "ppppfffhhhffffffffffffffppppphhhmhppppwwwwwwpppp",
-      "ppfffffffffffffffffffffpppppppphhpppppwwwwwppppp",
-      "fffffffffffffffffffffffpppppppppppppppwwwwwppppp",
-      "ffffffffffffffffffffffpppppppppppppppppwwwpppppp",
-      "fffffffffffffffffffpppppppppppppfppppppwwppppppp",
-      "ffffffffffffffffppppppppppppffffffppppppwppppppp",
-      "fffffffffffffffppppppppppppfffffffffpppppppppppp",
-      "fffffffffffffffpppppppppppfffffwwwwwfppppppppppp",
-      "ffffffffffffffppppppppppppffffffwwfffppppppppppp",
-      "fffffffffffffpppppppppppfppppppppppppffffppppppp",
-      "fffffffffffpppppppppppppffpppppppppppfffffpppppp",
-      "fffffppppppppppppppppppfffpppppppppppffffffppppp",
-      "pppppppppppppppppppppppfffpppppppppppfffffffpppp",
-      "pppppppppppppppphppppppfffpppppppppppfffffffpppp",
-      "ppppppppppppppphhhhhhppfffpppppppppppffffffffwww"
+      "mhhhhhhhhfffffwwwwwwwwwffffpppppppppppppffhhhhhh",
+      "hhhhhhhhhffffffwwwwwwfffffpppppppppppppffhhhhhhh",
+      "hhhhhhhhhfffffffwfffffffffppppppppppppfffhhhhhhh",
+      "ffffhhhhhhfffffppppfffffffppppppppppppfffhhhhhhh",
+      "fffffhhhhhhfffpppppppfffffppppppppppppfffhhhhhhh",
+      "ffffffhhhhhhfpppppppppfffppppppppppppffffhhhhhhh",
+      "ffffffhhhhhhhhhppppppppffppppppppppppffffhhhhhhm",
+      "ffffffhhmhhhhhhhhhhhhhhhhhpppppppppppffffhhhhhmm",
+      "wfffffhhmmmmmmmhhhhhhhhhhhhhhpppppppfffffhhhhhmm",
+      "wfffffhhhhhhhmmmmhhhhhhhhhppppppppppfffffhhhhhmm",
+      "wffffffhhhhhhhmmmhhhhhhfffppppppppppfffffhhhhhhm",
+      "wffffffhhhhhhhmmmhhhhffffffpppppppppfffffhhhhhhm",
+      "wfffffffhhhhhhmmmhhhhffffffffppppppfffffffhhhhhh",
+      "fffffffphhhhhhmmmhhhfffffffffffpppffffffffhhhhhh",
+      "ffffffppphhhhhmmmhhhffffffffffffffffffffffhhhhhh",
+      "ffffffpppphhhhmmmhhfffffffffffffffffffffffhhhhhh",
+      "fffffpppppphhhmmmmhfffffwwwwwwwwfffffffffffhhhhh",
+      "wffffppppppphhhhmhhffffffffffffffffffffffffphhhh",
+      "wfffpppppppppphhhhffffffffffffffffffffffffffhhhh",
+      "wwfpppppppppppffhfffffffffffffffffffffffffffphhh",
+      "wwwpppppppppppfffffffffpppffffffffffffffffffphhh",
+      "wwwppppppppppppfffffppppppppfffffffffffffffffhhh",
+      "wwwwpppppppppppffffppppppppppffffffffffffffffhhm",
+      "wwwwwppppppppppfffppppphhhhppffffffffffffffffhhm",
+      "wwwwwwppppppppppfppppphhhhhhhpfffffffffffffffhhm",
+      "wwwwwwpppppppppfffpppppphhppppfffffffffffffffhhm",
+      "wwwwwwpppppppppfffppppppppppppfffffffffffffffphh",
+      "wwwwwwpppppppppfffppppppppppppffffffffffwffffphh",
+      "wwwwwwppppppppfffffpppppppppppfffffffffwwfffpphh",
+      "wwwwwwppppppppfffffpppppppppppffffffffwwwfffppph",
+      "wwwwwwwpppppppfffffpppppppppppffffffwwwwwffpppph",
+      "ppwwwwwwwpppppfffffppppwwwwwwwwwwwwwwwwwwwpppppp"
     ],
     "settlements": [
       [
-        "5",
-        "14"
+        "9",
+        "15"
       ],
       [
-        "30",
-        "21"
+        "22",
+        "25"
       ],
       [
-        "18",
-        "23"
+        "31",
+        "9"
       ]
     ]
   },
@@ -251,100 +251,100 @@
     },
     "bodies": {
       "n/0/0": [
-        "5",
-        "14"
+        "9",
+        "15"
       ],
       "n/0/1": [
-        "5",
-        "14"
+        "9",
+        "15"
       ],
       "n/0/2": [
-        "5",
-        "14"
+        "9",
+        "15"
       ],
       "n/0/3": [
-        "5",
-        "14"
+        "9",
+        "15"
       ],
       "n/0/4": [
-        "5",
-        "14"
+        "9",
+        "15"
       ],
       "n/0/5": [
-        "5",
-        "14"
+        "9",
+        "15"
       ],
       "n/0/6": [
-        "5",
-        "14"
+        "9",
+        "15"
       ],
       "n/0/7": [
-        "5",
-        "14"
+        "9",
+        "15"
       ],
       "n/1/0": [
-        "30",
-        "21"
+        "22",
+        "25"
       ],
       "n/1/1": [
-        "30",
-        "21"
+        "22",
+        "25"
       ],
       "n/1/2": [
-        "30",
-        "21"
+        "22",
+        "25"
       ],
       "n/1/3": [
-        "30",
-        "21"
+        "22",
+        "25"
       ],
       "n/1/4": [
-        "30",
-        "21"
+        "22",
+        "25"
       ],
       "n/1/5": [
-        "30",
-        "21"
+        "22",
+        "25"
       ],
       "n/1/6": [
-        "30",
-        "21"
+        "22",
+        "25"
       ],
       "n/1/7": [
-        "30",
-        "21"
+        "22",
+        "25"
       ],
       "n/2/0": [
-        "18",
-        "23"
+        "31",
+        "9"
       ],
       "n/2/1": [
-        "18",
-        "23"
+        "31",
+        "9"
       ],
       "n/2/2": [
-        "18",
-        "23"
+        "31",
+        "9"
       ],
       "n/2/3": [
-        "18",
-        "23"
+        "31",
+        "9"
       ],
       "n/2/4": [
-        "18",
-        "23"
+        "31",
+        "9"
       ],
       "n/2/5": [
-        "18",
-        "23"
+        "31",
+        "9"
       ],
       "n/2/6": [
-        "18",
-        "23"
+        "31",
+        "9"
       ],
       "n/2/7": [
-        "18",
-        "23"
+        "31",
+        "9"
       ]
     },
     "orders": {},
@@ -549,35 +549,35 @@
         "home": "s/0",
         "controller": "external",
         "traits": {
-          "caution": "8",
-          "diligence": "4",
-          "thrift": "1"
+          "caution": "1",
+          "diligence": "9",
+          "thrift": "2"
         }
       },
       "n/0/1": {
         "home": "s/0",
         "controller": "internal",
         "traits": {
-          "caution": "4",
-          "diligence": "8",
-          "thrift": "6"
+          "caution": "1",
+          "diligence": "3",
+          "thrift": "4"
         }
       },
       "n/0/2": {
         "home": "s/0",
         "controller": "internal",
         "traits": {
-          "caution": "2",
-          "diligence": "3",
-          "thrift": "2"
+          "caution": "3",
+          "diligence": "5",
+          "thrift": "6"
         }
       },
       "n/0/3": {
         "home": "s/0",
         "controller": "internal",
         "traits": {
-          "caution": "5",
-          "diligence": "1",
+          "caution": "9",
+          "diligence": "4",
           "thrift": "9"
         }
       },
@@ -585,26 +585,26 @@
         "home": "s/0",
         "controller": "internal",
         "traits": {
-          "caution": "0",
-          "diligence": "9",
-          "thrift": "6"
+          "caution": "6",
+          "diligence": "7",
+          "thrift": "7"
         }
       },
       "n/0/5": {
         "home": "s/0",
         "controller": "internal",
         "traits": {
-          "caution": "0",
+          "caution": "7",
           "diligence": "3",
-          "thrift": "2"
+          "thrift": "3"
         }
       },
       "n/0/6": {
         "home": "s/0",
         "controller": "internal",
         "traits": {
-          "caution": "4",
-          "diligence": "3",
+          "caution": "1",
+          "diligence": "0",
           "thrift": "8"
         }
       },
@@ -612,107 +612,107 @@
         "home": "s/0",
         "controller": "internal",
         "traits": {
-          "caution": "9",
-          "diligence": "4",
-          "thrift": "2"
+          "caution": "7",
+          "diligence": "2",
+          "thrift": "7"
         }
       },
       "n/1/0": {
         "home": "s/1",
         "controller": "external",
         "traits": {
-          "caution": "9",
-          "diligence": "4",
-          "thrift": "8"
+          "caution": "1",
+          "diligence": "6",
+          "thrift": "7"
         }
       },
       "n/1/1": {
         "home": "s/1",
         "controller": "internal",
         "traits": {
-          "caution": "7",
-          "diligence": "2",
-          "thrift": "4"
+          "caution": "9",
+          "diligence": "0",
+          "thrift": "8"
         }
       },
       "n/1/2": {
         "home": "s/1",
         "controller": "internal",
         "traits": {
-          "caution": "7",
-          "diligence": "3",
-          "thrift": "3"
+          "caution": "4",
+          "diligence": "5",
+          "thrift": "8"
         }
       },
       "n/1/3": {
         "home": "s/1",
         "controller": "internal",
         "traits": {
-          "caution": "5",
-          "diligence": "0",
-          "thrift": "3"
+          "caution": "3",
+          "diligence": "6",
+          "thrift": "7"
         }
       },
       "n/1/4": {
         "home": "s/1",
         "controller": "internal",
         "traits": {
-          "caution": "3",
+          "caution": "2",
           "diligence": "8",
-          "thrift": "1"
+          "thrift": "3"
         }
       },
       "n/1/5": {
         "home": "s/1",
         "controller": "internal",
         "traits": {
-          "caution": "6",
-          "diligence": "6",
-          "thrift": "7"
+          "caution": "8",
+          "diligence": "5",
+          "thrift": "0"
         }
       },
       "n/1/6": {
         "home": "s/1",
         "controller": "internal",
         "traits": {
-          "caution": "4",
-          "diligence": "7",
-          "thrift": "1"
+          "caution": "8",
+          "diligence": "4",
+          "thrift": "8"
         }
       },
       "n/1/7": {
         "home": "s/1",
         "controller": "internal",
         "traits": {
-          "caution": "9",
-          "diligence": "2",
-          "thrift": "8"
+          "caution": "4",
+          "diligence": "1",
+          "thrift": "0"
         }
       },
       "n/2/0": {
         "home": "s/2",
         "controller": "internal",
         "traits": {
-          "caution": "8",
-          "diligence": "5",
-          "thrift": "7"
+          "caution": "6",
+          "diligence": "8",
+          "thrift": "9"
         }
       },
       "n/2/1": {
         "home": "s/2",
         "controller": "internal",
         "traits": {
-          "caution": "0",
-          "diligence": "3",
-          "thrift": "1"
+          "caution": "9",
+          "diligence": "2",
+          "thrift": "2"
         }
       },
       "n/2/2": {
         "home": "s/2",
         "controller": "internal",
         "traits": {
-          "caution": "8",
-          "diligence": "8",
+          "caution": "6",
+          "diligence": "7",
           "thrift": "1"
         }
       },
@@ -720,36 +720,36 @@
         "home": "s/2",
         "controller": "internal",
         "traits": {
-          "caution": "2",
-          "diligence": "2",
-          "thrift": "0"
+          "caution": "6",
+          "diligence": "3",
+          "thrift": "5"
         }
       },
       "n/2/4": {
         "home": "s/2",
         "controller": "internal",
         "traits": {
-          "caution": "7",
-          "diligence": "2",
-          "thrift": "9"
+          "caution": "9",
+          "diligence": "6",
+          "thrift": "7"
         }
       },
       "n/2/5": {
         "home": "s/2",
         "controller": "internal",
         "traits": {
-          "caution": "7",
-          "diligence": "9",
-          "thrift": "3"
+          "caution": "5",
+          "diligence": "2",
+          "thrift": "6"
         }
       },
       "n/2/6": {
         "home": "s/2",
         "controller": "internal",
         "traits": {
-          "caution": "3",
-          "diligence": "1",
-          "thrift": "2"
+          "caution": "1",
+          "diligence": "4",
+          "thrift": "9"
         }
       },
       "n/2/7": {
@@ -757,8 +757,8 @@
         "controller": "internal",
         "traits": {
           "caution": "1",
-          "diligence": "1",
-          "thrift": "9"
+          "diligence": "2",
+          "thrift": "1"
         }
       }
     },
@@ -833,20 +833,20 @@
     "settlements": {
       "s/0": {
         "settlementId": "s/0",
-        "x": "5",
-        "y": "14",
+        "x": "9",
+        "y": "15",
         "radius": "5"
       },
       "s/1": {
         "settlementId": "s/1",
-        "x": "30",
-        "y": "21",
+        "x": "22",
+        "y": "25",
         "radius": "5"
       },
       "s/2": {
         "settlementId": "s/2",
-        "x": "18",
-        "y": "23",
+        "x": "31",
+        "y": "9",
         "radius": "5"
       }
     },
@@ -886,8 +886,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "5",
-          "y": "14"
+          "x": "9",
+          "y": "15"
         }
       },
       "n/0/2": {
@@ -899,8 +899,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "5",
-          "y": "14"
+          "x": "9",
+          "y": "15"
         }
       },
       "n/0/3": {
@@ -912,8 +912,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "5",
-          "y": "14"
+          "x": "9",
+          "y": "15"
         }
       },
       "n/0/4": {
@@ -925,8 +925,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "5",
-          "y": "14"
+          "x": "9",
+          "y": "15"
         }
       },
       "n/0/5": {
@@ -938,8 +938,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "5",
-          "y": "14"
+          "x": "9",
+          "y": "15"
         }
       },
       "n/0/6": {
@@ -951,8 +951,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "5",
-          "y": "14"
+          "x": "9",
+          "y": "15"
         }
       },
       "n/0/7": {
@@ -964,8 +964,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "5",
-          "y": "14"
+          "x": "9",
+          "y": "15"
         }
       },
       "n/1/1": {
@@ -977,8 +977,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "30",
-          "y": "21"
+          "x": "22",
+          "y": "25"
         }
       },
       "n/1/2": {
@@ -990,8 +990,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "30",
-          "y": "21"
+          "x": "22",
+          "y": "25"
         }
       },
       "n/1/3": {
@@ -1003,8 +1003,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "30",
-          "y": "21"
+          "x": "22",
+          "y": "25"
         }
       },
       "n/1/4": {
@@ -1016,8 +1016,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "30",
-          "y": "21"
+          "x": "22",
+          "y": "25"
         }
       },
       "n/1/5": {
@@ -1029,8 +1029,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "30",
-          "y": "21"
+          "x": "22",
+          "y": "25"
         }
       },
       "n/1/6": {
@@ -1042,8 +1042,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "30",
-          "y": "21"
+          "x": "22",
+          "y": "25"
         }
       },
       "n/1/7": {
@@ -1055,8 +1055,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "30",
-          "y": "21"
+          "x": "22",
+          "y": "25"
         }
       },
       "n/2/0": {
@@ -1068,8 +1068,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "18",
-          "y": "23"
+          "x": "31",
+          "y": "9"
         }
       },
       "n/2/1": {
@@ -1081,8 +1081,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "18",
-          "y": "23"
+          "x": "31",
+          "y": "9"
         }
       },
       "n/2/2": {
@@ -1094,8 +1094,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "18",
-          "y": "23"
+          "x": "31",
+          "y": "9"
         }
       },
       "n/2/3": {
@@ -1107,8 +1107,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "18",
-          "y": "23"
+          "x": "31",
+          "y": "9"
         }
       },
       "n/2/4": {
@@ -1120,8 +1120,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "18",
-          "y": "23"
+          "x": "31",
+          "y": "9"
         }
       },
       "n/2/5": {
@@ -1133,8 +1133,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "18",
-          "y": "23"
+          "x": "31",
+          "y": "9"
         }
       },
       "n/2/6": {
@@ -1146,8 +1146,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "18",
-          "y": "23"
+          "x": "31",
+          "y": "9"
         }
       },
       "n/2/7": {
@@ -1159,8 +1159,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "18",
-          "y": "23"
+          "x": "31",
+          "y": "9"
         }
       }
     },
@@ -1174,7 +1174,8 @@
         "births": "0",
         "deaths": "0",
         "migratedIn": "0",
-        "migratedOut": "0"
+        "migratedOut": "0",
+        "incarnated": "0"
       },
       "s/1": {
         "settlementId": "s/1",
@@ -1185,7 +1186,8 @@
         "births": "0",
         "deaths": "0",
         "migratedIn": "0",
-        "migratedOut": "0"
+        "migratedOut": "0",
+        "incarnated": "0"
       },
       "s/2": {
         "settlementId": "s/2",
@@ -1196,9 +1198,41 @@
         "births": "0",
         "deaths": "0",
         "migratedIn": "0",
-        "migratedOut": "0"
+        "migratedOut": "0",
+        "incarnated": "0"
       }
     },
-    "boards": {}
+    "boards": {},
+    "muses": {
+      "n/0/0": {
+        "actorId": "n/0/0",
+        "owner": "pA",
+        "expSeq": "0",
+        "routine": null,
+        "attention": {
+          "daily": "low",
+          "heard": "notify",
+          "hungerWake": "3",
+          "orderDone": "notify",
+          "orderFailed": "wake",
+          "routineStopped": "wake"
+        }
+      },
+      "n/1/0": {
+        "actorId": "n/1/0",
+        "owner": "pB",
+        "expSeq": "0",
+        "routine": null,
+        "attention": {
+          "daily": "low",
+          "heard": "notify",
+          "hungerWake": "3",
+          "orderDone": "notify",
+          "orderFailed": "wake",
+          "routineStopped": "wake"
+        }
+      }
+    },
+    "exp": {}
   }
 }

@@ -1,8 +1,8 @@
 {
   "name": "g2-mind-tie-alias",
-  "seed": "0000000000000000000000000000000000000000000000000000000000000225",
+  "seed": "000000000000000000000000000000000000000000000000000000000d93dc79",
   "params": {
-    "schema": "g2-params-v5",
+    "schema": "g2-params-v6",
     "map": {
       "width": "8",
       "height": "8",
@@ -59,7 +59,8 @@
       "rootBudget": "128",
       "tickBudget": "128",
       "maxLiveOrdersPerPrincipal": "16",
-      "maxAdmissionsPerPrincipalPerTick": "4"
+      "maxAdmissionsPerPrincipalPerTick": "4",
+      "mindBudget": "128"
     },
     "market": {
       "coin": "200",
@@ -112,12 +113,18 @@
     },
     "rumour": {
       "cellsPerDay": "10"
+    },
+    "muse": {
+      "lifespanTicks": "5184000",
+      "hearRadius": "3",
+      "maxSpeechBytes": "280",
+      "maxRoutineRuns": "1000"
     }
   },
   "steps": [
     {
       "op": "switchRules",
-      "rules": "3491bd9c65b618470f3e3d06b933f56300ac773b8f2b83dac269418e2f07d0ef"
+      "rules": "a2f3eef9b317f610bd2b77e1ced4057db07d29812065553d9078bd823879101b"
     },
     {
       "op": "tick",

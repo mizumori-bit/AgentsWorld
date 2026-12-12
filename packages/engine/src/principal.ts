@@ -1,0 +1,266 @@
+// Principal-facing reads of a g2 world (phase2-gateway §3): what a principal's own body is, what
+// it perceives and what it has experienced, at the engine's current committed boundary. Used by the
+// Muse gateway, in the writer's own process or through the request port of a running world.
+//
+// Profile v2 §8.3: these answers carry the current tick, the principal's own bodies and its own
+// public receipts — never a Head field, an internal id (acceptSeq, orderId, jobId, enqueueSeq,
+// deltaSeq) or anything about other principals. The perception is core's `perceive`, the same view
+// an NPC thinks with (phase1-rules-m2 §6.2, m3 §7.1, m4 §8.1).
+import { isIntString } from '@mw/canon';
+import { G2_RESOURCES, expRange, isG2Params, musesOwnedBy, perceive, publicReceiptOf } from '@mw/core';
+import type { Attention, ExpRow, G2Env, PerceptionView, PublicReceipt, RoutineState, WorldEnv, WorldState } from '@mw/core';
+import { NOT_AVAILABLE } from './types.ts';
+import type { NotAvailable } from './types.ts';
+
+/** A principal's own body, as its principal may know it. */
+export type BodySelf = {
+  readonly actorId: string;
+  readonly position: { readonly x: string; readonly y: string };
+  /** The five resources, always all present. */
+  readonly balances: { readonly coin: string; readonly grain: string; readonly ore: string; readonly tools: string; readonly wood: string };
+  readonly vital: { readonly hunger: string; readonly fatigue: string; readonly toolWear: string };
+  readonly home: string;
+  /** Tick of birth, tick at which the body ends, ticks left from now (0 when over). */
+  readonly lifespan: { readonly born: string; readonly end: string; readonly ticksLeft: string };
+  /** The routine the body follows (with its runs so far), or null. */
+  readonly routine: RoutineState | null;
+  readonly attention: Attention | null;
+  /** The last experience seq of the body. */
+  readonly expSeq: string;
+  /** Public receipts of the principal's live orders (accepted, waiting or deferred), in its own acceptance order. */
+  readonly liveOrders: readonly PublicReceipt[];
+};
+
+export type SelfResponse = { readonly code: 'OK'; readonly retryable: false; readonly tick: string; readonly self: BodySelf } | NotAvailable;
+
+export type PerceptionResponse = { readonly code: 'OK'; readonly retryable: false; readonly tick: string; readonly view: PerceptionView } | NotAvailable;
+
+/** One of the principal's bodies, living or not, in the order they were born. */
+export type BodyRecord = { readonly actorId: string; readonly expSeq: string; readonly active: boolean };
+
+/**
+ * A read of a principal's experience: its bodies (oldest first), the items asked for, and how many
+ * `wake` items lie after `after` across its bodies.
+ */
+export type ExperienceResponse =
+  | {
+      readonly code: 'OK';
+      readonly retryable: false;
+      readonly tick: string;
+      /** The body whose items these are. */
+      readonly actorId: string;
+      readonly bodies: readonly BodyRecord[];
+      readonly items: readonly ExpRow[];
+    }
+  | NotAvailable;
+
+export type ExperienceRequest = {
+  readonly principalId: string;
+  /** The body whose items are read; it must be one of the principal's. Default: its living body, else its newest. */
+  readonly actorId?: string;
+  /** Items with seq in from … to (clipped to the body's log). */
+  readonly from: string;
+  readonly to: string;
+};
+
+const LIVE = new Set(['accepted', 'waiting', 'deferred']);
+
+function bigOf(s: string): bigint {
+  return BigInt(s);
+}
+
+function byBirth(state: WorldState): (a: string, b: string) => number {
+  return (a, b) => {
+    const x = bigOf(state.get('body', a)?.born ?? '0');
+    const y = bigOf(state.get('body', b)?.born ?? '0');
+    if (x !== y) return x < y ? -1 : 1;
+    return Buffer.compare(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
+  };
+}
+
+/** Every body `principalId` owns (its muse rows), oldest first; [] for a principal without any. */
+export function bodiesOf(state: WorldState, principalId: string): BodyRecord[] {
+  if (!state.hasTable('muse')) return [];
+  return musesOwnedBy(state, principalId)
+    .map((m) => m.actorId)
+    .sort(byBirth(state))
+    .map((actorId) => ({
+      actorId,
+      expSeq: state.get('muse', actorId)?.expSeq ?? '0',
+      active: state.get('actor', actorId)?.status === 'active' && state.get('body', actorId) !== undefined,
+    }));
+}
+
+/**
+ * The body `principalId` lives in now: its living body (phase2-rules-m1 §4.1: the owner of a muse
+ * row; at most one living body per Muse). In a world without muse rows: an external person it holds
+ * machine authority over ("command", in force now). Null when there is none — an unknown principal
+ * looks the same as one without a body.
+ */
+export function bodyOf(state: WorldState, principalId: string): string | null {
+  if (state.hasTable('muse')) {
+    const living = bodiesOf(state, principalId).filter((b) => b.active);
+    return living.at(-1)?.actorId ?? null;
+  }
+  const T = bigOf(state.get('clock', 'clock')?.tick ?? '0');
+  const candidates: string[] = [];
+  for (const row of state.rows('authority')) {
+    if (row.principalId !== principalId || !row.ops.includes('command')) continue;
+    if (bigOf(row.fromTick) > T || (row.untilTick !== null && T >= bigOf(row.untilTick))) continue;
+    const actor = state.get('actor', row.actorId);
+    if (actor?.kind !== 'person' || actor.status !== 'active') continue;
+    if (state.get('npc', row.actorId)?.controller !== 'external' || state.get('body', row.actorId) === undefined) continue;
+    candidates.push(row.actorId);
+  }
+  return candidates.sort(byBirth(state))[0] ?? null;
+}
+
+/** The principal's own live receipts, by principalSeq. */
+function liveReceipts(state: WorldState, principalId: string): PublicReceipt[] {
+  const out: PublicReceipt[] = [];
+  for (const inbox of state.rows('inbox')) {
+    if (inbox.principalId !== principalId || inbox.kind !== 'command') continue;
+    const receipt = publicReceiptOf(state, principalId, inbox.key);
+    if (receipt !== undefined && LIVE.has(receipt.status)) out.push(receipt);
+  }
+  return out.sort((a, b) => {
+    const x = bigOf(a.principalSeq);
+    const y = bigOf(b.principalSeq);
+    return x < y ? -1 : x > y ? 1 : 0;
+  });
+}
+
+/** What `principalId`'s body is now (phase2-gateway §3 `get_self`). NOT_AVAILABLE without a living body or in a g1 world. */
+export function selfOf(state: WorldState, env: WorldEnv, principalId: string): SelfResponse {
+  if (!isG2Params(env.params)) return NOT_AVAILABLE;
+  const actorId = bodyOf(state, principalId);
+  if (actorId === null) return NOT_AVAILABLE;
+  const tick = state.get('clock', 'clock')?.tick ?? '0';
+  const body = state.get('body', actorId);
+  const vital = state.get('vital', actorId);
+  const npc = state.get('npc', actorId);
+  if (body === undefined || vital === undefined || npc === undefined) return NOT_AVAILABLE;
+  const qty = (r: string): string => state.get('balance', [actorId, r])?.qty ?? '0';
+  const left = bigOf(body.end) - bigOf(tick);
+  const balances = Object.fromEntries(G2_RESOURCES.map((r) => [r, qty(r)])) as BodySelf['balances'];
+  const muse = state.hasTable('muse') ? state.get('muse', actorId) : undefined;
+  return {
+    code: 'OK',
+    retryable: false,
+    tick,
+    self: {
+      actorId,
+      position: { x: body.x, y: body.y },
+      balances,
+      vital: { hunger: vital.hunger, fatigue: vital.fatigue, toolWear: vital.toolWear },
+      home: npc.home,
+      lifespan: { born: body.born, end: body.end, ticksLeft: (left > 0n ? left : 0n).toString() },
+      routine: muse?.routine ?? null,
+      attention: muse?.attention ?? null,
+      expSeq: muse?.expSeq ?? '0',
+      liveOrders: liveReceipts(state, principalId),
+    },
+  };
+}
+
+/** What `principalId`'s body perceives now (phase2-gateway §3 `observe`): core's perception view. */
+export function perceptionOf(state: WorldState, env: WorldEnv, principalId: string): PerceptionResponse {
+  if (!isG2Params(env.params)) return NOT_AVAILABLE;
+  const actorId = bodyOf(state, principalId);
+  if (actorId === null) return NOT_AVAILABLE;
+  const tick = state.get('clock', 'clock')?.tick ?? '0';
+  return { code: 'OK', retryable: false, tick, view: perceive(state, env as G2Env, actorId, bigOf(tick)) };
+}
+
+/** Most items one experience read returns. */
+export const MAX_EXPERIENCE_ITEMS = 1000;
+
+/**
+ * Experience items of one of the principal's bodies (phase2-rules-m1 §4.2), with the list of all its
+ * bodies. NOT_AVAILABLE when the body is not the principal's (another principal's body and an
+ * unknown actor look the same) or the range is malformed. At most MAX_EXPERIENCE_ITEMS items.
+ */
+export function experienceOf(state: WorldState, request: ExperienceRequest): ExperienceResponse {
+  const { principalId, from, to } = request;
+  if (typeof principalId !== 'string' || (request.actorId !== undefined && typeof request.actorId !== 'string') || !isIntString(from) || !isIntString(to)) {
+    return NOT_AVAILABLE;
+  }
+  const bodies = bodiesOf(state, principalId);
+  const actorId = request.actorId ?? (bodies.filter((b) => b.active).at(-1) ?? bodies.at(-1))?.actorId;
+  if (actorId === undefined || !bodies.some((b) => b.actorId === actorId)) return NOT_AVAILABLE;
+  const tick = state.get('clock', 'clock')?.tick ?? '0';
+  const lo = bigOf(from) < 1n ? 1n : bigOf(from);
+  const cap = lo + BigInt(MAX_EXPERIENCE_ITEMS) - 1n;
+  const hi = bigOf(to) > cap ? cap : bigOf(to);
+  return { code: 'OK', retryable: false, tick, actorId, bodies, items: expRange(state, actorId, lo, hi) };
+}
+
+/** A read position per body: the last seq already delivered. */
+export type ReadPositions = readonly (readonly [actorId: string, seq: string])[];
+
+export type PollResponse =
+  | {
+      readonly code: 'OK';
+      readonly retryable: false;
+      readonly tick: string;
+      /** Items after the positions, oldest body first, each body in seq order. */
+      readonly items: readonly ExpRow[];
+      /** The positions after these items, for every body of the principal (oldest first). */
+      readonly positions: ReadPositions;
+      /** Items remain beyond `max`. */
+      readonly more: boolean;
+      /** `wake` items after the new positions. */
+      readonly wakeUnread: string;
+    }
+  | NotAvailable;
+
+/**
+ * The poll walk of phase2-gateway §3, in one read: from the given position of each of the
+ * principal's bodies (0 for a body not named), the next items, oldest body first, at most `max`.
+ * Every body keeps its own position, so an item written late to an older body is never skipped.
+ * NOT_AVAILABLE without bodies, for a position naming a body that is not the principal's, or one
+ * beyond a body's log (not a position this world ever gave).
+ */
+export function pollOf(state: WorldState, request: { readonly principalId: string; readonly positions: ReadPositions; readonly max: number }): PollResponse {
+  const { principalId, positions, max } = request;
+  if (typeof principalId !== 'string' || !Array.isArray(positions) || !Number.isSafeInteger(max) || max < 1) return NOT_AVAILABLE;
+  const bodies = bodiesOf(state, principalId);
+  if (bodies.length === 0) return NOT_AVAILABLE;
+  const at = new Map<string, bigint>(bodies.map((b) => [b.actorId, 0n]));
+  for (const entry of positions) {
+    if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== 'string' || !isIntString(entry[1]) || !at.has(entry[0])) return NOT_AVAILABLE;
+    at.set(entry[0], bigOf(entry[1]));
+  }
+  const limit = max > MAX_EXPERIENCE_ITEMS ? MAX_EXPERIENCE_ITEMS : max;
+  const items: ExpRow[] = [];
+  for (const b of bodies) {
+    const last = bigOf(b.expSeq);
+    const from = at.get(b.actorId) ?? 0n;
+    if (from > last) return NOT_AVAILABLE;
+    const room = BigInt(limit - items.length);
+    if (room <= 0n || from === last) continue;
+    const to = from + room < last ? from + room : last;
+    const taken = expRange(state, b.actorId, from + 1n, to);
+    items.push(...taken);
+    at.set(b.actorId, to);
+  }
+  let more = false;
+  let wake = 0n;
+  for (const b of bodies) {
+    const from = at.get(b.actorId) ?? 0n;
+    const last = bigOf(b.expSeq);
+    if (from < last) {
+      more = true;
+      for (const item of expRange(state, b.actorId, from + 1n, last)) if (item.attention === 'wake') wake += 1n;
+    }
+  }
+  return {
+    code: 'OK',
+    retryable: false,
+    tick: state.get('clock', 'clock')?.tick ?? '0',
+    items,
+    positions: bodies.map((b) => [b.actorId, (at.get(b.actorId) ?? 0n).toString()] as const),
+    more,
+    wakeUnread: wake.toString(),
+  };
+}

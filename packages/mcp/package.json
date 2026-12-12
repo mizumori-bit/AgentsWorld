@@ -1,0 +1,19 @@
+{
+  "name": "@mw/mcp",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.4.0",
+    "@mw/canon": "*",
+    "@mw/core": "*",
+    "@mw/engine": "*",
+    "@mw/store-sqlite": "*"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.4.0"
+  }
+}

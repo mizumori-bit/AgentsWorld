@@ -28,3 +28,4 @@ export {
   toSignedIntString,
 } from './ints.ts';
 export { bit, draw64, drawHex } from './r1.ts';
+export { decodeBase64Canonical, encodeBase64, isWellFormedUtf8 } from './bytes.ts';

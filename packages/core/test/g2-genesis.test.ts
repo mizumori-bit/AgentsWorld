@@ -10,11 +10,11 @@ import {
   GEN_G1_DIGEST,
   GEN_G2_DIGEST,
   InvalidParamsError,
-  RULES_R7V2_DIGEST,
-  RULES_R7_DIGEST,
+  RULES_R8V2_DIGEST,
+  RULES_R8_DIGEST,
   RuleRegistry,
   R2_RULES,
-  R7_RULES,
+  R8_RULES,
   UnsupportedVersionError,
   WorldState,
   defaultRegistry,
@@ -26,7 +26,7 @@ import {
   validateWorldParams,
 } from '../src/index.ts';
 import type { G2Params } from '../src/index.ts';
-import { G2_PARAMS, G2_SEED, GEN_G2, RULES_R7, RULES_R7V2, T_PARAMS, g2With, indepDraw64, indepLayout, indepSites } from './g2-helpers.ts';
+import { G2_PARAMS, G2_SEED, GEN_G2, RULES_R8, RULES_R8V2, T_PARAMS, g2With, indepDraw64, indepLayout, indepSites } from './g2-helpers.ts';
 import { G1_PARAMS, G1_SEED, expectRootsConsistent, indepC1, indepH } from './helpers.ts';
 
 const ZERO = '0'.repeat(64);
@@ -34,9 +34,9 @@ const ZERO = '0'.repeat(64);
 describe('g2 version 5 digests (phase1-rules-m5 §1)', () => {
   it('genDigest and rulesDigest are the H values of §1, the test alias included', () => {
     expect(GEN_G2_DIGEST).toBe(GEN_G2);
-    expect(RULES_R7_DIGEST).toBe(RULES_R7);
-    expect(RULES_R7V2_DIGEST).toBe(RULES_R7V2);
-    expect(R7_RULES).toMatchObject({ id: 'r7', version: '1', digest: RULES_R7, gen: GEN_G2 });
+    expect(RULES_R8_DIGEST).toBe(RULES_R8);
+    expect(RULES_R8V2_DIGEST).toBe(RULES_R8V2);
+    expect(R8_RULES).toMatchObject({ id: 'r8', version: '1', digest: RULES_R8, gen: GEN_G2 });
     expect(GEN_G2).not.toBe(GEN_G1_DIGEST);
   });
 
@@ -246,25 +246,26 @@ describe('g2-params-v5 (phase1-rules-m1 §2, phase1-rules-m2 §2, phase1-rules-m
   });
 });
 
-describe('generator g2 version 5 on the G2 fixture (phase1-rules-m1 §3, phase1-rules-m2 §3, phase1-rules-m3 §3, phase1-rules-m4 §3)', () => {
+describe('generator g2 version 6 on the G2 fixture (phase1-rules-m1 §3, phase1-rules-m2 §3, phase1-rules-m3 §3, phase1-rules-m4 §3)', () => {
   const env = makeWorldEnv(G2_SEED, G2_PARAMS, defaultRegistry());
   const { state, commit } = genesis(env);
   const layout = indepLayout(G2_SEED, G2_PARAMS);
   if (layout === 'settlements') throw new Error('G2 must place its settlements');
 
-  it('has the g2 version 5 table set (phase1-rules-m2 §3.5, phase1-rules-m3 §3, phase1-rules-m4 §3)', () => {
+  it('has the g2 version 6 table set (phase1-rules-m2 §3.5, phase1-rules-m3 §3, phase1-rules-m4 §3, phase2-rules-m1 §9)', () => {
     expect(state.tableSet).toBe(G2_TABLES);
     expect([...G2_TABLES.state]).toEqual(['actor', 'balance', 'body', 'cell', 'ledger', 'market', 'npc', 'population', 'settlement', 'site', 'vital']);
-    expect([...G2_TABLES.control]).toEqual(['authority', 'belief', 'board', 'clock', 'counters', 'decision', 'inbox', 'job', 'mind', 'order', 'principal', 'rules']);
+    expect([...G2_TABLES.control]).toEqual(['authority', 'belief', 'board', 'clock', 'counters', 'decision', 'exp', 'inbox', 'job', 'mind', 'muse', 'order', 'principal', 'rules']);
     expect(Object.keys(state.dump().state)).toEqual(['actor', 'balance', 'body', 'cell', 'ledger', 'market', 'npc', 'population', 'settlement', 'site', 'vital']);
     expect(Object.keys(state.dump().control)).toEqual([...G2_TABLES.control]);
     expect(G1_TABLES.control).not.toContain('mind');
+    expect(G1_TABLES.control).not.toContain('muse');
     expectRootsConsistent(state);
   });
 
-  it('population rows: one per settlement, count = population.start, every counter 0; no board row (phase1-rules-m4 §3)', () => {
+  it('population rows: one per settlement, count = population.start, every counter 0 (incarnated too); no board row (phase1-rules-m4 §3, phase2-rules-m1 §5)', () => {
     expect(state.rows('population')).toEqual(
-      ['s/0', 's/1', 's/2'].map((settlementId) => ({ settlementId, count: '100', hungerDays: '0', birthAcc: '0', toolAcc: '0', births: '0', deaths: '0', migratedIn: '0', migratedOut: '0' })),
+      ['s/0', 's/1', 's/2'].map((settlementId) => ({ settlementId, count: '100', hungerDays: '0', birthAcc: '0', toolAcc: '0', births: '0', deaths: '0', migratedIn: '0', migratedOut: '0', incarnated: '0' })),
     );
     expect(state.size('board')).toBe(0);
   });
@@ -387,11 +388,11 @@ describe('generator g2 version 5 on the G2 fixture (phase1-rules-m1 §3, phase1-
     }
   });
 
-  it('control rows as in profile v2 §4.2, with the g2 / r7 digests in the rules row', () => {
+  it('control rows as in profile v2 §4.2, with the g2 / r8 digests in the rules row', () => {
     expect(state.get('rules', 'rules')).toEqual({
       id: 'rules',
       gen: GEN_G2,
-      rules: RULES_R7,
+      rules: RULES_R8,
       params: indepH('params-v1', G2_PARAMS),
       canon: 'c1',
       rng: 'r1',
@@ -406,8 +407,24 @@ describe('generator g2 version 5 on the G2 fixture (phase1-rules-m1 §3, phase1-
       { principalId: 'pB', seq: '0' },
     ]);
     expect(state.get('clock', 'clock')).toEqual({ id: 'clock', tick: '0' });
-    expect(state.get('counters', 'counters')).toEqual({ id: 'counters', acceptSeq: '0', enqueueSeq: '0', deltaSeq: '0' });
-    for (const t of ['decision', 'inbox', 'job', 'order'] as const) expect(state.size(t)).toBe(0);
+    expect(state.get('counters', 'counters')).toEqual({ id: 'counters', acceptSeq: '0', enqueueSeq: '0', deltaSeq: '0', incarnations: '0' });
+    for (const t of ['decision', 'exp', 'inbox', 'job', 'order'] as const) expect(state.size(t)).toBe(0);
+  });
+
+  it('a muse row for every external person, owned by the first principal naming it, no experience yet (phase2-rules-m1 §4.1)', () => {
+    const attention = { daily: 'low', heard: 'notify', hungerWake: '3', orderDone: 'notify', orderFailed: 'wake', routineStopped: 'wake' };
+    expect(state.rows('muse')).toEqual([
+      { actorId: 'n/0/0', owner: 'pA', expSeq: '0', routine: null, attention },
+      { actorId: 'n/1/0', owner: 'pB', expSeq: '0', routine: null, attention },
+    ]);
+    // two principals naming one actor: the first key in byte order owns it ("Z" < "a"), whatever the object order
+    const shared = g2With({ principals: { pb: ['n/0/1'], Za: ['n/0/1', 'n/1/1'], pa: ['n/1/1'] } });
+    const g = genesis(makeWorldEnv(G2_SEED, shared, defaultRegistry())).state;
+    expect(g.rows('muse').map((m) => [m.actorId, m.owner])).toEqual([
+      ['n/0/1', 'Za'],
+      ['n/1/1', 'Za'],
+    ]);
+    expect(g.size('mind')).toBe(22);
   });
 
   it('commit 0 is the profile v2 §4.3 genesis commit, hashed independently', () => {
@@ -417,13 +434,13 @@ describe('generator g2 version 5 on the G2 fixture (phase1-rules-m1 §3, phase1-
       tickBefore: '0',
       tickAfter: '0',
       cutoff: '0',
-      input: { seed: G2_SEED, params: G2_PARAMS, gen: GEN_G2, rules: RULES_R7 },
+      input: { seed: G2_SEED, params: G2_PARAMS, gen: GEN_G2, rules: RULES_R8 },
       executed: [],
       deltas: [],
       control: [],
       stateRoot: state.stateRoot,
       controlRoot: state.controlRoot,
-      rules: RULES_R7,
+      rules: RULES_R8,
     };
     expect(indepC1(commit.record)).toBe(indepC1(record));
     expect(commit.hash).toBe(indepH('commit-v2', ZERO, record));
@@ -522,7 +539,7 @@ describe('table sets are per generator; g1 is untouched', () => {
 
   it('genesis needs the generating bundle in the registry for that generator', () => {
     expect(() => genesis(makeWorldEnv(G2_SEED, T_PARAMS, new RuleRegistry([R2_RULES])))).toThrow(UnsupportedVersionError);
-    expect(() => genesis(makeWorldEnv(G1_SEED, G1_PARAMS, new RuleRegistry([R7_RULES])))).toThrow(UnsupportedVersionError);
-    expect(genesis(makeWorldEnv(G2_SEED, T_PARAMS, new RuleRegistry([R7_RULES]))).state.tableSet).toBe(G2_TABLES);
+    expect(() => genesis(makeWorldEnv(G1_SEED, G1_PARAMS, new RuleRegistry([R8_RULES])))).toThrow(UnsupportedVersionError);
+    expect(genesis(makeWorldEnv(G2_SEED, T_PARAMS, new RuleRegistry([R8_RULES]))).state.tableSet).toBe(G2_TABLES);
   });
 });

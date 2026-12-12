@@ -5,7 +5,8 @@ import type { InternalReceipt, PublicReceipt, ReceiptStatus } from './types.ts';
 
 /**
  * Both receipts are derived from the inbox row and the order row (command) or
- * the cancel job row (cancel). Nothing here is stored.
+ * the cancel job row (cancel); a config (phase2-rules-m1 §7) is "applied" from
+ * its acceptance on. Nothing here is stored.
  *
  * `deferred` is shown when the unit's pending job has dueTick <= current tick,
  * i.e. it was eligible in an already committed tick and was held back.
@@ -54,6 +55,25 @@ function project(reader: RowReader, principalId: string, key: string): InternalR
     };
   }
 
+  if (inbox.kind === 'config') {
+    // phase2-rules-m1 §7: applied at acceptance; there is no order or job
+    return {
+      ...base,
+      status: 'applied',
+      reason: null,
+      resultTick: null,
+      pc: null,
+      stageCount: null,
+      deltaCount: null,
+      targetKey: null,
+      outcome: null,
+      acceptSeq: inbox.acceptSeq,
+      orderId: null,
+      jobId: null,
+      deltaSeqs: null,
+    };
+  }
+
   if (inbox.body.schema !== 'cancel-v2') throw new InvariantError('a cancel inbox row does not hold a cancel-v2 body');
   const jobId = `c/${inbox.acceptSeq}`;
   const job = reader.get('job', jobId);
@@ -84,6 +104,7 @@ function project(reader: RowReader, principalId: string, key: string): InternalR
  * principal may see: no acceptSeq, orderId, jobId, enqueueSeq or deltaSeq,
  * only its own per-principal `principalSeq`. Status: the order's status for a
  * command (`pending` shown as `accepted`); `accepted` / `completed` for a cancel;
+ * `applied` for a config (every other field but the common ones null);
  * `deferred` while the unit's pending job is overdue.
  */
 export function publicReceiptOf(reader: RowReader, principalId: string, key: string): PublicReceipt | undefined {

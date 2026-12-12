@@ -32,6 +32,7 @@ import { connect, createServer } from 'node:net';
 import type { Server, Socket } from 'node:net';
 import { join, resolve } from 'node:path';
 import { rawByteLength } from '@mw/canon';
+import type { ReadPositions } from './principal.ts';
 import { NOT_AVAILABLE, UNAVAILABLE, busy } from './types.ts';
 import type { AcceptRequest, AcceptResponse, StatusResponse } from './types.ts';
 
@@ -76,9 +77,17 @@ export function portPath(dir: string): string {
   return join(abs, SOCKET_FILE);
 }
 
+/** Principal-facing reads of the running world (phase2-gateway §3), answered from the writer's current state. */
+export type PrincipalReadOp = 'self' | 'perceive';
+
 export type PortRequest =
   | { readonly op: 'submit'; readonly request: AcceptRequest }
-  | { readonly op: 'status'; readonly worldId: string };
+  | { readonly op: 'status'; readonly worldId: string }
+  | { readonly op: PrincipalReadOp; readonly worldId: string; readonly principalId: string }
+  | { readonly op: 'poll'; readonly worldId: string; readonly principalId: string; readonly positions: ReadPositions; readonly max: number }
+  | { readonly op: 'experience'; readonly worldId: string; readonly principalId: string; readonly actorId?: string; readonly from: string; readonly to: string }
+  /** The operator's incarnation (phase2-rules-m1 §5): the port is the trusted local entrance of a running world. */
+  | { readonly op: 'incarnate'; readonly worldId: string; readonly principalId: string; readonly settlementId: string };
 
 export type PortHandler = (request: PortRequest) => Promise<object> | object;
 
@@ -102,9 +111,28 @@ function decodeRequest(message: Record<string, unknown>): PortRequest | null {
   const worldId = message['worldId'];
   if (typeof worldId !== 'string') return null;
   if (message['op'] === 'status') return { op: 'status', worldId };
-  if (message['op'] !== 'submit') return null;
+  const op = message['op'];
   const principalId = message['principalId'];
   if (typeof principalId !== 'string') return null;
+  if (op === 'self' || op === 'perceive') return { op, worldId, principalId };
+  if (op === 'poll') {
+    const positions = message['positions'];
+    const max = message['max'];
+    if (!Array.isArray(positions) || typeof max !== 'number' || !Number.isSafeInteger(max)) return null;
+    for (const p of positions as unknown[]) if (!Array.isArray(p) || p.length !== 2 || typeof p[0] !== 'string' || typeof p[1] !== 'string') return null;
+    return { op, worldId, principalId, positions: positions as ReadPositions, max };
+  }
+  if (op === 'experience') {
+    const { actorId, from, to } = message;
+    if ((actorId !== undefined && typeof actorId !== 'string') || typeof from !== 'string' || typeof to !== 'string') return null;
+    return { op, worldId, principalId, ...(actorId === undefined ? {} : { actorId }), from, to };
+  }
+  if (op === 'incarnate') {
+    const settlementId = message['settlementId'];
+    if (typeof settlementId !== 'string') return null;
+    return { op, worldId, principalId, settlementId };
+  }
+  if (op !== 'submit') return null;
   const b64 = message['bodyB64'];
   const text = message['bodyText'];
   if (typeof b64 === 'string' && text === undefined) {
@@ -407,6 +435,38 @@ export async function deliverSubmit(
 export async function submitViaPort(dir: string, request: AcceptRequest, options: SubmitViaPortOptions = {}): Promise<AcceptResponse> {
   const r = await deliverSubmit(dir, request, options);
   return r === 'NOT_LISTENING' ? UNAVAILABLE : r;
+}
+
+/**
+ * A principal-facing read (`self`, `perceive`) of the running world of `dir` through its request
+ * port. Never throws: UNAVAILABLE when no port answers or it answers with something malformed.
+ */
+export async function principalReadViaPort(
+  dir: string,
+  op: PrincipalReadOp,
+  worldId: string,
+  principalId: string,
+  options: PortCallOptions = {},
+): Promise<{ readonly code: string; readonly retryable: boolean }> {
+  return requestViaPort(dir, { op, worldId, principalId }, options);
+}
+
+/**
+ * Any request line (`poll`, `experience`, `incarnate`, …) to the running world of `dir`. Never
+ * throws: UNAVAILABLE when no port answers or it answers with something malformed. For a write
+ * (`incarnate`) UNAVAILABLE means "perhaps done": the caller re-reads before retrying.
+ */
+export async function requestViaPort(
+  dir: string,
+  message: { readonly op: string; readonly worldId: string; readonly [field: string]: unknown },
+  options: PortCallOptions = {},
+): Promise<{ readonly code: string; readonly retryable: boolean; readonly [field: string]: unknown }> {
+  try {
+    const result = await callPort(dir, message, options);
+    return hasCode(result) ? (result) : UNAVAILABLE;
+  } catch {
+    return UNAVAILABLE;
+  }
 }
 
 /**

@@ -162,12 +162,12 @@ export function spawnTs(scriptUrl: URL, args: readonly string[], env: { [name: s
   return child;
 }
 
-/** Retry `fn` until it stops throwing (e.g. while the OS finishes tearing down a killed process). */
-export async function eventually<T>(fn: () => T, timeoutMs = 5000, stepMs = 20): Promise<T> {
+/** Retry `fn` until it stops throwing or rejecting (e.g. while the OS finishes tearing down a killed process). */
+export async function eventually<T>(fn: () => T | Promise<T>, timeoutMs = 5000, stepMs = 20): Promise<T> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     try {
-      return fn();
+      return await fn();
     } catch (e) {
       if (Date.now() >= deadline) throw e;
       await new Promise((r) => setTimeout(r, stepMs));

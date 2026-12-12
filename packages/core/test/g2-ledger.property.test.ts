@@ -82,7 +82,7 @@ function fieldCrop(params: G2Params, site: { stock: string; asOfDay: string }, d
   return grown < cap ? grown : cap;
 }
 
-type Pop = { count: bigint; hungerDays: bigint; birthAcc: bigint; toolAcc: bigint; births: bigint; deaths: bigint; migratedIn: bigint; migratedOut: bigint };
+type Pop = { count: bigint; hungerDays: bigint; birthAcc: bigint; toolAcc: bigint; births: bigint; deaths: bigint; migratedIn: bigint; migratedOut: bigint; incarnated: bigint };
 
 /**
  * The daily job of phase1-rules-m4 §4 steps 1–5 as an independent integer model on the state at the
@@ -129,6 +129,7 @@ function dailyModel(before: WorldState, params: G2Params, T: bigint) {
       deaths: N(row.deaths),
       migratedIn: N(row.migratedIn),
       migratedOut: N(row.migratedOut),
+      incarnated: N(row.incarnated),
     });
   }
   // phase1-rules-m5 §4a, §4b: each population works its settlement's fields before anybody eats, half as much
@@ -275,6 +276,7 @@ function checkDailyM4(step: Extract<G2Step, { kind: 'tick' }>, params: G2Params,
       deaths: x.deaths.toString(),
       migratedIn: x.migratedIn.toString(),
       migratedOut: x.migratedOut.toString(),
+      incarnated: x.incarnated.toString(),
     });
     for (const r of ['coin', 'grain', 'tools', 'wood']) expect(BigInt(row('balance', [id, r])?.qty ?? '0'), `${r} of ${id} after the daily job`).toBe(model.qty(id, r));
     expect(row('market', id)?.prices, `prices of ${id}`).toEqual(model.prices.get(id));
@@ -442,8 +444,9 @@ function checkState(state: WorldState, params: G2Params, genesisTotals: Readonly
     expect(state.get('npc', o.actorId)?.controller, `mind order ${o.orderId} of an external body`).toBe('internal');
     expect(o.orderId).toMatch(new RegExp(`^m/(0|[1-9][0-9]*)/${o.actorId}$`));
     expect(o.plan?.length).toBe(Number(o.stageCount));
-    // cut down to the structural limits of a command (phase1-rules-m2 §6.7)
+    // cut down to the structural limits of a command (phase1-rules-m2 §6.7), cost(0) also to mindBudget (phase2-rules-m1 §12)
     expect(stageCost(o.plan!, 0) <= BigInt(params.limits.tickBudget)).toBe(true);
+    expect(stageCost(o.plan!, 0) <= BigInt(params.limits.mindBudget)).toBe(true);
     expect(rootCost(o.plan!) <= BigInt(params.limits.rootBudget)).toBe(true);
     expect(o.plan!.reduce((sum, st) => sum + BigInt(st.after), 0n) <= BigInt(params.limits.maxSpanTicks)).toBe(true);
     if (o.status === 'pending' || o.status === 'waiting') liveMind.set(o.actorId, (liveMind.get(o.actorId) ?? 0) + 1);
@@ -474,10 +477,11 @@ function checkState(state: WorldState, params: G2Params, genesisTotals: Readonly
   // phase1-rules-m4 §3: the population invariant; board rows about another real settlement, at its centre
   let counts = 0n;
   let changes = 0n;
+  let incarnated = 0n;
   let migratedIn = 0n;
   let migratedOut = 0n;
   for (const row of state.rows('population')) {
-    for (const v of [row.count, row.hungerDays, row.birthAcc, row.toolAcc, row.births, row.deaths, row.migratedIn, row.migratedOut]) expect(v).toMatch(INT);
+    for (const v of [row.count, row.hungerDays, row.birthAcc, row.toolAcc, row.births, row.deaths, row.migratedIn, row.migratedOut, row.incarnated]) expect(v).toMatch(INT);
     expect(BigInt(row.birthAcc) < 1000n, `birthAcc of ${row.settlementId}`).toBe(true);
     expect(row.toolAcc).toMatch(INT);
     expect(BigInt(row.toolAcc) <= 999n, `toolAcc of ${row.settlementId}`).toBe(true);
@@ -489,9 +493,12 @@ function checkState(state: WorldState, params: G2Params, genesisTotals: Readonly
     changes += BigInt(row.births) - BigInt(row.deaths);
     migratedIn += BigInt(row.migratedIn);
     migratedOut += BigInt(row.migratedOut);
+    incarnated += BigInt(row.incarnated);
   }
   expect(state.size('population')).toBe(state.size('settlement'));
-  expect(counts, 'Σ count = Σ start + Σ births − Σ deaths').toBe(BigInt(state.size('settlement')) * BigInt(params.population.start) + changes);
+  // phase2-rules-m1 §5: incarnation takes people out of the background population
+  expect(counts, 'Σ count = Σ start + Σ births − Σ deaths − Σ incarnated').toBe(BigInt(state.size('settlement')) * BigInt(params.population.start) + changes - incarnated);
+  expect(incarnated, 'one incarnation per incarnated body').toBe(BigInt(state.get('counters', 'counters')!.incarnations!));
   expect(migratedIn, 'Σ migratedIn = Σ migratedOut').toBe(migratedOut);
   for (const b of state.rows('board')) {
     expect(b.host).not.toBe(b.about);
@@ -652,6 +659,7 @@ function checkTick(step: Extract<G2Step, { kind: 'tick' }>, env: WorldEnv): void
   for (const ch of commit.record.control) {
     if (ch.table !== 'order' || ch.before !== null) continue;
     const order = ch.after as any;
+    if (order.issuer[0] === 'sys/routine') continue; // routine orders (phase2-rules-m1 §8): see g2-muse.property.test.ts
     expect(order.orderId).toBe(`m/${commit.record.tickAfter}/${order.actorId as string}`);
     expect(step.after.get('job', `${order.orderId as string}/0`)?.dueTick).toBe((T + 1n).toString());
     expect((mindRows.get(order.actorId)?.after as any)?.thinkAt).toBe((T + 1n).toString());
@@ -760,7 +768,8 @@ describe('phase1-rules-m1 §3.6: the resource ledger balances at every commit of
           genesisTotals ??= totals(step.before);
           if (step.kind === 'tick') checkTick(step, env);
           else if (step.commit !== null) for (const d of step.commit.deltas) checkDelta(d);
-          if (step.kind !== 'tick' && step.commit !== null) expect(step.commit.stateChanges).toEqual([]); // acceptance / switching never touch state rows
+          // acceptance / switching never touch state rows (an incarnation does: phase2-rules-m1 §5)
+          if (step.kind !== 'tick' && step.kind !== 'incarnate' && step.commit !== null) expect(step.commit.stateChanges).toEqual([]);
           checkState(step.after, scenario.params, genesisTotals);
           if (step.after !== step.before) {
             expect(step.after.recomputeRoots()).toEqual({ stateRoot: step.after.stateRoot, controlRoot: step.after.controlRoot });

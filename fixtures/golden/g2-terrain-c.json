@@ -1,38 +1,38 @@
 {
   "name": "g2-terrain-c",
   "genesis": {
-    "genDigest": "90d1d992d95ef55f2062b0d900510f4766c2c76806c9b5f5d64391acd0d4baf4",
-    "rulesDigest": "27f1d7fd3bde2d135c79682232424622a1653cc444bd9e2a6ab9c2b0be67c061",
-    "paramsDigest": "d22bc5e38eb5820c60ae49bc284aa6f1e4647d2e59ed822a517ff08b2d8c35a9",
-    "stateRoot": "65352ff30c545664a12c42584f4b851bab677cc44a855264d01c39f3ce624d94",
-    "controlRoot": "32a7faeccb199699d4a720a85192c02a8f7ac16777f9a6b399bad9242b313f1f",
-    "logHead": "dadcb919b9e1cb63418007ae97f33f1db07393f033be30a975e403408ba3584d",
+    "genDigest": "98def2e274e06d5e2638d53bbf7ffa40ebda7b62169456d5b4c1e6b5e3132113",
+    "rulesDigest": "c304119c9f8d991ceb06d3f203fce4b5b8fe2284e27c5f7461eeb991e042b2fa",
+    "paramsDigest": "8c7cad6cf2471f1bacf222b4f43cb71dddca603bc7813367abadda1934f599f5",
+    "stateRoot": "b04dc1351b9d1ea79f4f68f904d17732d92159da27e0604c30e63d0dfdabe926",
+    "controlRoot": "68f6e11d80f549cf3121cd23ec9874954dff3028bcfa23801a43e13333c96a78",
+    "logHead": "6d03365e0a878c076dc6cfc427f4f229d669d1ee75c39739c6dd68d778e36a88",
     "cells": [
-      "wppppffff",
-      "pppppffff",
-      "pppppffff",
-      "hffwffpff",
-      "fffwfpppf",
-      "ffwwwpppp",
-      "ffwwwppph",
-      "fpwwwpppp",
-      "pppwwwwpp",
-      "hppppwwww",
-      "ppppwwwpp",
-      "pppwwwppp"
+      "wfppphmmh",
+      "fpppphmhf",
+      "ppppffhff",
+      "ppppffhff",
+      "ppppffhff",
+      "hfppfhhfp",
+      "hhfphhmfp",
+      "fpppffffw",
+      "ppphpffww",
+      "ppphpfwww",
+      "ppphffwwp",
+      "ppfhfpppp"
     ],
     "settlements": [
       [
-        "4",
-        "1"
+        "2",
+        "3"
       ],
       [
         "1",
-        "2"
+        "8"
       ],
       [
-        "5",
-        "5"
+        "4",
+        "8"
       ]
     ]
   },
@@ -105,28 +105,28 @@
     },
     "bodies": {
       "n/0/0": [
-        "4",
-        "1"
+        "2",
+        "3"
       ],
       "n/0/1": [
-        "4",
-        "1"
+        "2",
+        "3"
       ],
       "n/1/0": [
         "1",
-        "2"
+        "8"
       ],
       "n/1/1": [
         "1",
-        "2"
+        "8"
       ],
       "n/2/0": [
-        "5",
-        "5"
+        "4",
+        "8"
       ],
       "n/2/1": [
-        "5",
-        "5"
+        "4",
+        "8"
       ]
     },
     "orders": {},
@@ -241,8 +241,8 @@
         "home": "s/0",
         "controller": "external",
         "traits": {
-          "caution": "4",
-          "diligence": "2",
+          "caution": "1",
+          "diligence": "8",
           "thrift": "9"
         }
       },
@@ -250,45 +250,45 @@
         "home": "s/0",
         "controller": "internal",
         "traits": {
-          "caution": "5",
-          "diligence": "3",
-          "thrift": "3"
+          "caution": "8",
+          "diligence": "6",
+          "thrift": "7"
         }
       },
       "n/1/0": {
         "home": "s/1",
         "controller": "internal",
         "traits": {
-          "caution": "0",
-          "diligence": "5",
-          "thrift": "2"
+          "caution": "3",
+          "diligence": "6",
+          "thrift": "8"
         }
       },
       "n/1/1": {
         "home": "s/1",
         "controller": "internal",
         "traits": {
-          "caution": "0",
-          "diligence": "5",
-          "thrift": "6"
+          "caution": "5",
+          "diligence": "9",
+          "thrift": "3"
         }
       },
       "n/2/0": {
         "home": "s/2",
         "controller": "internal",
         "traits": {
-          "caution": "9",
-          "diligence": "3",
-          "thrift": "2"
+          "caution": "1",
+          "diligence": "5",
+          "thrift": "4"
         }
       },
       "n/2/1": {
         "home": "s/2",
         "controller": "internal",
         "traits": {
-          "caution": "2",
+          "caution": "8",
           "diligence": "0",
-          "thrift": "1"
+          "thrift": "8"
         }
       }
     },
@@ -312,20 +312,20 @@
     "settlements": {
       "s/0": {
         "settlementId": "s/0",
-        "x": "4",
-        "y": "1",
+        "x": "2",
+        "y": "3",
         "radius": "1"
       },
       "s/1": {
         "settlementId": "s/1",
         "x": "1",
-        "y": "2",
+        "y": "8",
         "radius": "1"
       },
       "s/2": {
         "settlementId": "s/2",
-        "x": "5",
-        "y": "5",
+        "x": "4",
+        "y": "8",
         "radius": "1"
       }
     },
@@ -365,8 +365,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "4",
-          "y": "1"
+          "x": "2",
+          "y": "3"
         }
       },
       "n/1/0": {
@@ -379,7 +379,7 @@
           },
           "seenAt": "0",
           "x": "1",
-          "y": "2"
+          "y": "8"
         }
       },
       "n/1/1": {
@@ -392,7 +392,7 @@
           },
           "seenAt": "0",
           "x": "1",
-          "y": "2"
+          "y": "8"
         }
       },
       "n/2/0": {
@@ -404,8 +404,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "5",
-          "y": "5"
+          "x": "4",
+          "y": "8"
         }
       },
       "n/2/1": {
@@ -417,8 +417,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "5",
-          "y": "5"
+          "x": "4",
+          "y": "8"
         }
       }
     },
@@ -432,7 +432,8 @@
         "births": "0",
         "deaths": "0",
         "migratedIn": "0",
-        "migratedOut": "0"
+        "migratedOut": "0",
+        "incarnated": "0"
       },
       "s/1": {
         "settlementId": "s/1",
@@ -443,7 +444,8 @@
         "births": "0",
         "deaths": "0",
         "migratedIn": "0",
-        "migratedOut": "0"
+        "migratedOut": "0",
+        "incarnated": "0"
       },
       "s/2": {
         "settlementId": "s/2",
@@ -454,9 +456,27 @@
         "births": "0",
         "deaths": "0",
         "migratedIn": "0",
-        "migratedOut": "0"
+        "migratedOut": "0",
+        "incarnated": "0"
       }
     },
-    "boards": {}
+    "boards": {},
+    "muses": {
+      "n/0/0": {
+        "actorId": "n/0/0",
+        "owner": "pA",
+        "expSeq": "0",
+        "routine": null,
+        "attention": {
+          "daily": "low",
+          "heard": "notify",
+          "hungerWake": "3",
+          "orderDone": "notify",
+          "orderFailed": "wake",
+          "routineStopped": "wake"
+        }
+      }
+    },
+    "exp": {}
   }
 }

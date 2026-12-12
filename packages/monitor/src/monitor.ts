@@ -76,8 +76,9 @@ export type SettlementMetrics = {
 };
 
 /** The candidate kind an order carries out, read from its plan (phase1-rules-m2 §6.5, m3 §7.4). */
-export type OrderKind = 'harvest' | 'chop' | 'mine' | 'craft' | 'sell' | 'buygrain' | 'buytools' | 'trade' | 'travel' | 'other';
-const ORDER_KINDS: readonly OrderKind[] = ['harvest', 'chop', 'mine', 'craft', 'sell', 'buygrain', 'buytools', 'trade', 'travel', 'other'];
+/** What an order is for, by its last op (`say`: an order ending in SAY, phase2-rules-m1 §6). */
+export type OrderKind = 'harvest' | 'chop' | 'mine' | 'craft' | 'sell' | 'buygrain' | 'buytools' | 'trade' | 'travel' | 'say' | 'other';
+const ORDER_KINDS: readonly OrderKind[] = ['harvest', 'chop', 'mine', 'craft', 'sell', 'buygrain', 'buytools', 'trade', 'travel', 'say', 'other'];
 
 export type Outcomes = {
   readonly completed: string;
@@ -423,6 +424,8 @@ export class WorldMonitor {
         }
         case 'MOVE':
           return 'travel';
+        case 'SAY':
+          return 'say';
         case 'TRANSFER':
           return 'other';
       }

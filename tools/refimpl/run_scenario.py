@@ -3,7 +3,9 @@
     python tools/refimpl/run_scenario.py <scenario.json> [--out <golden.json>]
 
 Without --out the golden document is printed to stdout.  The generator is chosen
-by params.schema: "g2-params-v1" is g2 (rules r3), anything else g1 (rules r2).
+by params.schema: a "g2-params-*" schema is g2 (only g2-params-v6 validates: rules r8),
+anything else g1 (rules r2).  Phase 2 M1 adds the step {"op":"incarnate","principal","settlement"}
+(P2 S10; success code INCARNATED).
 """
 import json
 import os
@@ -23,7 +25,9 @@ STEP_KEYS = {"accept": [{"op", "as", "payload"}],
              "switchRules": [{"op", "rules"}],
              "adopt": [{"op", "payload"}],
              # raw-body form of adopt (S10): bodies outside the C1 domain
-             "adoptRaw": [{"op", "utf8"}, {"op", "hex"}]}
+             "adoptRaw": [{"op", "utf8"}, {"op", "hex"}],
+             # P2 S10: the admin op incarnate (g2 worlds)
+             "incarnate": [{"op", "principal", "settlement"}]}
 RE_HEX_BYTES = re.compile(r"([0-9a-f]{2})*")
 
 
@@ -63,6 +67,8 @@ def load_scenario(path):
             raise ScenarioError("%s hex must be lowercase hex of whole bytes" % op)
         if op == "switchRules" and not isinstance(step["rules"], str):
             raise ScenarioError("switchRules rules must be a string")
+        if op == "incarnate" and not (isinstance(step["principal"], str) and isinstance(step["settlement"], str)):
+            raise ScenarioError("incarnate principal/settlement must be strings")
     return scn
 
 
@@ -124,6 +130,8 @@ def run_scenario(scn, observe=None):
             emit(op, world.adopt(step["payload"]))
         elif op == "adoptRaw":
             emit(op, world.adopt_raw(raw_bytes(step)))
+        elif op == "incarnate":
+            emit(op, world.incarnate(step["principal"], step["settlement"]))
         else:
             for _ in range(int(step["count"])):
                 emit(op, world.tick())

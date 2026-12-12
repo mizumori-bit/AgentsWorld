@@ -1,15 +1,15 @@
 {
   "name": "g2-mind-fail",
-  "seed": "000000000000000000000000000000000000000000000000000000000000001c",
+  "seed": "0000000000000000000000000000000000000000000000000000000000000063",
   "params": {
-    "schema": "g2-params-v5",
+    "schema": "g2-params-v6",
     "map": {
       "width": "8",
       "height": "8",
       "lattice": "3"
     },
     "calendar": {
-      "ticksPerDay": "2",
+      "ticksPerDay": "1",
       "daysPerYear": "4",
       "daysPerSeason": "1"
     },
@@ -57,9 +57,10 @@
       "maxSpanTicks": "64",
       "maxCommandBytes": "8192",
       "rootBudget": "128",
-      "tickBudget": "14",
+      "tickBudget": "128",
       "maxLiveOrdersPerPrincipal": "16",
-      "maxAdmissionsPerPrincipalPerTick": "4"
+      "maxAdmissionsPerPrincipalPerTick": "4",
+      "mindBudget": "8"
     },
     "market": {
       "coin": "200",
@@ -112,197 +113,15 @@
     },
     "rumour": {
       "cellsPerDay": "10"
+    },
+    "muse": {
+      "lifespanTicks": "5184000",
+      "hearRadius": "3",
+      "maxSpeechBytes": "280",
+      "maxRoutineRuns": "1000"
     }
   },
   "steps": [
-    {
-      "op": "accept",
-      "as": "pA",
-      "payload": {
-        "schema": "command-v1",
-        "key": "h1",
-        "actor": "n/0/0",
-        "expiresTick": "60",
-        "plan": [
-          {
-            "after": "0",
-            "ops": [
-              {
-                "kind": "MOVE",
-                "toX": "7",
-                "toY": "4"
-              },
-              {
-                "kind": "MOVE",
-                "toX": "6",
-                "toY": "4"
-              },
-              {
-                "kind": "MOVE",
-                "toX": "7",
-                "toY": "4"
-              },
-              {
-                "kind": "MOVE",
-                "toX": "6",
-                "toY": "4"
-              },
-              {
-                "kind": "MOVE",
-                "toX": "7",
-                "toY": "4"
-              },
-              {
-                "kind": "MOVE",
-                "toX": "6",
-                "toY": "4"
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "op": "accept",
-      "as": "pA",
-      "payload": {
-        "schema": "command-v1",
-        "key": "h2",
-        "actor": "n/0/0",
-        "expiresTick": "60",
-        "plan": [
-          {
-            "after": "0",
-            "ops": [
-              {
-                "kind": "MOVE",
-                "toX": "7",
-                "toY": "4"
-              },
-              {
-                "kind": "MOVE",
-                "toX": "6",
-                "toY": "4"
-              },
-              {
-                "kind": "MOVE",
-                "toX": "7",
-                "toY": "4"
-              },
-              {
-                "kind": "MOVE",
-                "toX": "6",
-                "toY": "4"
-              },
-              {
-                "kind": "MOVE",
-                "toX": "7",
-                "toY": "4"
-              },
-              {
-                "kind": "MOVE",
-                "toX": "6",
-                "toY": "4"
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "op": "accept",
-      "as": "pA",
-      "payload": {
-        "schema": "command-v1",
-        "key": "h3",
-        "actor": "n/0/0",
-        "expiresTick": "60",
-        "plan": [
-          {
-            "after": "0",
-            "ops": [
-              {
-                "kind": "MOVE",
-                "toX": "7",
-                "toY": "4"
-              },
-              {
-                "kind": "MOVE",
-                "toX": "6",
-                "toY": "4"
-              },
-              {
-                "kind": "MOVE",
-                "toX": "7",
-                "toY": "4"
-              },
-              {
-                "kind": "MOVE",
-                "toX": "6",
-                "toY": "4"
-              },
-              {
-                "kind": "MOVE",
-                "toX": "7",
-                "toY": "4"
-              },
-              {
-                "kind": "MOVE",
-                "toX": "6",
-                "toY": "4"
-              }
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "op": "accept",
-      "as": "pA",
-      "payload": {
-        "schema": "command-v1",
-        "key": "h4",
-        "actor": "n/0/0",
-        "expiresTick": "60",
-        "plan": [
-          {
-            "after": "0",
-            "ops": [
-              {
-                "kind": "MOVE",
-                "toX": "7",
-                "toY": "4"
-              },
-              {
-                "kind": "MOVE",
-                "toX": "6",
-                "toY": "4"
-              },
-              {
-                "kind": "MOVE",
-                "toX": "7",
-                "toY": "4"
-              },
-              {
-                "kind": "MOVE",
-                "toX": "6",
-                "toY": "4"
-              },
-              {
-                "kind": "MOVE",
-                "toX": "7",
-                "toY": "4"
-              },
-              {
-                "kind": "MOVE",
-                "toX": "6",
-                "toY": "4"
-              }
-            ]
-          }
-        ]
-      }
-    },
     {
       "op": "tick",
       "count": "9"

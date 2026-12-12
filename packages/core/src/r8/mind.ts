@@ -130,7 +130,11 @@ export type MindConstants = {
   readonly rulesDigest: string;
   readonly sightRadius: bigint;
   readonly maxStages: bigint;
-  /** The structural limits a plan is cut down to (phase1-rules-m2 §6.7, profile v2 §6.4 step 1). */
+  /**
+   * The structural limits a plan is cut down to (phase1-rules-m2 §6.7, profile v2 §6.4 step 1). `tickBudget`
+   * is the cap on cost(0): min(tickBudget, mindBudget) (phase2-rules-m1 §12), so that every mind job fits the
+   * mind pool and none is deferred at its head for ever.
+   */
   readonly tickBudget: bigint;
   readonly rootBudget: bigint;
   readonly maxSpanTicks: bigint;
@@ -185,7 +189,7 @@ export function mindConstants(env: G2Env, rulesDigest: string): MindConstants {
     rulesDigest,
     sightRadius: n.sightRadius,
     maxStages: limits.maxStages,
-    tickBudget: limits.tickBudget,
+    tickBudget: limits.tickBudget < n.mindBudget ? limits.tickBudget : n.mindBudget,
     rootBudget: limits.rootBudget,
     maxSpanTicks: limits.maxSpanTicks,
     ticksPerStep: n.ticksPerStep,
@@ -796,8 +800,9 @@ export function choose(view: PerceptionView, k: MindConstants, candidates: reado
 /**
  * Cut a plan down to the structural limits of a principal's command
  * (phase1-rules-m2 §6.7 "上限への切り詰め"; profile v2 §6.4 step 1): while
- * cost(0) > tickBudget, rootCost > rootBudget or Σafter > maxSpanTicks, drop
- * the last stage. May return no stage at all.
+ * cost(0) > k.tickBudget (min(tickBudget, mindBudget), phase2-rules-m1 §12),
+ * rootCost > rootBudget or Σafter > maxSpanTicks, drop the last stage. May
+ * return no stage at all.
  */
 export function truncatePlan(plan: readonly Stage[], k: Pick<MindConstants, 'tickBudget' | 'rootBudget' | 'maxSpanTicks'>): Stage[] {
   let out = [...plan];

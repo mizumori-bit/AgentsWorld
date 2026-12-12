@@ -1,23 +1,23 @@
 {
   "name": "g2-market-ceiling",
   "genesis": {
-    "genDigest": "90d1d992d95ef55f2062b0d900510f4766c2c76806c9b5f5d64391acd0d4baf4",
-    "rulesDigest": "27f1d7fd3bde2d135c79682232424622a1653cc444bd9e2a6ab9c2b0be67c061",
-    "paramsDigest": "987ca0227a54f916f0ab74e03a5febabfd104a073e59d4817e726b1ef3bfb25a",
-    "stateRoot": "86e38d0d0d736ad8370bd6a9329fdc2e2437e557a8d2443a1a4ef440b6a24e29",
-    "controlRoot": "dc2065f3854790697c107a0a0f3d1ea67488563d977981a44516e60e270fd8f5",
-    "logHead": "c8b5c2fab96aade0a055f84ec0a6d9e12ea68493c2522d099bba380021fb82df",
+    "genDigest": "98def2e274e06d5e2638d53bbf7ffa40ebda7b62169456d5b4c1e6b5e3132113",
+    "rulesDigest": "c304119c9f8d991ceb06d3f203fce4b5b8fe2284e27c5f7461eeb991e042b2fa",
+    "paramsDigest": "4747d72e89e216d5a2e4e903a4157a84974856572208990418799fc02bf1b442",
+    "stateRoot": "4b36cf7bf3c50acc4460c3ae59299e2f895128a92e8b5e3511138fe163069def",
+    "controlRoot": "dbac55b73f6d6aa00805941943e7090258958cb1ff9d1f53a8d1c7de2aa2938e",
+    "logHead": "77a26cf778e395420b316f389d3e17331fee37a238ff53caf875172461616554",
     "cells": [
-      "ppphppwpph",
-      "ppphppppph",
-      "pphmhffpph",
-      "pphmhhhhhh",
-      "pphmhhfffp",
-      "phhhhhffff",
-      "hhhhhffffw",
-      "pphhhfffff",
-      "ppphpppppp",
-      "wppppppppp"
+      "wpphhppppp",
+      "ppfhhppppp",
+      "fffhhffppp",
+      "fffffhhhhh",
+      "ffffffhhhp",
+      "hffwfphhpp",
+      "hffwfphhpp",
+      "fffwfpmhpp",
+      "ffwwffmhfw",
+      "ffwwfhmhfw"
     ],
     "settlements": [
       [
@@ -31,81 +31,81 @@
       "code": "ACCEPTED",
       "commitNo": "1",
       "tick": "0",
-      "stateRoot": "86e38d0d0d736ad8370bd6a9329fdc2e2437e557a8d2443a1a4ef440b6a24e29",
-      "controlRoot": "b0e068b52b75b15cde4eca195b0fe348e59c79f42b104775fc5d6dabfeabe4d6",
-      "logHead": "f94b283184d33bc75dcf7c1974aeed08b51156106e2851ac31abaf50d7309161"
+      "stateRoot": "4b36cf7bf3c50acc4460c3ae59299e2f895128a92e8b5e3511138fe163069def",
+      "controlRoot": "396b7c808317762f46e1fd5766c0faec0b7884727f8f3b7491c15463022c5326",
+      "logHead": "292f02cd32c53b5bc18e282b299a2140f3665aae95c4020715fb54c6d7ada28e"
     },
     {
       "code": "TICKED",
       "commitNo": "2",
       "tick": "1",
-      "stateRoot": "86e38d0d0d736ad8370bd6a9329fdc2e2437e557a8d2443a1a4ef440b6a24e29",
-      "controlRoot": "b85556b8659c18c70be56f25af04fd90f17befb454b7f2b11a52fa31dd9df687",
-      "logHead": "9a6408d79bb8c00d43010ab4002d055114d65f68bd49ec1a2047e0571afb266a"
+      "stateRoot": "4b36cf7bf3c50acc4460c3ae59299e2f895128a92e8b5e3511138fe163069def",
+      "controlRoot": "709bf363f8d6e89acd64c97ac047dae98f3e84fecc5fc85f3888e3db966bc3fd",
+      "logHead": "0661c2f2552e89e30c4f9892b4ecf5bf8fce58d014d007ebe061792bb4356a1a"
     },
     {
       "code": "TICKED",
       "commitNo": "3",
       "tick": "2",
-      "stateRoot": "b3e481d625fb7e97203f87f20e0f9dd0fa05fa68464baaac1ab5afdb4efbfc76",
-      "controlRoot": "b28091491a0ea7d802b639916c4d6291c24934d12cfba5bafcd06366a7244a8b",
-      "logHead": "e79402b4da671e6c910f116e818e004efb652e3b87c8b9c2c426ecd1bb0babf1"
+      "stateRoot": "709a3530111bfe19daa5edbcadb12481580c8c25941df3c924a3f4c74304e8dd",
+      "controlRoot": "962378347e13709fa056e1a198a71ec72393c5aebd2834f36b1cbcaab69ab1b6",
+      "logHead": "f960045b64179885346e82a4b35d6a1af99995be62263fef9d71e6ee68a89e19"
     },
     {
       "code": "ACCEPTED",
       "commitNo": "4",
       "tick": "2",
-      "stateRoot": "b3e481d625fb7e97203f87f20e0f9dd0fa05fa68464baaac1ab5afdb4efbfc76",
-      "controlRoot": "22561d69a2d3d8c9ebebc2d93fca7acf076ddb0252656df7377a0eb038def5c6",
-      "logHead": "9bfa28378110d976b1f39fa2f487155ab3751cfea6c356a59d87d729a1fd0dc2"
+      "stateRoot": "709a3530111bfe19daa5edbcadb12481580c8c25941df3c924a3f4c74304e8dd",
+      "controlRoot": "a071a327b41431d7840e2d1b4ebad6aa4bec2197069dad04758c93f9fa878c83",
+      "logHead": "e82454ae5754c6b30b4567acbd163260e75e781f5ddb4af857f92d59c79a975a"
     },
     {
       "code": "TICKED",
       "commitNo": "5",
       "tick": "3",
-      "stateRoot": "b3e481d625fb7e97203f87f20e0f9dd0fa05fa68464baaac1ab5afdb4efbfc76",
-      "controlRoot": "8afe2da334f34c9af2b195c04d6a41c4c255c7852a5a4774bf08b5a82cc1bdd3",
-      "logHead": "6312d3adec6aeee4c3b3caed7d11b11c74b8d142a271916e4e8ad2dce3abdc62"
+      "stateRoot": "709a3530111bfe19daa5edbcadb12481580c8c25941df3c924a3f4c74304e8dd",
+      "controlRoot": "07ae9543ea94131836d58e3b9df42ec3878e6a57e74fa55bb3065ccb847433a5",
+      "logHead": "d325efade6a57bbe7f86d8d1ab8bbe8aa976ffd5ba9fbe913cb2cf1bbbe63055"
     },
     {
       "code": "TICKED",
       "commitNo": "6",
       "tick": "4",
-      "stateRoot": "b3e481d625fb7e97203f87f20e0f9dd0fa05fa68464baaac1ab5afdb4efbfc76",
-      "controlRoot": "674bb1a1f5bf5a0d08d7abddcb4b7685cf3ca5cc34c3693c488e6ee3439a4696",
-      "logHead": "aa0cb0d1544b8edaf8c99014d1734fde39580fd0738ec1ee73d1a02316c8f609"
+      "stateRoot": "709a3530111bfe19daa5edbcadb12481580c8c25941df3c924a3f4c74304e8dd",
+      "controlRoot": "c815009d3af483b0937a3d54ac76c633e78b126fa0a00f171421d82992465c89",
+      "logHead": "0a81c9d82020ebcb22ce95028d2351b7a60e94b2e1a024e092dbed51fa908560"
     },
     {
       "code": "TICKED",
       "commitNo": "7",
       "tick": "5",
-      "stateRoot": "b3e481d625fb7e97203f87f20e0f9dd0fa05fa68464baaac1ab5afdb4efbfc76",
-      "controlRoot": "a32fec56fa13f7da5e40cf6cab12647b5f5f7967abee5f779d6b2deee335324b",
-      "logHead": "57ea466a1d751ee0314210dc62c4727ec24c5e13975f60035c86577680cd01e4"
+      "stateRoot": "709a3530111bfe19daa5edbcadb12481580c8c25941df3c924a3f4c74304e8dd",
+      "controlRoot": "574944d7ef8404d7fb100655cb40dc1fcffb39ab3d819d06801845cdb4398c1b",
+      "logHead": "891ef262be644f97bc0a55cc862de6b253e61017ec9269048decc07dbd584193"
     },
     {
       "code": "TICKED",
       "commitNo": "8",
       "tick": "6",
-      "stateRoot": "b3e481d625fb7e97203f87f20e0f9dd0fa05fa68464baaac1ab5afdb4efbfc76",
-      "controlRoot": "7e32c8ae6385ef365554e26a7d049d2069757dfdaaac8f97364c57a2782ca316",
-      "logHead": "02f7173e8455cc903276530ee7a29c5070dea7f81b5fe51b0927f56b8626b3f2"
+      "stateRoot": "709a3530111bfe19daa5edbcadb12481580c8c25941df3c924a3f4c74304e8dd",
+      "controlRoot": "fb1bf5c28d49df4d051d280f3c1c93f48324c8e700943bb4289272ac216cece7",
+      "logHead": "d1f8fe153807091c0d3d43bbab6467bcffa739063b2afc6eed16de9141401d3b"
     },
     {
       "code": "TICKED",
       "commitNo": "9",
       "tick": "7",
-      "stateRoot": "b3e481d625fb7e97203f87f20e0f9dd0fa05fa68464baaac1ab5afdb4efbfc76",
-      "controlRoot": "c018ce4a199e3e2844681ef872812358b21f216b06a65f0e402eb010db24fe1e",
-      "logHead": "f6bf2bc1b52c4aa7527ff31ef8aae23cbf7e278dab443bcd0f3bacd8070e1221"
+      "stateRoot": "709a3530111bfe19daa5edbcadb12481580c8c25941df3c924a3f4c74304e8dd",
+      "controlRoot": "f6b139c6c226565281d1186a2630e4ea7e8bcf7da2565dcb841f5b161d97364b",
+      "logHead": "4d5fedcf592c01f439350111bf3c097156f588c2a8e43bc4f2251811f596c91e"
     },
     {
       "code": "TICKED",
       "commitNo": "10",
       "tick": "8",
-      "stateRoot": "b3e481d625fb7e97203f87f20e0f9dd0fa05fa68464baaac1ab5afdb4efbfc76",
-      "controlRoot": "792fac20442a3859308d2ef71cca03ac446a15e59819b9f9b2c25b01bdb685fd",
-      "logHead": "0f773d97207232805da733fd8a8c2070913e1f0724eda271bafa5c95db0edb62"
+      "stateRoot": "709a3530111bfe19daa5edbcadb12481580c8c25941df3c924a3f4c74304e8dd",
+      "controlRoot": "bb690a1476391651772d1dea2055fab48c0c684860a21e5ede814dc024f77262",
+      "logHead": "49637d8101e9f3f5c4c9ed5abeb8860bb5482b874a6667690d39bfe9df750277"
     }
   ],
   "final": {
@@ -285,9 +285,9 @@
         "home": "s/0",
         "controller": "external",
         "traits": {
-          "caution": "5",
-          "diligence": "4",
-          "thrift": "2"
+          "caution": "4",
+          "diligence": "3",
+          "thrift": "6"
         }
       },
       "n/0/1": {
@@ -348,9 +348,54 @@
         "births": "0",
         "deaths": "0",
         "migratedIn": "0",
-        "migratedOut": "0"
+        "migratedOut": "0",
+        "incarnated": "0"
       }
     },
-    "boards": {}
+    "boards": {},
+    "muses": {
+      "n/0/0": {
+        "actorId": "n/0/0",
+        "owner": "pA",
+        "expSeq": "2",
+        "routine": null,
+        "attention": {
+          "daily": "low",
+          "heard": "notify",
+          "hungerWake": "3",
+          "orderDone": "notify",
+          "orderFailed": "wake",
+          "routineStopped": "wake"
+        }
+      }
+    },
+    "exp": {
+      "n/0/0": [
+        {
+          "kind": "order",
+          "orderKey": "a1",
+          "routine": false,
+          "status": "failed",
+          "reason": "MARKET_EMPTY",
+          "pc": "0",
+          "actorId": "n/0/0",
+          "seq": "1",
+          "tick": "1",
+          "attention": "wake"
+        },
+        {
+          "kind": "order",
+          "orderKey": "a2",
+          "routine": false,
+          "status": "failed",
+          "reason": "MARKET_EMPTY",
+          "pc": "0",
+          "actorId": "n/0/0",
+          "seq": "2",
+          "tick": "3",
+          "attention": "wake"
+        }
+      ]
+    }
   }
 }
