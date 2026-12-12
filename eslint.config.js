@@ -111,7 +111,7 @@ const FENCE_SYNTAX = [
 
 export default tseslint.config(
   {
-    ignores: ['**/node_modules/**', '**/dist/**', 'coverage/**', 'tools/**', 'fixtures/**', 'docs/**'],
+    ignores: ['**/node_modules/**', '**/dist/**', 'coverage/**', 'tools/**', 'fixtures/**', 'docs/**', 'tmp/**'],
   },
   js.configs.recommended,
   {

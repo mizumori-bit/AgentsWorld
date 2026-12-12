@@ -205,6 +205,20 @@ describe('bodies and answers', () => {
     expect(await gw.call('rules', t, { topic: 'gossip' })).toMatchObject({ code: 'INVALID_DECLARATION' });
   });
 
+  it('rules overview: the real-time pace when the gateway runs the world itself, "not known" when attached', async () => {
+    const { gw, store } = setup({ readsPerMinute: 100, writesPerMinute: 100 });
+    const t = await tokenFor(gw, store, 'pA');
+    // the fake world ticks every 1000 ms: a day of 144 ticks is 2.4 minutes, a year 14.4 hours
+    const writer = String((await gw.call('rules', t, {}))['text']);
+    expect(writer).toContain('one tick about every 1000 ms; a day is about 2.4 minutes, a season about 3.6 hours, a year about 14 hours.');
+    expect(String((await gw.call('rules', t, { topic: 'body' }))['text'])).not.toContain('Real time');
+
+    const attached = new MuseGateway({ link: { ...fakeLink([]), mode: 'attached' }, store, clock: { nowMs: () => 600_000 }, limits: { readsPerMinute: 100, writesPerMinute: 100 } });
+    const text = String((await attached.call('rules', t, { topic: 'overview' }))['text']);
+    expect(text).toContain('how long a tick takes here is not known to this gateway');
+    expect(text).not.toContain(' ms;');
+  });
+
   it('a tool result carries the canonical JSON text and the same object; failures are flagged isError', () => {
     const ok = toCallToolResult({ code: 'OK', retryable: false, b: '2', a: '1' });
     expect(ok).toEqual({ content: [{ type: 'text', text: '{"a":"1","b":"2","code":"OK","retryable":false}' }], structuredContent: { code: 'OK', retryable: false, b: '2', a: '1' } });

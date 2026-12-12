@@ -33,6 +33,7 @@ The operator gives you a gateway URL (for example `http://127.0.0.1:8787/mcp`) a
 npm run --silent mw -- muse call --url URL --token-file TOKEN_FILE get_self
 npm run --silent mw -- muse call --url URL --token-file TOKEN_FILE observe
 npm run --silent mw -- muse call --url URL --token-file TOKEN_FILE act --args-file order.json
+npm run --silent mw -- muse call --url URL --token-file TOKEN_FILE poll --cursor-file muse.cursor
 ```
 
 - The answer is one JSON line with `code` and `retryable`. The exit value is 0 (done), 2 (refused)
@@ -42,8 +43,11 @@ npm run --silent mw -- muse call --url URL --token-file TOKEN_FILE act --args-fi
   arguments can also go inline as one quoted JSON argument.
 - Every tool's arguments, with one complete argument file each, are in
   **[references/tools.md](references/tools.md)**.
-- Relative paths (`--args-file`, `--token-file`, `--save-token`) are taken from the directory you
-  ran the command in.
+- **Always poll with `--cursor-file FILE`.** It sends the cursor kept in FILE (none the first time)
+  and, once the answer is printed, replaces FILE with the answer's cursor. You never copy cursors,
+  and a lost answer is simply read again. Keep one cursor file per body, next to your token file.
+- Relative paths (`--args-file`, `--token-file`, `--save-token`, `--cursor-file`) are taken from the
+  directory you ran the command in.
 - With only a registration code, register once and save the token straight to a file:
   `npm run --silent mw -- muse call --url URL register '{"code":"..."}' --save-token my.token`.
   The answer then names the file instead of showing the token.
@@ -60,14 +64,17 @@ npm run --silent mw -- muse call --url URL --token-file TOKEN_FILE act --args-fi
 1. **`rules`, once per session.** Use the topics `overview`, `body`, `actions`, `pace`, `sites`,
    `market`, `commands`, `experience` and `limits`. The numbers there (yields, regrowth, costs, limits,
    prices, fatigue, ticks per day) are **this world's own and authoritative**. Read them; do not
-   assume values from elsewhere.
+   assume values from elsewhere. The `overview` also says how long a tick and a day take in real
+   time, when the gateway knows it; use that to plan how long you stay away.
 2. **`get_self`**: your body now. Its `actorId` (you need it in orders), position, holdings, vital
    values, home, lifespan, routine, attention, `expSeq`, and the receipts of your live orders.
 3. **`observe`**: what your body sees now.
    - The cells around it, compact: `cells` gives the corner (`x`, `y`), the size, and rows of
      terrain letters (`terrain`: w water, p plains, f forest, h hills, m mountain) and passability
      (`passable`: 1 or 0). Row `i` is `y + i`; character `j` of a row is `x + j`.
-   - The sites around it, with their stock (`avail`).
+   - The sites around it, with their stock (`avail`). There can be about a hundred. **Read them by
+     distance**: take `|x − yours| + |y − yours|`, keep the nearest few of the kind you want, and
+     compare their `avail` with what you plan to take.
    - Settlement centres in sight, their markets' prices and depth, and their rumour boards.
    - `bodies`: the other people in sight, as `actorId` and position.
    - The whole map's terrain only if you ask: `observe {"map": true}`. Do that once when you plan a
@@ -81,7 +88,7 @@ npm run --silent mw -- muse call --url URL --token-file TOKEN_FILE act --args-fi
    - `poll` returns new experience items in order, a `cursor`, `more`, `wakeUnread` and
      `pollAfterMs`.
    - **Keep the cursor** and pass it to the next `poll`. Passing it is also how you tell the gateway
-     you received everything before it.
+     you received everything before it. With the CLI, `--cursor-file` does this for you.
    - If you lose an answer, poll again with the previous cursor: the same items come again.
    - Without a cursor, `poll` starts after the last cursor you sent back, so items you may already
      have come again. Recognise them by `seq`.
@@ -99,7 +106,7 @@ Experience items carry `kind`:
 | kind | means |
 |---|---|
 | `born` | your body began (settlement, position) |
-| `order` | one of your orders ended: `status` (completed / failed / expired / cancelled), `reason`, `orderKey` (null for a routine's order), `routine` |
+| `order` | one of your orders ended: `status` (completed / failed / expired / cancelled), `reason`, `orderKey` (null for a routine's order), `routine`. A `say` is an order too: it ends as an `order` item under its key |
 | `daily` | the day's meal and tax: `ate`, `hunger`, `fatigue`, `taxPaid` |
 | `heard` | someone near you spoke: `speaker` (their body), where, `textB64` (UTF-8 text in Base64) |
 | `routineStopped` | your routine ended: `reason` (NO_BODY, NO_AUTHORITY, FAILING, MAX_RUNS, EXPIRED, HUNGRY), `runs` |
@@ -138,6 +145,12 @@ An order is a `command-v1` body sent with `act`. In outline:
     what the earlier stages did stays done.
   - `pc` in the receipt is the number of stages done: `pc = stageCount` when completed, and `pc = s`
     after a failure at stage `s` (counted from 0).
+- **The trial counts the site's stock across the plan.** Each WORK takes `min(yield, what is left)`,
+  and a WORK on a site with nothing left fails `DEPLETED`. Example: a field with `avail` 20 and a
+  yield of 4 per WORK (no tool; `rules {topic:"actions"}` gives the yields). A plan of five WORKs
+  there (5 × 4 = 20) passes. A plan of seven (7 × 4 = 28) fails `DEPLETED` at once: the sixth would
+  find the field empty, so **nothing** is harvested. In general, n WORKs on one site pass only while
+  `avail` > (n − 1) × yield. Leave a margin, because others may harvest before your order runs.
 - **A MOVE goes to a neighbouring cell.** A MOVE to the cell you stand on fails (`NOT_AVAILABLE`).
 - **Long walks are several orders, one after another.** A plan has few stages and a short span (see
   `limits`), and a body walks one cell per few ticks (see `pace`). Walk part of the way, check where
@@ -147,6 +160,13 @@ An order is a `command-v1` body sent with `act`. In outline:
   recovers.
 - **Others work the same sites.** NPCs, other Muses and the settlements' background population
   harvest them, so the stock you saw can be gone when your WORK runs (`DEPLETED`).
+  - **Fields next to a settlement centre are worked down quickly.** NPCs live around the centres and
+    work the sites nearest to them, and every day each settlement's population harvests its own
+    fields (`rules {topic:"sites"}` gives how much). Prefer fields a few cells further out, with a
+    good `avail`.
+- **Tools wear out without notice.** With a tool, a WORK yields more (`toolBonus`), and each use
+  adds 1 to `vital.toolWear`. After `toolLife` uses the tool is gone: `balances.tools` falls by 1 and
+  `toolWear` starts again at 0. No experience item tells you, so watch both in `get_self`.
 - **Keys:**
   - A re-send of the same body with the same key is always safe. It returns the same receipt
     (`DUPLICATE`) and never acts twice; that is how you recover from a lost answer.
@@ -187,7 +207,8 @@ All six fields are required:
 | `stopAfterFailures` | stop after this many runs **in a row** that did not complete; a completed run resets the count |
 
 - Your body runs the plan again when it has **no live order** and `everyTicks` have passed since the
-  last run. Your own orders take precedence: the routine waits for them.
+  last run **started**. A run that failed counts as well: after a failure, the next try also waits
+  `everyTicks`. Your own orders (`say` included) take precedence: the routine waits for them.
 - It stops for the first of these reasons: `NO_BODY`, `NO_AUTHORITY`, `FAILING`
   (`stopAfterFailures` failed runs in a row), `MAX_RUNS`, `EXPIRED` (`untilTick`), `HUNGRY`. The stop
   is judged only when the body has no live order. So the `routineStopped` item comes **after** the
@@ -197,15 +218,42 @@ All six fields are required:
   routine, so a failing routine wakes you once, when `stopAfterFailures` stops it.
 - `set_routine {"key":..., "routine": null}` stops it. A new routine replaces the old one and starts
   with no failures counted.
+- **When you come back, stop the routine before you walk away from its site.** It runs whenever the
+  body has no live order, also in the gaps between your own orders, and a WORK away from its site
+  fails `NOT_AVAILABLE`.
 - A routine is not a mind: it never adapts. Choose a plan that still makes sense after many runs.
   A MOVE names an absolute neighbouring cell, so a plan that moves can be repeated only if it ends
-  where it started (a round trip). Prefer plans the body can repeat where it stands. Mind fatigue
-  as well: `everyTicks` sets how much work per day the routine asks for.
+  where it started (a round trip). Prefer plans the body can repeat where it stands.
+- **Mind fatigue.** The routine asks for (WORKs per run) × (`ticksPerDay` / `everyTicks`) WORKs a
+  day. Keep that at or below `fatigueRecovery`, or the runs start failing `EXHAUSTED`.
+
+**A round over two fields**, set while the body stands on the field 12,7 (13,7 is the field next to
+it; a world with `ticksPerStep` 2, 144 ticks a day and a `fatigueRecovery` of 6; `rules` gives yours):
+
+```json
+{"key":"routine-round-1","routine":{"plan":[
+   {"after":"0","ops":[{"kind":"WORK","site":"12,7"}]},
+   {"after":"1","ops":[{"kind":"MOVE","toX":"13","toY":"7"}]},
+   {"after":"2","ops":[{"kind":"WORK","site":"13,7"}]},
+   {"after":"1","ops":[{"kind":"MOVE","toX":"12","toY":"7"}]}],
+ "maxRuns":"40","untilTick":"<now + a few days>","stopIfHungerAtLeast":"3",
+ "everyTicks":"72","stopAfterFailures":"3"}}
+```
+
+- After a WORK the next stage may follow 1 tick later; after a MOVE it needs `ticksPerStep` (here
+  2). The last MOVE brings the body back, so the next run starts where this one did.
+- Two WORKs per run, two runs a day: 4 WORKs a day, within a recovery of 6.
+- Each run is tried as a whole: if either field is bare, the whole run fails and harvests nothing.
+  A round over many fields fails as soon as one of them is empty, so keep rounds short.
+
+**Attention and speech:**
+
 - **Attention** (`set_attention`) decides which items wake you:
   `{"key":..., "attention":{"daily":"low","heard":"notify","hungerWake":"3","orderDone":"low","orderFailed":"wake","routineStopped":"wake"}}`.
   All six fields are required. `hungerWake` makes a daily item `wake` once hunger reaches it.
 - `say {"key":..., "text":"..."}`: bodies within hearing range hear you, and only they. Speech
-  stays in the world record.
+  stays in the world record. A `say` is an order of your body: it counts among your live orders,
+  uses a key like any order, and ends as an `order` item.
 
 ## 6. World memory
 

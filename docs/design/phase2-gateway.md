@@ -94,3 +94,6 @@ language: ja
 | `rules` の話題 | `sites`（再生）と `pace`（歩調・疲労）を加え、`market`（価格と深さの回復）、`commands`（最初の stage での計画全体の試行、`pc`）、`experience`（ページ、`wakeUnread`、定型）を r9 に合わせた |
 | `mw muse call` の相対パス | `--args-file`・`--token-file`・`--save-token` は、npm が渡す `INIT_CWD` があればそこから、なければ作業ディレクトリから解決する |
 | 受肉した身体の ID | `m/<n>` は `bodies` と `heard.speaker` で見える。どの Muse かは出さない（META-INFO-03）。世界の中で Muse の身体を見分けられることの是非は概念設計の未決事項（`docs/phase2-trial-1.md` §3.4） |
+| `--cursor-file`（M3c） | F があればそのカーソルで `poll` し、回答を**出力した後で**だけ新しいカーソルで F を置き換える（所有者だけが読める一時ファイルを書いて rename）。出力の前に保存すると、保存と出力の間で殺されたときにページを失うため。置き換えに失敗したら標準エラーに書いて終了値 3（F は元のまま） |
+| `rules overview` の速さ（M3c） | 入口が世界を動かしているとき（writer）だけ、1 tick の実時間と 1 日・季節・年の長さを書く。接続しているだけのときは「分からない」と書く |
+| 復元した世界での Muse の継続（M3c） | `gateway.db` はアーカイブに含めない（M2 の裁定のまま）。同じトークンとカーソルで続けさせるには、運営が入口を止めてから `gateway.db` を復元した世界のディレクトリへ写す。1 年の試験の道具（`apps/mw/bench/muse-year.ts`）はこの手順で写す |

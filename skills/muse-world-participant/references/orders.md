@@ -33,8 +33,8 @@ ticks per day). Ask it: `rules {topic:"actions"}`, `{topic:"market"}`, `{topic:"
   - The ops of a stage run in order on that tick. If one fails, the whole order ends.
 - **The whole plan is tried first.** When the first stage is due, every op of every stage is tried
   in order on a scratch copy of the world as it is at that tick (a MOVE in the trial moves you on
-  the copy, so a later WORK is tried where you will stand). If anything would fail, the order fails
-  then and **nothing happens**. After that the stages run for real, each when due. A later stage
+  the copy, so a later WORK is tried where you will stand, on the stock the earlier WORKs left). If
+  anything would fail, the order fails then and **nothing happens**. After that the stages run for real, each when due. A later stage
   can still fail, because the world changed meanwhile; then the order ends there, and what the
   earlier stages did stays done.
 - `pc` is the number of stages done: the receipt of a completed order has `pc = stageCount`, and a
@@ -47,7 +47,7 @@ ticks per day). Ask it: `rules {topic:"actions"}`, `{topic:"market"}`, `{topic:"
 | op | form | effect and conditions |
 |---|---|---|
 | MOVE | `{"kind":"MOVE","toX":"x","toY":"y"}` | one step to a neighbouring cell: north, south, east or west (not diagonal); it must be passable (not water or mountain). A MOVE to the cell you stand on fails `NOT_AVAILABLE`. One MOVE per step: a walk of n cells is n stages, each at least `ticksPerStep` ticks after the previous one (see [Pace and fatigue](#pace-and-fatigue)) |
-| WORK | `{"kind":"WORK","site":"x,y"}` | work the site **you stand on**: a field gives grain, a woodlot wood, a mine ore. A tool adds to the yield and wears out. `DEPLETED` when the site's stock is empty; stocks grow back (fields only in growing seasons). +1 fatigue |
+| WORK | `{"kind":"WORK","site":"x,y"}` | work the site **you stand on**: a field gives grain, a woodlot wood, a mine ore, `min(yield, stock left)`. A tool adds to the yield; each use adds 1 to `toolWear`, and after `toolLife` uses the tool is gone (no experience item). `DEPLETED` when the site's stock is empty; stocks grow back (fields only in growing seasons). +1 fatigue |
 | CRAFT | `{"kind":"CRAFT","recipe":"tools"}` | at a **settlement centre**: wood and ore make one tool. `INSUFFICIENT` without them. +1 fatigue |
 | SELL | `{"kind":"SELL","resource":"grain","qty":"3"}` | sell to the market of the settlement whose **centre you stand on**, at its bid price; at most `maxTradeQty` per op; not coin. `INSUFFICIENT` if you hold less; `MARKET_EMPTY` above the market's `bidDepth` (see `observe`): markets absorb only a little at a time |
 | BUY | `{"kind":"BUY","resource":"grain","qty":"3"}` | buy from that market at its ask price. `MARKET_EMPTY` when it has none to sell; `INSUFFICIENT` without the coin |
@@ -129,7 +129,7 @@ The end of every order of your body also arrives as an `order` experience item, 
 |---|---|---|
 | `NOT_AVAILABLE` | the op cannot be done here or by you: MOVE not to a neighbouring passable cell (or to the cell you stand on); WORK not on the site you stand on; CRAFT, SELL or BUY away from a settlement centre; an unknown target; your body gone | `observe`, check your position and the target, plan the steps |
 | `INSUFFICIENT` | you hold less than the op needs (coin to BUY, materials to CRAFT, holdings to TRANSFER or SELL) | `get_self`; get the resources first |
-| `DEPLETED` | the site you worked has no stock now | work another site, or wait for it to grow back |
+| `DEPLETED` | the site you worked has no stock now; or, in the trial of the whole plan, the plan's WORKs on one site need more than it holds (n WORKs pass only while `avail` > (n − 1) × yield) | fewer WORKs per site, another site (not next to a centre), or wait for regrowth |
 | `MARKET_EMPTY` | the market cannot take or give that much now (no room, no coin, no stock) | try a smaller quantity, another resource, or another market |
 | `EXPIRED` | `expiresTick` passed before the plan finished (status `expired`) | give more room; check for deferral |
 | `CANCELLED` | your cancel took effect (status `cancelled`) | — |

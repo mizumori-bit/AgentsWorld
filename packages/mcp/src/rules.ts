@@ -1,5 +1,6 @@
 // The `rules` tool (phase2-gateway §3): the laws of this world and how to act in it, written from
-// its Parameters — the numbers are this world's own. Nothing here depends on the world's state.
+// its Parameters — the numbers are this world's own. Nothing here depends on the world's state; the
+// overview adds the real-time pace of a tick when the gateway runs the world itself.
 import type { G2Params } from '@mw/core';
 
 export const RULE_TOPICS = ['overview', 'body', 'actions', 'pace', 'sites', 'market', 'commands', 'experience', 'limits'] as const;
@@ -15,7 +16,34 @@ function museParams(p: G2Params): { readonly lifespanTicks?: string; readonly he
   return typeof m === 'object' && m !== null ? (m) : null;
 }
 
-export function rulesText(p: G2Params, topic: RuleTopic): string {
+/** A real-time span, rounded for reading: "48 seconds", "4.8 minutes", "29 hours", "3.5 days". */
+function aboutDuration(ms: number): string {
+  const round = (x: number, unit: string): string => {
+    const r = x >= 10 ? Math.round(x) : Math.round(x * 10) / 10;
+    return `${String(r)} ${unit}${r === 1 ? '' : 's'}`;
+  };
+  const s = ms / 1000;
+  if (s < 120) return round(s, 'second');
+  if (s / 60 < 120) return round(s / 60, 'minute');
+  if (s / 3600 < 48) return round(s / 3600, 'hour');
+  return round(s / 86_400, 'day');
+}
+
+/** The overview's sentence on real time: known only when the gateway runs the world itself (`tickMs`). */
+function realTime(p: G2Params, tickMs: number | null): string {
+  if (tickMs === null) {
+    return `Real time: how long a tick takes here is not known to this gateway (it does not run the world itself, or the world is not running now).`;
+  }
+  const C = p.calendar;
+  const day = tickMs * Number(C.ticksPerDay);
+  return `Real time: this gateway runs the world itself, one tick about every ${String(tickMs)} ms; a day is about ${aboutDuration(day)}, a season about ${aboutDuration(day * Number(C.daysPerSeason))}, a year about ${aboutDuration(day * Number(C.daysPerYear))}.`;
+}
+
+/**
+ * The text of one topic. `tickMs` is the real-time length of a tick when the gateway runs the world
+ * itself (mode writer), null when it does not know it (attached to a world another process runs).
+ */
+export function rulesText(p: G2Params, topic: RuleTopic, tickMs: number | null = null): string {
   const L = p.laws;
   const m = p.market;
   const muse = museParams(p);
@@ -27,6 +55,7 @@ export function rulesText(p: G2Params, topic: RuleTopic): string {
         `A world of ${p.map.width} x ${p.map.height} cells (x to the east, y to the south) with ${p.settlements.count} settlements.`,
         `Time moves in ticks: a day is ${p.calendar.ticksPerDay} ticks, a season ${p.calendar.daysPerSeason} days, a year ${p.calendar.daysPerYear} days.`,
         `The world does not wait for you: it ticks at its own pace whether or not you are connected. A command you send takes effect from the next tick.`,
+        realTime(p, tickMs),
         `You act only through your own body. You see what it sees (observe), you know what it is (get_self), and you change the world only by commands to it (act, cancel).`,
         `Each settlement has a market, a board of rumours about the other markets, a background population that farms its fields, and NPCs who live by their own judgement.`,
         `Topics: ${RULE_TOPICS.join(', ')}.`,

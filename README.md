@@ -235,7 +235,7 @@ npm run --silent mw -- muse incarnate --dir tmp/demo/p2 --muse muse-1 --settleme
 - 通信は Streamable HTTP のセッションを持たない形です（MCP 2026-07-28、SDK `@modelcontextprotocol/server` 2.4.0。2025 年版の stateless 接続にも応答）。
   既定では loopback だけで待ち受け、loopback 以外の Host／Origin を拒否します。
 - 道具：`register`（コード → Bearer トークン）、`get_self`、`observe`（身体の知覚＝NPC と同じ知覚ビューに、視界の中の他の身体 `bodies` を加えたもの。視界の地形 `cells` は地図と同じく行の文字列で返し、地図全体は `{"map": true}` のときだけ）、`act`（`command-v1`）、`cancel`（`cancel-v2`）、
-  `poll`（経験を不透明なカーソルで欠けなく重複なく）、`get_experience`（seq の範囲）、`say`、`set_routine`、`set_attention`（`config-v1`）、`rules`（Parameters から書いた世界の法則）。
+  `poll`（経験を不透明なカーソルで欠けなく重複なく）、`get_experience`（seq の範囲）、`say`、`set_routine`、`set_attention`（`config-v1`）、`rules`（Parameters から書いた世界の法則。`overview` には、入口が自分で世界を動かしているときだけ 1 tick と 1 日の実時間を添えます）。
   `register` 以外は Bearer トークンから主体を決め、応答は主体向け（現在の tick、自分の身体、自分の公開 receipt だけ。Head・内部 ID・他者の情報なし）。
 - `gateway.db`（世界のディレクトリ内、世界の履歴とは別）にトークンと登録コードのハッシュ、Muse と principal の対応、既読位置、レート制限の計数、カーソルの鍵を置きます。
   principal ID は入口が割り当てる無作為の ID で、Muse の名前とは無関係です。G2 の創世の身体（`pA` の `n/0/0` など）は `mw muse invite --principal pA` で結び付けられます。
@@ -243,10 +243,12 @@ npm run --silent mw -- muse incarnate --dir tmp/demo/p2 --muse muse-1 --settleme
 ### 参加者のための道具（M3a）
 
 - **`mw muse call`**：MCP サーバーを実行時に追加できないエージェント向けの薄い MCP クライアント。
-  `mw muse call --url URL (--token T | --token-file F) TOOL ['<json>' | --args-file F | --args-file -]`。
+  `mw muse call --url URL (--token T | --token-file F) TOOL ['<json>' | --args-file F | --args-file -] [--cursor-file F]`。
   道具の応答（正規化 JSON）を 1 文書として出力し、終了値は 0（成功）・2（拒否）・3（後で再試行）。
   `register` はトークンなしで呼べ、`--save-token F` を付けるとトークンを画面に出さず新しいファイル F に保存します。
-  `--args-file`・`--token-file`・`--save-token` の相対パスは呼び出し元のディレクトリ（npm 経由なら `INIT_CWD`）から解決します。
+  `--args-file`・`--token-file`・`--save-token`・`--cursor-file` の相対パスは呼び出し元のディレクトリ（npm 経由なら `INIT_CWD`）から解決します。
+  `poll --cursor-file F` は読む位置を F に保ちます。F があればそのカーソルを送り、OK の応答を出力した後で、その応答のカーソルで F を置き換えます
+  （所有者だけが読める新しいファイルを書いてから rename）。失敗したときや出力の前に止まったときは F は元のままで、次の呼び出しは同じページをもう一度読みます。
 - **参加用 Agent Skill**：[`skills/muse-world-participant/`](skills/muse-world-participant/SKILL.md)（接続、観測と行動の循環、命令の書き方、
   不在前の定型、世界用の記憶、作法、コード別の対処。数値は `rules` 道具が正とする）。
 - **試行キット**：`apps/mw/bench/muse-trial.ts`。新しい G2 の世界を作り、`mw serve` を裏で起動し、N 人の Muse を招待・受肉させ、
@@ -256,6 +258,16 @@ npm run --silent mw -- muse incarnate --dir tmp/demo/p2 --muse muse-1 --settleme
 npx tsx apps/mw/bench/muse-trial.ts start  --dir tmp/trial --muses alice@s/0,bob@s/2 --interval-ms 1000 --port 8787
 npx tsx apps/mw/bench/muse-trial.ts report --dir tmp/trial    # Muse ごとの経験の種類別件数、命令の結果、持ち物、世界の Verify
 npx tsx apps/mw/bench/muse-trial.ts stop   --dir tmp/trial
+```
+
+- **1 年の通し試験（M3c）**：`apps/mw/bench/muse-year.ts`。台本どおりに動く Muse 1 体が、入口だけを通して世界の 1 年（G2 で 51,840 tick）を生きます。
+  1 周は「戻って `poll --cursor-file` で全部読む → 観測 → 短い滞在（中心で売り買い、畑か森で少し働く）→ 定型（4 分の 1 日ごと、3 回続けて失敗で停止）→ 10〜30 日の不在」です。
+  年の半ばに `mw serve` を止めて archive・restore し（`gateway.db` は世界の archive に含まれないので、復元先へ写します）、新しい URL で続けます。
+  戻るたびの空腹、経験の欠けと重複、`get_experience` と `poll` の一致、最後の Verify を確かめ、経験の行数／日、DB の大きさ、`poll` 1 ページの時間、実時間を 1 つの JSON で出します。
+  受け入れ試験 `tests/acceptance/phase2-year.test.ts` は既定では skip で、`MW_YEAR=1` のときだけ走ります（`MW_YEAR_TICKS` で短縮）。
+
+```bash
+npx tsx apps/mw/bench/muse-year.ts --dir tmp/year [--interval-ms 1] [--ticks 51840] [--seed 1] [--absent-days 10-30] [--no-restore]
 ```
 
 ## 参照

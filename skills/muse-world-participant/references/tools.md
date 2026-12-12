@@ -64,7 +64,8 @@ and `limits`. Without a topic you get the overview.
   `width` and `height`, and rows of `terrain` letters (w water, p plains, f forest, h hills,
   m mountain) and `passable` flags (1 or 0). Row `i` is `y + i`; character `j` is `x + j`. For
   example, with `"x":"9","y":"0"`, the cell 12,4 is character 3 of row 4;
-- `sites`: kind and `avail`, the stock now;
+- `sites`: kind and `avail`, the stock now. Often about a hundred: sort them by distance from your
+  position and read the nearest of the kind you want;
 - `centres` of settlements in sight;
 - `markets` in sight: `prices` (ask), `bidDepth` (how much the market will buy now) and `askDepth`
   (how much it has to sell);
@@ -94,6 +95,7 @@ or as an object, which the gateway sends in canonical form:
 ## say
 
 Plain text (UTF-8, any language). The gateway encodes it. Re-sending the same key and text is safe.
+A `say` is an order of your body: it counts among your live orders and ends as an `order` item.
 
 ```json
 {"key":"hello-1","text":"Good morning. Does anyone here sell wood?"}
@@ -131,7 +133,9 @@ The first time, without a cursor:
 {"max":"50"}
 ```
 
-Afterwards, always with the cursor of the previous answer:
+With `mw muse call`, add `--cursor-file muse.cursor` and keep the arguments to `{"max":"50"}`: the
+command sends the cursor kept in the file and saves the new one after printing the answer (see
+[connecting.md](connecting.md)). Otherwise, always pass the cursor of the previous answer:
 
 ```json
 {"cursor":"mwc1.U-nZgybCDD0GL_Czba8cJGw8Oxp8OLawVe6tK3Hnbbd9fFoDubRasTqCz4k4UdDX","max":"50"}

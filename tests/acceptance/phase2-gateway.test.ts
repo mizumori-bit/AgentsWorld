@@ -58,6 +58,8 @@ describe('mw serve: a Muse lives through its body (G2: pA steers n/0/0)', slow, 
     expect(seen['view'].map).toBeUndefined();
     expect((await muse.call('observe', { map: true }))['view'].map).toMatchObject({ width: '48', height: '32' });
     expect((await muse.call('rules', { topic: 'commands' }))['text']).toContain('command-v1');
+    // this gateway runs the world: the overview gives the real-time pace (144 ticks of 50 ms: 7.2 seconds a day)
+    expect((await muse.call('rules'))['text']).toContain('one tick about every 50 ms; a day is about 7.2 seconds');
 
     // act: one step to a passable neighbour; the same body again is a DUPLICATE with the same receipt
     const { x, y } = self['self'].position as { x: string; y: string };
@@ -118,6 +120,8 @@ describe('mw serve: a Muse lives through its body (G2: pA steers n/0/0)', slow, 
     const muse = await museClient(url, token);
     const self = await muse.call('get_self');
     expect(self).toMatchObject({ code: 'OK', self: { actorId: 'n/0/0' } });
+    // attached: the real-time pace is not this gateway's to tell
+    expect((await muse.call('rules', { topic: 'overview' }))['text']).toContain('how long a tick takes here is not known to this gateway');
     const seen = await muse.call('observe');
     const to = passableNeighbour(seen['view'], self['self'].position.x, self['self'].position.y);
     expect(await muse.call('act', { command: moveCommand('via-port', 'n/0/0', to.x, to.y, '999999') })).toMatchObject({ code: 'ACCEPTED' });

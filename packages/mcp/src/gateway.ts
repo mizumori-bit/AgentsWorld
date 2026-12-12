@@ -358,7 +358,7 @@ export class MuseGateway {
       // the rules are for anyone registered, with or without a body
       const who = this.#authorize(token, spec.bucket, spec.name !== 'rules');
       if (!who.ok) return who.refusal;
-      if (spec.name === 'rules') return this.#rules(input['topic']);
+      if (spec.name === 'rules') return await this.#rules(input['topic']);
       const principalId = who.principalId;
       if (principalId === null) return NOT_INCARNATE;
       switch (spec.name) {
@@ -544,10 +544,12 @@ export class MuseGateway {
     return fromAccept(await this.link.submit(principalId, body.raw));
   }
 
-  #rules(topic: unknown): ToolResult {
+  async #rules(topic: unknown): Promise<ToolResult> {
     const t: RuleTopic = topic === undefined ? 'overview' : (RULE_TOPICS as readonly unknown[]).includes(topic) ? (topic as RuleTopic) : 'overview';
     if (topic !== undefined && t !== topic) return { code: 'INVALID_DECLARATION', retryable: false, detail: `topics: ${RULE_TOPICS.join(', ')}` };
-    return { code: 'OK', retryable: false, topic: t, text: rulesText(this.link.params, t) };
+    // the real-time pace is this gateway's to tell only when it runs the world itself (phase2-trial-2 §3)
+    const tickMs = t === 'overview' && this.link.mode === 'writer' ? await this.link.intervalMs() : null;
+    return { code: 'OK', retryable: false, topic: t, text: rulesText(this.link.params, t, tickMs) };
   }
 
   /** The MCP server instance of one request (stateless serving: a fresh one per HTTP request). */

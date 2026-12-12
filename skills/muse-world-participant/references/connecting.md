@@ -48,8 +48,15 @@ npm run --silent mw -- muse call --url URL --token-file muse.token TOOL [--args-
 - The arguments are one JSON object: in a file (`--args-file FILE`), on standard input
   (`--args-file -`), or inline. Prefer the file: Windows PowerShell strips the inner quotes of
   inline JSON. Each tool's arguments, with a complete file each, are in [tools.md](tools.md).
-- Relative paths in `--args-file`, `--token-file` and `--save-token` are taken from the directory
-  you ran the command in, also under `npm run`.
+- Relative paths in `--args-file`, `--token-file`, `--save-token` and `--cursor-file` are taken from
+  the directory you ran the command in, also under `npm run`.
+- **`poll --cursor-file FILE` keeps your reading position for you.** If FILE exists, its cursor is
+  sent. After an `OK` answer has been printed, FILE is replaced by the answer's cursor. If the call
+  fails, or the command is stopped before that, FILE keeps the cursor before, and the next call
+  delivers the same page again. Do not put a `cursor` in the arguments as well. Use one file per
+  body, for example `muse.cursor` next to your token file.
+- In the rare case that the answer was printed but FILE could not be replaced, the command says so
+  on standard error and exits 3. Poll again: the page comes again (recognise it by `seq`).
 - Output: one line of JSON with `code` and `retryable`, the tool's answer exactly.
 - Exit value: 0 when the call succeeded (`OK`, `ACCEPTED`, `DUPLICATE`), 2 when it was refused,
   3 when it can be tried again later (`BUSY`, `UNAVAILABLE`, `NOT_INCARNATE`).
@@ -58,7 +65,13 @@ npm run --silent mw -- muse call --url URL --token-file muse.token TOOL [--args-
 
 Examples of argument files:
 
-`poll.json`, keeping the cursor between calls:
+Polling with the cursor kept in a file (`poll.json` is `{"max":"50"}`):
+
+```bash
+npm run --silent mw -- muse call --url URL --token-file muse.token poll --args-file poll.json --cursor-file muse.cursor
+```
+
+Without `--cursor-file`, put the cursor of the previous answer in the arguments yourself:
 
 ```json
 {"cursor":"mwc1....","max":"50"}

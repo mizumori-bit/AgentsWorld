@@ -9,8 +9,9 @@
 // world goes through the same WorldEngine entrance as everything else.
 // `run` prints its start-up document and keeps running; if its runner halts,
 // it prints one more document (the reason) and exits with that code's value.
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { randomBytes } from 'node:crypto';
+import { closeSync, existsSync, fsyncSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { canonicalize, isIntString, parseStrict } from '@mw/canon';
 import { CorruptHistoryError, InvalidParamsError, defaultRegistry, isG2Params, isTableName, paramsDigestOf } from '@mw/core';
@@ -59,6 +60,13 @@ export type CliOutcome = {
    * exit value, so that a supervisor can restart it. It never settles otherwise.
    */
   readonly ended?: Promise<CliOutcome>;
+  /**
+   * `muse call poll --cursor-file F` only: to run once the document has been written. It saves the
+   * answer's cursor to F, so that F moves on only after the page went out: a process killed in
+   * between leaves F as it was, and the next poll delivers the same page again. Throws when F
+   * cannot be replaced (F is then unchanged).
+   */
+  readonly afterOutput?: () => void;
 };
 
 /** CLI exit value of a public code (profile §9). */
@@ -438,9 +446,11 @@ async function museIncarnate(args: readonly string[]): Promise<CliOutcome> {
  * the tool's answer (its canonical JSON) as the one document, and exits 0 when it succeeded, 2 when
  * it was refused, 3 when it can be tried again later. `register` needs no token; with
  * `--save-token F` its token goes to the new file F (owner-only) instead of the screen.
+ * `poll --cursor-file F` keeps the reading position in F: F's cursor is sent if F exists, and the
+ * cursor of an OK answer replaces F once the answer has been printed (phase2-trial-2 §3).
  */
 async function museCall(args: readonly string[]): Promise<CliOutcome> {
-  const names = ['url', 'token', 'token-file', 'args-file', 'save-token', 'timeout-ms'];
+  const names = ['url', 'token', 'token-file', 'args-file', 'save-token', 'cursor-file', 'timeout-ms'];
   let parsed: { values: Values; positionals: string[]; tokens: readonly { kind: string; name?: string }[] };
   try {
     const options = Object.fromEntries(names.map((n) => [n, { type: 'string' as const }]));
@@ -456,7 +466,7 @@ async function museCall(args: readonly string[]): Promise<CliOutcome> {
   }
   const v = parsed.values;
   const [tool, inline, ...extra] = parsed.positionals;
-  if (tool === undefined || extra.length > 0) throw new UsageError("usage: mw muse call --url URL (--token T | --token-file F) TOOL ['<json args>' | --args-file F]");
+  if (tool === undefined || extra.length > 0) throw new UsageError("usage: mw muse call --url URL (--token T | --token-file F) TOOL ['<json args>' | --args-file F] [--cursor-file F (poll)]");
   const url = need(v, 'url');
   if (v['token'] !== undefined && v['token-file'] !== undefined) throw new UsageError('give at most one of --token and --token-file');
   let token: string | null = v['token'] ?? null;
@@ -483,6 +493,15 @@ async function museCall(args: readonly string[]): Promise<CliOutcome> {
     // checked before the code is spent: a token that cannot be saved would be lost
     if (existsSync(saveTo)) throw new UsageError(`${saveTo} exists already`);
   }
+  const cursorFile = v['cursor-file'] === '-' ? undefined : local(v['cursor-file']);
+  let sentCursor: string | null = null;
+  if (v['cursor-file'] !== undefined) {
+    if (tool !== 'poll') throw new UsageError('--cursor-file goes with poll only');
+    if (cursorFile === undefined) throw new UsageError('--cursor-file needs a file name');
+    if (Object.hasOwn(toolArgs, 'cursor')) throw new UsageError('give the cursor in the arguments or with --cursor-file, not both');
+    sentCursor = readCursorFile(cursorFile);
+    if (sentCursor !== null) toolArgs = { ...toolArgs, cursor: sentCursor };
+  }
   const timeout = intOption(v, 'timeout-ms');
   const { callTool, exitCodeOfAnswer } = await import('@mw/mcp/client');
   const result = await callTool(url, tool, toolArgs as Record<string, unknown>, { token, ...(timeout === undefined ? {} : { timeoutMs: Number(timeout) }) });
@@ -491,7 +510,51 @@ async function museCall(args: readonly string[]): Promise<CliOutcome> {
     writeFileSync(saveTo, `${result.answer['token']}\n`, { flag: 'wx', mode: 0o600 });
     output = { code: 'OK', retryable: false, tokenFile: saveTo };
   }
+  const next = result.answer['cursor'];
+  if (cursorFile !== undefined && result.answer.code === 'OK' && typeof next === 'string' && next !== sentCursor) {
+    return {
+      exitCode: exitCodeOfAnswer(output),
+      output,
+      afterOutput: () => {
+        replaceFile(cursorFile, `${next}\n`);
+      },
+    };
+  }
   return { exitCode: exitCodeOfAnswer(output), output };
+}
+
+/**
+ * The cursor kept in `path` (`muse call --cursor-file`), or null when there is no such file yet (its
+ * directory must exist, or the cursor of the answer could not be saved).
+ */
+function readCursorFile(path: string): string | null {
+  const stat = statSync(path, { throwIfNoEntry: false });
+  if (stat === undefined) {
+    if (statSync(dirname(path), { throwIfNoEntry: false })?.isDirectory() !== true) throw new UsageError(`the directory of ${path} does not exist`);
+    return null;
+  }
+  if (!stat.isFile()) throw new UsageError(`${path} is not a file`);
+  const cursor = Buffer.from(readInput(path, 'cursor file')).toString('utf8').trim();
+  if (cursor === '') throw new UsageError(`${path} is empty (delete it to poll without a cursor)`);
+  return cursor;
+}
+
+/** Replace `path` with `text` atomically: a new owner-only file beside it, flushed, then renamed over it. */
+function replaceFile(path: string, text: string): void {
+  const temp = join(dirname(path), `.${basename(path)}.${String(process.pid)}-${randomBytes(4).toString('hex')}.tmp`);
+  const fd = openSync(temp, 'wx', 0o600);
+  try {
+    try {
+      writeSync(fd, text);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(temp, path);
+  } catch (e) {
+    rmSync(temp, { force: true });
+    throw new Error(`the cursor could not be saved to ${path}, which keeps the one before (${e instanceof Error ? e.message : String(e)}); the next poll delivers this page again`, { cause: e });
+  }
 }
 
 const MUSE_COMMANDS: { readonly [name: string]: (args: readonly string[]) => CliOutcome | Promise<CliOutcome> } = {
