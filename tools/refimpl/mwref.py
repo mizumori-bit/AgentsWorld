@@ -1,17 +1,17 @@
 """Muse World Phase 0 profile v2 + Phase 1 M1-M5 + Phase 2 M1, M3b -- independent reference implementation.
 
 Derived from docs/design/phase0-profile-v2.md, docs/design/phase1-rules-m1.md .. -m5.md,
-docs/design/phase2-rules-m1.md and -m3.md only.  Python >= 3.10, stdlib only.  Clarity over speed: both
+docs/design/phase2-rules-m1.md, -m3.md and -m4.md only.  Python >= 3.10, stdlib only.  Clarity over speed: both
 hash roots are recomputed at every commit (from per-table hashes, each cached until its table
 changes).
 
 Section references (S1 .. S13) are to the profile; "M1 Sn" .. "M5 Sn" are to the
 Phase 1 documents; "P2 Sn" is to phase2-rules-m1.md (incarnation, experience, SAY, config-v1,
-routines, split tick budgets) and "P3 Sn" to phase2-rules-m3.md (generator g2 version 7, rule
-bundle r9: the body's pace, the fatigue limit, the improved routine).  There are no v1 code paths
-(profile S13.3) and no code path for earlier g2 versions (g2 v1 .. v6 and r3 .. r8 are replaced).
-Generator g1 (version 2) with rules r2 is kept unchanged next to generator g2 (version 7) with
-rules r9; the generator selects the family.
+routines, split tick budgets), "P3 Sn" to phase2-rules-m3.md (the body's pace, the fatigue limit,
+the improved routine) and "P4 Sn" to phase2-rules-m4.md (generator g2 version 8, rule bundle r10:
+the economy calibration).  There are no v1 code paths (profile S13.3) and no code path for earlier
+g2 versions (g2 v1 .. v7 and r3 .. r9 are replaced).  Generator g1 (version 2) with rules r2 is
+kept unchanged next to generator g2 (version 8) with rules r10; the generator selects the family.
 """
 import base64
 import hashlib
@@ -389,14 +389,14 @@ RULES_DIGEST = H("rules-v1", {"id": "r2", "version": "1"})
 # only in tests and in the reference implementation (so: in every scenario run).
 RULES_ALIAS_DIGEST = H("rules-v1", {"id": "r2", "version": "2"})
 DEFAULT_REGISTRY = (RULES_DIGEST, RULES_ALIAS_DIGEST)
-# P3 S1: generator g2 version 7 and rule bundle r9 version 1, plus the r9 test
+# P4 S1: generator g2 version 8 and rule bundle r10 version 1, plus the r10 test
 # alias (version 2, same semantics; registered only in tests and here).  The
-# registry is chosen by the generator: g1 -> r2 family, g2 version 7 -> r9 family.
-# g2 version 6 and r8 (and everything before them) are replaced without a code path.
-GEN2_DIGEST = H("gen-v1", {"id": "g2", "version": "7"})
-RULES9_DIGEST = H("rules-v1", {"id": "r9", "version": "1"})
-RULES9_ALIAS_DIGEST = H("rules-v1", {"id": "r9", "version": "2"})
-G2_REGISTRY = (RULES9_DIGEST, RULES9_ALIAS_DIGEST)
+# registry is chosen by the generator: g1 -> r2 family, g2 version 8 -> r10 family.
+# g2 version 7 and r9 (and everything before them) are replaced without a code path.
+GEN2_DIGEST = H("gen-v1", {"id": "g2", "version": "8"})
+RULES10_DIGEST = H("rules-v1", {"id": "r10", "version": "1"})
+RULES10_ALIAS_DIGEST = H("rules-v1", {"id": "r10", "version": "2"})
+G2_REGISTRY = (RULES10_DIGEST, RULES10_ALIAS_DIGEST)
 BODY_OPS = ("MOVE", "WORK", "CRAFT")      # P3 S3: the body's ops (not SELL, BUY, TRANSFER, SAY)
 MIND_PRINCIPAL = "sys/mind"         # M2 S5: issuer[0] of every mind order
 ROUTINE_PRINCIPAL = "sys/routine"   # P2 S8: issuer[0] of every routine order
@@ -511,7 +511,7 @@ def validate_params(p):
 # M2 S2 Parameters g2-params-v2 (M1 S2 plus four laws)
 # --------------------------------------------------------------------------
 
-G2_PARAMS_SCHEMA = "g2-params-v7"
+G2_PARAMS_SCHEMA = "g2-params-v8"
 G2_KEYS = {"schema", "map", "calendar", "settlements", "npcsPerSettlement", "start",
            "laws", "principals", "limits", "market", "keep", "population", "tax", "rumour", "muse"}
 G2_LIMIT_KEYS = LIMIT_KEYS | {"mindBudget"}                              # P2 S2
@@ -534,6 +534,7 @@ G2_LAW_INT_KEYS = {"fieldCap", "fieldGrowth", "timberCap", "timberGrowth", "oreM
                    "fatigueMax"}                                           # P3 S2
 G2_LAW_KEYS = G2_LAW_INT_KEYS | {"growingSeasons"}
 RESOURCES = ("coin", "grain", "ore", "tools", "wood")     # byte order
+KEEP_RESOURCES = ("coin", "grain", "ore", "tools", "wood")  # P4 S2: keep.coin is new (spendable only)
 PERSON_CAPABILITIES = ["craft", "move", "trade", "transfer", "work"]     # M3 S3
 ORG_CAPABILITIES = ["trade", "transfer"]                                    # M3 S3
 BODY_END_G2 = "1000000000"                               # M1 S3.5
@@ -669,7 +670,7 @@ def validate_params_g2(p):
     stock = _ints(mk["stock"], TRADE_RESOURCES, "market.stock")
     target = _ints(mk["target"], TRADE_RESOURCES, "market.target")
     price = _ints(mk["price"], TRADE_RESOURCES, "market.price")
-    keep = _ints(p["keep"], TRADE_RESOURCES, "keep")
+    keep = _ints(p["keep"], KEEP_RESOURCES, "keep")                        # P4 S2: keep.coin >= 0
     pmin, pmax = int(mk["priceMin"]), int(mk["priceMax"])
     if any(target[r] < 1 for r in TRADE_RESOURCES):
         raise GenesisError("params", "market.target >= 1 required")
@@ -1005,25 +1006,25 @@ def is_well_formed_utf8(data):
 
 def check_op(op, family="r2", max_trade=None, max_speech=None):
     """family is the rule-bundle family of the world: "r2" knows MOVE and TRANSFER,
-    "r9" adds WORK and CRAFT (M1 S6), SELL and BUY (M3 S5; max_trade is the Parameters'
+    "r10" adds WORK and CRAFT (M1 S6), SELL and BUY (M3 S5; max_trade is the Parameters'
     market.maxTradeQty) and SAY (P2 S6; max_speech is muse.maxSpeechBytes)."""
     if not isinstance(op, dict) or not isinstance(op.get("kind"), str):
         raise DeclError("op: not an object with kind")
-    if family == "r9" and op["kind"] in ("SELL", "BUY"):
+    if family == "r10" and op["kind"] in ("SELL", "BUY"):
         _exact(op, ("kind", "resource", "qty"), op["kind"])
         if not (isinstance(op["resource"], str) and op["resource"] in TRADE_RESOURCES):
             raise DeclError("%s: resource must be grain, ore, tools or wood" % op["kind"])
         if not is_int_string(op["qty"]) or not 1 <= int(op["qty"]) <= max_trade:
             raise DeclError("%s: qty must be an IntString in 1..maxTradeQty" % op["kind"])
-    elif family == "r9" and op["kind"] == "WORK":
+    elif family == "r10" and op["kind"] == "WORK":
         _exact(op, ("kind", "site"), "WORK")
         if not is_site_key(op["site"]):
             raise DeclError("WORK: site must be \"x,y\" with decimal IntStrings")
-    elif family == "r9" and op["kind"] == "CRAFT":
+    elif family == "r10" and op["kind"] == "CRAFT":
         _exact(op, ("kind", "recipe"), "CRAFT")
         if op["recipe"] != "tools":
             raise DeclError("CRAFT: unknown recipe")
-    elif family == "r9" and op["kind"] == "SAY":
+    elif family == "r10" and op["kind"] == "SAY":
         _exact(op, ("kind", "textB64"), "SAY")
         data = decode_b64_canonical(op["textB64"])
         if data is None:
@@ -1048,7 +1049,7 @@ def check_op(op, family="r2", max_trade=None, max_speech=None):
 
 def check_plan(plan, limits, family, max_trade, max_speech, what, step=None):
     """S6.4 step 1 for a plan (a command's, or a routine's: P2 S7 checks it the same way).  For
-    the r9 family step is laws.ticksPerStep: P3 S3.4 adds at most one body op per stage and, after
+    the r10 family step is laws.ticksPerStep: P3 S3.4 adds at most one body op per stage and, after
     a stage holding a MOVE, after >= ticksPerStep (the detail names the stage)."""
     if not isinstance(plan, list):
         raise DeclError("%s: plan must be an array" % what)
@@ -1112,7 +1113,7 @@ def check_structure(payload, limits, family="r2", max_trade=None, max_speech=Non
         if not (is_id(payload["key"]) and is_id(payload["targetKey"])):
             raise DeclError("cancel-v2: key/targetKey must be Id")
         return "cancel"
-    if family == "r9" and schema == "config-v1":
+    if family == "r10" and schema == "config-v1":
         keys = set(payload)
         if not ({"schema", "key", "actor"} <= keys <= {"schema", "key", "actor", "attention", "routine"}
                 and keys & {"attention", "routine"}):
@@ -1267,7 +1268,7 @@ class World:
     def __init__(self, seed, params, cell_order=None, world_id=DEFAULT_WORLD_ID,
                  registry=None):
         """Create a world.  Parameters with a g2-params-* schema select generator g2
-        version 7 (M1 .. M5 and P2, P3, rules r9; only g2-params-v7 validates); anything else is
+        version 8 (M1 .. M5 and P2, P3, P4, rules r10; only g2-params-v8 validates); anything else is
         generator g1 version 2 (rules r2).
         cell_order (optional) is only a test hook: a permutation of the (x, y)
         generation order; it must not change any digest.  world_id is outside both
@@ -1291,13 +1292,13 @@ class World:
         self.params = params
         self.limits = params["limits"]
         self.gen_id = "g2" if g2 else "g1"
-        self.family = "r9" if g2 else "r2"
+        self.family = "r10" if g2 else "r2"
         if registry is None:
             registry = G2_REGISTRY if g2 else DEFAULT_REGISTRY
         self.registry = tuple(registry)
         self.gen = GEN2_DIGEST if g2 else GEN_DIGEST
         # always equal to the rules row's "rules" field
-        self.rules = RULES9_DIGEST if g2 else RULES_DIGEST
+        self.rules = RULES10_DIGEST if g2 else RULES_DIGEST
         self._last_mind_order = {}   # actorId -> newest mind orderId (an index, not state)
         self._centre_dist = {}       # (host, about) -> whole-map steps (cells never change)
         self.params_digest = params_digest(params)
@@ -1388,7 +1389,7 @@ class World:
         mk = p["market"]                                         # M3 S2
         self.market = {k: int(mk[k]) for k in ("priceMin", "priceMax", "bidPerMille", "maxTradeQty")}
         self.market["target"] = {r: int(mk["target"][r]) for r in TRADE_RESOURCES}
-        self.keep = {r: int(p["keep"][r]) for r in TRADE_RESOURCES}
+        self.keep = {r: int(p["keep"][r]) for r in KEEP_RESOURCES}
         self.population = {k: int(p["population"][k]) for k in G2_POPULATION_KEYS}   # M4 S2
         self.tax_head = int(p["tax"]["head"])                           # M5 S2
         self.tax_wealth = int(p["tax"]["wealthPerMille"])
@@ -1587,7 +1588,7 @@ class World:
             return {"code": INV, "detail": "raw input exceeds maxCommandBytes"}
         try:
             payload = strict_parse(data)
-            if self.family == "r9":
+            if self.family == "r10":
                 kind = check_structure(payload, lim, self.family, int(self.params["market"]["maxTradeQty"]),
                                        self.muse["maxSpeechBytes"], self.muse["maxRoutineRuns"], E,
                                        self.laws["ticksPerStep"])
@@ -2446,14 +2447,42 @@ class World:
         W = min(1000, max(0, 300 + 40 * view["traits"]["thrift"] - 5 * H))
         return F, H, W
 
+    def calibration_terms(self, view):
+        """P4 S3, after the belief update and the intent's end, before the candidates: bestBid(r)
+        for wood, ore, tools over every believed settlement with bidDepth >= 1 (0 if none); mt, the
+        first such settlement by settlementId bytes whose bid for tools is bestBid(tools); K (crafting
+        to sell is open): tools >= 1, mt exists, tools - keep[tools] < bidDepth(mt, tools) (signed);
+        M = bestBid(tools) - 2 bestBid(wood) - bestBid(ore) when K is open, else 0; S = min(600, 20 M)
+        when M >= 1, else 0; spendable = max(0, coin - keep[coin])."""
+        own = view["own"]
+        best, mt = {}, None
+        for r in ("wood", "ore", "tools"):
+            bids = [self.bid_of(int(row["prices"][r])) for sid, row in view["beliefs"].items()
+                    if int(row["bidDepth"][r]) >= 1]
+            best[r] = max(bids) if bids else 0
+        for sid in sorted(view["beliefs"], key=lambda x: x.encode("utf-8")):
+            row = view["beliefs"][sid]
+            if int(row["bidDepth"]["tools"]) >= 1 and self.bid_of(int(row["prices"]["tools"])) == best["tools"]:
+                mt = sid
+                break
+        k_open = (own["tools"] >= 1 and mt is not None
+                  and own["tools"] - self.keep["tools"] < int(view["beliefs"][mt]["bidDepth"]["tools"]))
+        M = best["tools"] - 2 * best["wood"] - best["ore"] if k_open else 0
+        S = min(600, 20 * M) if M >= 1 else 0
+        spendable = max(0, own["coin"] - self.keep["coin"])
+        return {"bestBid": best, "mt": mt, "K": k_open, "M": M, "S": S, "spendable": spendable}
+
     def candidates(self, view):
-        """M2 S6.5 (with stepCost) + M3 S7.4: [(key, U, goal, route, action)]; route is
-        "window" or "map" (which BFS gives the path), action the op of the last stage."""
+        """M2 S6.5 (with stepCost) + M3 S7.4, changed by P4 S4: [(key, U, goal, route, action)];
+        route is "window" or "map" (which BFS gives the path), action the op of the last stage."""
         sc = self.laws["stepCost"]
         dist, _ = self.bfs(view)
         F, _, W = self.desires(view)
         own = view["own"]
         d, c, t = view["traits"]["diligence"], view["traits"]["caution"], view["traits"]["thrift"]
+        terms = self.calibration_terms(view)                          # P4 S3
+        view["terms"] = terms
+        S, spendable = terms["S"], terms["spendable"]
         out = []
         for (x, y), (kind, avail) in sorted(view["sites"].items()):
             if (x, y) not in dist or avail < 1:
@@ -2463,16 +2492,22 @@ class World:
             if kind == "field":
                 out.append(("harvest:%d,%d" % (x, y), F + W // 2 + 10 * d - sc * n, (x, y), "window", work))
             elif kind == "woodlot":
-                Nw = 400 if own["tools"] == 0 and own["wood"] < 2 else 0
+                # P4 S4: 400 without a tool, S with one, while wood < 2
+                Nw = (400 if own["tools"] == 0 else S) if own["wood"] < 2 else 0
                 out.append(("chop:%d,%d" % (x, y), Nw + W // 2 + 10 * d - sc * n, (x, y), "window", work))
             else:
-                No = 400 if own["tools"] == 0 and own["ore"] < 1 else 0
+                No = (400 if own["tools"] == 0 else S) if own["ore"] < 1 else 0
                 out.append(("mine:%d,%d" % (x, y), No + W // 2 + 10 * d - sc * n - 10 * c, (x, y),
                             "window", work))
         if own["tools"] == 0 and own["wood"] >= 2 and own["ore"] >= 1:
             for (x, y) in view["centres"]:
                 if (x, y) in dist:
                     out.append(("craft:%d,%d" % (x, y), 900 - sc * dist[x, y], (x, y), "window",
+                                {"kind": "CRAFT", "recipe": "tools"}))
+        if terms["M"] >= 1 and own["wood"] >= 2 and own["ore"] >= 1:       # P4 S4: crafting to sell
+            for (x, y) in view["centres"]:
+                if (x, y) in dist:
+                    out.append(("craftsell:%d,%d" % (x, y), 200 + S - sc * dist[x, y], (x, y), "window",
                                 {"kind": "CRAFT", "recipe": "tools"}))
         out.append(("rest", 100 + 25 * (9 - d) + 150 * view["fatigue"], None, None, None))
         # M3 S7.4: trade candidates over the believed markets, whole-map distances
@@ -2508,6 +2543,15 @@ class World:
             if own["tools"] == 0 and own["coin"] >= ask["tools"] and adepth["tools"] >= 1:
                 out.append(("buytools:%s" % sid, 700 - sc * n, centre, "map",
                             {"kind": "BUY", "resource": "tools", "qty": "1"}))
+            # P4 S4: buying materials, while crafting to sell is open (M may be < 1)
+            if terms["K"] and (own["wood"] < 2 or own["ore"] < 1):
+                Ms = terms["bestBid"]["tools"] - 2 * ask["wood"] - ask["ore"]
+                if Ms >= 1:
+                    for r, lack in (("wood", 2 - own["wood"]), ("ore", 1 - own["ore"])):
+                        q = min(maxq, adepth[r], spendable // ask[r])
+                        if lack >= 1 and q >= lack:
+                            out.append(("buymat:%s:%s" % (r, sid), 200 + min(600, 20 * Ms) - sc * n, centre, "map",
+                                        {"kind": "BUY", "resource": r, "qty": istr(q)}))
         between = {}
         view["tripLength"] = {}
         for sid, (centre, ask, _, adepth) in sorted(believed.items()):
@@ -2523,7 +2567,7 @@ class World:
                 D = between[sid][ucentre]
                 for r in TRADE_RESOURCES:
                     pi = self.bid_of(uask[r]) - ask[r]
-                    q = min(maxq, own["coin"] // ask[r], adepth[r], ubdepth[r])
+                    q = min(maxq, spendable // ask[r], adepth[r], ubdepth[r])          # P4 S4: spendable
                     if pi >= 1 and q >= 1:
                         view["tripLength"]["trade:%s:%s:%s" % (r, sid, uid)] = travel[centre] + D
                         out.append(("trade:%s:%s:%s" % (r, sid, uid),

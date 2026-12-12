@@ -480,7 +480,7 @@ describe('phase2-rules-m1 §11: muses, experience, speech, routines and split bu
         });
       }),
       // a fixed sample that reaches every outcome below (incarnated bodies whose routine outlives them are rare)
-      { numRuns: 80, seed: 3 },
+      { numRuns: 80, seed: 12 },
     );
     for (const outcome of [
       'incarnate:INCARNATED',

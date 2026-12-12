@@ -16,9 +16,9 @@ export const G2_PARAMS = JSON.parse(readFileSync(new URL('../../../fixtures/g2/p
 export const G2_SEED = readFileSync(new URL('../../../fixtures/g2/seed.txt', import.meta.url), 'utf8').trim();
 
 /** Digests derived by hand from phase2-rules-m3 §1. */
-export const GEN_G2 = indepH('gen-v1', { id: 'g2', version: '7' });
-export const RULES_R9 = indepH('rules-v1', { id: 'r9', version: '1' });
-export const RULES_R9V2 = indepH('rules-v1', { id: 'r9', version: '2' });
+export const GEN_G2 = indepH('gen-v1', { id: 'g2', version: '8' });
+export const RULES_R10 = indepH('rules-v1', { id: 'r10', version: '1' });
+export const RULES_R10V2 = indepH('rules-v1', { id: 'r10', version: '2' });
 
 type Writable<T> = { -readonly [K in keyof T]: T[K] };
 export type G2Patch = {
@@ -45,7 +45,7 @@ export type G2Patch = {
 /** A derived g2 world: G2 params with some fields replaced. */
 export function g2With(patch: G2Patch, base: G2Params = G2_PARAMS): G2Params {
   return {
-    schema: 'g2-params-v7',
+    schema: 'g2-params-v8',
     map: { ...base.map, ...patch.map },
     calendar: { ...base.calendar, ...patch.calendar },
     settlements: { ...base.settlements, ...patch.settlements },
@@ -137,10 +137,11 @@ export const T_PARAMS = g2With({
  * keep (phase1-rules-m3 §2), except the stock, which stays at half the target
  * (grain 20, ore 5, tools 2, wood 10, as §2 printed it before the §11
  * calibration) so that the hand-worked trades and the first daily price rise
- * of the market tests keep their numbers.
+ * of the market tests keep their numbers. The market coin stays at the 200 of
+ * g2-params-v7 (v8 has 2000, phase2-rules-m4 §2) for the same reason.
  */
 export const M_PARAMS = g2With(
-  { market: { ...G2_PARAMS.market, stock: { grain: '20', ore: '5', tools: '2', wood: '10' } }, keep: G2_PARAMS.keep },
+  { market: { ...G2_PARAMS.market, coin: '200', stock: { grain: '20', ore: '5', tools: '2', wood: '10' } }, keep: G2_PARAMS.keep },
   T_PARAMS,
 );
 
@@ -169,7 +170,7 @@ export const buy = (resource: string, qty: string | number): G2OpJson => ({ kind
 export const isBodyOp = (op: G2OpJson): boolean => op.kind === 'MOVE' || op.kind === 'WORK' || op.kind === 'CRAFT';
 
 /**
- * Ops as an r9 plan (phase2-rules-m3 §3.4): a new stage for every body op but the first; other ops join the
+ * Ops as an r10 plan (phase2-rules-m3 §3.4): a new stage for every body op but the first; other ops join the
  * current stage; a stage after a stage with a MOVE waits ticksPerStep ticks, any other stage 1.
  */
 export function stagedPlan(ops: readonly G2OpJson[], ticksPerStep: bigint): G2StageJson[] {
@@ -234,7 +235,7 @@ export class G2World {
   }
 
   /**
-   * Accept a command of `ops` for `actor` under a fresh key, staged as r9 demands (phase2-rules-m3 §3.4: one
+   * Accept a command of `ops` for `actor` under a fresh key, staged as r10 demands (phase2-rules-m3 §3.4: one
    * body op per stage, after = ticksPerStep after a MOVE, else 1; see `stagedPlan`); returns the key. Its
    * expiresTick leaves room for the plan and for a first job that waits for the body (§3.3).
    */
@@ -478,15 +479,15 @@ export function indepSites(seed: string, params: G2Params, layout: IndepLayout):
  * with no background population and no tax: the stale-belief reproduction of
  * phase1-rules-m3 §11.1 runs in it. Kept here so that the tests do not follow
  * later edits of fixtures/scenarios/g2-belief.json. The genDigest enters the map
- * draws, so every g2 version lays out M3's seed 0x8e differently; under g2 v7 seed
- * 0x0cf is one of the first seeds (found once, by trying) on which the story plays
+ * draws, so every g2 version lays out M3's seed 0x8e differently; under g2 v8 seed
+ * 0x368 is one of the first seeds (found once, by trying) on which the story plays
  * out again: n/0/1 works two cells from the centre, out of sight, when it plans to
  * sell its ore.
  * Since phase1-rules-m4 §8a a price below its target is held at what the market can
  * pay for its shortfall, so the market here has 30 coin and ore at its target (no
  * cap on ore): a principal's sale can then leave too little for the NPC's ore.
  */
-export const BELIEF_SEED = '00000000000000000000000000000000000000000000000000000000000000cf';
+export const BELIEF_SEED = '0000000000000000000000000000000000000000000000000000000000000368';
 export const BELIEF_PARAMS: G2Params = g2With(
   {
     map: { width: '10', height: '10', lattice: '3' },
@@ -529,13 +530,16 @@ export const BELIEF_PARAMS: G2Params = g2With(
       coin: '30',
       stock: { grain: '20', ore: '10', tools: '2', wood: '10' },
       target: { grain: '40', ore: '10', tools: '4', wood: '20' },
-      price: { grain: '2', ore: '6', tools: '30', wood: '4' },
+      // tools at 10 (bid 9 < 2 × 3 + 5): crafting to sell never pays here (phase2-rules-m4 §3, M < 1), so the
+      // r10 additions leave this M3 story alone
+      price: { grain: '2', ore: '6', tools: '10', wood: '4' },
       priceMin: '1',
       priceMax: '1000',
       bidPerMille: '900',
       maxTradeQty: '10',
     },
-    keep: { grain: '8', ore: '1', tools: '1', wood: '0' },
+    // no coin reserve (phase2-rules-m4 §2): a trade may spend all of the NPC's coin, as before r10
+    keep: { grain: '8', ore: '1', tools: '1', wood: '0', coin: '0' },
     ...NO_M4,
   },
   G2_PARAMS,

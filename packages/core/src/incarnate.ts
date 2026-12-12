@@ -5,7 +5,7 @@ import { G2_RESOURCES, g2Numbers } from './g2/params.ts';
 import { isSystemPrincipal } from './params-common.ts';
 import { isG2Params } from './params.ts';
 import { WorkingCopy } from './r2/ops.ts';
-import { appendExp, newMuseRow } from './r9/muse.ts';
+import { appendExp, newMuseRow } from './r10/muse.ts';
 import { assertEnvMatches, clockOf, countersOf, rulesRowOf, sealCommit } from './records.ts';
 import type { WorldState } from './state.ts';
 import type { DeltaRecord, IncarnateResult, WorldEnv } from './types.ts';

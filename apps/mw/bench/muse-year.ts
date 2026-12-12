@@ -8,8 +8,9 @@
 // From then on the Muse uses the gateway only, in cycles:
 //   return   poll everything with `mw muse call poll --cursor-file F`, then get_self and observe;
 //   sitting  walk to the home centre, sell wood / ore (and surplus grain), buy grain if short (and a
-//            tool if it has none and can afford one), walk to a good site (fields while it needs grain,
-//            woodlots otherwise), work a little;
+//            tool if it has none and can afford one), then a short work tour: fields while it is still
+//            short of grain, otherwise what the home market pays most for per WORK (bid x yield where
+//            it still buys: ore, wood or grain); not next to the centre; fatigue kept for the routine;
 //   leave    set a routine (WORK there, everyTicks a quarter day, stopAfterFailures 3);
 //   away     10 to 30 world-days (seeded), the Muse makes no call at all.
 // Half-way through the year (unless --no-restore), while it is away, the operator stops `mw serve`,
@@ -64,6 +65,7 @@ type Item = {
   readonly runs?: string;
   readonly hunger?: string;
   readonly ate?: boolean;
+  readonly taxPaid?: string;
 };
 type Receipt = { readonly key: string; readonly status: string; readonly reason: string | null };
 type SelfView = {
@@ -84,9 +86,12 @@ type Market = {
   readonly bidDepth: Readonly<Record<Traded, string>>;
   readonly askDepth: Readonly<Record<Traded, string>>;
 };
+/** A rumour on a centre's board: another market (`about`) as it was at `seenAt`. */
+type Board = Market & { readonly about: string; readonly seenAt: string };
 type View = {
   readonly sites: readonly Site[];
   readonly markets: readonly Market[];
+  readonly boards: readonly Board[];
   readonly map?: { readonly width: string; readonly height: string; readonly passable: readonly string[] };
 };
 type Op = Readonly<Record<string, string>>;
@@ -114,6 +119,7 @@ export type ReturnRecord = {
   readonly grain: number;
   readonly coin: number;
   readonly wood: number;
+  readonly ore: number;
   readonly tools: number;
   readonly fatigue: number;
   readonly items: number;
@@ -160,6 +166,17 @@ export type YearReport = {
   readonly restore: null | { readonly atTick: number; readonly stopMs: number; readonly archiveMs: number; readonly restoreMs: number; readonly restartMs: number };
   readonly sizes: Readonly<Record<string, number>>;
   readonly verify: { readonly code: string; readonly ok: unknown; readonly verifiedCommits: unknown; readonly storedState: unknown; readonly ms: number };
+  readonly trade: {
+    readonly sold: Readonly<Record<Traded, number>>;
+    readonly bought: Readonly<Record<Traded, number>>;
+    readonly coinFromTrades: number;
+    readonly crafted: number;
+    readonly trips: number;
+    /** Coin held at the last return of each quarter of the year (null: no return in it). */
+    readonly coinByQuarter: readonly (number | null)[];
+    readonly coinMax: number;
+    readonly taxPaid: number;
+  };
   readonly final: { readonly grain: number; readonly coin: number; readonly wood: number; readonly ore: number; readonly tools: number; readonly hunger: number };
 };
 
@@ -276,6 +293,16 @@ class ScriptedMuse {
   #width = 0;
   #height = 0;
   centre: { x: number; y: number } | null = null;
+  /** The home market as last seen at its centre (what pays there). */
+  market: Market | null = null;
+  readonly sold: Record<Traded, number> = { grain: 0, ore: 0, tools: 0, wood: 0 };
+  /** Tools made at the centre (CRAFT) to sell. */
+  crafted = 0;
+  /** Selling trips to another settlement's market. */
+  trips = 0;
+  readonly bought: Record<Traded, number> = { grain: 0, ore: 0, tools: 0, wood: 0 };
+  /** Coin gained (or spent, when negative) across the trades: sales minus purchases. */
+  tradeNet = 0;
   home = '';
   actorId = '';
   // what poll delivered, by seq
@@ -390,7 +417,16 @@ class ScriptedMuse {
     const L = this.p.laws;
     const bonus = Number(self.balances.tools) >= 1 ? Number(L.toolBonus) : 0;
     const yieldOf = (kind: Site['kind']): number => Number(kind === 'field' ? L.yieldField : kind === 'woodlot' ? L.yieldWood : L.yieldOre) + bonus;
-    const kinds: Site['kind'][] = Number(self.balances.grain) < reserve + 40 ? ['field', 'woodlot'] : ['woodlot', 'field'];
+    // grain while the body is short of it (the market had none to sell, or no coin to buy it);
+    // otherwise what pays most at the home market per WORK (bid x yield, where it still buys)
+    const resourceOf = (kind: Site['kind']): Traded => (kind === 'field' ? 'grain' : kind === 'woodlot' ? 'wood' : 'ore');
+    const m = this.market;
+    // a market takes only a little at a time: no more of a resource once the body holds plenty it cannot sell yet
+    const unsold = (kind: Site['kind']): number => Number(self.balances[resourceOf(kind)]) - (kind === 'field' ? reserve : 0);
+    const valueOf = (kind: Site['kind']): number =>
+      m === null || Number(m.bidDepth[resourceOf(kind)]) < 1 || unsold(kind) >= 40 ? 0 : this.bid(m, resourceOf(kind)) * yieldOf(kind);
+    const byValue = (['mine', 'woodlot', 'field'] as const).filter((k) => valueOf(k) > 0).sort((a, b) => valueOf(b) - valueOf(a));
+    const kinds: Site['kind'][] = Number(self.balances.grain) < reserve ? ['field', ...byValue.filter((k) => k !== 'field')] : [...byValue, ...(byValue.includes('field') ? [] : ['field' as const])];
     for (const kind of kinds) {
       let best: { site: Site; yield: number; score: number } | null = null;
       for (const s of view.sites) {
@@ -528,6 +564,7 @@ export async function runMuseYear(o: YearOptions): Promise<YearReport> {
     const routineStops: Record<string, number> = {};
     const byKind: Record<string, number> = {};
     let daysHungry = 0;
+    let taxPaid = 0;
     let maxDaily = 0;
     let cycles = 0;
     let restored = !o.restore;
@@ -545,6 +582,7 @@ export async function runMuseYear(o: YearOptions): Promise<YearReport> {
           const h = Number(i.hunger);
           if (h > 0) daysHungry++;
           maxDaily = Math.max(maxDaily, h);
+          taxPaid += Number(i.taxPaid ?? '0');
         }
       }
       return stop;
@@ -635,6 +673,7 @@ export async function runMuseYear(o: YearOptions): Promise<YearReport> {
         grain: Number(self.balances.grain),
         coin: Number(self.balances.coin),
         wood: Number(self.balances.wood),
+        ore: Number(self.balances.ore),
         tools: Number(self.balances.tools),
         fatigue: Number(self.vital.fatigue),
         items: items.length,
@@ -643,7 +682,7 @@ export async function runMuseYear(o: YearOptions): Promise<YearReport> {
         site,
       };
       returns.push(rec);
-      log(`day ${String(rec.day)}: hunger ${String(rec.hunger)}, grain ${String(rec.grain)}, coin ${String(rec.coin)}, wood ${String(rec.wood)}, tools ${String(rec.tools)}, ${String(rec.items)} items, routine ${stop ?? 'running'}`);
+      log(`day ${String(rec.day)}: hunger ${String(rec.hunger)}, grain ${String(rec.grain)}, coin ${String(rec.coin)}, wood ${String(rec.wood)}, ore ${String(rec.ore)}, tools ${String(rec.tools)}, ${String(rec.items)} items, routine ${stop ?? 'running'}`);
       if (rec.hunger >= 3) problems.push(`hunger ${String(rec.hunger)} at the return on day ${String(rec.day)}`);
       if (now >= o.ticks) break;
     }
@@ -726,6 +765,16 @@ export async function runMuseYear(o: YearOptions): Promise<YearReport> {
       restore: timers.restore,
       sizes,
       verify: { code: verified.output.code, ok: verified.output['ok'] ?? null, verifiedCommits: verified.output['verifiedCommits'] ?? null, storedState: verified.output['storedState'] ?? null, ms: Math.round(verifyMs) },
+      trade: {
+        sold: { ...muse.sold },
+        bought: { ...muse.bought },
+        coinFromTrades: muse.tradeNet,
+        crafted: muse.crafted,
+        trips: muse.trips,
+        coinByQuarter: [0, 1, 2, 3].map((q) => returns.filter((r) => r.day > q * daysPerSeason && r.day <= (q + 1) * daysPerSeason).at(-1)?.coin ?? null),
+        coinMax: Math.max(0, ...returns.map((r) => r.coin)),
+        taxPaid,
+      },
       final: {
         grain: Number(finalSelf.balances.grain),
         coin: Number(finalSelf.balances.coin),
@@ -751,7 +800,11 @@ async function sitting(muse: ScriptedMuse, reserve: number, problems: string[]):
   const centre = muse.centre;
   if (centre === null) throw new Error('the home centre is not known');
   if (!(await muse.walkTo(centre))) problems.push('could not reach the home centre');
+  await craftToSell(muse, problems);
   await trade(muse, reserve, problems);
+  if (await sellingTrip(muse, problems)) {
+    if (!(await muse.walkTo(centre))) problems.push('could not walk back to the home centre');
+  }
 
   const L = muse.p.laws;
   const maxStages = Number(muse.p.limits.maxStages);
@@ -783,6 +836,101 @@ async function sitting(muse: ScriptedMuse, reserve: number, problems: string[]):
   return `${routineSite.site.x},${routineSite.site.y}`;
 }
 
+/**
+ * From the home centre: when the body still holds plenty (20 or more) of ore or wood that the home
+ * market will not take now, read the boards for another market that buys it, walk there, sell what
+ * that market takes, and say whether it went. The rumours are old: the depth is checked on arrival.
+ */
+async function sellingTrip(muse: ScriptedMuse, problems: string[]): Promise<boolean> {
+  const centre = muse.centre;
+  if (centre === null) return false;
+  const { view } = await muse.observe();
+  const { self } = await muse.self();
+  const maxQty = Number(muse.p.market.maxTradeQty);
+  let best: { board: Board; value: number } | null = null;
+  for (const board of view.boards) {
+    if (board.about === muse.home) continue;
+    const cells = muse.path(centre, { x: Number(board.x), y: Number(board.y) });
+    if (cells === null) continue;
+    let value = 0;
+    for (const r of ['ore', 'wood'] as const) {
+      const held = Number(self.balances[r]);
+      if (held < 20) continue;
+      value += Math.min(held, Number(board.bidDepth[r]), 3 * maxQty) * muse.bid(board, r);
+    }
+    // worth the walk: a step is worth about one coin
+    if (value - cells.length >= 60 && (best === null || value > best.value)) best = { board, value };
+  }
+  if (best === null) return false;
+  if (!(await muse.walkTo({ x: Number(best.board.x), y: Number(best.board.y) }))) return true;
+  muse.trips++;
+  const { view: there } = await muse.observe();
+  const market = there.markets.find((m) => m.settlementId === best.board.about);
+  if (market === undefined) {
+    problems.push(`selling trip: no market at the centre of ${best.board.about}`);
+    return true;
+  }
+  const { self: now } = await muse.self();
+  const ops: Op[] = [];
+  for (const r of ['ore', 'wood'] as const) {
+    let q = Math.min(Number(now.balances[r]), Number(market.bidDepth[r]), 3 * maxQty);
+    while (q > 0) {
+      ops.push({ kind: 'SELL', resource: r, qty: String(Math.min(q, maxQty)) });
+      q -= maxQty;
+    }
+  }
+  if (ops.length === 0) return true;
+  const coin = Number(now.balances.coin);
+  const done = await muse.order([{ after: '0', ops }], 'selling trip');
+  if (done?.status === 'completed') {
+    for (const op of ops) muse.sold[op['resource'] as Traded] += Number(op['qty']);
+    muse.tradeNet += Number((await muse.self()).self.balances.coin) - coin;
+  }
+  return true;
+}
+
+/**
+ * At the home centre: make tools to sell when the market pays more for a tool than its materials
+ * cost there (bid(tools) > 2 x ask(wood) + bid(ore), the ore valued at what selling it would bring),
+ * as the NPCs do: buy the wood, CRAFT one tool per stage, sell them in the last stage. Keeps one tool
+ * when the body has none. Within the ore held, the market's depth and the fatigue left for the routine.
+ */
+async function craftToSell(muse: ScriptedMuse, problems: string[]): Promise<void> {
+  const { view } = await muse.observe();
+  const { self } = await muse.self();
+  const market = view.markets.find((m) => m.settlementId === muse.home);
+  if (market === undefined) return;
+  const has = (r: Resource): number => Number(self.balances[r]);
+  const woodAsk = Number(market.prices.wood);
+  const margin = muse.bid(market, 'tools') - 2 * woodAsk - muse.bid(market, 'ore');
+  if (margin < 1) return;
+  const keep = has('tools') === 0 ? 1 : 0;
+  const woodNeeded = (k: number): number => Math.max(0, 2 * k - has('wood'));
+  let k = Math.min(
+    has('ore'),
+    Number(market.bidDepth.tools) + keep,
+    Number(muse.p.limits.maxStages),
+    Number(muse.p.laws.fatigueMax) - 4 - Number(self.vital.fatigue),
+  );
+  while (k > 0 && (woodNeeded(k) > Number(market.askDepth.wood) || woodNeeded(k) * woodAsk > has('coin'))) k--;
+  if (k - keep < 1) return;
+  const maxQty = Number(muse.p.market.maxTradeQty);
+  const buys: Op[] = [];
+  for (let left = woodNeeded(k); left > 0; left -= maxQty) buys.push({ kind: 'BUY', resource: 'wood', qty: String(Math.min(left, maxQty)) });
+  const plan: Stage[] = Array.from({ length: k }, (_, i) => ({
+    after: i === 0 ? '0' : '1',
+    ops: [...(i === 0 ? buys : []), { kind: 'CRAFT', recipe: 'tools' }, ...(i === k - 1 ? [{ kind: 'SELL', resource: 'tools', qty: String(k - keep) }] : [])],
+  }));
+  const done = await muse.order(plan, 'craft to sell');
+  if (done === null) problems.push('craft to sell: refused');
+  else if (done.status === 'completed') {
+    muse.crafted += k;
+    muse.sold.tools += k - keep;
+    muse.bought.wood += woodNeeded(k);
+    muse.tradeNet += Number((await muse.self()).self.balances.coin) - has('coin');
+  }
+}
+
 /** At the home centre: sell wood, ore and surplus grain; buy grain when short; a tool when there is none. */
 async function trade(muse: ScriptedMuse, reserve: number, problems: string[]): Promise<void> {
   const { view } = await muse.observe();
@@ -793,6 +941,7 @@ async function trade(muse: ScriptedMuse, reserve: number, problems: string[]): P
     problems.push('the home market is not in sight at its centre');
     return;
   }
+  muse.market = market;
   const maxQty = Number(muse.p.market.maxTradeQty);
   // one op moves at most maxTradeQty: larger amounts are several ops of the same stage
   const chunks = (kind: 'SELL' | 'BUY', r: Traded, q: number): Op[] => {
@@ -823,11 +972,22 @@ async function trade(muse: ScriptedMuse, reserve: number, problems: string[]): P
   if (sells.length > 0) plan.push({ after: '0', ops: sells });
   if (buys.length > 0) plan.push({ after: plan.length === 0 ? '0' : '1', ops: buys });
   if (plan.length === 0) return;
+  const count = (ops: readonly Op[]): void => {
+    for (const op of ops) {
+      const r = op['resource'] as Traded;
+      (op['kind'] === 'SELL' ? muse.sold : muse.bought)[r] += Number(op['qty']);
+    }
+  };
   const done = await muse.order(plan, 'trade');
+  if (done?.status === 'completed') for (const stage of plan) count(stage.ops);
   // the whole plan is tried first: if the market moved meanwhile, try the stages alone
   if (done?.status === 'failed' && plan.length > 1) {
-    for (const stage of plan) await muse.order([{ after: '0', ops: stage.ops }], 'trade (part)');
+    for (const stage of plan) {
+      const part = await muse.order([{ after: '0', ops: stage.ops }], 'trade (part)');
+      if (part?.status === 'completed') count(stage.ops);
+    }
   }
+  muse.tradeNet += Number((await muse.self()).self.balances.coin) - has('coin');
 }
 
 // ---------------------------------------------------------------------------

@@ -33,7 +33,7 @@ Rules:
 
 | settlement | prices seen (ask) | depth | tick, source |
 |---|---|---|---|
-| s/0 | grain 2, tools 30 | buys grain up to 5 | 1203 (observe) |
+| s/0 | grain 1, ore 14, tools 62 | buys ore up to 6 | 1203 (observe) |
 
 ## Bodies I have met or heard
 

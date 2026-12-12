@@ -402,8 +402,10 @@ describe('the rumour (§7): boards of every other market, at intervals proportio
       // boards are control rows: never in a delta
       for (const d of c!.deltas) for (const ch of d.changes) expect(ch.table).not.toBe('board');
     }
-    // every pair has been written at least once in twelve days on this map
-    expect(w.state.size('board')).toBe(6);
+    // every pair whose interval is at most twelve days has been written (g2 version 8's map: not all of them)
+    const within = ids.flatMap((h) => ids.filter((u) => u !== h && Math.max(1, Math.floor(steps(w, h, u)! / 3)) <= 12));
+    expect(within.length).toBeGreaterThanOrEqual(2);
+    expect(w.state.size('board')).toBe(within.length);
   });
 
   it('a settlement that cannot be reached gets no board and is on none', () => {

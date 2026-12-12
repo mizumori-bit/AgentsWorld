@@ -383,10 +383,10 @@ export function verify(source: HistorySource, registry: RuleRegistry, options: V
   let state: WorldState;
   let at: bigint;
   if (fromSnapshot === null) {
-    // the bundle the generator's worlds are generated under: r2 version 1 for g1, r9 version 1 for g2 version 6
+    // the bundle the generator's worlds are generated under: r2 version 1 for g1, r10 version 1 for g2 version 8
     if (generator === undefined || !registry.hasFor(generator.digest, generator.initialRules)) {
       const initial = generator?.initialRules ?? genOfParams(env.params);
-      const bundle = generator?.name === 'g2' ? 'r9 version 1' : 'r2 version 1';
+      const bundle = generator?.name === 'g2' ? 'r10 version 1' : 'r2 version 1';
       return unsupported(initial, 0n, `the world was generated under rule bundle ${bundle}, which is not registered`);
     }
     let generated: ReturnType<typeof genesis>;

@@ -546,23 +546,23 @@ G2_LIMITS = {"maxStages": "8", "maxOpsPerStage": "8", "maxSpanTicks": "64",
              "maxLiveOrdersPerPrincipal": "16", "maxAdmissionsPerPrincipalPerTick": "4",
              "mindBudget": "128"}                                                  # P2 S2
 G2_MUSE = {"lifespanTicks": "5184000", "hearRadius": "3", "maxSpeechBytes": "280", "maxRoutineRuns": "1000"}
-G2_MARKET = {"coin": "200",
+G2_MARKET = {"coin": "2000",
              "stock": {"grain": "40", "ore": "10", "tools": "4", "wood": "20"},     # M3 S11: = target
              "target": {"grain": "40", "ore": "10", "tools": "4", "wood": "20"},
              "price": {"grain": "2", "ore": "6", "tools": "30", "wood": "4"},
              "priceMin": "1", "priceMax": "1000", "bidPerMille": "900", "maxTradeQty": "10"}
-G2_KEEP = {"grain": "8", "ore": "1", "tools": "1", "wood": "2"}
+G2_KEEP = {"grain": "8", "ore": "1", "tools": "1", "wood": "2", "coin": "100"}     # P4 S2: keep.coin
 G2_POPULATION = {"start": "100", "max": "100000", "grainPerMille": "40", "workPerMille": "60",
                  "toolWearPerMille": "5", "woodPerBirth": "5", "birthPerMille": "20",
                  "birthEveryDays": "30", "starveDays": "3", "deathPerMille": "50", "migrateDays": "5",
                  "migratePerMille": "100"}
 G2_PARAMS = {
-    "schema": "g2-params-v7",
+    "schema": "g2-params-v8",
     "map": {"width": "48", "height": "32", "lattice": "8"},
     "calendar": {"ticksPerDay": "144", "daysPerYear": "360", "daysPerSeason": "90"},
     "settlements": {"count": "3", "radius": "5", "minSpacing": "11"},
     "npcsPerSettlement": "8",
-    "start": {"grain": "6", "coin": "10", "toolsEvery": "2"},
+    "start": {"grain": "6", "coin": "100", "toolsEvery": "2"},
     "laws": {"fieldCap": "40", "fieldGrowth": "2", "timberCap": "60", "timberGrowth": "1",
              "oreMin": "100", "oreSpan": "201",
              "yieldField": "4", "yieldWood": "3", "yieldOre": "2", "toolBonus": "2", "toolLife": "10",
@@ -574,7 +574,7 @@ G2_PARAMS = {
     "market": copy.deepcopy(G2_MARKET),
     "keep": dict(G2_KEEP),
     "population": dict(G2_POPULATION),
-    "tax": {"head": "1", "wealthPerMille": "20"},
+    "tax": {"head": "0", "wealthPerMille": "20"},
     "rumour": {"cellsPerDay": "10"},
     "muse": dict(G2_MUSE)}
 
@@ -594,6 +594,10 @@ def g2(width, height, lattice, count, radius, spacing, npcs="2", calendar=("4", 
     there is no background population (start 0) and no tax (M4 S10, M5 S5): tax = (head,
     wealthPerMille); population, rumour and muse override field by field."""
     p = copy.deepcopy(G2_PARAMS)
+    # P4: the small worlds keep the v7 market coin (200) and keep.coin 0 (spendable = coin) unless a
+    # scenario says otherwise, so the Phase 1 and P2 / P3 ports keep their meaning
+    p["market"]["coin"] = "200"
+    p["keep"]["coin"] = "0"
     p["map"] = {"width": width, "height": height, "lattice": lattice}
     p["calendar"] = dict(zip(("ticksPerDay", "daysPerYear", "daysPerSeason"), calendar))
     p["settlements"] = {"count": count, "radius": radius, "minSpacing": spacing}
@@ -655,22 +659,22 @@ def steps1(key, actor, *ops, expires="60", after="1"):
     return cmd(key, actor, expires, *[("0" if i == 0 else after, [op]) for i, op in enumerate(ops)])
 
 
-WORK_SEED = "1c4f"        # g2 v7 seeds (chosen by the replica searches, see above)
-CEILING_SEED = "63dfa5"    # also g2-price-cap (the same traits of n/0/1)
-TAX_SEED = "28ce629"
-FAIL_SEED = "33"
-BASIC_SEED = "8863cdb"   # g2-mind-basic, -external, -limits, -limits-span, -limits-rest
-TIE_SEED = "4af3295e"
-ALIAS_SEED = "e2df15d"
-PATH_SEED = "18b0ec3"
-BELIEF_SEED = "1ac679"    # g2-belief, g2-market-learn
-ARB_SEED = "2b9d35c"
-RUMOUR_SEED = "28b13"     # a new world (see g2-rumour)
-TRADE_SEED = "44c4102"    # g2-mind-trade, g2-market-depth
-MIGRATE_SEED = "2dcf5"      # the centres of the v5 g2-terrain-c map
-CRAFT_SEED = "1540dd7d"   # the fields and the used cells of the v5 g2-craft map
-R9 = mwref.RULES9_DIGEST
-R9A = mwref.RULES9_ALIAS_DIGEST
+WORK_SEED = "2f4d"        # g2 v8 seeds (chosen by the replica searches, see above)
+CEILING_SEED = "cc9ae"     # also g2-price-cap (the same traits of n/0/1)
+TAX_SEED = "cc9ae"
+FAIL_SEED = "172"
+BASIC_SEED = "23fc905"   # g2-mind-basic, -external, -limits, -limits-span, -limits-rest
+TIE_SEED = "1c948910"
+ALIAS_SEED = "2162294d"
+PATH_SEED = "6bc795d"
+BELIEF_SEED = "218"       # g2-belief, g2-market-learn (a new world)
+ARB_SEED = "2137c"
+RUMOUR_SEED = "3ed9a"     # a new world (see g2-rumour)
+TRADE_SEED = "6c88a03"    # g2-mind-trade, g2-market-depth
+MIGRATE_SEED = "15716"      # the centres of the v5 g2-terrain-c map
+CRAFT_SEED = "11f925a1"   # the fields and the used cells of the v5 g2-craft map
+R10 = mwref.RULES10_DIGEST
+R10A = mwref.RULES10_ALIAS_DIGEST
 A0, A1, A2 = "n/0/0", "n/0/1", "n/0/2"
 C0, D0 = "n/1/0", "n/1/1"
 
@@ -681,15 +685,15 @@ scenario("g2-genesis", [], seed=G2_SEED, params=copy.deepcopy(G2_PARAMS))
 # a: 8 x 8, lattice 2 (divides the width), one settlement, all five terrains
 scenario("g2-terrain-a", [], seed=seed_of("1"), params=g2("8", "8", "2", "1", "1", "3"))
 # b: 12 x 9 (width != height), lattice 4 (does not divide 9), two settlements
-scenario("g2-terrain-b", [], seed=seed_of("3"), params=g2("12", "9", "4", "2", "2", "5"))
+scenario("g2-terrain-b", [], seed=seed_of("1"), params=g2("12", "9", "4", "2", "2", "5"))
 # c: 9 x 12, lattice 3, three settlements: a pick at exactly minSpacing 3, skips at 2 and 1
-scenario("g2-terrain-c", [], seed=seed_of("9"), params=g2("9", "12", "3", "3", "1", "3"))
+scenario("g2-terrain-c", [], seed=seed_of("1"), params=g2("9", "12", "3", "3", "1", "3"))
 # d: 11 x 10, lattice 3, a centre on the edge of the candidate band (x == radius)
-scenario("g2-terrain-d", [], seed=seed_of("12"), params=g2("11", "10", "3", "2", "1", "4"))
-# fail: 12 x 9, lattice 4: 22 plains candidates, but no two are 5 apart -> stage settlements
-scenario("g2-terrain-fail", [], seed=seed_of("1"), params=g2("12", "9", "4", "2", "2", "5"))
+scenario("g2-terrain-d", [], seed=seed_of("2"), params=g2("11", "10", "3", "2", "1", "4"))
+# fail: 12 x 9, lattice 4: 36 plains candidates, but no two are 5 apart -> stage settlements
+scenario("g2-terrain-fail", [], seed=seed_of("3"), params=g2("12", "9", "4", "2", "2", "5"))
 # params: minSpacing == 2 x radius (one below the minimum) -> stage params
-scenario("g2-terrain-params", [], seed=seed_of("3"), params=g2("12", "9", "4", "2", "2", "4"))
+scenario("g2-terrain-params", [], seed=seed_of("1"), params=g2("12", "9", "4", "2", "2", "4"))
 
 # ---- g2-work (M1 S5, S6; M2 S4 fatigue) -------------------------------------------------------
 # seed WORK_SEED (a replica of the v5 ..1963 map), 10 x 10, lattice 3: one settlement, centre (7,2).  Around it: woodlot (6,2),
@@ -872,15 +876,15 @@ scenario("g2-ledger", [
     tick(1),                                                               # T=9
     acc("pD", cancel("x4", "d4")),                                         # c/17
     tick(3),                                                               # T=10 (day 2), 11, 12
-    switch_to(R9A),                                                        # quiescent: switched
+    switch_to(R10A),                                                        # quiescent: switched
     acc("pB", steps1("b5", A1, MV("4", "7"), MV("5", "7"), WK("5,7"))),    # o/18 T=13..15
     tick(5),                                                               # T=13..17 (day 3)
     acc("pA", steps1("a5", A0, MV("4", "6"), WK("4,6"))),                  # o/19 T=18, 19
-    switch_to(R9),                                                         # o/19 live: NOT_QUIESCENT
+    switch_to(R10),                                                         # o/19 live: NOT_QUIESCENT
     tick(1),                                                               # T=18
-    switch_to(R9),                                                         # o/19 still waiting
+    switch_to(R10),                                                         # o/19 still waiting
     tick(1),                                                               # T=19
-    switch_to(R9),                                                         # back to version 1
+    switch_to(R10),                                                         # back to version 1
     tick(8),                                                               # T=20..27 (days 4, 5)
     acc("pA", one("a6", A0, TRR(C0, "1", "grain"), TRR(D0, "1", "grain"))),   # o/20
     tick(4),                                                               # T=28..31
@@ -950,12 +954,12 @@ scenario("g2-mind-tie", [tick(6)], seed=seed_of(TIE_SEED), params=MIND_TIE_PARAM
 # seed ALIAS_SEED (the replica of v5 ..225), centre (6,5): for n/0/1 chop:5,5 and mine:6,4 tie at 592.  The world switches to the
 # r8 test alias at tick 0, before the first think: the alias's draw picks mine:6,4 (r8 version 1
 # would pick chop:5,5, which is also first in byte order).
-scenario("g2-mind-tie-alias", [switch_to(R9A), tick(6)], seed=seed_of(ALIAS_SEED),
+scenario("g2-mind-tie-alias", [switch_to(R10A), tick(6)], seed=seed_of(ALIAS_SEED),
          params=copy.deepcopy(MIND_TIE_PARAMS))
 
 # ---- g2-mind-fail (M2 S5, S6.1; with P2 S3 the mind pool is what defers mind orders) ----------
-# seed ..33 (a g2 v7 world with the same story, found by the second model), 8 x 8, lattice 3: one
-# settlement at (4,5), sightRadius 1; the only woodlot in view (4,4) of the centre holds 2 wood
+# seed ..172 (a g2 v8 world with the same story, found by the second model), 8 x 8, lattice 3: one
+# settlement at (6,3), sightRadius 1; the only woodlot in view (7,3) of the centre holds 2 wood
 # (timberCap 2), there is no mine.  n/0/1 and n/0/2 (internal, no tool)
 # both choose it.  ticksPerDay 1 (a day start every tick), mindBudget 8: one stage-0 job of a
 # two-stage mind order (cost 7) per tick.  T=2: n/0/1's MOVE runs, n/0/2's waits; T=3: n/0/2's MOVE
@@ -987,11 +991,11 @@ scenario("g2-mind-external", [
     acc("pA", one("e2", A1, MV("3", "2"))),                        # internal body: NOT_AVAILABLE
     tick(2),                                                       # T=1, 2: n/0/1 thinks twice
     acc("pA", cancel("x1", "m/1/n/0/1")),                          # no such key: NOT_AVAILABLE
-    switch_to(R9A),                                                # cancels m/2/n/0/1
+    switch_to(R10A),                                                # cancels m/2/n/0/1
     tick(8),                                                       # T=3..10
     acc("pA", steps1("e3", A0, MV("3", "1"), WK("3,1"))),          # o/2 T=11: the mine is empty
     tick(2),                                                       # T=11, 12
-    switch_to(R9),                                                 # cancels the craft order
+    switch_to(R10),                                                 # cancels the craft order
     tick(4),                                                       # T=13..16
 ], seed=seed_of(BASIC_SEED), params=copy.deepcopy(MIND_BASIC_PARAMS))
 
@@ -1067,8 +1071,9 @@ scenario("g2-market-price", [
 ], seed=seed_of(WORK_SEED), params=MARKET_PRICE_PARAMS)
 
 # ---- g2-belief (M3 S7.1-S7.4) -------------------------------------------------------------------
-# seed BELIEF_SEED (the replica of v5 ..40), 10 x 10, lattice 3: centre (3,4), radius 2, sightRadius 1.  n/0/1 (internal; tool;
-# grain 8, coin 0) mines the hills south-west of the centre.  The market's ore (stock 8 < target
+# seed BELIEF_SEED (a g2 v8 world with the same story, found by the second model), 10 x 10, lattice 3: centre
+# (2,3), radius 2, sightRadius 1.  n/0/1 (internal; tool; grain 8, coin 0) mines the hills (1,3) and (0,4)
+# west of the centre.  The market's ore (stock 8 < target
 # 10) rises by 1 a day (ticksPerDay 2); the market holds only 40 coin, whose affordable price
 # (M4 S8a: 40 div 2 = 20 -> 22) is never reached here.  Its belief of s/0 (prices and depth) is
 # refreshed only while the centre is in its window; at T=18 it decides to sell 3 ore on a belief
@@ -1077,13 +1082,15 @@ scenario("g2-market-price", [
 # bidDepth 40 div 15 = 2 and it sells 2.
 BELIEF_PARAMS = g2("10", "10", "3", "1", "2", "5", npcs="2", calendar=("2", "4", "1"),
                    start=("8", "0", "1"),
-                   laws={"fieldCap": "0", "fieldGrowth": "0", "timberCap": "8", "timberGrowth": "0",
+                   laws={"fieldCap": "0", "fieldGrowth": "0", "timberCap": "0", "timberGrowth": "0",
                          "oreMin": "2", "oreSpan": "1", "yieldField": "2", "yieldWood": "2",
                          "yieldOre": "1", "toolBonus": "1", "toolLife": "5", "hungerMax": "5",
                          "sightRadius": "1", "ticksPerStep": "1", "restTicks": "6",
                          "fatigueRecovery": "1"},
                    principals={"pA": [A0]}, keep={"wood": "0"},
-                   market={"coin": "40", "stock": dict(OLD_STOCK, ore="8")})
+                   market={"coin": "40", "stock": dict(OLD_STOCK, ore="8", wood="20"), "price": {"wood": "20"}})
+# P4: wood at its target and priced 20 (bid 18, no woodlot) keeps M = bid(tools) - 2 x 18 - bid(ore) < 1,
+# so S, craftsell and buymat stay out and the story is that of r9.
 scenario("g2-belief", [tick(24)], seed=seed_of(BELIEF_SEED), params=BELIEF_PARAMS)
 
 # ---- g2-market-learn (M3 S7.2 learning from failure, S11.1; M4 S8c) ----------------------------
@@ -1111,7 +1118,9 @@ MIND_TRADE_PARAMS = g2("8", "8", "3", "1", "1", "3", npcs="2", calendar=("8", "4
                              "yieldOre": "1", "toolBonus": "1", "toolLife": "5", "hungerMax": "5",
                              "sightRadius": "1", "ticksPerStep": "1", "restTicks": "6",
                              "fatigueRecovery": "2"},
-                       principals={"pA": [A0]}, keep={"wood": "0"}, market={"stock": OLD_STOCK})
+                       principals={"pA": [A0]}, keep={"wood": "0"},
+                       market={"stock": dict(OLD_STOCK, tools="9")})     # P4: tools room 0 (also after
+                                                                         # n/0/1's purchase): K stays closed
 scenario("g2-mind-trade", [tick(22)], seed=seed_of(TRADE_SEED), params=MIND_TRADE_PARAMS)
 
 # ---- g2-market-depth (M3 S4 depth, S7.4 quantities, S11 the idle retry) -----------------------
@@ -1328,7 +1337,7 @@ CEILING_PARAMS = g2("10", "10", "3", "1", "2", "5", npcs="2", calendar=("50", "4
                           "yieldOre": "1", "toolBonus": "1", "toolLife": "5", "hungerMax": "5",
                           "sightRadius": "2", "ticksPerStep": "1", "restTicks": "3", "fatigueRecovery": "6"},
                     principals={"pA": [A0]},
-                    market={"stock": {"grain": "78"}, "price": {"grain": "20"}})
+                    market={"stock": {"grain": "78", "tools": "8"}, "price": {"grain": "20"}})   # P4: K closed
 scenario("g2-market-ceiling", [
     acc("pA", one("a1", A0, SELL("grain", "3"))),                  # o/1 T=1: 3 > room 2
     tick(2),                                                       # T=1, 2 (n/0/1 sells 2 at T=2)
@@ -1337,13 +1346,13 @@ scenario("g2-market-ceiling", [
 ], seed=seed_of(CEILING_SEED), params=CEILING_PARAMS)
 
 # ---- g2-rumour (M4 S7, S8) ----------------------------------------------------------------------
-# seed ..28b13 (a g2 v7 world with the same story, found by the second model), 14 x 10, lattice 3:
-# s/0 (12,1) and s/1 (5,2) are 8 steps apart; s/2 (3,8) lies behind water: no pair with s/2 gets a
+# seed ..3ed9a (a g2 v8 world with the same story, found by the second model), 14 x 10, lattice 3:
+# s/0 (1,2) and s/1 (4,7) are 8 steps apart; s/2 (7,5) lies behind water: no pair with s/2 gets a
 # board.  cellsPerDay 3: board[s/0, s/1] and
 # board[s/1, s/0] are written every 8 div 3 = 2 days (T=8, 16, 24; ticksPerDay 4).  pA's n/0/0 sells
 # its tool to s/0 at tick 0 (bid 27): s/0's 27 coin are gone, so n/0/1 (internal, sightRadius 1)
 # cannot sell its wood at home.  At T=8, beside s/0's centre, it learns s/1 from the board (bidDepth
-# wood 9) and at T=13 sets out from the woodlot (11,2) to sell its 6 wood there (T=20).
+# wood 9) and at T=13 sets out from the woodlot (2,3) to sell its 6 wood there (T=20).
 RUMOUR_PARAMS = g2("14", "10", "3", "3", "1", "3", npcs="2", calendar=("4", "4", "1"),
                    start=("8", "0", "1"),
                    laws={"fieldCap": "0", "fieldGrowth": "0", "timberCap": "6", "timberGrowth": "0",
@@ -1387,11 +1396,11 @@ scenario("g2-year-small", [tick(96)], seed=seed_of(CRAFT_SEED), params=YEAR_PARA
 # All five (and the P3 scenarios below) use seed P2_SEED, 10 x 10, lattice 3: s/0 at (8,5) and s/1
 # at (2,5).  Around s/0 (the g2 v6 world of seed ..5, kept by a replica search): woodlot (7,4),
 # fields (8,4), (7,5), (7,6), (8,6), (9,6), water (9,4), (9,5); (8,3) and (8,7) are plains.  Around
-# s/1: woodlots (1,4), (2,4), fields (1,5), (1,6), (2,6), water (3,4), (3,5), (3,6).
+# s/1 (g2 v8): fields (1,4), (2,4), (3,4), (1,5), (3,5), (1,6), woodlots (2,6), (3,6).
 # The background population (when there is one) neither eats, works, wears tools nor grows
 # (grainPerMille, workPerMille, toolWearPerMille, woodPerBirth, birthPerMille 0): it only gives
 # bodies.  The genesis persons named in principals are external and have muse rows (P2 S4.1).
-P2_SEED = "16cc028"     # g2 v7
+P2_SEED = "13de267"     # g2 v8
 P2_POP = {"grainPerMille": "0", "workPerMille": "0", "toolWearPerMille": "0", "woodPerBirth": "0",
           "birthPerMille": "0"}
 
@@ -1551,7 +1560,7 @@ scenario("g2-routine", [
     acc("pB", one("b1", A0, TRR("s/0", "1", "grain"))),              # o/6 T=9: not the owner's
     acc("pX", config("c9", M1, routine=routine([("0", [SAY(PING)])], "5", "100", "9"))),
     tick(1),                                                         # T=9: r/9/m/1
-    switch_to(R9A),                                                  # cancels r/9/m/1
+    switch_to(R10A),                                                  # cancels r/9/m/1
     tick(2),                                                         # T=10, 11
 ], seed=seed_of(P2_SEED), params=ROUTINE_PARAMS)
 
@@ -1766,9 +1775,92 @@ scenario("g2-routine-maxruns", [
     acc("pV", config("c5", M5, routine=routine([("0", [SAY(PING)]), ("4", [SAY(PING)])], "1", "3", "1"))),
     acc("pU", config("c6", M6, routine=routine(SAY1, "5", "3", "99"))),
     tick(5),                                                                       # T=1..5
-    switch_to(R9A),                                                                # cancels r/1/m/5
+    switch_to(R10A),                                                                # cancels r/1/m/5
     tick(2),                                                                       # T=6, 7
 ], seed=seed_of(P2_SEED), params=RM_PARAMS)
+
+
+# ==========================================================================================
+# Phase 2 M4 (phase2-rules-m4.md S6): the economy calibration (generator g2 version 8, rules r10).
+# ==========================================================================================
+# World P4_SEED (a g2 v8 map found for these scenarios), 10 x 10, lattice 3: s/0 at (5,4), s/1 at (2,5),
+# 4 steps apart ((4,4), (4,5), (3,5)), Chebyshev 3: with sightRadius 3 an NPC at s/0's centre sees both
+# markets.  Around s/0: woodlots (4,3), (5,5), mines (6,4), (6,5), fields (5,3), (4,4), (4,5), mountain
+# (6,3).  Around s/1: woodlots (1,4), (2,4), fields (1,5), (3,5), (1,6), (2,6), (3,6), water (3,4).
+# No day start (ticksPerDay 50) unless a scenario says so; the persons named in principals are external.
+P4_SEED = "10"
+
+
+def p4(npcs, ticks_per_day, start, principals, laws=None, market=None, keep=None, tax=("0", "0")):
+    return g2("10", "10", "3", "2", "1", "3", npcs=npcs, calendar=(ticks_per_day, "4", "1"), start=start,
+              principals=principals, laws=dict({"sightRadius": "3", "restTicks": "3", "fieldCap": "0"}, **(laws or {})),
+              market=market, keep=keep, tax=tax)
+
+
+# ---- g2-craftsell (P4 S3, S4) -------------------------------------------------------------------------
+# Market: tools stock 6 of target 4 (room 2 at both markets), coin 200, the Parameters' prices (bids:
+# tools 27, wood 3, ore 5).  keep.coin 100 = start.coin: spendable 0 (no buymat, no trade).  Internal:
+# n/0/1 (P: c 6, d 2, t 2, lazy) and n/0/2 (Q: c 0, d 7, t 8); the others are external.
+# T=1: n/0/0 sells its tool to s/0 (room 2 -> 1); n/1/0 gives P its tool (P holds 2, keep.tools 1).
+#   P sees both markets: the same best bid 27, mt = s/0 (byte order) with bidDepth 1: 2 - 1 = 1 is not
+#   < 1: K is closed (s/1, bidDepth 2, would have opened it): no S, P rests.  Q (1 tool: 0 < 1): K open,
+#   M = 27 - 2 x 3 - 5 = 16, S = 320: chop and mine get + 320.
+# t=1: n/0/0 buys its tool back (s/0 room 2).  T=4: P's mt s/0 has bidDepth 2: 1 < 2 opens K: P chops.
+# Q gathers wood and ore with the boost and crafts to sell (craftsell) at s/0's centre.
+CS_PARAMS = p4("3", "50", ("8", "100", "1"), {"pA": [A0], "pC": [C0, D0, "n/1/2"]},
+               market={"stock": {"tools": "6"}}, keep={"coin": "100"})
+scenario("g2-craftsell", [
+    acc("pA", one("a1", A0, SELL("tools", "1"))),                                  # o/1 T=1
+    acc("pC", one("c1", C0, TRR(A1, "1", "tools"))),                               # o/2 T=1: P holds 2
+    tick(1),                                                                       # T=1
+    acc("pA", one("a2", A0, BUY("tools", "1"))),                                   # o/3 T=2
+    tick(11),                                                                      # T=2..12
+], seed=seed_of(P4_SEED), params=CS_PARAMS)
+
+# ---- g2-buymat (P4 S4) ---------------------------------------------------------------------------------
+# No field, woodlot or mine holds anything (fieldCap, timberCap, oreMin 0, oreSpan 1): materials come from the
+# market.  The Parameters' market (stock = target, coin 200; asks wood 4, ore 6, tools 30), keep.coin 20 =
+# start.coin.  n/0/1 (B, internal, a tool): K open (1 - 1 = 0 < 4), M 16.  restTicks 2.
+# T=1: spendable 0: no buymat (rest).  t=1: n/0/0 gives B 4 coin: T=3: wood q = 4 div 4 = 1 = lack - 1,
+# ore q = 0: no buymat (rest).  t=3: 4 more: T=5: wood q = 2 = lack, ore q = 1 = lack: buymat:wood:s/0
+# and buymat:ore:s/0 both at 200 + min(600, 20 x 13) = 460 (Ms = 27 - 2 x 4 - 6 = 13); the draw orders
+# them.  t=6: 8 more coin: the other material, then craftsell (wood 2, ore 1, M 16) at the centre.
+BM_PARAMS = p4("3", "50", ("8", "20", "1"), {"pA": [A0], "pB": [A2], "pC": [C0, D0, "n/1/2"]},
+               laws={"timberCap": "0", "oreMin": "0", "oreSpan": "1", "restTicks": "2"}, keep={"coin": "20"})
+scenario("g2-buymat", [
+    tick(1),                                                                       # T=1
+    acc("pA", one("a1", A0, TRR(A1, "4", "coin"))),                                # o/1 T=2
+    tick(2),                                                                       # T=2, 3
+    acc("pA", one("a2", A0, TRR(A1, "4", "coin"))),                                # o/2 T=4
+    tick(3),                                                                       # T=4..6
+    acc("pA", one("a3", A0, TRR(A1, "8", "coin"))),                                # o/3 T=7
+    tick(8),                                                                       # T=7..14
+], seed=seed_of(P4_SEED), params=BM_PARAMS)
+
+# ---- g2-trade-spendable (P4 S4) -------------------------------------------------------------------------
+# No work anywhere; tools stock 0 (no buytools); start coin 130, keep.coin 100 (spendable 30); ticksPerDay 2.
+# t=0: n/1/0 buys s/1's 10 ore: s/1's ore price rises a step a day (7, 8, ...).  n/0/2 (T: c 0, d 7, t 8)
+# thinks every tick (restTicks 1): at T=4 (day 2, s/1 ask 8, bid 7) trade:ore:s/0:s/1 opens (pi = 7 - 6 = 1):
+# q = min(10, spendable 30 div 6 = 5, askDepth 10, bidDepth(s/1) 20) = 5 (coin 130 div 6 = 21 would give 10).
+# It buys 5 at T=5 (coin 130 - 30 = 100 = keep.coin) and carries them to s/1 (intent), selling at T=10.
+TS_PARAMS = p4("3", "2", ("8", "130", "100"), {"pA": [A0], "pB": [A1], "pC": [C0, D0, "n/1/2"]},
+               laws={"timberCap": "0", "oreMin": "0", "oreSpan": "1", "restTicks": "1"}, market={"stock": {"tools": "0"}},
+               keep={"coin": "100"})
+scenario("g2-trade-spendable", [
+    acc("pC", one("c1", C0, BUY("ore", "10"))),                                    # o/1 T=1: s/1 ore 0
+    tick(11),                                                                      # T=1..11
+], seed=seed_of(P4_SEED), params=TS_PARAMS)
+
+# ---- g2-head-tax-zero (P4 S2; M5 S3 with head 0) ------------------------------------------------------
+# Every person external; start coin 100; tax head 0, wealthPerMille 20; ticksPerDay 2 (days at T=2, 4).
+# T=1: n/0/0 gives n/0/1 51 coin (49 / 151), n/1/0 gives n/1/1 50 (50 / 150).  Day 1: 49 pays 0 (980 div
+# 1000), 151 pays 3, 50 pays 1, 150 pays 3.  Day 2: 49 -> 0, 148 -> 2, 49 -> 0, 147 -> 2.
+HT_PARAMS = p4("2", "2", ("8", "100", "1"), {"pA": [A0], "pB": [A1], "pC": [C0], "pD": [D0]}, tax=("0", "20"))
+scenario("g2-head-tax-zero", [
+    acc("pA", one("a1", A0, TRR(A1, "51", "coin"))),                               # o/1 T=1
+    acc("pC", one("c1", C0, TRR(D0, "50", "coin"))),                               # o/2 T=1
+    tick(4),                                                                       # T=1..4
+], seed=seed_of(P4_SEED), params=HT_PARAMS)
 
 def main():
     out_dir = os.path.join(ROOT, "fixtures", "scenarios")

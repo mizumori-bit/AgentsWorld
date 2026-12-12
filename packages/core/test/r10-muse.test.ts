@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_ATTENTION,
   ROUTINE_ISSUER,
-  RULES_R9V2_DIGEST,
+  RULES_R10V2_DIGEST,
   expRange,
   incarnate,
   internalReceiptOf,
@@ -442,8 +442,8 @@ describe('config-v1 (phase2-rules-m1 §7)', () => {
 
 describe('the daily item (phase2-rules-m1 §4.3)', () => {
   it('after the tax and before the population: ate, hunger and fatigue after the meals and rest, taxPaid; persons with a muse row only', () => {
-    // tax 1 + coin × 500 div 1000 on 10 coin: 6; then on 4 coin: 3 (phase1-rules-m5 §3)
-    const w = new G2World(g2With({ tax: { head: '1', wealthPerMille: '500' } }, G2_PARAMS));
+    // tax 1 + coin × 500 div 1000 on 10 coin: 6; then on 4 coin: 3 (phase1-rules-m5 §3); the start coin of v7
+    const w = new G2World(g2With({ tax: { head: '1', wealthPerMille: '500' }, start: { coin: '10' } }, G2_PARAMS));
     w.mustAccept('pA', g2Command('k1', 'n/0/0', 9, g2Stage(0, work('0,0'))));
     const daily = (state: WorldState): ExpRow[] => expOf(state, 'n/0/0').filter((r) => r.kind === 'daily');
     const T = Number(G2_PARAMS.calendar.ticksPerDay);
@@ -558,17 +558,17 @@ describe('routines (phase2-rules-m1 §8)', () => {
     w.tick(2); // T = 1: r/1 made; T = 2: its stage 0 runs, stage 1 due at 4
     expect(w.state.get('order', 'r/1/n/0/0')?.status).toBe('waiting');
     const seq = BigInt(museOf(w.state, 'n/0/0')!.expSeq);
-    expect(w.switchRules(RULES_R9V2_DIGEST).code).toBe('RULES_SWITCHED'); // a live routine order does not block it
+    expect(w.switchRules(RULES_R10V2_DIGEST).code).toBe('RULES_SWITCHED'); // a live routine order does not block it
     const c = w.commits.at(-1)!;
     expect(w.state.get('order', 'r/1/n/0/0')).toMatchObject({ status: 'cancelled', reason: 'RULES_SWITCHED', resultTick: '2', pc: '1' });
     expect(w.state.get('job', 'r/1/n/0/0/1')).toMatchObject({ status: 'cancelled', outcome: null });
     expect(added(c)).toEqual([
       { kind: 'order', orderKey: null, routine: true, status: 'cancelled', reason: 'RULES_SWITCHED', pc: '1', actorId: 'n/0/0', seq: (seq + 1n).toString(), tick: '2', attention: 'notify' }, // orderFailed is wake, but a routine's order only notifies (phase2-rules-m3 §6),
     ]);
-    // the routine itself stays (runs 1); the routine phase of T = 3 makes the next order, under r9 version 2
+    // the routine itself stays (runs 1); the routine phase of T = 3 makes the next order, under r10 version 2
     expect(museOf(w.state, 'n/0/0')!.routine).toEqual({ ...r, runs: '1', failures: '0', lastRunTick: '1', lastOrder: 'r/1/n/0/0' });
     const [t3] = w.tick();
-    expect(t3!.record.rules).toBe(RULES_R9V2_DIGEST);
+    expect(t3!.record.rules).toBe(RULES_R10V2_DIGEST);
     expect(w.state.get('order', 'r/3/n/0/0')?.status).toBe('pending');
     expect(museOf(w.state, 'n/0/0')!.routine!.runs).toBe('2');
   });

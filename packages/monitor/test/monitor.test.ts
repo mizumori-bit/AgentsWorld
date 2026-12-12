@@ -37,9 +37,9 @@ describe('the day report', () => {
     const r = monitor.observeDay(nextDay(START));
     expect(r).toMatchObject({ day: '1', tick: '144', year: '0', season: '0' });
     expect(r.settlements.map((s) => [s.settlementId, s.population, s.market.coin])).toEqual([
-      ['s/0', '100', '200'],
-      ['s/1', '100', '200'],
-      ['s/2', '100', '200'],
+      ['s/0', '100', '2000'],
+      ['s/1', '100', '2000'],
+      ['s/2', '100', '2000'],
     ]);
     expect(r.settlements[0]!.market.bids).toEqual({ grain: '1', ore: '5', tools: '27', wood: '3' }); // max(1, ask x 900 div 1000)
     expect(r.npcs.count).toBe('24');

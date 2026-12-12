@@ -3,8 +3,8 @@ import { InvalidParamsError } from '../errors.ts';
 import { LIMIT_FIELDS, hasExactKeys, isPlainObject, isSystemPrincipal } from '../params-common.ts';
 import type { G2Params } from '../types.ts';
 
-/** Schema name of the g2 Parameters (phase2-rules-m3 §2; g2-params-v1 to -v6 are not accepted any more). */
-export const G2_PARAMS_SCHEMA = 'g2-params-v7';
+/** Schema name of the g2 Parameters (phase2-rules-m4 §2; g2-params-v1 to -v7 are not accepted any more). */
+export const G2_PARAMS_SCHEMA = 'g2-params-v8';
 
 /** The five resources of g2, in ascending byte order (phase1-rules-m1 §3.5). */
 export const G2_RESOURCES = ['coin', 'grain', 'ore', 'tools', 'wood'] as const;
@@ -79,7 +79,7 @@ export function parsePersonId(id: string): { readonly k: bigint; readonly i: big
 }
 
 /**
- * Validate a `g2-params-v7` object (phase1-rules-m1 §2, §10; phase1-rules-m2 §2;
+ * Validate a `g2-params-v8` object (phase1-rules-m1 §2, §10; phase1-rules-m2 §2;
  * phase1-rules-m3 §2; phase1-rules-m4 §2; phase1-rules-m5 §2; phase2-rules-m1 §2): every field required,
  * exact field sets at every level, every constraint of §2. Settlement placement
  * (which also depends on the seed) is checked by generation. Throws
@@ -207,7 +207,9 @@ export function validateG2Params(v: unknown): G2Params {
   const bidPerMille = int(market, 'market', 'bidPerMille', 1n);
   if (bidPerMille > 1000n) return bad('market.bidPerMille must be <= 1000');
   int(market, 'market', 'maxTradeQty', 1n);
-  amounts(v, 'keep', 0n);
+  // keep: the four traded resources, plus coin (phase2-rules-m4 §2), each >= 0
+  const keep = section(v, 'keep', [...TRADED, 'coin']);
+  for (const f of [...TRADED, 'coin']) int(keep, 'keep', f, 0n);
 
   // the genesis total of each resource (people and settlement markets) must be storable as an IntString
   const people = count * npcs;
@@ -304,6 +306,8 @@ export type G2Numbers = {
   readonly bidPerMille: bigint;
   readonly maxTradeQty: bigint;
   readonly keep: Readonly<Record<Traded, bigint>>;
+  /** phase2-rules-m4 §2, §3: the coin a purchase for gain leaves in hand (spendable = max(0, coin − keepCoin)). */
+  readonly keepCoin: bigint;
   /** phase1-rules-m4 §2. */
   readonly popStart: bigint;
   readonly popMax: bigint;
@@ -388,6 +392,7 @@ export function g2Numbers(params: G2Params): G2Numbers {
       bidPerMille: BigInt(params.market.bidPerMille),
       maxTradeQty: BigInt(params.market.maxTradeQty),
       keep: tradedOf(params.keep),
+      keepCoin: BigInt(params.keep.coin),
       popStart: BigInt(params.population.start),
       popMax: BigInt(params.population.max),
       grainPerMille: BigInt(params.population.grainPerMille),

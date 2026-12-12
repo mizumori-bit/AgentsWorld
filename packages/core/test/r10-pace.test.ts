@@ -2,10 +2,10 @@
 // routines (§5), on small hand-checked worlds. Expected values are worked out from the rules in the
 // comments next to them, never copied from a run.
 import { describe, expect, it } from 'vitest';
-import { RULES_R9V2_DIGEST, internalReceiptOf, museOf, publicReceiptOf } from '../src/index.ts';
+import { RULES_R10V2_DIGEST, internalReceiptOf, museOf, publicReceiptOf } from '../src/index.ts';
 import type { G2Env } from '../src/index.ts';
 import { WorkingCopy } from '../src/r2/ops.ts';
-import { r9OpsAt } from '../src/r9/ops.ts';
+import { r10OpsAt } from '../src/r10/ops.ts';
 import type { ExpRow, WorldState } from '../src/index.ts';
 import { G2World, G2_CENTRES, G2_PARAMS, T_PARAMS, craft, g2Command, g2Stage, g2With, nearestSite, say, sell, work } from './g2-helpers.ts';
 import type { G2OpJson, RoutineJson } from './g2-helpers.ts';
@@ -317,7 +317,7 @@ describe('routines with everyTicks and stopAfterFailures (phase2-rules-m3 §5)',
     const w = new G2World();
     cfg(w, 'g1', 'n/0/0', routine([g2Stage(0, say('hi')), g2Stage(2, say('hi'))], { stopAfterFailures: '2' }));
     w.tick(2); // r/1 waits for its stage 1
-    expect(w.switchRules(RULES_R9V2_DIGEST).code).toBe('RULES_SWITCHED');
+    expect(w.switchRules(RULES_R10V2_DIGEST).code).toBe('RULES_SWITCHED');
     w.tick(); // T = 3
     expect(museOf(w.state, 'n/0/0')!.routine).toMatchObject({ failures: '1', runs: '2', lastOrder: 'r/3/n/0/0' });
   });
@@ -358,7 +358,7 @@ describe('edge rulings of phase2-rules-m3 §10', () => {
 
   // the op itself, executed as in step 5 (dryRun false) on a working copy: the order of its checks
   const opAt = (w: G2World, T: bigint, actorId: string, op: G2OpJson): string =>
-    r9OpsAt(w.env as G2Env, T, w.state)(new WorkingCopy(w.state), actorId, op as never, false) ?? 'ok';
+    r10OpsAt(w.env as G2Env, T, w.state)(new WorkingCopy(w.state), actorId, op as never, false) ?? 'ok';
 
   it('WORK: the range check (NOT_AVAILABLE) comes after PACE, EXHAUSTED and DEPLETED', () => {
     // n/0/1 stands on the field holding 2^63 − 1 grain: any harvest would leave the range
@@ -399,7 +399,7 @@ describe('edge rulings of phase2-rules-m3 §10', () => {
     expect(opAt(world('2', '0', '0'), 1n, 'n/0/0', craft())).toBe('NOT_AVAILABLE');
     // and nothing is checked for the pace in the dry run
     const early = world('1', '0', '5');
-    expect(r9OpsAt(early.env as G2Env, 1n, early.state)(new WorkingCopy(early.state), 'n/0/0', craft() as never, true)).toBe('INSUFFICIENT');
+    expect(r10OpsAt(early.env as G2Env, 1n, early.state)(new WorkingCopy(early.state), 'n/0/0', craft() as never, true)).toBe('INSUFFICIENT');
   });
 
   it('readyTick is min(T + ticksPerStep, 2^63 − 1): a step at the very end of time', () => {
@@ -417,7 +417,7 @@ describe('edge rulings of phase2-rules-m3 §10', () => {
       put('body', 'n/0/1', { ...x.state.get('body', 'n/0/1')!, x: FX, y: FY, end: MAX.toString() });
     });
     const view = new WorkingCopy(v.state);
-    expect(r9OpsAt(v.env as G2Env, MAX, v.state)(view, 'n/0/1', work(FIELD.key) as never, false)).toBeNull();
+    expect(r10OpsAt(v.env as G2Env, MAX, v.state)(view, 'n/0/1', work(FIELD.key) as never, false)).toBeNull();
     expect(view.get('body', 'n/0/1')!.readyTick).toBe(MAX.toString());
   });
 

@@ -1,11 +1,11 @@
-# Muse World Phase 0 + Phase 1 (M1–M5a) + Phase 2 M1, M3b — reference implementation (Python)
+# Muse World Phase 0 + Phase 1 (M1–M5a) + Phase 2 M1, M3b, M4 — reference implementation (Python)
 
 An independent implementation of `docs/design/phase0-profile-v2.md` (generator g1 version 2,
-rules r2), of `docs/design/phase1-rules-m1.md` to `-m5.md` and of `docs/design/phase2-rules-m1.md` and
-`-m3.md` (generator g2 version 7, rules r9), written from the text alone. It exists so that its digests can
+rules r2), of `docs/design/phase1-rules-m1.md` to `-m5.md` and of `docs/design/phase2-rules-m1.md`,
+`-m3.md` and `-m4.md` (generator g2 version 8, rules r10), written from the text alone. It exists so that its digests can
 be compared with the production implementation: agreement means the documents are unambiguous and
 both sides follow them. There are no profile v1 code paths (profile §13.3) and no code paths for
-g2 versions 1–6 (r3–r8; Phase 2 M3b preamble); earlier versions are in git history.
+g2 versions 1–7 (r3–r9; Phase 2 M4 preamble); earlier versions are in git history.
 
 Requires Python 3.10 or newer, standard library only. Run everything from the repository root.
 
@@ -132,6 +132,45 @@ In G1 itself (seed `00…00`, g1 v2) the lower row is `0,1` impassable, `1,1` an
 The rule-bundle registry of this implementation holds r2 version 1 and the §11.1 test alias
 r2 version 2 (`H("rules-v1", {"id":"r2","version":"2"})`, identical semantics); `x3-rules-decision`
 switches to the alias and back, so any implementation running the scenarios must register it.
+
+## Phase 2 M4: generator g2 version 8, rules r10
+
+`docs/design/phase2-rules-m4.md` (normative) replaces g2 version 7 / r9 with g2 version 8 / r10
+(`H("gen-v1", {"id":"g2","version":"8"})`, `H("rules-v1", {"id":"r10","version":"1"})`, test alias r10
+version 2). `g2-params-v8` adds `keep.coin` (≥ 0; it feeds `spendable` only, never the surplus sales); the
+G2 fixture has `tax.head` 0, `market.coin` 2000, `start.coin` 100, `keep.coin` 100. In `mwref.py`:
+
+- **Terms (§3)**, computed after the belief update and the intent's end, before the candidates
+  (`calibration_terms`): `bestBid(r)` over every believed settlement with `bidDepth ≥ 1`; `mt`, the first
+  such settlement by `settlementId` bytes bidding `bestBid(tools)`; K (`tools ≥ 1`, `mt`, `tools −
+  keep[tools] < bidDepth(mt, tools)`, signed); `M`; `S`; `spendable = max(0, coin − keep[coin])`.
+- **Candidates (§4)**: chop / mine get 400 without a tool and `S` with one while wood < 2 / ore < 1;
+  `craftsell:x,y` (`M ≥ 1`, wood ≥ 2, ore ≥ 1, a centre in the window, `200 + S − stepCost × dist`, CRAFT);
+  `buymat:r:s` for each r of wood, ore (K open, wood < 2 or ore < 1, a reachable believed s, `Ms ≥ 1`,
+  `lack ≥ 1`, `q ≥ lack`, `200 + min(600, 20 Ms) − stepCost × travel`, BUY r q); `trade` q from
+  `spendable`. The carrier's commitment (M4 §8b) and everything else are unchanged.
+
+The small scenario worlds keep the v7 market coin (200) and `keep.coin` 0 (so `spendable = coin`) unless a
+scenario sets them; every g2 scenario has a new v8 seed (the same replica search, on the traits, cells and
+centres; `g2-mind-fail`, `g2-rumour`, `g2-belief` and `g2-market-learn` are new worlds with the same story,
+found by the second model, their hand derivations redone). Where r10's new candidates would have replaced a
+Phase 1 story, the scenario closes them off and says so: `g2-market-ceiling` and `g2-mind-trade` hold the
+market's tools at or above twice the target (no `mt`, K closed); `g2-belief` and `g2-market-learn` price
+wood at 20 with no woodlot (M < 1). Elsewhere r10 acts and the checks were re-derived (`g2-tax` T=8 chops
+with S; `g2-year-small` makes 11 `craftsell` and 2 `buymat` choices). The four §6 scenarios, on a
+world found for them (s/0 with a woodlot and a mine next to its centre, both markets in a radius-3 window):
+
+| Scenario | What it pins |
+|---|---|
+| `g2-craftsell` | two markets with the same best tools bid: `mt` is s/0 by byte order, and its `bidDepth` 1 closes K for an NPC holding `keep + 1` tools (s/1's 2 would have opened it): the NPC rests; one less (s/0's room back to 2) opens K and the same NPC chops with `S`; another NPC chops and mines with `S` and crafts to sell (`craftsell`, CRAFT) |
+| `g2-buymat` | `spendable` 0 at `coin = keep.coin`; wood `q = lack − 1` and ore `q = 0`: no candidate; then `q = lack` for both: `buymat:wood` and `buymat:ore` at the same U, ordered by the draw; the other material next, then `craftsell` |
+| `g2-trade-spendable` | a trade whose q is `spendable div ask` = 5 where `coin div ask` would give 10; the carrier sells at the destination |
+| `g2-head-tax-zero` | head tax 0: only the wealth tax moves coin; under 50 coin nobody pays; the daily items carry `taxPaid` |
+
+`selfcheck.py` re-derives the terms and the new candidates in its independent Controller (every think of
+every scenario is compared), checks after every commit that an NPC choosing `craftsell` satisfies K and
+`M ≥ 1` and that a `buymat` BUY pays no more than the `spendable` of its dry run (§7), and the second model
+(`expect_g2.py`) carries the new candidates too.
 
 ## Phase 2 M3b: generator g2 version 7, rules r9
 

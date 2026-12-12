@@ -1,26 +1,26 @@
 {
   "name": "g2-terrain-a",
   "genesis": {
-    "genDigest": "4d6c7055094b114a7ff58d0c2b08f86ef424c58900ff8aaa95149c7b735f6a78",
-    "rulesDigest": "4e9b491052633544cd7bf38736b7e8ec8376cb7af98b098a09b2eabc91c7ebf3",
-    "paramsDigest": "cf396432f7abfa249c95f6280c6abad51d9cee920611044c64734e976ef97efc",
-    "stateRoot": "6d60c220de91ade8676d128c699035c06be3cdfd431e098282363c9956588531",
-    "controlRoot": "0dcb314d41924cb4227ddeb7617c839b0247c5bf1ab0d7db4d6657799fd10cec",
-    "logHead": "989e55ae293257ef609ac30537a59798104c4ea96f9005d824a556db7a2fd661",
+    "genDigest": "aea3d536d5188083c2f07b49683977a305567b69963b0b919a44b76582da4be1",
+    "rulesDigest": "b0dade4515cc7153fd679f449ce08b5b2b7b8815056cef0e0b5eee00214dce4c",
+    "paramsDigest": "6c37117b7f10f6f0901abbd2316eb6b786f642522a9cb4fd09a88d56bf8ab4fa",
+    "stateRoot": "36797c65ec0ed0d379031159bb67798131dd28002e1aefa91a301c295f09cfc4",
+    "controlRoot": "23f343a610c60db0f512eb86ccfa90d9fadbdb21744eeba4f939be3c40a9f84c",
+    "logHead": "926947c306db34f42b18b2483c11cfd6e6035d5dd762a75d1ebf2a70d31b662d",
     "cells": [
-      "wfhhppww",
-      "ppmpppfw",
-      "phmppfff",
-      "pphpwpff",
-      "ppppwpmf",
-      "ppppphmh",
-      "fpppmmmm",
-      "ppppppfp"
+      "ffhpphmp",
+      "pppppppp",
+      "ppppppfp",
+      "ppphhppp",
+      "mmmmhhpp",
+      "phmmhhff",
+      "ppmmmhff",
+      "fhhhpffw"
     ],
     "settlements": [
       [
-        "4",
-        "2"
+        "6",
+        "1"
       ]
     ]
   },
@@ -51,12 +51,12 @@
     },
     "bodies": {
       "n/0/0": [
-        "4",
-        "2"
+        "6",
+        "1"
       ],
       "n/0/1": [
-        "4",
-        "2"
+        "6",
+        "1"
       ]
     },
     "orders": {},
@@ -151,18 +151,18 @@
         "home": "s/0",
         "controller": "external",
         "traits": {
-          "caution": "6",
-          "diligence": "9",
-          "thrift": "5"
+          "caution": "8",
+          "diligence": "5",
+          "thrift": "0"
         }
       },
       "n/0/1": {
         "home": "s/0",
         "controller": "internal",
         "traits": {
-          "caution": "3",
-          "diligence": "6",
-          "thrift": "4"
+          "caution": "5",
+          "diligence": "9",
+          "thrift": "1"
         }
       }
     },
@@ -174,8 +174,8 @@
     "settlements": {
       "s/0": {
         "settlementId": "s/0",
-        "x": "4",
-        "y": "2",
+        "x": "6",
+        "y": "1",
         "radius": "1"
       }
     },
@@ -199,8 +199,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "4",
-          "y": "2"
+          "x": "6",
+          "y": "1"
         }
       }
     },

@@ -40,6 +40,23 @@ function realTime(p: G2Params, tickMs: number | null): string {
 }
 
 /**
+ * The daily tax in words, from the Parameters (phase1-rules-m5 §3, phase2-rules-m4 §2): due = head +
+ * coin x wealthPerMille div 1000, taken at the start of every day, as much as can be paid.
+ */
+function taxText(p: G2Params): string {
+  const head = BigInt(p.tax.head);
+  const w = BigInt(p.tax.wealthPerMille);
+  if (head === 0n && w === 0n) return 'There is no tax.';
+  const where = 'At the start of every day a tax is taken from the coin you hold and goes to your home settlement\'s market';
+  if (w === 0n) return `${where}: ${String(head)} coin (as much as you can pay).`;
+  const free = (1000n + w - 1n) / w; // the least coin that pays 1
+  const example = free > 100n ? free * 2n : 100n;
+  const share = `${String(w)} per mille of it (coin x ${String(w)} / 1000, rounded down: ${String(example)} coin give ${String((example * w) / 1000n)}, less than ${String(free)} coin give 0)`;
+  if (head === 0n) return `${where}: a share of the coin, ${share}. There is no tax per head, so with less than ${String(free)} coin you pay nothing.`;
+  return `${where}: ${String(head)} coin plus ${share}, as much as you can pay.`;
+}
+
+/**
  * The text of one topic. `tickMs` is the real-time length of a tick when the gateway runs the world
  * itself (mode writer), null when it does not know it (attached to a world another process runs).
  */
@@ -65,7 +82,7 @@ export function rulesText(p: G2Params, topic: RuleTopic, tickMs: number | null =
         `Your body is one person with a home settlement, five holdings (coin, grain, ore, tools, wood) and three vital values (hunger, fatigue, toolWear).`,
         `At the start of every day the body eats one grain if it has any; otherwise hunger rises by 1 (at most ${L.hungerMax}). Eating sets hunger back to 0.`,
         `Each successful WORK or CRAFT adds 1 fatigue; every day fatigue falls by ${L.fatigueRecovery}. At ${fatigueMax} fatigue or more, WORK and CRAFT fail EXHAUSTED until it has fallen (see the topic pace).`,
-        `Every day a tax is taken from the coin you hold: ${p.tax.head} coin plus ${p.tax.wealthPerMille} per mille of your coin (as much as you can pay).`,
+        taxText(p),
         `The body sees ${L.sightRadius} cells in every direction (a square window): the terrain, the stock of the sites, the settlement centres, their markets and boards.`,
         ...(muse?.lifespanTicks === undefined ? [] : [`A body lives ${muse.lifespanTicks} ticks from its birth; get_self shows how many are left.`]),
       ]);
@@ -103,6 +120,7 @@ export function rulesText(p: G2Params, topic: RuleTopic, tickMs: number | null =
         `Each day, for each resource: when the market holds less than its target the price rises by max(1, price x (target - stock) / (10 x target)); when it holds more, it falls the same way; equal, it stays. A rising price is held down to what the market can pay for its shortfall with its own coin.`,
         `Depth (shown by observe for the markets in sight): a market sells at most what it holds (askDepth), and buys at most bidDepth = min(its coin / bid, 2 x target - its stock, never below 0). It does not buy a resource once its stock reaches twice the target.`,
         `So a market absorbs only a little at a time: check bidDepth before you plan a sale, and sell no more than it shows. A SELL above the depth, or a BUY above the stock or your coin, fails MARKET_EMPTY or INSUFFICIENT.`,
+        `NPCs trade too: they sell what they do not keep, buy grain and tools for themselves, carry goods to markets that pay more, and make tools to sell when a market they know pays more for a tool than its wood and ore cost (buying the wood or ore they lack).`,
         `Depth recovers as the market's stock is used up (the background population eats grain from it, others buy) and as coin comes in (others buy from it; the daily tax goes to the home market).`,
         `Boards carry rumours of the other markets' prices; news travels about ${p.rumour.cellsPerDay} cells a day, so they show the past.`,
       ]);

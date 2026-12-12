@@ -20,10 +20,10 @@ export const CONTROL_TABLES = [
   'principal',
   'rules',
 ] as const;
-/** State tables of generator g2 version 6 (phase1-rules-m2 §3.5, phase1-rules-m3 §3, phase1-rules-m4 §3, phase2-rules-m1 §9), ascending byte order. */
+/** State tables of generator g2 version 8 (phase1-rules-m2 §3.5, phase1-rules-m3 §3, phase1-rules-m4 §3, phase2-rules-m1 §9), ascending byte order. */
 export const G2_STATE_TABLES = ['actor', 'balance', 'body', 'cell', 'ledger', 'market', 'npc', 'population', 'settlement', 'site', 'vital'] as const;
 /**
- * Control tables of generator g2 version 6: g1's plus `belief`, `board` and `mind`
+ * Control tables of generator g2 version 8: g1's plus `belief`, `board` and `mind`
  * (phase1-rules-m3 §3, phase1-rules-m4 §3) and `exp` and `muse` (phase2-rules-m1 §4, §9),
  * ascending byte order.
  */
@@ -183,9 +183,9 @@ export type G2Muse = {
   readonly maxRoutineRuns: string;
 };
 
-/** Parameters `g2-params-v7` (phase1-rules-m1 §2 … phase1-rules-m5 §2, phase2-rules-m1 §2, phase2-rules-m3 §2). */
+/** Parameters `g2-params-v8` (phase1-rules-m1 §2 … phase1-rules-m5 §2, phase2-rules-m1 §2, phase2-rules-m3 §2, phase2-rules-m4 §2). */
 export type G2Params = {
-  readonly schema: 'g2-params-v7';
+  readonly schema: 'g2-params-v8';
   readonly map: { readonly width: string; readonly height: string; readonly lattice: string };
   readonly calendar: { readonly ticksPerDay: string; readonly daysPerYear: string; readonly daysPerSeason: string };
   readonly settlements: { readonly count: string; readonly radius: string; readonly minSpacing: string };
@@ -196,7 +196,8 @@ export type G2Params = {
   /** profile v2 §4.1 plus `mindBudget` (phase2-rules-m1 §2, §3). */
   readonly limits: G2Limits;
   readonly market: G2Market;
-  readonly keep: TradedAmounts;
+  /** the traded resources (phase1-rules-m3 §2) plus coin (phase2-rules-m4 §2) */
+  readonly keep: TradedAmounts & { readonly coin: string };
   /** phase1-rules-m4 §2. */
   readonly population: G2Population;
   /** phase1-rules-m5 §2: the daily tax, a head amount plus a share of the coin held, per mille. */
@@ -369,10 +370,10 @@ export type TransferOp = {
 export type WorkOp = { readonly kind: 'WORK'; readonly site: string };
 /** r3 only (phase1-rules-m1 §6): make one tool at a settlement centre. */
 export type CraftOp = { readonly kind: 'CRAFT'; readonly recipe: 'tools' };
-/** r9 only (phase1-rules-m3 §5): sell to / buy from the market of the settlement the actor stands at. */
+/** r10 only (phase1-rules-m3 §5): sell to / buy from the market of the settlement the actor stands at. */
 export type SellOp = { readonly kind: 'SELL'; readonly resource: string; readonly qty: string };
 export type BuyOp = { readonly kind: 'BUY'; readonly resource: string; readonly qty: string };
-/** r9 only (phase2-rules-m1 §6): speech, UTF-8 bytes in canonical Base64 (RFC 4648 §4, padded). */
+/** r10 only (phase2-rules-m1 §6): speech, UTF-8 bytes in canonical Base64 (RFC 4648 §4, padded). */
 export type SayOp = { readonly kind: 'SAY'; readonly textB64: string };
 /** Ops of every bundle; r2 admits MOVE and TRANSFER only (anything else is INVALID_DECLARATION). */
 export type Op = MoveOp | TransferOp | WorkOp | CraftOp | SellOp | BuyOp | SayOp;

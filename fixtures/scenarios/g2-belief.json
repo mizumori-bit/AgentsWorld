@@ -1,8 +1,8 @@
 {
   "name": "g2-belief",
-  "seed": "00000000000000000000000000000000000000000000000000000000001ac679",
+  "seed": "0000000000000000000000000000000000000000000000000000000000000218",
   "params": {
-    "schema": "g2-params-v7",
+    "schema": "g2-params-v8",
     "map": {
       "width": "10",
       "height": "10",
@@ -27,7 +27,7 @@
     "laws": {
       "fieldCap": "0",
       "fieldGrowth": "0",
-      "timberCap": "8",
+      "timberCap": "0",
       "timberGrowth": "0",
       "oreMin": "2",
       "oreSpan": "1",
@@ -69,7 +69,7 @@
         "grain": "20",
         "ore": "8",
         "tools": "2",
-        "wood": "10"
+        "wood": "20"
       },
       "target": {
         "grain": "40",
@@ -81,7 +81,7 @@
         "grain": "2",
         "ore": "6",
         "tools": "30",
-        "wood": "4"
+        "wood": "20"
       },
       "priceMin": "1",
       "priceMax": "1000",
@@ -92,7 +92,8 @@
       "grain": "8",
       "ore": "1",
       "tools": "1",
-      "wood": "0"
+      "wood": "0",
+      "coin": "0"
     },
     "population": {
       "start": "0",

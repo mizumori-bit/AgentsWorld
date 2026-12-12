@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parseStrict } from '@mw/canon';
 import type { G2Params } from '@mw/core';
-import { GatewayStore, MuseGateway, RULE_TOPICS, TOOL_SPECS, toCallToolResult } from '../src/index.ts';
+import { GatewayStore, MuseGateway, RULE_TOPICS, TOOL_SPECS, rulesText, toCallToolResult } from '../src/index.ts';
 import type { Sight, WorldLink } from '../src/index.ts';
 
 const PARAMS = parseStrict(readFileSync(new URL('../../../fixtures/g2/params.json', import.meta.url))) as unknown as G2Params;
@@ -203,6 +203,24 @@ describe('bodies and answers', () => {
     expect(await text('experience')).toContain('NO_BODY, NO_AUTHORITY, FAILING');
     expect(await text('experience')).toContain('at most notify');
     expect(await gw.call('rules', t, { topic: 'gossip' })).toMatchObject({ code: 'INVALID_DECLARATION' });
+  });
+
+  it('rules body: the daily tax in words from the Parameters (a share of the coin held; a head part only when there is one)', () => {
+    const w = BigInt(PARAMS.tax.wealthPerMille);
+    const free = (1000n + w - 1n) / w; // the least coin that pays 1 (50 at 20 per mille)
+    const body = rulesText(PARAMS, 'body');
+    expect(PARAMS.tax.head).toBe('0');
+    expect(body).toContain(`a share of the coin, ${PARAMS.tax.wealthPerMille} per mille of it`);
+    expect(body).toContain(`100 coin give ${String((100n * w) / 1000n)}, less than ${String(free)} coin give 0`);
+    expect(body).toContain(`There is no tax per head, so with less than ${String(free)} coin you pay nothing.`);
+    expect(body).not.toMatch(/\b0 coin plus/);
+    const withHead = rulesText({ ...PARAMS, tax: { head: '1', wealthPerMille: '20' } }, 'body');
+    expect(withHead).toContain('1 coin plus 20 per mille of it');
+    expect(withHead).not.toContain('no tax per head');
+    expect(rulesText({ ...PARAMS, tax: { head: '2', wealthPerMille: '0' } }, 'body')).toContain("home settlement's market: 2 coin (as much as you can pay).");
+    expect(rulesText({ ...PARAMS, tax: { head: '0', wealthPerMille: '0' } }, 'body')).toContain('There is no tax.');
+    // the NPCs' trade, in words (no numbers of an older world)
+    expect(rulesText(PARAMS, 'market')).toContain('make tools to sell when a market they know pays more for a tool than its wood and ore cost');
   });
 
   it('rules overview: the real-time pace when the gateway runs the world itself, "not known" when attached', async () => {

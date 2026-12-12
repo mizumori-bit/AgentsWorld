@@ -1,8 +1,8 @@
 {
   "name": "g2-mind-tie-alias",
-  "seed": "000000000000000000000000000000000000000000000000000000000e2df15d",
+  "seed": "000000000000000000000000000000000000000000000000000000002162294d",
   "params": {
-    "schema": "g2-params-v7",
+    "schema": "g2-params-v8",
     "map": {
       "width": "8",
       "height": "8",
@@ -92,7 +92,8 @@
       "grain": "8",
       "ore": "1",
       "tools": "1",
-      "wood": "2"
+      "wood": "2",
+      "coin": "0"
     },
     "population": {
       "start": "0",
@@ -125,7 +126,7 @@
   "steps": [
     {
       "op": "switchRules",
-      "rules": "d9a030042420272c8cf0930de789e47d915c58cbd5b0994e236c1d60a70f14e0"
+      "rules": "6b51cef96aafb1934127339faa2dc26964c133411ff828008e1e7fb4a90e2549"
     },
     {
       "op": "tick",

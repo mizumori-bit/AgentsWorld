@@ -1,0 +1,162 @@
+{
+  "name": "g2-trade-spendable",
+  "seed": "0000000000000000000000000000000000000000000000000000000000000010",
+  "params": {
+    "schema": "g2-params-v8",
+    "map": {
+      "width": "10",
+      "height": "10",
+      "lattice": "3"
+    },
+    "calendar": {
+      "ticksPerDay": "2",
+      "daysPerYear": "4",
+      "daysPerSeason": "1"
+    },
+    "settlements": {
+      "count": "2",
+      "radius": "1",
+      "minSpacing": "3"
+    },
+    "npcsPerSettlement": "3",
+    "start": {
+      "grain": "8",
+      "coin": "130",
+      "toolsEvery": "100"
+    },
+    "laws": {
+      "fieldCap": "0",
+      "fieldGrowth": "2",
+      "timberCap": "0",
+      "timberGrowth": "1",
+      "oreMin": "0",
+      "oreSpan": "1",
+      "yieldField": "4",
+      "yieldWood": "3",
+      "yieldOre": "2",
+      "toolBonus": "2",
+      "toolLife": "10",
+      "growingSeasons": [
+        "0"
+      ],
+      "hungerMax": "255",
+      "sightRadius": "3",
+      "ticksPerStep": "1",
+      "restTicks": "1",
+      "fatigueRecovery": "6",
+      "stepCost": "15",
+      "fatigueMax": "12"
+    },
+    "principals": {
+      "pA": [
+        "n/0/0"
+      ],
+      "pB": [
+        "n/0/1"
+      ],
+      "pC": [
+        "n/1/0",
+        "n/1/1",
+        "n/1/2"
+      ]
+    },
+    "limits": {
+      "maxStages": "8",
+      "maxOpsPerStage": "8",
+      "maxSpanTicks": "64",
+      "maxCommandBytes": "8192",
+      "rootBudget": "128",
+      "tickBudget": "128",
+      "maxLiveOrdersPerPrincipal": "16",
+      "maxAdmissionsPerPrincipalPerTick": "4",
+      "mindBudget": "128"
+    },
+    "market": {
+      "coin": "200",
+      "stock": {
+        "grain": "40",
+        "ore": "10",
+        "tools": "0",
+        "wood": "20"
+      },
+      "target": {
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      },
+      "price": {
+        "grain": "2",
+        "ore": "6",
+        "tools": "30",
+        "wood": "4"
+      },
+      "priceMin": "1",
+      "priceMax": "1000",
+      "bidPerMille": "900",
+      "maxTradeQty": "10"
+    },
+    "keep": {
+      "grain": "8",
+      "ore": "1",
+      "tools": "1",
+      "wood": "2",
+      "coin": "100"
+    },
+    "population": {
+      "start": "0",
+      "max": "100000",
+      "grainPerMille": "40",
+      "workPerMille": "60",
+      "toolWearPerMille": "5",
+      "woodPerBirth": "5",
+      "birthPerMille": "20",
+      "birthEveryDays": "30",
+      "starveDays": "3",
+      "deathPerMille": "50",
+      "migrateDays": "5",
+      "migratePerMille": "100"
+    },
+    "tax": {
+      "head": "0",
+      "wealthPerMille": "0"
+    },
+    "rumour": {
+      "cellsPerDay": "10"
+    },
+    "muse": {
+      "lifespanTicks": "5184000",
+      "hearRadius": "3",
+      "maxSpeechBytes": "280",
+      "maxRoutineRuns": "1000"
+    }
+  },
+  "steps": [
+    {
+      "op": "accept",
+      "as": "pC",
+      "payload": {
+        "schema": "command-v1",
+        "key": "c1",
+        "actor": "n/1/0",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "BUY",
+                "resource": "ore",
+                "qty": "10"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "11"
+    }
+  ]
+}

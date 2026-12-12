@@ -12,7 +12,8 @@ import { firstDueTick } from './muse.ts';
 import { bidOf, marketDepth } from './ops.ts';
 
 // The Controller of internally controlled NPCs (phase1-rules-m2 §5, §6;
-// phase1-rules-m3 §7).
+// phase1-rules-m3 §7; under r10 also phase2-rules-m4 §3, §4: crafting to sell,
+// buying its materials, and the coin a purchase for gain may spend).
 //
 // The Controller is split in two so that what an NPC may know is enforced by
 // construction: `perceive` copies the perception view out of the state into a
@@ -147,6 +148,8 @@ export type MindConstants = {
   readonly bidPerMille: bigint;
   readonly maxTradeQty: bigint;
   readonly keep: Readonly<Record<Traded, bigint>>;
+  /** phase2-rules-m4 §2: keep.coin, the coin a purchase for gain leaves in hand. */
+  readonly keepCoin: bigint;
 };
 
 /** What the Controller decided. */
@@ -200,6 +203,7 @@ export function mindConstants(env: G2Env, rulesDigest: string): MindConstants {
     bidPerMille: n.bidPerMille,
     maxTradeQty: n.maxTradeQty,
     keep: n.keep,
+    keepCoin: n.keepCoin,
   };
 }
 
@@ -659,6 +663,47 @@ export function committedSale(view: PerceptionView, k: MindConstants, beliefs: r
   };
 }
 
+/** The terms of phase2-rules-m4 §3 for a thinking NPC: crafting to sell and the coin it may spend for gain. */
+export type CraftSale = {
+  /** bestBid(r): the highest believed bid among markets that buy r (bidDepth_b ≥ 1), or 0. */
+  readonly bestBid: Readonly<Record<'ore' | 'tools' | 'wood', bigint>>;
+  /** mt: the first market in settlementId byte order that buys tools at bestBid(tools), or null. */
+  readonly mt: string | null;
+  /** Crafting to sell is open (K): tools ≥ 1, mt exists, tools − keep[tools] < bidDepth_b(mt, tools). */
+  readonly open: boolean;
+  /** bestBid(tools) − 2 × bestBid(wood) − bestBid(ore) when open, else 0. */
+  readonly M: bigint;
+  /** min(600, 20 × M) when M ≥ 1, else 0. */
+  readonly S: bigint;
+  /** max(0, coin − keep.coin) (R). */
+  readonly spendable: bigint;
+};
+
+/**
+ * The added terms of thinking (phase2-rules-m4 §3), computed after the belief update and the intent check.
+ * `beliefs` are the updated beliefs (`beliefsAfter`), in settlementId byte order.
+ */
+export function craftSaleOf(view: PerceptionView, k: MindConstants, beliefs: readonly ViewBelief[]): CraftSale {
+  const tools = BigInt(view.holdings.tools);
+  const coin = BigInt(view.holdings.coin);
+  const bestBid = { ore: 0n, tools: 0n, wood: 0n };
+  let mt: ViewBelief | null = null;
+  for (const b of beliefs) {
+    for (const r of ['ore', 'tools', 'wood'] as const) {
+      if (BigInt(b.bidDepth[r]) < 1n) continue;
+      const bid = bidOf(BigInt(b.prices[r]), k.bidPerMille);
+      if (bid > bestBid[r]) {
+        bestBid[r] = bid;
+        if (r === 'tools') mt = b; // the first market (in settlementId order) at the highest bid
+      }
+    }
+  }
+  const open = tools >= 1n && mt !== null && tools - k.keep.tools < BigInt(mt.bidDepth.tools);
+  const M = open ? bestBid.tools - 2n * bestBid.wood - bestBid.ore : 0n;
+  const S = M >= 1n ? min(600n, 20n * M) : 0n;
+  return { bestBid, mt: mt === null ? null : mt.settlementId, open, M, S, spendable: max(0n, coin - k.keepCoin) };
+}
+
 /**
  * Every candidate of the view with its utility, in no particular order:
  * harvest, chop, mine and craft through the window, sell / buygrain / buytools
@@ -667,6 +712,8 @@ export function committedSale(view: PerceptionView, k: MindConstants, beliefs: r
  * beliefs (`beliefsAfter`), `intent` the trade intent at the start of thinking.
  * A carrier (phase1-rules-m4 §8b) has a single candidate, its committed sale;
  * when that sale is impossible its intent is dropped and it chooses as anyone.
+ * Under r10 (phase2-rules-m4 §4) the NPC also crafts to sell ("craftsell"), buys
+ * the materials for it ("buymat"), and a trade spends only `spendable`.
  */
 export function candidatesOf(
   view: PerceptionView,
@@ -694,6 +741,7 @@ export function candidatesOf(
   const step = k.stepCost;
   const half = divNonNeg(W, 2n);
   const out: Candidate[] = [];
+  const sale = craftSaleOf(view, k, beliefs);
   for (const s of view.sites) {
     const key = `${s.x},${s.y}`;
     const steps = dist.get(key);
@@ -701,10 +749,11 @@ export function candidatesOf(
     const work: Op = { kind: 'WORK', site: key };
     if (s.kind === 'field') out.push({ key: `harvest:${key}`, utility: F + half + 10n * d - step * steps, goal: key, op: work, route: 'window' });
     else if (s.kind === 'woodlot') {
-      const Nw = hold.tools === 0n && hold.wood < 2n ? 400n : 0n;
+      // phase2-rules-m4 §4: 400 for one's own tool, S for one to sell
+      const Nw = hold.wood >= 2n ? 0n : hold.tools === 0n ? 400n : sale.S;
       out.push({ key: `chop:${key}`, utility: Nw + half + 10n * d - step * steps, goal: key, op: work, route: 'window' });
     } else if (s.kind === 'mine') {
-      const No = hold.tools === 0n && hold.ore < 1n ? 400n : 0n;
+      const No = hold.ore >= 1n ? 0n : hold.tools === 0n ? 400n : sale.S;
       out.push({ key: `mine:${key}`, utility: No + half + 10n * d - step * steps - 10n * c, goal: key, op: work, route: 'window' });
     }
   }
@@ -716,6 +765,15 @@ export function candidatesOf(
       out.push({ key: `craft:${key}`, utility: 900n - step * steps, goal: key, op: { kind: 'CRAFT', recipe: 'tools' }, route: 'window' });
     }
   }
+  // crafting to sell (phase2-rules-m4 §4): M ≥ 1 implies that it is open, hence tools ≥ 1
+  if (sale.M >= 1n && hold.wood >= 2n && hold.ore >= 1n) {
+    for (const centre of view.centres) {
+      const key = `${centre.x},${centre.y}`;
+      const steps = dist.get(key);
+      if (steps === undefined) continue;
+      out.push({ key: `craftsell:${key}`, utility: 200n + sale.S - step * steps, goal: key, op: { kind: 'CRAFT', recipe: 'tools' }, route: 'window' });
+    }
+  }
 
   // markets the NPC believes in (phase1-rules-m3 §7.4), reached over the whole map
   const here = searchMap(view.map, view.position.x, view.position.y);
@@ -723,6 +781,28 @@ export function candidatesOf(
   const bid = (b: ViewBelief, r: Traded): bigint => bidOf(ask(b, r), k.bidPerMille);
   const bidDepth = (b: ViewBelief, r: Traded): bigint => BigInt(b.bidDepth[r]);
   const askDepth = (b: ViewBelief, r: Traded): bigint => BigInt(b.askDepth[r]);
+  // buying the materials of a craft to sell (phase2-rules-m4 §4); M may be below 1
+  if (sale.open && (hold.wood < 2n || hold.ore < 1n)) {
+    for (const b of beliefs) {
+      const travel = mapDistance(here, b.x, b.y);
+      if (travel === null) continue;
+      const Ms = sale.bestBid.tools - 2n * ask(b, 'wood') - ask(b, 'ore');
+      if (Ms < 1n) continue;
+      for (const r of ['wood', 'ore'] as const) {
+        const lack = (r === 'wood' ? 2n : 1n) - hold[r];
+        if (lack < 1n) continue;
+        const q = min(min(k.maxTradeQty, askDepth(b, r)), divNonNeg(sale.spendable, ask(b, r)));
+        if (q < lack) continue;
+        out.push({
+          key: `buymat:${r}:${b.settlementId}`,
+          utility: 200n + min(600n, 20n * Ms) - step * travel,
+          goal: `${b.x},${b.y}`,
+          op: { kind: 'BUY', resource: r, qty: q.toString() },
+          route: 'map',
+        });
+      }
+    }
+  }
   for (const b of beliefs) {
     const travel = mapDistance(here, b.x, b.y);
     if (travel === null) continue;
@@ -754,7 +834,8 @@ export function candidatesOf(
       if (D === null) continue;
       for (const r of TRADED) {
         const profit = bid(u, r) - ask(b, r);
-        const q = min(min(k.maxTradeQty, divNonNeg(hold.coin, ask(b, r))), min(askDepth(b, r), bidDepth(u, r)));
+        // phase2-rules-m4 §4: spendable, not coin
+        const q = min(min(k.maxTradeQty, divNonNeg(sale.spendable, ask(b, r))), min(askDepth(b, r), bidDepth(u, r)));
         if (profit < 1n || q < 1n) continue;
         out.push({
           key: `trade:${r}:${s}:${u.settlementId}`,

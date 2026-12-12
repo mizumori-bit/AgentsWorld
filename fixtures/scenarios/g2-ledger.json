@@ -1,8 +1,8 @@
 {
   "name": "g2-ledger",
-  "seed": "000000000000000000000000000000000000000000000000000000001540dd7d",
+  "seed": "0000000000000000000000000000000000000000000000000000000011f925a1",
   "params": {
-    "schema": "g2-params-v7",
+    "schema": "g2-params-v8",
     "map": {
       "width": "10",
       "height": "10",
@@ -102,7 +102,8 @@
       "grain": "8",
       "ore": "1",
       "tools": "1",
-      "wood": "2"
+      "wood": "2",
+      "coin": "0"
     },
     "population": {
       "start": "0",
@@ -624,7 +625,7 @@
     },
     {
       "op": "switchRules",
-      "rules": "d9a030042420272c8cf0930de789e47d915c58cbd5b0994e236c1d60a70f14e0"
+      "rules": "6b51cef96aafb1934127339faa2dc26964c133411ff828008e1e7fb4a90e2549"
     },
     {
       "op": "accept",
@@ -704,7 +705,7 @@
     },
     {
       "op": "switchRules",
-      "rules": "4e9b491052633544cd7bf38736b7e8ec8376cb7af98b098a09b2eabc91c7ebf3"
+      "rules": "b0dade4515cc7153fd679f449ce08b5b2b7b8815056cef0e0b5eee00214dce4c"
     },
     {
       "op": "tick",
@@ -712,7 +713,7 @@
     },
     {
       "op": "switchRules",
-      "rules": "4e9b491052633544cd7bf38736b7e8ec8376cb7af98b098a09b2eabc91c7ebf3"
+      "rules": "b0dade4515cc7153fd679f449ce08b5b2b7b8815056cef0e0b5eee00214dce4c"
     },
     {
       "op": "tick",
@@ -720,7 +721,7 @@
     },
     {
       "op": "switchRules",
-      "rules": "4e9b491052633544cd7bf38736b7e8ec8376cb7af98b098a09b2eabc91c7ebf3"
+      "rules": "b0dade4515cc7153fd679f449ce08b5b2b7b8815056cef0e0b5eee00214dce4c"
     },
     {
       "op": "tick",

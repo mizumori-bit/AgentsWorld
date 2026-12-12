@@ -2,7 +2,7 @@
   "name": "g2-terrain-a",
   "seed": "0000000000000000000000000000000000000000000000000000000000000001",
   "params": {
-    "schema": "g2-params-v7",
+    "schema": "g2-params-v8",
     "map": {
       "width": "8",
       "height": "8",
@@ -92,7 +92,8 @@
       "grain": "8",
       "ore": "1",
       "tools": "1",
-      "wood": "2"
+      "wood": "2",
+      "coin": "0"
     },
     "population": {
       "start": "0",

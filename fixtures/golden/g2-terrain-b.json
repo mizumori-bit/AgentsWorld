@@ -1,31 +1,31 @@
 {
   "name": "g2-terrain-b",
   "genesis": {
-    "genDigest": "4d6c7055094b114a7ff58d0c2b08f86ef424c58900ff8aaa95149c7b735f6a78",
-    "rulesDigest": "4e9b491052633544cd7bf38736b7e8ec8376cb7af98b098a09b2eabc91c7ebf3",
-    "paramsDigest": "3ef1406c03df1d80a78d8393e28601079269396cb4bbe3c74022d0b76efae313",
-    "stateRoot": "cee54db5943f9dc452d00d37eb86b25cbbc3db13144f7cb42b619cefa756ca78",
-    "controlRoot": "a6dab56fb2695c5a440618299a100c68c5c8d57c5b56b2d9355bc8b9631a1985",
-    "logHead": "487d8d0ba618bddd8a09b3fd38d7a6da959421f2a3ef9df25de6915da534a2cf",
+    "genDigest": "aea3d536d5188083c2f07b49683977a305567b69963b0b919a44b76582da4be1",
+    "rulesDigest": "b0dade4515cc7153fd679f449ce08b5b2b7b8815056cef0e0b5eee00214dce4c",
+    "paramsDigest": "edb3e124270ee4c917ec5847d8458f97f9eb3b602f5fdf640fcd8fccd07113f0",
+    "stateRoot": "4486bedcf2e3084a5baaab6bd9708bf6932355f922fb9aac913c45773a3cb7f1",
+    "controlRoot": "271136d7c1f68525ead9ccdeae8e104eb037d5b063b634e8a95707d2d33ac543",
+    "logHead": "8d5d2fa519b20dfea1db0fc82d122f424619a8fa220a6def0773fff9bd1da2b9",
     "cells": [
-      "fffwwwfphppw",
-      "fffwwwfphppp",
-      "pffwwwfphhpp",
-      "ppwwwwppmhhh",
-      "pwwwwfphmmmm",
-      "pppwwfpphhhm",
-      "ppppwppffffh",
-      "hppppppfffff",
-      "mhppppwwwwff"
+      "fffphppppphh",
+      "fpppppppppph",
+      "pppppppppppp",
+      "pppppppppppp",
+      "pppppppppppf",
+      "pppppppppppp",
+      "ppppphhhhppp",
+      "hhhhhhhhhhhp",
+      "mmmmmmmmhhhh"
     ],
     "settlements": [
       [
-        "2",
-        "6"
+        "4",
+        "3"
       ],
       [
-        "7",
-        "5"
+        "9",
+        "3"
       ]
     ]
   },
@@ -77,20 +77,20 @@
     },
     "bodies": {
       "n/0/0": [
-        "2",
-        "6"
+        "4",
+        "3"
       ],
       "n/0/1": [
-        "2",
-        "6"
+        "4",
+        "3"
       ],
       "n/1/0": [
-        "7",
-        "5"
+        "9",
+        "3"
       ],
       "n/1/1": [
-        "7",
-        "5"
+        "9",
+        "3"
       ]
     },
     "orders": {},
@@ -195,26 +195,26 @@
         "home": "s/0",
         "controller": "external",
         "traits": {
-          "caution": "2",
+          "caution": "8",
           "diligence": "5",
-          "thrift": "1"
+          "thrift": "0"
         }
       },
       "n/0/1": {
         "home": "s/0",
         "controller": "internal",
         "traits": {
-          "caution": "7",
-          "diligence": "6",
-          "thrift": "3"
+          "caution": "5",
+          "diligence": "9",
+          "thrift": "1"
         }
       },
       "n/1/0": {
         "home": "s/1",
         "controller": "internal",
         "traits": {
-          "caution": "3",
-          "diligence": "6",
+          "caution": "1",
+          "diligence": "9",
           "thrift": "0"
         }
       },
@@ -222,9 +222,9 @@
         "home": "s/1",
         "controller": "internal",
         "traits": {
-          "caution": "0",
-          "diligence": "7",
-          "thrift": "6"
+          "caution": "7",
+          "diligence": "3",
+          "thrift": "4"
         }
       }
     },
@@ -242,14 +242,14 @@
     "settlements": {
       "s/0": {
         "settlementId": "s/0",
-        "x": "2",
-        "y": "6",
+        "x": "4",
+        "y": "3",
         "radius": "2"
       },
       "s/1": {
         "settlementId": "s/1",
-        "x": "7",
-        "y": "5",
+        "x": "9",
+        "y": "3",
         "radius": "2"
       }
     },
@@ -281,8 +281,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "2",
-          "y": "6"
+          "x": "4",
+          "y": "3"
         }
       },
       "n/1/0": {
@@ -294,8 +294,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "7",
-          "y": "5"
+          "x": "9",
+          "y": "3"
         }
       },
       "n/1/1": {
@@ -307,8 +307,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "7",
-          "y": "5"
+          "x": "9",
+          "y": "3"
         }
       }
     },

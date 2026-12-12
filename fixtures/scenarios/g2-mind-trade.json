@@ -1,8 +1,8 @@
 {
   "name": "g2-mind-trade",
-  "seed": "00000000000000000000000000000000000000000000000000000000044c4102",
+  "seed": "0000000000000000000000000000000000000000000000000000000006c88a03",
   "params": {
-    "schema": "g2-params-v7",
+    "schema": "g2-params-v8",
     "map": {
       "width": "8",
       "height": "8",
@@ -68,7 +68,7 @@
       "stock": {
         "grain": "20",
         "ore": "5",
-        "tools": "2",
+        "tools": "9",
         "wood": "10"
       },
       "target": {
@@ -92,7 +92,8 @@
       "grain": "8",
       "ore": "1",
       "tools": "1",
-      "wood": "0"
+      "wood": "0",
+      "coin": "0"
     },
     "population": {
       "start": "0",

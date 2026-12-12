@@ -8,7 +8,7 @@
 // Actions are resolved against the live world by the driver so that a useful
 // share of the WORK / CRAFT ops can succeed.
 import fc from 'fast-check';
-import { RULES_R2_DIGEST, RULES_R9V2_DIGEST, RULES_R9_DIGEST, accept, g2Layout, genesis, incarnate, makeWorldEnv, switchRules, testRegistry, tick } from '../src/index.ts';
+import { RULES_R2_DIGEST, RULES_R10V2_DIGEST, RULES_R10_DIGEST, accept, g2Layout, genesis, incarnate, makeWorldEnv, switchRules, testRegistry, tick } from '../src/index.ts';
 import type { CommitBundle, G2Params, WorldEnv, WorldState } from '../src/index.ts';
 import { g2With, movesAlong, pathTo } from './g2-helpers.ts';
 import type { AttentionJson, ConfigJson, G2CommandJson, G2OpJson, G2StageJson } from './g2-helpers.ts';
@@ -102,7 +102,8 @@ export const g2ParamsArb: fc.Arbitrary<G2Params> = fc
     pricing: fc.constantFrom('fixture' as const, 'fixture' as const, 'tight' as const),
     bidPerMille: fc.constantFrom('500', '900', '1000'),
     maxTradeQty: fc.constantFrom('1', '4', '10'),
-    keep: fc.record({ grain: small(0, 8), ore: small(0, 2), tools: small(0, 1), wood: small(0, 3) }),
+    // phase2-rules-m4 §2: keep.coin, the reserve a purchase for gain leaves (0 lets the small worlds trade and buy materials)
+    keep: fc.record({ grain: small(0, 8), ore: small(0, 2), tools: small(0, 1), wood: small(0, 3), coin: fc.constantFrom('0', '0', '1', '3') }),
     // phase1-rules-m4 §2: populations that may go hungry within a few days, tax, rumour speed
     population: fc.record({
       start: fc.constantFrom('0', '5', '30', '100'),
@@ -345,7 +346,7 @@ function positionOf(state: WorldState, actor: string): string {
 
 /** Split ops into stages of at most 8 ops (after 1 between stages when `split`, else one stage when it fits). */
 /**
- * Ops as an r9 plan of at most 8 stages (phase2-rules-m3 §3.4: one body op per stage, at least ticksPerStep
+ * Ops as an r10 plan of at most 8 stages (phase2-rules-m3 §3.4: one body op per stage, at least ticksPerStep
  * after a MOVE — 2 here, the largest ticksPerStep of the random worlds); with `split`, non-body ops get
  * stages of their own too.
  */
@@ -436,7 +437,7 @@ function resolve(
       }
       return best;
     };
-    // under r9 one body op a stage and 8 stages a plan (phase2-rules-m3 §3.4): the materials of a tool are
+    // under r10 one body op a stage and 8 stages a plan (phase2-rules-m3 §3.4): the materials of a tool are
     // gathered phase by phase, one command each — wood, then ore, then home to craft
     const ops: G2OpJson[] = [];
     const held = (r: string): bigint => BigInt(state.get('balance', [actor, r])?.qty ?? '0');
@@ -527,7 +528,7 @@ function configFor(action: Extract<G2Action, { t: 'config' }>, state: WorldState
   return { as, body };
 }
 
-const SWITCH_TARGET = { v1: RULES_R9_DIGEST, v2: RULES_R9V2_DIGEST, r2: RULES_R2_DIGEST } as const;
+const SWITCH_TARGET = { v1: RULES_R10_DIGEST, v2: RULES_R10V2_DIGEST, r2: RULES_R2_DIGEST } as const;
 
 /** Drive a g2 scenario through the pure transitions (testRegistry), reporting every step. */
 export function driveG2(

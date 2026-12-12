@@ -2,7 +2,7 @@
   "name": "g2-genesis",
   "seed": "0000000000000000000000000000000000000000000000000000000000000001",
   "params": {
-    "schema": "g2-params-v7",
+    "schema": "g2-params-v8",
     "map": {
       "width": "48",
       "height": "32",
@@ -21,7 +21,7 @@
     "npcsPerSettlement": "8",
     "start": {
       "grain": "6",
-      "coin": "10",
+      "coin": "100",
       "toolsEvery": "2"
     },
     "laws": {
@@ -69,7 +69,7 @@
       "mindBudget": "128"
     },
     "market": {
-      "coin": "200",
+      "coin": "2000",
       "stock": {
         "grain": "40",
         "ore": "10",
@@ -97,7 +97,8 @@
       "grain": "8",
       "ore": "1",
       "tools": "1",
-      "wood": "2"
+      "wood": "2",
+      "coin": "100"
     },
     "population": {
       "start": "100",
@@ -114,7 +115,7 @@
       "migratePerMille": "100"
     },
     "tax": {
-      "head": "1",
+      "head": "0",
       "wealthPerMille": "20"
     },
     "rumour": {

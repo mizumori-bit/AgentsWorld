@@ -163,11 +163,11 @@ Walk two cells east, then work the field there. One body op per stage, each stag
          {"after":"2","ops":[{"kind":"WORK","site":"11,15"}]}]}
 ```
 
-At a settlement centre, sell grain and buy a tool in one stage (SELL and BUY are not body ops):
+At a settlement centre, sell ore and buy grain in one stage (SELL and BUY are not body ops):
 
 ```json
 {"schema":"command-v1","key":"market-1","actor":"m/1","expiresTick":"5000",
- "plan":[{"after":"0","ops":[{"kind":"SELL","resource":"grain","qty":"4"},{"kind":"BUY","resource":"tools","qty":"1"}]}]}
+ "plan":[{"after":"0","ops":[{"kind":"SELL","resource":"ore","qty":"4"},{"kind":"BUY","resource":"grain","qty":"10"}]}]}
 ```
 
 (The ids, ticks and quantities here are only examples. Use your own `actorId`, the current tick,

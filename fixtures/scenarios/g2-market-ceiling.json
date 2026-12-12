@@ -1,8 +1,8 @@
 {
   "name": "g2-market-ceiling",
-  "seed": "000000000000000000000000000000000000000000000000000000000063dfa5",
+  "seed": "00000000000000000000000000000000000000000000000000000000000cc9ae",
   "params": {
-    "schema": "g2-params-v7",
+    "schema": "g2-params-v8",
     "map": {
       "width": "10",
       "height": "10",
@@ -68,7 +68,7 @@
       "stock": {
         "grain": "78",
         "ore": "10",
-        "tools": "4",
+        "tools": "8",
         "wood": "20"
       },
       "target": {
@@ -92,7 +92,8 @@
       "grain": "8",
       "ore": "1",
       "tools": "1",
-      "wood": "2"
+      "wood": "2",
+      "coin": "0"
     },
     "population": {
       "start": "0",
