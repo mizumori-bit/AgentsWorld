@@ -4,9 +4,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseStrict } from '@mw/canon';
-import { genesis, incarnate, makeWorldEnv } from '@mw/core';
+import { accept, contractIdOf, escrowIdOf, genesis, incarnate, makeWorldEnv, tick } from '@mw/core';
 import type { ExpRow, WorldState } from '@mw/core';
-import { bodiesOf, bodyOf, experienceOf, perceptionOf, pollOf, selfOf } from '../src/index.ts';
+import { bodiesOf, bodyOf, contractOf, contractsOf, experienceOf, observedBodyOf, perceptionOf, pollOf, selfOf } from '../src/index.ts';
 
 const PARAMS = parseStrict(readFileSync(new URL('../../../fixtures/g2/params.json', import.meta.url)));
 const SEED = readFileSync(new URL('../../../fixtures/g2/seed.txt', import.meta.url), 'utf8').trim();
@@ -77,5 +77,45 @@ describe('principal-facing reads', () => {
     expect(experienceOf(s, { principalId: 'pm-x', from: '1', to: '9' })).toMatchObject({ code: 'OK', actorId: 'm/2' });
     const old = experienceOf(s, { principalId: 'pm-x', actorId: 'm/1', from: '2', to: '3' });
     expect(old.code === 'OK' ? old.items.map((i) => i.seq) : []).toEqual(['2', '3']);
+  });
+});
+
+describe('contracts and delegated bodies (phase3-rules-m1 §6, §8)', () => {
+  // pA (n/0/0) offers pB (n/1/0) a delegation of n/0/0 to n/1/0 from the next tick on, and pB accepts
+  const cid = contractIdOf('pA', 'g1');
+  const run = (): WorldState => {
+    let s = G;
+    const send = (as: string, body: object): void => {
+      const r = accept(s, env, as, JSON.stringify(body));
+      if (r.code !== 'ACCEPTED') throw new Error(`${as}: ${r.code}`);
+      s = r.state;
+    };
+    send('pA', { schema: 'contract-v1', key: 'g1', actor: 'n/0/0', parties: ['n/0/0', 'n/1/0'], acceptBy: '5', terms: [{ kind: 'grant', from: 'n/0/0', to: 'n/1/0', ops: ['command'], after: '0', until: '9' }] });
+    send('pB', { schema: 'accept-v1', key: 'h1', actor: 'n/1/0', contract: cid });
+    s = tick(s, env).state; // T = 1: active, granted from 2
+    s = tick(s, env).state; // T = 2: in force
+    return s;
+  };
+  const s = run();
+
+  it('a contract is seen by the owners of its parties only; to anybody else it does not exist', () => {
+    const a = contractOf(s, 'pA', cid);
+    // the escrow has a balance row per resource (phase3-rules-m1 §3.2), all 0 for a delegation
+    expect(a).toMatchObject({ code: 'OK', tick: '2', contract: { contractId: cid, status: 'active', termState: ['granted'] }, escrow: { coin: '0', grain: '0', ore: '0', tools: '0', wood: '0' } });
+    expect(contractOf(s, 'pB', cid)).toMatchObject({ code: 'OK' });
+    expect(contractOf(s, 'pZ', cid)).toEqual({ code: 'NOT_AVAILABLE', retryable: false });
+    expect(contractOf(s, 'pA', 'c/000000000000000000000000')).toEqual({ code: 'NOT_AVAILABLE', retryable: false });
+    expect(contractsOf(s, env, 'pB')).toMatchObject({ code: 'OK', contracts: [{ contractId: cid }] });
+    expect(contractsOf(s, env, 'pZ')).toMatchObject({ code: 'OK', contracts: [] });
+  });
+
+  it('a delegated body is observable by its delegate while the delegation is in force, and by nobody else', () => {
+    const view = observedBodyOf(s, env, 'pB', 'n/0/0');
+    expect(view).toMatchObject({ code: 'OK', tick: '2', view: { actorId: 'n/0/0' } });
+    expect(observedBodyOf(s, env, 'pA', 'n/0/0')).toMatchObject({ code: 'OK' }); // its owner
+    expect(observedBodyOf(s, env, 'pZ', 'n/0/0')).toEqual({ code: 'NOT_AVAILABLE', retryable: false });
+    expect(observedBodyOf(s, env, 'pA', 'n/1/0')).toEqual({ code: 'NOT_AVAILABLE', retryable: false }); // no delegation that way
+    // the escrow actor has no body: it is never observed
+    expect(observedBodyOf(s, env, 'pA', escrowIdOf(cid))).toEqual({ code: 'NOT_AVAILABLE', retryable: false });
   });
 });

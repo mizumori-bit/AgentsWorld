@@ -5,7 +5,8 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { parseStrict } from '@mw/canon';
+import { canonicalize, parseStrict } from '@mw/canon';
+import { contractIdOf } from '@mw/core';
 import type { G2Params } from '@mw/core';
 import { GatewayStore, MuseGateway, RULE_TOPICS, TOOL_SPECS, rulesText, toCallToolResult } from '../src/index.ts';
 import type { Sight, WorldLink } from '../src/index.ts';
@@ -21,7 +22,9 @@ function fakeLink(sent: Sent[]): WorldLink {
     params: PARAMS,
     dir: null,
     submit: (principalId, rawBody) => {
-      sent.push({ principalId, raw: typeof rawBody === 'string' ? rawBody : Buffer.from(rawBody).toString('utf8') });
+      const raw = typeof rawBody === 'string' ? rawBody : Buffer.from(rawBody).toString('utf8');
+      sent.push({ principalId, raw });
+      if (raw.includes('"schema":"contract-v1"')) return Promise.resolve({ code: 'ACCEPTED', retryable: false, receipt: { kind: 'contract', status: 'applied' } } as never);
       return Promise.resolve({ code: 'BUSY', retryable: true, retryAfterTick: '7' });
     },
     self: (principalId) => Promise.resolve(principalId === 'pA' ? ({ code: 'OK', retryable: false, tick: '3', self: { actorId: 'n/0/0' } } as never) : { code: 'NOT_AVAILABLE', retryable: false }),
@@ -34,6 +37,19 @@ function fakeLink(sent: Sent[]): WorldLink {
       ),
     experience: () => Promise.resolve({ code: 'NOT_AVAILABLE', retryable: false }),
     intervalMs: () => Promise.resolve(1000),
+    contract: (principalId, contractId) =>
+      Promise.resolve(
+        principalId === 'pA' && contractId === 'c/known'
+          ? ({ code: 'OK', retryable: false, tick: '3', contract: { contractId: 'c/known', status: 'offered' }, escrow: {} } as never)
+          : { code: 'NOT_AVAILABLE', retryable: false },
+      ),
+    contracts: (principalId) => Promise.resolve(principalId === 'pA' ? ({ code: 'OK', retryable: false, tick: '3', contracts: [] } as never) : { code: 'NOT_AVAILABLE', retryable: false }),
+    observe: (principalId, actorId) =>
+      Promise.resolve(
+        principalId === 'pA' && actorId === 'm/9'
+          ? ({ code: 'OK', retryable: false, tick: '3', view: { actorId: 'm/9', cells: [{ x: '2', y: '5', terrain: 'plains', passable: true }], map: { width: '48' } } } as never)
+          : { code: 'NOT_AVAILABLE', retryable: false },
+      ),
   };
 }
 
@@ -181,6 +197,39 @@ describe('bodies and answers', () => {
     expect(sent).toHaveLength(2);
   });
 
+  it('contracts: envelopes for the own body in canonical form; an offer names its contract id; one NOT_AVAILABLE for anything not one\'s own', async () => {
+    const { gw, store, sent } = setup({ readsPerMinute: 100, writesPerMinute: 100 });
+    const t = await tokenFor(gw, store, 'pA');
+    const terms = [{ kind: 'deposit', party: 'n/0/0', resource: 'coin', qty: '5' }];
+    const offered = await gw.call('offer_contract', t, { key: 'o1', parties: ['n/0/0', 'm/9'], acceptBy: 40, terms });
+    expect(offered).toEqual({ code: 'ACCEPTED', retryable: false, receipt: { kind: 'contract', status: 'applied' }, contract: contractIdOf('pA', 'o1') });
+    expect(sent.at(-1)).toEqual({ principalId: 'pA', raw: canonicalize({ acceptBy: '40', actor: 'n/0/0', key: 'o1', parties: ['n/0/0', 'm/9'], schema: 'contract-v1', terms }) });
+    // the other envelopes: the own body as actor, a JSON integer term written as a decimal string
+    await gw.call('accept_contract', t, { key: 'a1', contract: 'c/x' });
+    await gw.call('fulfil', t, { key: 'f1', contract: 'c/x', term: 2 });
+    await gw.call('revoke_grant', t, { key: 'r1', contract: 'c/x', term: '1' });
+    await gw.call('withdraw_contract', t, { key: 'w1', contract: 'c/x' });
+    expect(sent.slice(-4).map((x) => x.raw)).toEqual([
+      '{"actor":"n/0/0","contract":"c/x","key":"a1","schema":"accept-v1"}',
+      '{"actor":"n/0/0","contract":"c/x","key":"f1","schema":"fulfil-v1","term":"2"}',
+      '{"actor":"n/0/0","contract":"c/x","key":"r1","schema":"revoke-v1","term":"1"}',
+      '{"actor":"n/0/0","contract":"c/x","key":"w1","schema":"withdraw-v1"}',
+    ]);
+    const before = sent.length;
+    expect(await gw.call('accept_contract', t, { key: 'not an id!', contract: 'c/x' })).toMatchObject({ code: 'INVALID_DECLARATION' });
+    expect(await gw.call('fulfil', t, { key: 'f2', contract: 'c/x' })).toMatchObject({ code: 'INVALID_DECLARATION', detail: 'term is required' });
+    expect(await gw.call('offer_contract', t, { key: 'o2', parties: ['n/0/0'], acceptBy: '1.5', terms: [{ qty: 1.5 }] })).toMatchObject({ code: 'INVALID_DECLARATION' });
+    expect(sent).toHaveLength(before);
+    // reads: one's own contract; any other id is the same NOT_AVAILABLE
+    expect(await gw.call('get_contract', t, { contract: 'c/known' })).toEqual({ code: 'OK', retryable: false, tick: '3', contract: { contractId: 'c/known', status: 'offered' }, escrow: {} });
+    expect(await gw.call('get_contract', t, { contract: 'c/other' })).toEqual({ code: 'NOT_AVAILABLE', retryable: false });
+    expect(await gw.call('get_contract', t, { contract: 7 })).toMatchObject({ code: 'INVALID_DECLARATION' });
+    expect(await gw.call('list_contracts', t, {})).toEqual({ code: 'OK', retryable: false, tick: '3', contracts: [] });
+    // observe through a delegated body; any other actor is NOT_AVAILABLE (not NOT_INCARNATE)
+    expect(await gw.call('observe', t, { actor: 'm/9' })).toMatchObject({ code: 'OK', view: { actorId: 'm/9', bodies: [] } });
+    expect(await gw.call('observe', t, { actor: 'm/8' })).toEqual({ code: 'NOT_AVAILABLE', retryable: false });
+  });
+
   it('rules: every topic is text from the Parameters; an unknown topic is refused', async () => {
     const { gw, store } = setup({ readsPerMinute: 100, writesPerMinute: 100 });
     const t = await tokenFor(gw, store, 'pA');
@@ -202,6 +251,12 @@ describe('bodies and answers', () => {
     expect(await text('pace')).toContain('fails PACE');
     expect(await text('experience')).toContain('NO_BODY, NO_AUTHORITY, FAILING');
     expect(await text('experience')).toContain('at most notify');
+    const c = PARAMS.contract;
+    expect(await text('contracts')).toContain(`A contract binds 2 to ${c.maxParties} bodies`);
+    expect(await text('contracts')).toContain(`with 1 to ${c.maxTerms} terms and an acceptBy tick at most ${c.maxTicks} ticks ahead`);
+    expect(await text('contracts')).toContain(`At most ${c.maxLivePerPrincipal} live contracts per Muse`);
+    expect(await text('contracts')).toContain('breached');
+    expect(await text('commands')).toContain('granted you command');
     expect(await gw.call('rules', t, { topic: 'gossip' })).toMatchObject({ code: 'INVALID_DECLARATION' });
   });
 

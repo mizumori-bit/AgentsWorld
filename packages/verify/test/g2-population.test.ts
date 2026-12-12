@@ -194,12 +194,19 @@ describe('price-cap and carrier forgeries (phase1-rules-m4 §8a, §8b)', () => {
       laws: { sightRadius: '8', stepCost: '0' },
       population: { start: '0' },
       tax: { head: '0', wealthPerMille: '0' },
+      // no coin reserve (phase2-rules-m4 §2): the carriers may spend their 40 coin
+      keep: { coin: '0' },
     });
-    const c = new G2World(params, G2_SMALL_SEEDS[1]);
-    c.order('pB', 'n/1/0', buy('wood', 10));
-    c.order('pB', 'n/1/1', buy('wood', 10));
-    const seen: WorldState[] = [];
+    // the first small seed on which a carrier rests while committed within four days (the maps differ by g2 version)
+    let c = new G2World(params, G2_SMALL_SEEDS[0]);
+    let seen: WorldState[] = [];
     let found: { index: number; actorId: string } | null = null;
+    for (const seed of G2_SMALL_SEEDS) {
+      if (found !== null) break;
+      c = new G2World(params, seed);
+      c.order('pB', 'n/1/0', buy('wood', 10));
+      c.order('pB', 'n/1/1', buy('wood', 10));
+      seen = [];
     for (let i = 0; i < 144 * 4 && found === null; i++) {
       const before = c.state;
       seen.push(before);
@@ -215,6 +222,7 @@ describe('price-cap and carrier forgeries (phase1-rules-m4 §8a, §8b)', () => {
         found = { index: c.commits.length - 1, actorId };
         break;
       }
+    }
     }
     expect(found).not.toBeNull();
     const { index, actorId } = found!;

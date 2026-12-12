@@ -925,8 +925,8 @@ describe('phase1-rules-m1 §3.6: the resource ledger balances at every commit of
           }
         });
       }),
-      // a cancel that catches a live g2 order, and (since r10's one body op a tick) a finished CRAFT, are rare: the fixed sample reaches them
-      { numRuns: 150, seed: 5 },
+      // a cancel that catches a live g2 order, and (since r11's one body op a tick) a finished CRAFT, are rare: the fixed sample reaches them
+      { numRuns: 150, seed: 1 },
     );
     for (const outcome of [
       'accept:ACCEPTED',

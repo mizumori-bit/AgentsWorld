@@ -1,8 +1,8 @@
 {
   "name": "g2-mind-trade",
-  "seed": "0000000000000000000000000000000000000000000000000000000006c88a03",
+  "seed": "000000000000000000000000000000000000000000000000000000000050025b",
   "params": {
-    "schema": "g2-params-v8",
+    "schema": "g2-params-v9",
     "map": {
       "width": "8",
       "height": "8",
@@ -121,6 +121,12 @@
       "hearRadius": "3",
       "maxSpeechBytes": "280",
       "maxRoutineRuns": "1000"
+    },
+    "contract": {
+      "maxParties": "4",
+      "maxTerms": "16",
+      "maxTicks": "51840",
+      "maxLivePerPrincipal": "8"
     }
   },
   "steps": [

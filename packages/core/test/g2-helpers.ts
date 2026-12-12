@@ -16,9 +16,9 @@ export const G2_PARAMS = JSON.parse(readFileSync(new URL('../../../fixtures/g2/p
 export const G2_SEED = readFileSync(new URL('../../../fixtures/g2/seed.txt', import.meta.url), 'utf8').trim();
 
 /** Digests derived by hand from phase2-rules-m3 §1. */
-export const GEN_G2 = indepH('gen-v1', { id: 'g2', version: '8' });
-export const RULES_R10 = indepH('rules-v1', { id: 'r10', version: '1' });
-export const RULES_R10V2 = indepH('rules-v1', { id: 'r10', version: '2' });
+export const GEN_G2 = indepH('gen-v1', { id: 'g2', version: '9' });
+export const RULES_R11 = indepH('rules-v1', { id: 'r11', version: '1' });
+export const RULES_R11V2 = indepH('rules-v1', { id: 'r11', version: '2' });
 
 type Writable<T> = { -readonly [K in keyof T]: T[K] };
 export type G2Patch = {
@@ -40,12 +40,13 @@ export type G2Patch = {
   tax?: Partial<G2Params['tax']>;
   rumour?: Partial<G2Params['rumour']>;
   muse?: Partial<G2Params['muse']>;
+  contract?: Partial<G2Params['contract']>;
 };
 
 /** A derived g2 world: G2 params with some fields replaced. */
 export function g2With(patch: G2Patch, base: G2Params = G2_PARAMS): G2Params {
   return {
-    schema: 'g2-params-v8',
+    schema: 'g2-params-v9',
     map: { ...base.map, ...patch.map },
     calendar: { ...base.calendar, ...patch.calendar },
     settlements: { ...base.settlements, ...patch.settlements },
@@ -66,6 +67,7 @@ export function g2With(patch: G2Patch, base: G2Params = G2_PARAMS): G2Params {
     tax: { ...base.tax, ...patch.tax },
     rumour: { ...base.rumour, ...patch.rumour },
     muse: { ...base.muse, ...patch.muse },
+    contract: { ...base.contract, ...patch.contract },
   };
 }
 
@@ -156,7 +158,7 @@ export type G2OpJson =
   | { kind: 'SAY'; textB64: string };
 export type G2StageJson = { after: string; ops: G2OpJson[] };
 /** phase2-rules-m1 §4.1, §7. */
-export type AttentionJson = { daily: string; heard: string; hungerWake: string; orderDone: string; orderFailed: string; routineStopped: string };
+export type AttentionJson = { contract: string; daily: string; heard: string; hungerWake: string; orderDone: string; orderFailed: string; routineStopped: string };
 export type RoutineJson = { plan: G2StageJson[]; maxRuns: string; untilTick: string; stopIfHungerAtLeast: string; everyTicks: string; stopAfterFailures: string };
 export type ConfigJson = { schema: 'config-v1'; key: string; actor: string; attention?: AttentionJson; routine?: RoutineJson | null };
 export type G2CommandJson = { schema: 'command-v1'; key: string; actor: string; expiresTick: string; plan: G2StageJson[] };
@@ -170,7 +172,7 @@ export const buy = (resource: string, qty: string | number): G2OpJson => ({ kind
 export const isBodyOp = (op: G2OpJson): boolean => op.kind === 'MOVE' || op.kind === 'WORK' || op.kind === 'CRAFT';
 
 /**
- * Ops as an r10 plan (phase2-rules-m3 §3.4): a new stage for every body op but the first; other ops join the
+ * Ops as an r11 plan (phase2-rules-m3 §3.4): a new stage for every body op but the first; other ops join the
  * current stage; a stage after a stage with a MOVE waits ticksPerStep ticks, any other stage 1.
  */
 export function stagedPlan(ops: readonly G2OpJson[], ticksPerStep: bigint): G2StageJson[] {
@@ -187,7 +189,7 @@ export function stagedPlan(ops: readonly G2OpJson[], ticksPerStep: bigint): G2St
 /** SAY of UTF-8 text (phase2-rules-m1 §6), Base64-encoded here with Node's encoder. */
 export const say = (text: string): G2OpJson => ({ kind: 'SAY', textB64: Buffer.from(text, 'utf8').toString('base64') });
 /** The default attention of phase2-rules-m1 §4.1, written out here. */
-export const DEFAULT_ATTENTION_JSON: AttentionJson = { daily: 'low', heard: 'notify', hungerWake: '3', orderDone: 'notify', orderFailed: 'wake', routineStopped: 'wake' };
+export const DEFAULT_ATTENTION_JSON: AttentionJson = { contract: 'notify', daily: 'low', heard: 'notify', hungerWake: '3', orderDone: 'notify', orderFailed: 'wake', routineStopped: 'wake' };
 export const g2Stage = (after: string | number, ...ops: G2OpJson[]): G2StageJson => ({ after: String(after), ops });
 export const g2Command = (key: string, actor: string, expiresTick: string | number, ...plan: G2StageJson[]): G2CommandJson => ({
   schema: 'command-v1',
@@ -235,7 +237,7 @@ export class G2World {
   }
 
   /**
-   * Accept a command of `ops` for `actor` under a fresh key, staged as r10 demands (phase2-rules-m3 §3.4: one
+   * Accept a command of `ops` for `actor` under a fresh key, staged as r11 demands (phase2-rules-m3 §3.4: one
    * body op per stage, after = ticksPerStep after a MOVE, else 1; see `stagedPlan`); returns the key. Its
    * expiresTick leaves room for the plan and for a first job that waits for the body (§3.3).
    */
@@ -479,15 +481,15 @@ export function indepSites(seed: string, params: G2Params, layout: IndepLayout):
  * with no background population and no tax: the stale-belief reproduction of
  * phase1-rules-m3 §11.1 runs in it. Kept here so that the tests do not follow
  * later edits of fixtures/scenarios/g2-belief.json. The genDigest enters the map
- * draws, so every g2 version lays out M3's seed 0x8e differently; under g2 v8 seed
- * 0x368 is one of the first seeds (found once, by trying) on which the story plays
+ * draws, so every g2 version lays out M3's seed 0x8e differently; under g2 v9 seed
+ * 0x020 is one of the first seeds (found once, by trying) on which the story plays
  * out again: n/0/1 works two cells from the centre, out of sight, when it plans to
  * sell its ore.
  * Since phase1-rules-m4 §8a a price below its target is held at what the market can
  * pay for its shortfall, so the market here has 30 coin and ore at its target (no
  * cap on ore): a principal's sale can then leave too little for the NPC's ore.
  */
-export const BELIEF_SEED = '0000000000000000000000000000000000000000000000000000000000000368';
+export const BELIEF_SEED = '0000000000000000000000000000000000000000000000000000000000000020';
 export const BELIEF_PARAMS: G2Params = g2With(
   {
     map: { width: '10', height: '10', lattice: '3' },
@@ -531,14 +533,14 @@ export const BELIEF_PARAMS: G2Params = g2With(
       stock: { grain: '20', ore: '10', tools: '2', wood: '10' },
       target: { grain: '40', ore: '10', tools: '4', wood: '20' },
       // tools at 10 (bid 9 < 2 × 3 + 5): crafting to sell never pays here (phase2-rules-m4 §3, M < 1), so the
-      // r10 additions leave this M3 story alone
+      // r11 additions leave this M3 story alone
       price: { grain: '2', ore: '6', tools: '10', wood: '4' },
       priceMin: '1',
       priceMax: '1000',
       bidPerMille: '900',
       maxTradeQty: '10',
     },
-    // no coin reserve (phase2-rules-m4 §2): a trade may spend all of the NPC's coin, as before r10
+    // no coin reserve (phase2-rules-m4 §2): a trade may spend all of the NPC's coin, as before r11
     keep: { grain: '8', ore: '1', tools: '1', wood: '0', coin: '0' },
     ...NO_M4,
   },

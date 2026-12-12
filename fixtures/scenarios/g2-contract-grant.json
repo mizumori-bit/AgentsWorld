@@ -1,0 +1,447 @@
+{
+  "name": "g2-contract-grant",
+  "seed": "0000000000000000000000000000000000000000000000000000000004781f82",
+  "params": {
+    "schema": "g2-params-v9",
+    "map": {
+      "width": "10",
+      "height": "10",
+      "lattice": "3"
+    },
+    "calendar": {
+      "ticksPerDay": "50",
+      "daysPerYear": "4",
+      "daysPerSeason": "1"
+    },
+    "settlements": {
+      "count": "2",
+      "radius": "1",
+      "minSpacing": "3"
+    },
+    "npcsPerSettlement": "4",
+    "start": {
+      "grain": "5",
+      "coin": "10",
+      "toolsEvery": "1"
+    },
+    "laws": {
+      "fieldCap": "40",
+      "fieldGrowth": "2",
+      "timberCap": "60",
+      "timberGrowth": "1",
+      "oreMin": "100",
+      "oreSpan": "201",
+      "yieldField": "4",
+      "yieldWood": "3",
+      "yieldOre": "2",
+      "toolBonus": "2",
+      "toolLife": "10",
+      "growingSeasons": [
+        "0"
+      ],
+      "hungerMax": "255",
+      "sightRadius": "6",
+      "ticksPerStep": "1",
+      "restTicks": "36",
+      "fatigueRecovery": "6",
+      "stepCost": "15",
+      "fatigueMax": "12"
+    },
+    "principals": {
+      "pA": [
+        "n/0/0"
+      ],
+      "pB": [
+        "n/0/1"
+      ],
+      "pC": [
+        "n/0/2"
+      ],
+      "pD": [
+        "n/0/3"
+      ],
+      "pZ": [
+        "n/1/0",
+        "n/1/1",
+        "n/1/2",
+        "n/1/3"
+      ]
+    },
+    "limits": {
+      "maxStages": "8",
+      "maxOpsPerStage": "8",
+      "maxSpanTicks": "64",
+      "maxCommandBytes": "8192",
+      "rootBudget": "128",
+      "tickBudget": "128",
+      "maxLiveOrdersPerPrincipal": "16",
+      "maxAdmissionsPerPrincipalPerTick": "4",
+      "mindBudget": "128"
+    },
+    "market": {
+      "coin": "200",
+      "stock": {
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      },
+      "target": {
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      },
+      "price": {
+        "grain": "2",
+        "ore": "6",
+        "tools": "30",
+        "wood": "4"
+      },
+      "priceMin": "1",
+      "priceMax": "1000",
+      "bidPerMille": "900",
+      "maxTradeQty": "10"
+    },
+    "keep": {
+      "grain": "8",
+      "ore": "1",
+      "tools": "1",
+      "wood": "2",
+      "coin": "0"
+    },
+    "population": {
+      "start": "0",
+      "max": "100000",
+      "grainPerMille": "0",
+      "workPerMille": "0",
+      "toolWearPerMille": "0",
+      "woodPerBirth": "0",
+      "birthPerMille": "0",
+      "birthEveryDays": "30",
+      "starveDays": "3",
+      "deathPerMille": "50",
+      "migrateDays": "5",
+      "migratePerMille": "100"
+    },
+    "tax": {
+      "head": "0",
+      "wealthPerMille": "0"
+    },
+    "rumour": {
+      "cellsPerDay": "10"
+    },
+    "muse": {
+      "lifespanTicks": "5184000",
+      "hearRadius": "3",
+      "maxSpeechBytes": "280",
+      "maxRoutineRuns": "1000"
+    },
+    "contract": {
+      "maxParties": "4",
+      "maxTerms": "16",
+      "maxTicks": "51840",
+      "maxLivePerPrincipal": "8"
+    }
+  },
+  "steps": [
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "contract-v1",
+        "key": "g1",
+        "actor": "n/0/0",
+        "parties": [
+          "n/0/0",
+          "n/0/1"
+        ],
+        "acceptBy": "9",
+        "terms": [
+          {
+            "kind": "grant",
+            "from": "n/0/0",
+            "to": "n/0/1",
+            "ops": [
+              "command"
+            ],
+            "after": "1",
+            "until": "10"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "accept-v1",
+        "key": "h1",
+        "actor": "n/0/1",
+        "contract": "c/9729c1d1e5f47e0c4a98ee69"
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pC",
+      "payload": {
+        "schema": "contract-v1",
+        "key": "g2",
+        "actor": "n/0/2",
+        "parties": [
+          "n/0/2",
+          "n/0/3"
+        ],
+        "acceptBy": "9",
+        "terms": [
+          {
+            "kind": "grant",
+            "from": "n/0/2",
+            "to": "n/0/3",
+            "ops": [
+              "cancel",
+              "command"
+            ],
+            "after": "0",
+            "until": "3"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pD",
+      "payload": {
+        "schema": "accept-v1",
+        "key": "h2",
+        "actor": "n/0/3",
+        "contract": "c/9e20b3c8402bb84cf9dd2c60"
+      }
+    },
+    {
+      "op": "tick",
+      "count": "1"
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "command-v1",
+        "key": "b0",
+        "actor": "n/0/0",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "MOVE",
+                "toX": "8",
+                "toY": "4"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pD",
+      "payload": {
+        "schema": "command-v1",
+        "key": "d1",
+        "actor": "n/0/2",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "MOVE",
+                "toX": "8",
+                "toY": "6"
+              }
+            ]
+          },
+          {
+            "after": "2",
+            "ops": [
+              {
+                "kind": "MOVE",
+                "toX": "8",
+                "toY": "7"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pD",
+      "payload": {
+        "schema": "command-v1",
+        "key": "d2",
+        "actor": "n/0/2",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "SAY",
+                "textB64": "aGk="
+              }
+            ]
+          },
+          {
+            "after": "3",
+            "ops": [
+              {
+                "kind": "SAY",
+                "textB64": "eW8="
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pD",
+      "payload": {
+        "schema": "cancel-v2",
+        "key": "x2",
+        "targetKey": "d2"
+      }
+    },
+    {
+      "op": "tick",
+      "count": "1"
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "config-v1",
+        "key": "cb",
+        "actor": "n/0/0",
+        "attention": {
+          "contract": "notify",
+          "daily": "low",
+          "heard": "notify",
+          "hungerWake": "3",
+          "orderDone": "notify",
+          "orderFailed": "wake",
+          "routineStopped": "wake"
+        }
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "command-v1",
+        "key": "b1",
+        "actor": "n/0/0",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "MOVE",
+                "toX": "8",
+                "toY": "4"
+              }
+            ]
+          },
+          {
+            "after": "1",
+            "ops": [
+              {
+                "kind": "MOVE",
+                "toX": "7",
+                "toY": "4"
+              }
+            ]
+          },
+          {
+            "after": "1",
+            "ops": [
+              {
+                "kind": "MOVE",
+                "toX": "7",
+                "toY": "5"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "contract-v1",
+        "key": "g3",
+        "actor": "n/0/1",
+        "parties": [
+          "n/0/0",
+          "n/0/1"
+        ],
+        "acceptBy": "9",
+        "terms": [
+          {
+            "kind": "grant",
+            "from": "n/0/0",
+            "to": "n/0/1",
+            "ops": [
+              "command"
+            ],
+            "after": "0",
+            "until": "5"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "accept-v1",
+        "key": "h3",
+        "actor": "n/0/0",
+        "contract": "c/165ce4f9e2836bcd49fea0d2"
+      }
+    },
+    {
+      "op": "tick",
+      "count": "1"
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "cancel-v2",
+        "key": "x1",
+        "targetKey": "b1"
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "revoke-v1",
+        "key": "r1",
+        "actor": "n/0/0",
+        "contract": "c/9729c1d1e5f47e0c4a98ee69",
+        "term": "0"
+      }
+    },
+    {
+      "op": "tick",
+      "count": "3"
+    }
+  ]
+}

@@ -23,7 +23,7 @@ function project(reader: RowReader, principalId: string, key: string): InternalR
     kind: inbox.kind,
     payloadDigest: inbox.payloadDigest,
     principalSeq: inbox.principalSeq,
-    // a command's first stage job may be due later than E (r10, phase2-rules-m3 §3.3, §10): the receipt shows it
+    // a command's first stage job may be due later than E (r11, phase2-rules-m3 §3.3, §10): the receipt shows it
     eligibleTick: inbox.kind === 'command' ? (reader.get('job', `j/${inbox.acceptSeq}/0`)?.dueTick ?? inbox.eligibleTick) : inbox.eligibleTick,
   };
 
@@ -56,8 +56,9 @@ function project(reader: RowReader, principalId: string, key: string): InternalR
     };
   }
 
-  if (inbox.kind === 'config') {
-    // phase2-rules-m1 §7: applied at acceptance; there is no order or job
+  if (inbox.kind !== 'cancel') {
+    // phase2-rules-m1 §7, phase3-rules-m1 §4.1 step 5: a config or a contract envelope is applied at acceptance;
+    // there is no order or job
     return {
       ...base,
       status: 'applied',

@@ -20,10 +20,10 @@ export const CONTROL_TABLES = [
   'principal',
   'rules',
 ] as const;
-/** State tables of generator g2 version 8 (phase1-rules-m2 §3.5, phase1-rules-m3 §3, phase1-rules-m4 §3, phase2-rules-m1 §9), ascending byte order. */
+/** State tables of generator g2 version 9 (phase1-rules-m2 §3.5, phase1-rules-m3 §3, phase1-rules-m4 §3, phase2-rules-m1 §9), ascending byte order. */
 export const G2_STATE_TABLES = ['actor', 'balance', 'body', 'cell', 'ledger', 'market', 'npc', 'population', 'settlement', 'site', 'vital'] as const;
 /**
- * Control tables of generator g2 version 8: g1's plus `belief`, `board` and `mind`
+ * Control tables of generator g2 version 9: g1's plus `belief`, `board` and `mind`
  * (phase1-rules-m3 §3, phase1-rules-m4 §3) and `exp` and `muse` (phase2-rules-m1 §4, §9),
  * ascending byte order.
  */
@@ -32,6 +32,7 @@ export const G2_CONTROL_TABLES = [
   'belief',
   'board',
   'clock',
+  'contract',
   'counters',
   'decision',
   'exp',
@@ -172,6 +173,17 @@ export type G2Population = {
 export type G2Limits = G1Limits & { readonly mindBudget: string };
 
 /** `muse` of `g2-params-v6` (phase2-rules-m1 §2): the bodies of external Muses. */
+/** The contract limits (phase3-rules-m1 §2). */
+export type G2Contract = {
+  /** 2 .. 16. */
+  readonly maxParties: string;
+  /** 1 .. 64. */
+  readonly maxTerms: string;
+  /** >= 1: the longest acceptance window, delivery time, pay delay and grant end, in ticks. */
+  readonly maxTicks: string;
+  /** >= 1: the most live (offered or active) contracts a principal's bodies may be party to. */
+  readonly maxLivePerPrincipal: string;
+};
 export type G2Muse = {
   /** Ticks an incarnated body lives (body.end = born + lifespanTicks, >= 1). */
   readonly lifespanTicks: string;
@@ -183,9 +195,9 @@ export type G2Muse = {
   readonly maxRoutineRuns: string;
 };
 
-/** Parameters `g2-params-v8` (phase1-rules-m1 §2 … phase1-rules-m5 §2, phase2-rules-m1 §2, phase2-rules-m3 §2, phase2-rules-m4 §2). */
+/** Parameters `g2-params-v9` (phase1-rules-m1 §2 … phase1-rules-m5 §2, phase2-rules-m1 §2, phase2-rules-m3 §2, phase2-rules-m4 §2). */
 export type G2Params = {
-  readonly schema: 'g2-params-v8';
+  readonly schema: 'g2-params-v9';
   readonly map: { readonly width: string; readonly height: string; readonly lattice: string };
   readonly calendar: { readonly ticksPerDay: string; readonly daysPerYear: string; readonly daysPerSeason: string };
   readonly settlements: { readonly count: string; readonly radius: string; readonly minSpacing: string };
@@ -206,6 +218,8 @@ export type G2Params = {
   readonly rumour: { readonly cellsPerDay: string };
   /** phase2-rules-m1 §2. */
   readonly muse: G2Muse;
+  /** phase3-rules-m1 §2. */
+  readonly contract: G2Contract;
 };
 
 /** Environment of a g2 world. */
@@ -339,7 +353,14 @@ export type AuthorityRow = {
   readonly fromTick: string;
   readonly untilTick: string | null;
   readonly revision: string;
+  /**
+   * g2 version 9 (phase3-rules-m1 §3.2): the contract term that made the row (a delegation), or null for the
+   * rows of Genesis and incarnation; absent in g1 worlds.
+   */
+  readonly grant?: AuthorityGrant | null;
 };
+/** Where a delegated authority row comes from (phase3-rules-m1 §3.2). */
+export type AuthorityGrant = { readonly contract: string; readonly term: string };
 export type ClockRow = { readonly id: 'clock'; readonly tick: string };
 export type CountersRow = {
   readonly id: 'counters';
@@ -370,10 +391,10 @@ export type TransferOp = {
 export type WorkOp = { readonly kind: 'WORK'; readonly site: string };
 /** r3 only (phase1-rules-m1 §6): make one tool at a settlement centre. */
 export type CraftOp = { readonly kind: 'CRAFT'; readonly recipe: 'tools' };
-/** r10 only (phase1-rules-m3 §5): sell to / buy from the market of the settlement the actor stands at. */
+/** r11 only (phase1-rules-m3 §5): sell to / buy from the market of the settlement the actor stands at. */
 export type SellOp = { readonly kind: 'SELL'; readonly resource: string; readonly qty: string };
 export type BuyOp = { readonly kind: 'BUY'; readonly resource: string; readonly qty: string };
-/** r10 only (phase2-rules-m1 §6): speech, UTF-8 bytes in canonical Base64 (RFC 4648 §4, padded). */
+/** r11 only (phase2-rules-m1 §6): speech, UTF-8 bytes in canonical Base64 (RFC 4648 §4, padded). */
 export type SayOp = { readonly kind: 'SAY'; readonly textB64: string };
 /** Ops of every bundle; r2 admits MOVE and TRANSFER only (anything else is INVALID_DECLARATION). */
 export type Op = MoveOp | TransferOp | WorkOp | CraftOp | SellOp | BuyOp | SayOp;
@@ -402,6 +423,8 @@ export type Attention = {
   readonly orderDone: AttentionLevel;
   readonly orderFailed: AttentionLevel;
   readonly routineStopped: AttentionLevel;
+  /** phase3-rules-m1 §7: the level of every contract item. */
+  readonly contract: AttentionLevel;
 };
 /** A routine as `config-v1` declares it (phase2-rules-m1 §7, phase2-rules-m3 §5.1). */
 export type Routine = {
@@ -435,14 +458,91 @@ export type ConfigV1 = {
   readonly attention?: Attention;
   readonly routine?: Routine | null;
 };
-export type Payload = CommandV1 | CancelV2 | ConfigV1;
+export type Payload = CommandV1 | CancelV2 | ConfigV1 | ContractV1 | AcceptV1 | FulfilV1 | RevokeV1 | WithdrawV1;
+
+/** The kind of an inbox row (profile §6.4; phase2-rules-m1 §7; phase3-rules-m1 §4.1). */
+export type InboxKind = 'command' | 'cancel' | 'config' | 'contract' | 'accept' | 'fulfil' | 'revoke' | 'withdraw';
+
+// ---------------------------------------------------------------------------
+// Contracts (phase3-rules-m1)
+// ---------------------------------------------------------------------------
+
+/** A resource of a contract term: coin, grain, ore, tools or wood (phase3-rules-m1 §4.1). */
+export type ContractResource = 'coin' | 'grain' | 'ore' | 'tools' | 'wood';
+/** A term of a contract (phase3-rules-m1 §4.2). */
+export type Term =
+  | { readonly kind: 'deposit'; readonly party: string; readonly resource: ContractResource; readonly qty: string }
+  | { readonly kind: 'deliver'; readonly party: string; readonly resource: ContractResource; readonly qty: string; readonly within: string }
+  | { readonly kind: 'pay'; readonly to: string; readonly resource: ContractResource; readonly qty: string; readonly after: string; readonly onDelivery: string | null }
+  | { readonly kind: 'grant'; readonly from: string; readonly to: string; readonly ops: readonly string[]; readonly after: string; readonly until: string };
+/** `contract-v1` (phase3-rules-m1 §4.2): an offer. */
+export type ContractV1 = {
+  readonly schema: 'contract-v1';
+  readonly key: string;
+  readonly actor: string;
+  readonly parties: readonly string[];
+  readonly acceptBy: string;
+  readonly terms: readonly Term[];
+};
+/** `accept-v1` (phase3-rules-m1 §4.3). */
+export type AcceptV1 = { readonly schema: 'accept-v1'; readonly key: string; readonly actor: string; readonly contract: string };
+/** `fulfil-v1` (phase3-rules-m1 §4.4). */
+export type FulfilV1 = { readonly schema: 'fulfil-v1'; readonly key: string; readonly actor: string; readonly contract: string; readonly term: string };
+/** `revoke-v1` (phase3-rules-m1 §4.5). */
+export type RevokeV1 = { readonly schema: 'revoke-v1'; readonly key: string; readonly actor: string; readonly contract: string; readonly term: string };
+/** `withdraw-v1` (phase3-rules-m1 §4.6). */
+export type WithdrawV1 = { readonly schema: 'withdraw-v1'; readonly key: string; readonly actor: string; readonly contract: string };
+/** The envelopes of phase3-rules-m1 §4. */
+export type ContractEnvelope = ContractV1 | AcceptV1 | FulfilV1 | RevokeV1 | WithdrawV1;
+export type ContractStatus = 'offered' | 'active' | 'completed' | 'cancelled' | 'failed' | 'expired' | 'withdrawn';
+/** The state of one term (phase3-rules-m1 §5.1). */
+export type TermState = 'open' | 'done' | 'delivered' | 'breached' | 'void' | 'paid' | 'granted' | 'ended' | 'revoked';
+/** A lot held in escrow (phase3-rules-m1 §5.2): what is left of one deposit or delivery. */
+export type Lot = { readonly term: string; readonly party: string; readonly resource: ContractResource; readonly qty: string };
+/** Row of the g2 `contract` control table (phase3-rules-m1 §3.3), key contractId. */
+export type ContractRow = {
+  readonly contractId: string;
+  readonly proposer: string;
+  readonly parties: readonly string[];
+  readonly terms: readonly Term[];
+  readonly acceptBy: string;
+  readonly status: ContractStatus;
+  readonly reason: string | null;
+  readonly accepted: readonly string[];
+  readonly activeTick: string | null;
+  readonly endTick: string | null;
+  readonly termState: readonly TermState[];
+  readonly lots: readonly Lot[];
+  readonly fulfil: readonly string[];
+  readonly revoke: readonly string[];
+  readonly withdraw: readonly string[];
+};
+/** The event of a contract experience item (phase3-rules-m1 §7). */
+export type ContractEvent =
+  | 'offered'
+  | 'accepted'
+  | 'activated'
+  | 'withdrawn'
+  | 'expired'
+  | 'cancelled'
+  | 'failed'
+  | 'paid'
+  | 'void'
+  | 'delivered'
+  | 'breached'
+  | 'granted'
+  | 'revoked'
+  | 'ended'
+  | 'refunded'
+  | 'fulfilFailed'
+  | 'completed';
 
 export type Issuer = readonly [principalId: string, key: string];
 
 export type InboxRow = {
   readonly principalId: string;
   readonly key: string;
-  readonly kind: 'command' | 'cancel' | 'config';
+  readonly kind: InboxKind;
   readonly payloadDigest: string;
   /** Per-principal acceptance counter (profile §6.4 step 6); the only sequence number that is public. */
   readonly principalSeq: string;
@@ -515,7 +615,8 @@ export type ExpItem =
     }
   | { readonly kind: 'daily'; readonly ate: boolean; readonly hunger: string; readonly fatigue: string; readonly taxPaid: string }
   | { readonly kind: 'heard'; readonly speaker: string; readonly x: string; readonly y: string; readonly textB64: string }
-  | { readonly kind: 'routineStopped'; readonly reason: string; readonly runs: string };
+  | { readonly kind: 'routineStopped'; readonly reason: string; readonly runs: string }
+  | { readonly kind: 'contract'; readonly contract: string; readonly event: ContractEvent; readonly term: string | null; readonly detail: CValue };
 /**
  * Row of the g2 `exp` control table (phase2-rules-m1 §4.2), key [actorId, seq]:
  * one experience item of an external body. Rows are only ever added.
@@ -549,6 +650,7 @@ export type TableRows = {
   readonly order: OrderRow;
   readonly principal: PrincipalRow;
   readonly rules: RulesRow;
+  readonly contract: ContractRow;
 };
 
 // ---------------------------------------------------------------------------
@@ -664,7 +766,7 @@ export type ReceiptStatus =
 export type PublicReceipt = {
   readonly principalId: string;
   readonly key: string;
-  readonly kind: 'command' | 'cancel' | 'config';
+  readonly kind: InboxKind;
   readonly payloadDigest: string;
   readonly principalSeq: string;
   readonly eligibleTick: string;

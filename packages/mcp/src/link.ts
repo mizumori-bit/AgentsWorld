@@ -7,7 +7,18 @@
 import { isG2Params } from '@mw/core';
 import type { G2Params, WorldParams } from '@mw/core';
 import { principalReadViaPort, requestViaPort, statusViaPort, submitViaPort } from '@mw/engine';
-import type { AcceptResponse, ExperienceRequest, ExperienceResponse, PerceptionResponse, PollResponse, ReadPositions, SelfResponse, WorldEngine } from '@mw/engine';
+import type {
+  AcceptResponse,
+  ContractListResponse,
+  ContractResponse,
+  ExperienceRequest,
+  ExperienceResponse,
+  PerceptionResponse,
+  PollResponse,
+  ReadPositions,
+  SelfResponse,
+  WorldEngine,
+} from '@mw/engine';
 
 /** What a link answers besides the world's own answers: the world could not be reached (retryable). */
 export type LinkFailure = { readonly code: string; readonly retryable: boolean };
@@ -24,6 +35,12 @@ export interface WorldLink {
   perceive(principalId: string): Promise<PerceptionResponse | LinkFailure>;
   poll(principalId: string, positions: ReadPositions, max: number): Promise<PollResponse | LinkFailure>;
   experience(request: ExperienceRequest): Promise<ExperienceResponse | LinkFailure>;
+  /** One contract, for the owner of one of its parties only (phase3-rules-m1 §8); NOT_AVAILABLE for anybody else and for an unknown one. */
+  contract(principalId: string, contractId: string): Promise<ContractResponse | LinkFailure>;
+  /** The principal's live and recently ended contracts (phase3-rules-m1 §11). */
+  contracts(principalId: string): Promise<ContractListResponse | LinkFailure>;
+  /** What a body perceives, for its owner or for a principal holding a delegation over it now (phase3-rules-m1 §6). */
+  observe(principalId: string, actorId: string): Promise<PerceptionResponse | LinkFailure>;
   /** The real-time pulse of the world in ms (one tick), or null when it is not running. */
   intervalMs(): Promise<number | null>;
 }
@@ -66,6 +83,18 @@ export class EngineLink implements WorldLink {
 
   experience(request: ExperienceRequest): Promise<ExperienceResponse | LinkFailure> {
     return Promise.resolve(this.#engine.principalExperience({ worldId: this.worldId, ...request }));
+  }
+
+  contract(principalId: string, contractId: string): Promise<ContractResponse | LinkFailure> {
+    return Promise.resolve(this.#engine.principalContract({ worldId: this.worldId, principalId, contractId }));
+  }
+
+  contracts(principalId: string): Promise<ContractListResponse | LinkFailure> {
+    return Promise.resolve(this.#engine.principalContracts({ worldId: this.worldId, principalId }));
+  }
+
+  observe(principalId: string, actorId: string): Promise<PerceptionResponse | LinkFailure> {
+    return Promise.resolve(this.#engine.principalObserve({ worldId: this.worldId, principalId, actorId }));
   }
 
   intervalMs(): Promise<number | null> {
@@ -113,6 +142,18 @@ export class PortLink implements WorldLink {
 
   async experience(request: ExperienceRequest): Promise<ExperienceResponse | LinkFailure> {
     return (await requestViaPort(this.#dir, { op: 'experience', worldId: this.worldId, ...request }, { timeoutMs: this.#timeoutMs }));
+  }
+
+  async contract(principalId: string, contractId: string): Promise<ContractResponse | LinkFailure> {
+    return (await requestViaPort(this.#dir, { op: 'contract', worldId: this.worldId, principalId, contractId }, { timeoutMs: this.#timeoutMs }));
+  }
+
+  async contracts(principalId: string): Promise<ContractListResponse | LinkFailure> {
+    return (await requestViaPort(this.#dir, { op: 'contracts', worldId: this.worldId, principalId }, { timeoutMs: this.#timeoutMs }));
+  }
+
+  async observe(principalId: string, actorId: string): Promise<PerceptionResponse | LinkFailure> {
+    return (await requestViaPort(this.#dir, { op: 'observe', worldId: this.worldId, principalId, actorId }, { timeoutMs: this.#timeoutMs }));
   }
 
   async intervalMs(): Promise<number | null> {

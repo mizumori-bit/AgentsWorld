@@ -1,7 +1,7 @@
 import { InvalidParamsError, InvariantError } from './errors.ts';
 import { validateEnv, validateParams, validateWorldParams } from './params.ts';
 import { R2V2_RULES, R2_RULES } from './r2/index.ts';
-import { R10V2_RULES, R10_RULES } from './r10/index.ts';
+import { R11V2_RULES, R11_RULES } from './r11/index.ts';
 import { assertEnvMatches, rulesRowOf } from './records.ts';
 import { RuleRegistry } from './registry.ts';
 import type { WorldState } from './state.ts';
@@ -9,20 +9,20 @@ import type { AcceptResult, Env, TickResult, WorldEnv } from './types.ts';
 
 /**
  * The default registry: per generator family the bundle its worlds are
- * generated under — r2 version 1 for g1, r10 version 1 for g2 version 8
+ * generated under — r2 version 1 for g1, r11 version 1 for g2 version 9
  * (phase1-rules-m1 §9, phase1-rules-m2 §1). The test-only aliases are not part of it.
  */
 export function defaultRegistry(): RuleRegistry {
-  return new RuleRegistry([R2_RULES, R10_RULES]);
+  return new RuleRegistry([R2_RULES, R11_RULES]);
 }
 
 /**
  * A registry for tests and reference tooling: the default bundles plus the
- * test-only aliases r2 version 2 (profile §11.1) and r10 version 2
+ * test-only aliases r2 version 2 (profile §11.1) and r11 version 2
  * (phase1-rules-m3 §1). Never use it for a production world.
  */
 export function testRegistry(): RuleRegistry {
-  return new RuleRegistry([R2_RULES, R2V2_RULES, R10_RULES, R10V2_RULES]);
+  return new RuleRegistry([R2_RULES, R2V2_RULES, R11_RULES, R11V2_RULES]);
 }
 
 /**
@@ -59,7 +59,7 @@ function activeRules(state: WorldState, env: WorldEnv): ReturnType<RuleRegistry[
 }
 
 /**
- * Accept one external unit (command-v1 or cancel-v2; under r10 also config-v1) under the rule bundle
+ * Accept one external unit (command-v1 or cancel-v2; under r11 also config-v1) under the rule bundle
  * currently active in `state`. Pure: `state` is not modified.
  * Throws UnsupportedVersionError when the active rules digest is not registered
  * for the world's generator.

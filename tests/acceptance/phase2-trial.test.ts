@@ -80,6 +80,15 @@ describe('a trial: two Muses through `mw muse call`', { timeout: SLOW_TEST_TIMEO
     expect(existsSync(saved)).toBe(true);
     expect((await mw('muse', 'call', '--url', url, '--token-file', saved, 'get_self')).out).toMatchObject({ code: 'OK', self: { actorId: 'n/0/0' } });
 
+    // ana lends ben her body (a grant, phase3-rules-m1): the offer names the contract; ben accepts it
+    const offerFile = join(dir, 'offer.json');
+    const T = Number((await mw('muse', 'call', '--url', url, '--token-file', ana!.tokenFile, 'get_self')).out['tick']);
+    writeFileSync(offerFile, JSON.stringify({ key: 'lend', parties: ['m/1', 'm/2'], acceptBy: String(T + 1000), terms: [{ kind: 'grant', from: 'm/1', to: 'm/2', ops: ['cancel', 'command'], after: '0', until: '50000' }] }));
+    const offered = await mw('muse', 'call', '--url', url, '--token-file', ana!.tokenFile, 'offer_contract', '--args-file', offerFile);
+    expect(offered).toMatchObject({ exit: 0, out: { code: 'ACCEPTED', contract: expect.stringMatching(/^c\//) } });
+    const cid = offered.out['contract'] as string;
+    expect((await mw('muse', 'call', '--url', url, '--token-file', ben!.tokenFile, 'accept_contract', JSON.stringify({ key: 'take', contract: cid }))).out).toMatchObject({ code: 'ACCEPTED' });
+
     // ben sets a routine that cannot work (a site he does not stand on): it stops FAILING after two runs
     const routineFile = join(dir, 'routine.json');
     writeFileSync(routineFile, JSON.stringify({ key: 'r1', routine: { plan: [{ after: '0', ops: [{ kind: 'WORK', site: '0,0' }] }], maxRuns: '10', untilTick: '100000', stopIfHungerAtLeast: '50', everyTicks: '5', stopAfterFailures: '2' } }));
@@ -88,7 +97,7 @@ describe('a trial: two Muses through `mw muse call`', { timeout: SLOW_TEST_TIMEO
     // the operator's report
     const report = await eventually(async () => {
       const r = await trial('report', '--dir', dir);
-      if ((r.out['muses'][1].routineStops as unknown[]).length === 0) throw new Error('not yet');
+      if ((r.out['muses'][1].routineStops as unknown[]).length === 0 || r.out['muses'][0].contracts[0]?.status !== 'active') throw new Error('not yet');
       return r;
     }, 60_000, 500);
     expect(report.exit, report.stderr).toBe(0);
@@ -103,6 +112,11 @@ describe('a trial: two Muses through `mw muse call`', { timeout: SLOW_TEST_TIMEO
       routine: null,
       routineStops: [{ reason: 'FAILING', runs: '2' }],
     });
+    // the contract and the delegation it made, from both sides
+    expect(ra.contracts).toMatchObject([{ contract: cid, status: 'active', proposer: 'ana', parties: ['ana', 'ben'], terms: [{ kind: 'grant', state: 'granted' }], escrow: {} }]);
+    expect(rb.contracts).toMatchObject([{ contract: cid, status: 'active' }]);
+    expect(ra.delegations).toEqual({ given: [{ to: 'ben', ops: ['cancel', 'command'], untilTick: expect.stringMatching(/^\d+$/), contract: cid }], received: [] });
+    expect(rb.delegations).toEqual({ given: [], received: [{ body: 'ana', ops: ['cancel', 'command'], untilTick: expect.stringMatching(/^\d+$/), contract: cid }] });
 
     // stop, and stop again
     expect((await trial('stop', '--dir', dir)).out).toMatchObject({ code: 'OK', stopped: true });

@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_ATTENTION,
   ROUTINE_ISSUER,
-  RULES_R10V2_DIGEST,
+  RULES_R11V2_DIGEST,
   expRange,
   incarnate,
   internalReceiptOf,
@@ -173,7 +173,7 @@ describe('incarnation (phase2-rules-m1 §5)', () => {
     expect(s.get('vital', 'm/1')).toEqual({ actorId: 'm/1', fatigue: '0', hunger: '0', toolWear: '0' });
     expect(s.get('npc', 'm/1')).toMatchObject({ actorId: 'm/1', home: 's/0', controller: 'external' });
     // control rows: authority from t + 1, the principal's row, the muse row and the "born" item
-    expect(s.get('authority', ['pM', 'm/1'])).toEqual({ principalId: 'pM', actorId: 'm/1', ops: ['cancel', 'command'], fromTick: '3', untilTick: null, revision: '0' });
+    expect(s.get('authority', ['pM', 'm/1'])).toEqual({ principalId: 'pM', actorId: 'm/1', ops: ['cancel', 'command'], fromTick: '3', untilTick: null, revision: '0', grant: null });
     expect(s.get('principal', 'pM')).toEqual({ principalId: 'pM', seq: '0' });
     expect(museOf(s, 'm/1')).toEqual({ actorId: 'm/1', owner: 'pM', expSeq: '1', routine: null, attention: DEFAULT_ATTENTION_JSON });
     expect(DEFAULT_ATTENTION).toEqual(DEFAULT_ATTENTION_JSON);
@@ -337,7 +337,7 @@ describe('SAY (phase2-rules-m1 §6)', () => {
 });
 
 describe('config-v1 (phase2-rules-m1 §7)', () => {
-  const ATT: AttentionJson = { daily: 'wake', heard: 'low', hungerWake: '1', orderDone: 'low', orderFailed: 'notify', routineStopped: 'notify' };
+  const ATT: AttentionJson = { contract: 'low', daily: 'wake', heard: 'low', hungerWake: '1', orderDone: 'low', orderFailed: 'notify', routineStopped: 'notify' };
 
   it('applies attention and routine in the accepting commit; the receipt is "applied"; no order or job', () => {
     const w = new G2World();
@@ -558,17 +558,17 @@ describe('routines (phase2-rules-m1 §8)', () => {
     w.tick(2); // T = 1: r/1 made; T = 2: its stage 0 runs, stage 1 due at 4
     expect(w.state.get('order', 'r/1/n/0/0')?.status).toBe('waiting');
     const seq = BigInt(museOf(w.state, 'n/0/0')!.expSeq);
-    expect(w.switchRules(RULES_R10V2_DIGEST).code).toBe('RULES_SWITCHED'); // a live routine order does not block it
+    expect(w.switchRules(RULES_R11V2_DIGEST).code).toBe('RULES_SWITCHED'); // a live routine order does not block it
     const c = w.commits.at(-1)!;
     expect(w.state.get('order', 'r/1/n/0/0')).toMatchObject({ status: 'cancelled', reason: 'RULES_SWITCHED', resultTick: '2', pc: '1' });
     expect(w.state.get('job', 'r/1/n/0/0/1')).toMatchObject({ status: 'cancelled', outcome: null });
     expect(added(c)).toEqual([
       { kind: 'order', orderKey: null, routine: true, status: 'cancelled', reason: 'RULES_SWITCHED', pc: '1', actorId: 'n/0/0', seq: (seq + 1n).toString(), tick: '2', attention: 'notify' }, // orderFailed is wake, but a routine's order only notifies (phase2-rules-m3 §6),
     ]);
-    // the routine itself stays (runs 1); the routine phase of T = 3 makes the next order, under r10 version 2
+    // the routine itself stays (runs 1); the routine phase of T = 3 makes the next order, under r11 version 2
     expect(museOf(w.state, 'n/0/0')!.routine).toEqual({ ...r, runs: '1', failures: '0', lastRunTick: '1', lastOrder: 'r/1/n/0/0' });
     const [t3] = w.tick();
-    expect(t3!.record.rules).toBe(RULES_R10V2_DIGEST);
+    expect(t3!.record.rules).toBe(RULES_R11V2_DIGEST);
     expect(w.state.get('order', 'r/3/n/0/0')?.status).toBe('pending');
     expect(museOf(w.state, 'n/0/0')!.routine!.runs).toBe('2');
   });

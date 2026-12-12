@@ -86,6 +86,10 @@ export type PortRequest =
   | { readonly op: PrincipalReadOp; readonly worldId: string; readonly principalId: string }
   | { readonly op: 'poll'; readonly worldId: string; readonly principalId: string; readonly positions: ReadPositions; readonly max: number }
   | { readonly op: 'experience'; readonly worldId: string; readonly principalId: string; readonly actorId?: string; readonly from: string; readonly to: string }
+  /** phase3-rules-m1 §8, §11: a contract (its parties' owners only), the principal's contracts, a delegated body. */
+  | { readonly op: 'contract'; readonly worldId: string; readonly principalId: string; readonly contractId: string }
+  | { readonly op: 'contracts'; readonly worldId: string; readonly principalId: string }
+  | { readonly op: 'observe'; readonly worldId: string; readonly principalId: string; readonly actorId: string }
   /** The operator's incarnation (phase2-rules-m1 §5): the port is the trusted local entrance of a running world. */
   | { readonly op: 'incarnate'; readonly worldId: string; readonly principalId: string; readonly settlementId: string };
 
@@ -126,6 +130,17 @@ function decodeRequest(message: Record<string, unknown>): PortRequest | null {
     const { actorId, from, to } = message;
     if ((actorId !== undefined && typeof actorId !== 'string') || typeof from !== 'string' || typeof to !== 'string') return null;
     return { op, worldId, principalId, ...(actorId === undefined ? {} : { actorId }), from, to };
+  }
+  if (op === 'contract') {
+    const contractId = message['contractId'];
+    if (typeof contractId !== 'string') return null;
+    return { op, worldId, principalId, contractId };
+  }
+  if (op === 'contracts') return { op, worldId, principalId };
+  if (op === 'observe') {
+    const actorId = message['actorId'];
+    if (typeof actorId !== 'string') return null;
+    return { op, worldId, principalId, actorId };
   }
   if (op === 'incarnate') {
     const settlementId = message['settlementId'];

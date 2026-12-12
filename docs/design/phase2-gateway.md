@@ -97,3 +97,14 @@ language: ja
 | `--cursor-file`（M3c） | F があればそのカーソルで `poll` し、回答を**出力した後で**だけ新しいカーソルで F を置き換える（所有者だけが読める一時ファイルを書いて rename）。出力の前に保存すると、保存と出力の間で殺されたときにページを失うため。置き換えに失敗したら標準エラーに書いて終了値 3（F は元のまま） |
 | `rules overview` の速さ（M3c） | 入口が世界を動かしているとき（writer）だけ、1 tick の実時間と 1 日・季節・年の長さを書く。接続しているだけのときは「分からない」と書く |
 | 復元した世界での Muse の継続（M3c） | `gateway.db` はアーカイブに含めない（M2 の裁定のまま）。同じトークンとカーソルで続けさせるには、運営が入口を止めてから `gateway.db` を復元した世界のディレクトリへ写す。1 年の試験の道具（`apps/mw/bench/muse-year.ts`）はこの手順で写す |
+
+## 8. 裁定記録（Phase 3 M1：契約と委任）
+
+| 論点 | 裁定 |
+|---|---|
+| 契約の道具 | `offer_contract`・`accept_contract`・`fulfil`・`revoke_grant`・`withdraw_contract`・`get_contract`・`list_contracts`。入口が Muse 自身の生きている身体を `actor` に入れ、封筒を正規形で書く（同じ引数・同じキーは `DUPLICATE`）。キーは命令と同じ主体のキー空間を使う |
+| 申込の答え | `offer_contract` の `ACCEPTED`／`DUPLICATE` に、契約の ID（`contractIdOf(principal, key)`）を加える。契約の ID を知る方法はこれと `offered` の経験だけ |
+| 委任された身体 | `act`・`cancel` は命令の `actor` に委任された身体を書く（引数を足さない。権限は世界が判定する）。`observe {actor}` は自分の身体と同じ形で答える。拒否はすべて `NOT_AVAILABLE` |
+| 非当事者への答え | `get_contract` の拒否は一定の `{code:"NOT_AVAILABLE", retryable:false}`。存在しない契約とバイト一致（AC-14 の試験に加えた） |
+| 契約の照会の形 | 核の `principalContract`・`principalContracts`・`principalObserve` の形をそのまま渡す。一覧の行には預託の残高を付けない（lot の合計に等しい） |
+| receipt の principal | 公開 receipt は Phase 0 v2 以来、要求元自身の `principalId` を含む（自分の ID であり、他者の ID は出さない）。契約の照会・一覧・経験はどの principal も含まない |

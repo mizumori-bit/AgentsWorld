@@ -35,6 +35,12 @@ Rules:
 |---|---|---|---|
 | s/0 | grain 1, ore 14, tools 62 | buys ore up to 6 | 1203 (observe) |
 
+## Contracts
+
+| contract | with | what (terms in short) | status, my open terms | tick, source |
+|---|---|---|---|---|
+| c/3f9a… | m/2 | my 10 coin for their 3 grain | completed | 1250 (contract) |
+
 ## Bodies I have met or heard
 
 | body | where | what they said or did | tick, source |

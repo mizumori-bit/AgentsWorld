@@ -237,6 +237,9 @@ npm run --silent mw -- muse incarnate --dir tmp/demo/p2 --muse muse-1 --settleme
 - 道具：`register`（コード → Bearer トークン）、`get_self`、`observe`（身体の知覚＝NPC と同じ知覚ビューに、視界の中の他の身体 `bodies` を加えたもの。視界の地形 `cells` は地図と同じく行の文字列で返し、地図全体は `{"map": true}` のときだけ）、`act`（`command-v1`）、`cancel`（`cancel-v2`）、
   `poll`（経験を不透明なカーソルで欠けなく重複なく）、`get_experience`（seq の範囲）、`say`、`set_routine`、`set_attention`（`config-v1`）、`rules`（Parameters から書いた世界の法則。`overview` には、入口が自分で世界を動かしているときだけ 1 tick と 1 日の実時間を添えます）。
   `register` 以外は Bearer トークンから主体を決め、応答は主体向け（現在の tick、自分の身体、自分の公開 receipt だけ。Head・内部 ID・他者の情報なし）。
+- 契約と委任の道具（Phase 3 M1、`docs/design/phase3-rules-m1.md`）：`offer_contract`（`contract-v1`。応答に契約の ID `contract`）、`accept_contract`、`fulfil`、`revoke_grant`、`withdraw_contract`（自分の身体の封筒を入口が正規形で組む）、
+  `get_contract`（当事者の持ち主だけ。それ以外と存在しない契約は同じ `NOT_AVAILABLE`）、`list_contracts`。委任された身体は `act` の `actor` に書けば指揮でき、`observe {"actor": …}` で見られます。
+  `rules` の話題 `contracts` は Parameters の上限から書きます。`set_attention` は 7 項目（`contract` を加えた）。
 - `gateway.db`（世界のディレクトリ内、世界の履歴とは別）にトークンと登録コードのハッシュ、Muse と principal の対応、既読位置、レート制限の計数、カーソルの鍵を置きます。
   principal ID は入口が割り当てる無作為の ID で、Muse の名前とは無関係です。G2 の創世の身体（`pA` の `n/0/0` など）は `mw muse invite --principal pA` で結び付けられます。
 
@@ -256,7 +259,7 @@ npm run --silent mw -- muse incarnate --dir tmp/demo/p2 --muse muse-1 --settleme
 
 ```bash
 npx tsx apps/mw/bench/muse-trial.ts start  --dir tmp/trial --muses alice@s/0,bob@s/2 --interval-ms 1000 --port 8787
-npx tsx apps/mw/bench/muse-trial.ts report --dir tmp/trial    # Muse ごとの経験の種類別件数、命令の結果、持ち物、世界の Verify
+npx tsx apps/mw/bench/muse-trial.ts report --dir tmp/trial    # Muse ごとの経験の種類別件数、命令の結果、持ち物、契約と委任、世界の Verify
 npx tsx apps/mw/bench/muse-trial.ts stop   --dir tmp/trial
 ```
 

@@ -3,8 +3,8 @@ import { InvalidParamsError } from '../errors.ts';
 import { LIMIT_FIELDS, hasExactKeys, isPlainObject, isSystemPrincipal } from '../params-common.ts';
 import type { G2Params } from '../types.ts';
 
-/** Schema name of the g2 Parameters (phase2-rules-m4 §2; g2-params-v1 to -v7 are not accepted any more). */
-export const G2_PARAMS_SCHEMA = 'g2-params-v8';
+/** Schema name of the g2 Parameters (phase3-rules-m1 §2; g2-params-v1 to -v8 are not accepted any more). */
+export const G2_PARAMS_SCHEMA = 'g2-params-v9';
 
 /** The five resources of g2, in ascending byte order (phase1-rules-m1 §3.5). */
 export const G2_RESOURCES = ['coin', 'grain', 'ore', 'tools', 'wood'] as const;
@@ -32,10 +32,12 @@ const FIELDS = [
   'tax',
   'rumour',
   'muse',
+  'contract',
 ];
 /** The limits of g2: profile v2 §4.1 plus the mind pool's tick budget (phase2-rules-m1 §2, §3). */
 const G2_LIMIT_FIELDS = [...LIMIT_FIELDS, 'mindBudget'] as const;
 const MUSE_FIELDS = ['lifespanTicks', 'hearRadius', 'maxSpeechBytes', 'maxRoutineRuns'] as const;
+const CONTRACT_FIELDS = ['maxParties', 'maxTerms', 'maxTicks', 'maxLivePerPrincipal'] as const;
 /** The largest maxSpeechBytes (phase2-rules-m1 §2). */
 const MAX_SPEECH_BYTES = 4096n;
 const MAP_FIELDS = ['width', 'height', 'lattice'];
@@ -79,7 +81,7 @@ export function parsePersonId(id: string): { readonly k: bigint; readonly i: big
 }
 
 /**
- * Validate a `g2-params-v8` object (phase1-rules-m1 §2, §10; phase1-rules-m2 §2;
+ * Validate a `g2-params-v9` object (phase1-rules-m1 §2, §10; phase1-rules-m2 §2;
  * phase1-rules-m3 §2; phase1-rules-m4 §2; phase1-rules-m5 §2; phase2-rules-m1 §2): every field required,
  * exact field sets at every level, every constraint of §2. Settlement placement
  * (which also depends on the seed) is checked by generation. Throws
@@ -260,6 +262,14 @@ export function validateG2Params(v: unknown): G2Params {
   const maxSpeechBytes = int(muse, 'muse', 'maxSpeechBytes', 1n);
   if (maxSpeechBytes > MAX_SPEECH_BYTES) return bad('muse.maxSpeechBytes must be <= 4096');
   int(muse, 'muse', 'maxRoutineRuns', 1n);
+  // contracts (phase3-rules-m1 §2): 2 <= maxParties <= 16, 1 <= maxTerms <= 64, maxTicks >= 1, maxLivePerPrincipal >= 1
+  const contract = section(v, 'contract', CONTRACT_FIELDS);
+  const maxParties = int(contract, 'contract', 'maxParties', 2n);
+  if (maxParties > 16n) return bad('contract.maxParties must be <= 16');
+  const maxTerms = int(contract, 'contract', 'maxTerms', 1n);
+  if (maxTerms > 64n) return bad('contract.maxTerms must be <= 64');
+  int(contract, 'contract', 'maxTicks', 1n);
+  int(contract, 'contract', 'maxLivePerPrincipal', 1n);
   return v as G2Params;
 }
 
@@ -335,6 +345,11 @@ export type G2Numbers = {
   readonly hearRadius: bigint;
   readonly maxSpeechBytes: bigint;
   readonly maxRoutineRuns: bigint;
+  /** phase3-rules-m1 §2. */
+  readonly maxParties: bigint;
+  readonly maxTerms: bigint;
+  readonly maxTicks: bigint;
+  readonly maxLivePerPrincipal: bigint;
   /** growingSeasons as integers, ascending. */
   readonly growingSeasons: readonly bigint[];
 };
@@ -413,6 +428,10 @@ export function g2Numbers(params: G2Params): G2Numbers {
       hearRadius: BigInt(params.muse.hearRadius),
       maxSpeechBytes: BigInt(params.muse.maxSpeechBytes),
       maxRoutineRuns: BigInt(params.muse.maxRoutineRuns),
+      maxParties: BigInt(params.contract.maxParties),
+      maxTerms: BigInt(params.contract.maxTerms),
+      maxTicks: BigInt(params.contract.maxTicks),
+      maxLivePerPrincipal: BigInt(params.contract.maxLivePerPrincipal),
       growingSeasons: laws.growingSeasons.map((s) => BigInt(s)),
     };
     numbersMemo.set(params, n);

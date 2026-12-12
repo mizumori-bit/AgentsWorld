@@ -1,17 +1,17 @@
-# Muse World Phase 0 + Phase 1 (M1–M5a) + Phase 2 M1, M3b, M4 — reference implementation (Python)
+# Muse World Phase 0 + Phase 1 (M1–M5a) + Phase 2 M1, M3b, M4 + Phase 3 M1 — reference implementation (Python)
 
 An independent implementation of `docs/design/phase0-profile-v2.md` (generator g1 version 2,
-rules r2), of `docs/design/phase1-rules-m1.md` to `-m5.md` and of `docs/design/phase2-rules-m1.md`,
-`-m3.md` and `-m4.md` (generator g2 version 8, rules r10), written from the text alone. It exists so that its digests can
-be compared with the production implementation: agreement means the documents are unambiguous and
-both sides follow them. There are no profile v1 code paths (profile §13.3) and no code paths for
-g2 versions 1–7 (r3–r9; Phase 2 M4 preamble); earlier versions are in git history.
+rules r2), of `docs/design/phase1-rules-m1.md` to `-m5.md`, of `docs/design/phase2-rules-m1.md`,
+`-m3.md`, `-m4.md` and of `docs/design/phase3-rules-m1.md` (generator g2 version 9, rules r11), written from the
+text alone. It exists so that its digests can be compared with the production implementation: agreement means
+the documents are unambiguous and both sides follow them. There are no profile v1 code paths (profile §13.3)
+and no code paths for g2 versions 1–8 (r3–r10; Phase 3 M1 preamble); earlier versions are in git history.
 
 Requires Python 3.10 or newer, standard library only. Run everything from the repository root.
 
 | File | Purpose |
 |---|---|
-| `mwref.py` | C1 canonical JSON, strict parser, `H`, R1 draws, G1 and G2 genesis, tables and hash tree, change items, accept (commands, cancels, `config-v1`), tick (two budget pools; daily system job with meals, head tax, background population, prices and rumour boards; mind and routine orders; routine phase; think phase), WORK/CRAFT/SELL/BUY/SAY, the NPC Controller with beliefs, `incarnate`, experience items, delta and commit records, public receipt |
+| `mwref.py` | C1 canonical JSON, strict parser, `H`, R1 draws, G1 and G2 genesis, tables and hash tree, change items, accept (commands, cancels, `config-v1`, the five contract envelopes), contract phase (escrow, pays, deliveries, grants), tick (two budget pools; daily system job with meals, head tax, background population, prices and rumour boards; mind and routine orders; routine phase; think phase), WORK/CRAFT/SELL/BUY/SAY, the NPC Controller with beliefs, `incarnate`, experience items, delta and commit records, public receipt |
 | `run_scenario.py` | Runs one scenario file and prints or writes the golden document |
 | `make_scenarios.py` | Writes the scenario inputs `fixtures/scenarios/*.json` |
 | `make_golden.py` | Runs every scenario and writes `fixtures/golden/*.json` (`--check` only compares) |
@@ -132,6 +132,53 @@ In G1 itself (seed `00…00`, g1 v2) the lower row is `0,1` impassable, `1,1` an
 The rule-bundle registry of this implementation holds r2 version 1 and the §11.1 test alias
 r2 version 2 (`H("rules-v1", {"id":"r2","version":"2"})`, identical semantics); `x3-rules-decision`
 switches to the alias and back, so any implementation running the scenarios must register it.
+
+## Phase 3 M1: generator g2 version 9, rules r11 (contracts and delegation)
+
+`docs/design/phase3-rules-m1.md` (normative) replaces g2 version 8 / r10 with g2 version 9 / r11
+(`H("gen-v1", {"id":"g2","version":"9"})`, `H("rules-v1", {"id":"r11","version":"1"})`, test alias r11
+version 2). `g2-params-v9` adds `contract` {maxParties, maxTerms, maxTicks, maxLivePerPrincipal}. In `mwref.py`:
+
+- **Envelopes (§4)**: `contract-v1`, `accept-v1`, `fulfil-v1`, `revoke-v1`, `withdraw-v1` (structure, the
+  conservation of every resource, the common and per-envelope authority, the v2 admission count plus the
+  live contracts of p for offers and acceptances). An accepted envelope draws `acceptSeq` and
+  `principalSeq`, writes the inbox row and the `contract` row in its accept commit (no order, no job, no
+  `enqueueSeq`) and the `offered` / `accepted` items; its public receipt is a config's.
+- **Contract id (§3.1)** `"c/" + hex24(H("contract-id", [p, key]))`; the escrow actor `"k/" + the same`
+  (`kind:"escrow"`, no capability, five balance rows at 0, `closed` at the end).
+- **Contract phase (§5)** after the jobs, before the routine phase, live contracts in `contractId` byte
+  order on a working copy: withdrawal, expiry, activation (parties, grants, all-or-nothing deposits),
+  mutual cancel, fulfil with the pays on delivery, dated pays, deadlines, grants (`authority` rows with
+  `grant`), revocations, the end with FIFO lots and refunds. A contract that changed the state makes one
+  delta (`class:"V"`, `cause.jobId` `"sys/contract/" + cid`, `execIndex` = the length of `executed`), not
+  listed in `executed`. Experience items `contract`; attention has seven fields (`contract`, default
+  `notify`). Genesis and incarnation authority rows carry `"grant": null`.
+- **§12 rulings**: p's live contracts are those `offered` with one of p's bodies in `accepted` and those
+  `active` with one of p's bodies a party (being named in an offer does not count); a TRANSFER whose `to` is
+  an escrow actor is `NOT_AVAILABLE`; the mutual cancel also clears the pending `fulfil` and `revoke`; the
+  golden `final` gains `contracts` (contractId -> contract row).
+
+Every g2 scenario has a v9 seed: the replica search on cells, centres and traits where one exists; new worlds
+with the same story, found with the second model and their hand derivations redone, for `g2-mind-fail`,
+`g2-rumour`, `g2-belief` / `g2-market-learn` and the P4 world (whose v9 seed keeps the traits of n/0/1 and
+n/0/2, so the utilities stay and only the coordinates moved; `g2-craftsell`'s Q now meets two centres at the
+same distance and the draw sends it to s/1's). The G2 genesis and terrain pins were recomputed by hand from
+the v9 draws. The six §9 scenarios (world P2_SEED, the four persons of s/0 external, owned by pA .. pD):
+
+| Scenario | What it pins |
+|---|---|
+| `g2-contract-exchange` | 3 grain for 5 coin: both deposits and the two `after 0` pays at the activation tick; the escrow made and closed in one delta; the items and their order |
+| `g2-contract-unfunded` | an unfunded activation (`failed` / `INSUFFICIENT`, nothing moves, no escrow); an acceptance after `acceptBy` refused and the offer `expired`; a withdrawn offer |
+| `g2-contract-delivery` | two loans: one repaid by `fulfil` within the term (the pay on delivery), one whose `fulfil` fails (`fulfilFailed`) and which is `breached` at `activeTick + within` (the pay void, the rest refunded, `completed` / `BREACHED`); TRANSFERs into an active and a closed escrow fail `NOT_AVAILABLE` |
+| `g2-contract-grant` | a grant from `activeTick + after` (`fromTick` T + 1): the grantee walks the grantor's body; it cannot configure it or cancel without `cancel` in `ops`; a second grant over the same row fails; the revocation removes the row after the jobs of its tick, so the next stage is `NOT_AVAILABLE`; a grant ends at `until` (a stage due at `untilTick` is refused) |
+| `g2-contract-cancel` | FIFO lots over two deposits of coin; a delivery whose pay finds too little (void); one withdrawal changes nothing, both cancel: the open delivery void although a fulfil of it is pending (the fulfil list cleared), the lots refunded per party and resource |
+| `g2-contract-limits` | twenty structural refusals (conservation, `after` with `onDelivery`, `ops`, sizes and ranges), an NPC party and a foreign actor (`NOT_AVAILABLE`), `maxLivePerPrincipal` under the §12 count for an offer and for two acceptances (`BUSY`), offers by principals merely named elsewhere accepted, a non-party's accept and withdraw, `DUPLICATE` / `KEY_REUSED`, fulfil and revoke outside their states |
+
+`selfcheck.py` keeps an independent contract model in its per-commit hook: every contract envelope's
+conditions and row, every contract phase re-derived from the rows before it (the deltas, the contract rows,
+the grant `authority` rows, the items in order), and the §10 properties after every commit (escrow balance =
+the lots, zero once ended; no contract delta makes or destroys; grant rows one-to-one with `granted` terms,
+their ticks from the term; every term reaches its end state once).
 
 ## Phase 2 M4: generator g2 version 8, rules r10
 

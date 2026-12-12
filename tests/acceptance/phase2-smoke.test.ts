@@ -80,7 +80,7 @@ describe('Phase 2 smoke test: a scripted Muse away for days', { timeout: SLOW_TE
     log.push(`incarnated: body ${String(self['self'].actorId)} at ${String(self['self'].position.x)},${String(self['self'].position.y)} (s/2), tick ${String(self['tick'])}`);
 
     // attention: wake when hungry from 2; a routine: speak, wait 47 ticks, speak again — until three days from now
-    const attention = { daily: 'low', heard: 'notify', hungerWake: '2', orderDone: 'low', orderFailed: 'wake', routineStopped: 'wake' };
+    const attention = { daily: 'low', heard: 'notify', hungerWake: '2', orderDone: 'low', orderFailed: 'wake', routineStopped: 'wake', contract: 'wake' };
     const att = await muse.call('set_attention', { key: 'att-1', attention });
     expect(att).toMatchObject({ code: 'ACCEPTED', receipt: { kind: 'config', status: 'applied' } });
     const attentionFrom = Number(att['receipt'].eligibleTick); // applied with the acceptance: items written from then on use it

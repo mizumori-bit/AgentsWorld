@@ -8,7 +8,7 @@
 // Actions are resolved against the live world by the driver so that a useful
 // share of the WORK / CRAFT ops can succeed.
 import fc from 'fast-check';
-import { RULES_R2_DIGEST, RULES_R10V2_DIGEST, RULES_R10_DIGEST, accept, g2Layout, genesis, incarnate, makeWorldEnv, switchRules, testRegistry, tick } from '../src/index.ts';
+import { RULES_R2_DIGEST, RULES_R11V2_DIGEST, RULES_R11_DIGEST, accept, g2Layout, genesis, incarnate, makeWorldEnv, switchRules, testRegistry, tick } from '../src/index.ts';
 import type { CommitBundle, G2Params, WorldEnv, WorldState } from '../src/index.ts';
 import { g2With, movesAlong, pathTo } from './g2-helpers.ts';
 import type { AttentionJson, ConfigJson, G2CommandJson, G2OpJson, G2StageJson } from './g2-helpers.ts';
@@ -346,7 +346,7 @@ function positionOf(state: WorldState, actor: string): string {
 
 /** Split ops into stages of at most 8 ops (after 1 between stages when `split`, else one stage when it fits). */
 /**
- * Ops as an r10 plan of at most 8 stages (phase2-rules-m3 §3.4: one body op per stage, at least ticksPerStep
+ * Ops as an r11 plan of at most 8 stages (phase2-rules-m3 §3.4: one body op per stage, at least ticksPerStep
  * after a MOVE — 2 here, the largest ticksPerStep of the random worlds); with `split`, non-body ops get
  * stages of their own too.
  */
@@ -437,7 +437,7 @@ function resolve(
       }
       return best;
     };
-    // under r10 one body op a stage and 8 stages a plan (phase2-rules-m3 §3.4): the materials of a tool are
+    // under r11 one body op a stage and 8 stages a plan (phase2-rules-m3 §3.4): the materials of a tool are
     // gathered phase by phase, one command each — wood, then ore, then home to craft
     const ops: G2OpJson[] = [];
     const held = (r: string): bigint => BigInt(state.get('balance', [actor, r])?.qty ?? '0');
@@ -500,7 +500,7 @@ function configFor(action: Extract<G2Action, { t: 'config' }>, state: WorldState
   const body: ConfigJson = { schema: 'config-v1', key: `g${String(keyCounter % 40)}`, actor };
   if (action.attention !== null) {
     const [d, h, w, od, of, rs] = action.attention;
-    const attention: AttentionJson = { daily: LEVELS[d]!, heard: LEVELS[h]!, hungerWake: String(w), orderDone: LEVELS[od]!, orderFailed: LEVELS[of]!, routineStopped: LEVELS[rs]! };
+    const attention: AttentionJson = { contract: LEVELS[(d + h) % 3]!, daily: LEVELS[d]!, heard: LEVELS[h]!, hungerWake: String(w), orderDone: LEVELS[od]!, orderFailed: LEVELS[of]!, routineStopped: LEVELS[rs]! };
     body.attention = attention;
   }
   const now = BigInt(state.head().tick);
@@ -528,7 +528,7 @@ function configFor(action: Extract<G2Action, { t: 'config' }>, state: WorldState
   return { as, body };
 }
 
-const SWITCH_TARGET = { v1: RULES_R10_DIGEST, v2: RULES_R10V2_DIGEST, r2: RULES_R2_DIGEST } as const;
+const SWITCH_TARGET = { v1: RULES_R11_DIGEST, v2: RULES_R11V2_DIGEST, r2: RULES_R2_DIGEST } as const;
 
 /** Drive a g2 scenario through the pure transitions (testRegistry), reporting every step. */
 export function driveG2(

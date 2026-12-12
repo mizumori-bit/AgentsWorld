@@ -1,17 +1,18 @@
 """Muse World Phase 0 profile v2 + Phase 1 M1-M5 + Phase 2 M1, M3b -- independent reference implementation.
 
 Derived from docs/design/phase0-profile-v2.md, docs/design/phase1-rules-m1.md .. -m5.md,
-docs/design/phase2-rules-m1.md, -m3.md and -m4.md only.  Python >= 3.10, stdlib only.  Clarity over speed: both
+docs/design/phase2-rules-m1.md, -m3.md, -m4.md and docs/design/phase3-rules-m1.md only.  Python >= 3.10, stdlib only.  Clarity over speed: both
 hash roots are recomputed at every commit (from per-table hashes, each cached until its table
 changes).
 
 Section references (S1 .. S13) are to the profile; "M1 Sn" .. "M5 Sn" are to the
 Phase 1 documents; "P2 Sn" is to phase2-rules-m1.md (incarnation, experience, SAY, config-v1,
 routines, split tick budgets), "P3 Sn" to phase2-rules-m3.md (the body's pace, the fatigue limit,
-the improved routine) and "P4 Sn" to phase2-rules-m4.md (generator g2 version 8, rule bundle r10:
-the economy calibration).  There are no v1 code paths (profile S13.3) and no code path for earlier
-g2 versions (g2 v1 .. v7 and r3 .. r9 are replaced).  Generator g1 (version 2) with rules r2 is
-kept unchanged next to generator g2 (version 8) with rules r10; the generator selects the family.
+the improved routine), "P4 Sn" to phase2-rules-m4.md (the economy calibration) and "C1 Sn" to
+phase3-rules-m1.md (generator g2 version 9, rule bundle r11: contracts and delegation).  There are no
+v1 code paths (profile S13.3) and no code path for earlier g2 versions (g2 v1 .. v8 and r3 .. r10 are
+replaced).  Generator g1 (version 2) with rules r2 is kept unchanged next to generator g2 (version 9)
+with rules r11; the generator selects the family.
 """
 import base64
 import hashlib
@@ -33,6 +34,7 @@ RE_SITE = re.compile(r"(0|[1-9][0-9]*),(0|[1-9][0-9]*)")
 
 INV = "INVALID_DECLARATION"
 NA = "NOT_AVAILABLE"
+INS = "INSUFFICIENT"
 
 
 class StrictError(ValueError):
@@ -389,14 +391,14 @@ RULES_DIGEST = H("rules-v1", {"id": "r2", "version": "1"})
 # only in tests and in the reference implementation (so: in every scenario run).
 RULES_ALIAS_DIGEST = H("rules-v1", {"id": "r2", "version": "2"})
 DEFAULT_REGISTRY = (RULES_DIGEST, RULES_ALIAS_DIGEST)
-# P4 S1: generator g2 version 8 and rule bundle r10 version 1, plus the r10 test
+# C1 S1: generator g2 version 9 and rule bundle r11 version 1, plus the r11 test
 # alias (version 2, same semantics; registered only in tests and here).  The
-# registry is chosen by the generator: g1 -> r2 family, g2 version 8 -> r10 family.
-# g2 version 7 and r9 (and everything before them) are replaced without a code path.
-GEN2_DIGEST = H("gen-v1", {"id": "g2", "version": "8"})
-RULES10_DIGEST = H("rules-v1", {"id": "r10", "version": "1"})
-RULES10_ALIAS_DIGEST = H("rules-v1", {"id": "r10", "version": "2"})
-G2_REGISTRY = (RULES10_DIGEST, RULES10_ALIAS_DIGEST)
+# registry is chosen by the generator: g1 -> r2 family, g2 version 9 -> r11 family.
+# g2 version 8 and r10 (and everything before them) are replaced without a code path.
+GEN2_DIGEST = H("gen-v1", {"id": "g2", "version": "9"})
+RULES11_DIGEST = H("rules-v1", {"id": "r11", "version": "1"})
+RULES11_ALIAS_DIGEST = H("rules-v1", {"id": "r11", "version": "2"})
+G2_REGISTRY = (RULES11_DIGEST, RULES11_ALIAS_DIGEST)
 BODY_OPS = ("MOVE", "WORK", "CRAFT")      # P3 S3: the body's ops (not SELL, BUY, TRANSFER, SAY)
 MIND_PRINCIPAL = "sys/mind"         # M2 S5: issuer[0] of every mind order
 ROUTINE_PRINCIPAL = "sys/routine"   # P2 S8: issuer[0] of every routine order
@@ -511,11 +513,12 @@ def validate_params(p):
 # M2 S2 Parameters g2-params-v2 (M1 S2 plus four laws)
 # --------------------------------------------------------------------------
 
-G2_PARAMS_SCHEMA = "g2-params-v8"
+G2_PARAMS_SCHEMA = "g2-params-v9"
 G2_KEYS = {"schema", "map", "calendar", "settlements", "npcsPerSettlement", "start",
-           "laws", "principals", "limits", "market", "keep", "population", "tax", "rumour", "muse"}
+           "laws", "principals", "limits", "market", "keep", "population", "tax", "rumour", "muse", "contract"}
 G2_LIMIT_KEYS = LIMIT_KEYS | {"mindBudget"}                              # P2 S2
 G2_MUSE_KEYS = ("lifespanTicks", "hearRadius", "maxSpeechBytes", "maxRoutineRuns")   # P2 S2
+G2_CONTRACT_KEYS = ("maxParties", "maxTerms", "maxTicks", "maxLivePerPrincipal")   # C1 S2
 MAX_SPEECH_BYTES_CAP = 4096                                              # P2 S2
 G2_POPULATION_KEYS = ("start", "max", "grainPerMille", "workPerMille", "toolWearPerMille", "woodPerBirth", "birthPerMille", "birthEveryDays", "starveDays",
                       "deathPerMille", "migrateDays", "migratePerMille")      # M4 S2
@@ -660,6 +663,11 @@ def validate_params_g2(p):
         raise GenesisError("params", "muse.lifespanTicks >= 1 and muse.maxRoutineRuns >= 1 required (P2 S2)")
     if not 1 <= mu["maxSpeechBytes"] <= MAX_SPEECH_BYTES_CAP:
         raise GenesisError("params", "1 <= muse.maxSpeechBytes <= 4096 required (P2 S2)")
+    # C1 S2: contract {2 <= maxParties <= 16, 1 <= maxTerms <= 64, maxTicks >= 1, maxLivePerPrincipal >= 1}
+    co = _ints(p["contract"], G2_CONTRACT_KEYS, "contract")
+    if not (2 <= co["maxParties"] <= 16 and 1 <= co["maxTerms"] <= 64 and co["maxTicks"] >= 1
+            and co["maxLivePerPrincipal"] >= 1):
+        raise GenesisError("params", "contract limits out of range (C1 S2)")
     # M3 S2: market, keep, laws.stepCost (IntString >= 0 by the laws rule above)
     mk = p["market"]
     if not isinstance(mk, dict) or set(mk) != G2_MARKET_KEYS:
@@ -833,8 +841,8 @@ CONTROL_TABLES = ("authority", "clock", "counters", "decision",
 # Phase 2 M1 adds the control tables muse and exp)
 STATE_TABLES_G2 = ("actor", "balance", "body", "cell", "ledger", "market", "npc", "population",
                    "settlement", "site", "vital")
-CONTROL_TABLES_G2 = ("authority", "belief", "board", "clock", "counters", "decision", "exp", "inbox", "job",
-                     "mind", "muse", "order", "principal", "rules")
+CONTROL_TABLES_G2 = ("authority", "belief", "board", "clock", "contract", "counters", "decision", "exp", "inbox",
+                     "job", "mind", "muse", "order", "principal", "rules")        # C1 S3.3: contract
 
 
 class Tables:
@@ -856,6 +864,10 @@ class Tables:
     def put(self, table, key, row):
         c1(row)  # domain check before storing
         self.t[table][c1(key)] = (key, row)
+        self._hashes.pop(table, None)
+
+    def delete(self, table, key):
+        self.t[table].pop(c1(key), None)
         self._hashes.pop(table, None)
 
     def rows(self, table):
@@ -947,12 +959,13 @@ def _exact(obj, keys, what):
 
 
 B64_FORM = re.compile(r"(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?")
-ATTENTION_KEYS = ("daily", "heard", "hungerWake", "orderDone", "orderFailed", "routineStopped")  # P2 S4.1
+ATTENTION_KEYS = ("contract", "daily", "heard", "hungerWake", "orderDone", "orderFailed",
+                  "routineStopped")                                       # P2 S4.1, C1 S7
 ATTENTION_LEVELS = ("low", "notify", "wake")
 ROUTINE_KEYS = ("plan", "maxRuns", "untilTick", "stopIfHungerAtLeast", "everyTicks",
                 "stopAfterFailures")                                                          # P3 S5.1
-DEFAULT_ATTENTION = {"daily": "low", "heard": "notify", "hungerWake": "3", "orderDone": "notify",
-                     "orderFailed": "wake", "routineStopped": "wake"}
+DEFAULT_ATTENTION = {"contract": "notify", "daily": "low", "heard": "notify", "hungerWake": "3",
+                     "orderDone": "notify", "orderFailed": "wake", "routineStopped": "wake"}
 
 
 def decode_b64_canonical(text):
@@ -1006,25 +1019,25 @@ def is_well_formed_utf8(data):
 
 def check_op(op, family="r2", max_trade=None, max_speech=None):
     """family is the rule-bundle family of the world: "r2" knows MOVE and TRANSFER,
-    "r10" adds WORK and CRAFT (M1 S6), SELL and BUY (M3 S5; max_trade is the Parameters'
+    "r11" adds WORK and CRAFT (M1 S6), SELL and BUY (M3 S5; max_trade is the Parameters'
     market.maxTradeQty) and SAY (P2 S6; max_speech is muse.maxSpeechBytes)."""
     if not isinstance(op, dict) or not isinstance(op.get("kind"), str):
         raise DeclError("op: not an object with kind")
-    if family == "r10" and op["kind"] in ("SELL", "BUY"):
+    if family == "r11" and op["kind"] in ("SELL", "BUY"):
         _exact(op, ("kind", "resource", "qty"), op["kind"])
         if not (isinstance(op["resource"], str) and op["resource"] in TRADE_RESOURCES):
             raise DeclError("%s: resource must be grain, ore, tools or wood" % op["kind"])
         if not is_int_string(op["qty"]) or not 1 <= int(op["qty"]) <= max_trade:
             raise DeclError("%s: qty must be an IntString in 1..maxTradeQty" % op["kind"])
-    elif family == "r10" and op["kind"] == "WORK":
+    elif family == "r11" and op["kind"] == "WORK":
         _exact(op, ("kind", "site"), "WORK")
         if not is_site_key(op["site"]):
             raise DeclError("WORK: site must be \"x,y\" with decimal IntStrings")
-    elif family == "r10" and op["kind"] == "CRAFT":
+    elif family == "r11" and op["kind"] == "CRAFT":
         _exact(op, ("kind", "recipe"), "CRAFT")
         if op["recipe"] != "tools":
             raise DeclError("CRAFT: unknown recipe")
-    elif family == "r10" and op["kind"] == "SAY":
+    elif family == "r11" and op["kind"] == "SAY":
         _exact(op, ("kind", "textB64"), "SAY")
         data = decode_b64_canonical(op["textB64"])
         if data is None:
@@ -1049,7 +1062,7 @@ def check_op(op, family="r2", max_trade=None, max_speech=None):
 
 def check_plan(plan, limits, family, max_trade, max_speech, what, step=None):
     """S6.4 step 1 for a plan (a command's, or a routine's: P2 S7 checks it the same way).  For
-    the r10 family step is laws.ticksPerStep: P3 S3.4 adds at most one body op per stage and, after
+    the r11 family step is laws.ticksPerStep: P3 S3.4 adds at most one body op per stage and, after
     a stage holding a MOVE, after >= ticksPerStep (the detail names the stage)."""
     if not isinstance(plan, list):
         raise DeclError("%s: plan must be an array" % what)
@@ -1088,7 +1101,7 @@ def check_plan(plan, limits, family, max_trade, max_speech, what, step=None):
 
 
 def check_attention(att):
-    """P2 S4.1 / S7: all six fields; five levels low / notify / wake, hungerWake an IntString >= 1."""
+    """P2 S4.1 / S7 with C1 S7: all seven fields; levels low / notify / wake, hungerWake an IntString >= 1."""
     _exact(att, ATTENTION_KEYS, "attention")
     for k in ATTENTION_KEYS:
         if k == "hungerWake":
@@ -1098,8 +1111,92 @@ def check_attention(att):
             raise DeclError("attention: %s must be low, notify or wake" % k)
 
 
+CONTRACT_SCHEMAS = {"contract-v1": "contract", "accept-v1": "accept", "fulfil-v1": "fulfil",
+                    "revoke-v1": "revoke", "withdraw-v1": "withdraw"}           # C1 S4
+TERM_KEYS = {"deposit": ("kind", "party", "resource", "qty"),
+             "deliver": ("kind", "party", "resource", "qty", "within"),
+             "pay": ("kind", "to", "resource", "qty", "after", "onDelivery"),
+             "grant": ("kind", "from", "to", "ops", "after", "until")}
+
+
+def check_contract_envelope(payload, schema, cl, E):
+    """C1 S4.2 - S4.6 structure (S6.4 step 1): INVALID_DECLARATION on any violation.  cl holds the
+    Parameters' contract limits (ints), E the eligible tick."""
+    def int_in(v, lo, hi, what):
+        if not is_int_string(v) or not lo <= int(v) <= hi:
+            raise DeclError("%s must be an IntString in %d..%d" % (what, lo, hi))
+    if schema == "contract-v1":
+        _exact(payload, ("schema", "key", "actor", "parties", "acceptBy", "terms"), "contract-v1")
+        if not (is_id(payload["key"]) and is_id(payload["actor"])):
+            raise DeclError("contract-v1: key/actor must be Id")
+        parties = payload["parties"]
+        if not (isinstance(parties, list) and all(is_id(x) for x in parties)):
+            raise DeclError("contract-v1: parties must be an array of Id")
+        if not 2 <= len(parties) <= cl["maxParties"] or len(set(parties)) != len(parties):
+            raise DeclError("contract-v1: 2 <= |parties| <= maxParties, no duplicate")
+        if payload["actor"] not in parties:
+            raise DeclError("contract-v1: actor must be a party")
+        int_in(payload["acceptBy"], E, E + cl["maxTicks"], "contract-v1: acceptBy")
+        terms = payload["terms"]
+        if not isinstance(terms, list) or not 1 <= len(terms) <= cl["maxTerms"]:
+            raise DeclError("contract-v1: 1 <= |terms| <= maxTerms")
+        for i, t in enumerate(terms):
+            if not isinstance(t, dict) or t.get("kind") not in TERM_KEYS:
+                raise DeclError("term %d: unknown kind" % i)
+            _exact(t, TERM_KEYS[t["kind"]], "term %d" % i)
+            for f in ("party", "to", "from"):
+                if f in t and (not isinstance(t[f], str) or t[f] not in parties):
+                    raise DeclError("term %d: %s must be a party" % (i, f))
+            if "resource" in t and not (isinstance(t["resource"], str) and t["resource"] in RESOURCES):
+                raise DeclError("term %d: unknown resource" % i)
+            if "qty" in t:
+                int_in(t["qty"], 1, INT64_MAX, "term %d: qty" % i)
+            if t["kind"] == "deliver":
+                int_in(t["within"], 1, cl["maxTicks"], "term %d: within" % i)
+            elif t["kind"] == "pay":
+                int_in(t["after"], 0, cl["maxTicks"], "term %d: after" % i)
+            elif t["kind"] == "grant":
+                if t["from"] == t["to"]:
+                    raise DeclError("term %d: grant from == to" % i)
+                ops = t["ops"]
+                if not (isinstance(ops, list) and 1 <= len(ops) and all(isinstance(o, str) and o in ("cancel", "command")
+                                                                        for o in ops)
+                        and all(ops[k].encode("utf-8") < ops[k + 1].encode("utf-8") for k in range(len(ops) - 1))):
+                    raise DeclError("term %d: ops must be a non-empty byte-ordered subset of [cancel, command]" % i)
+                int_in(t["after"], 0, cl["maxTicks"], "term %d: after" % i)
+                int_in(t["until"], 0, cl["maxTicks"], "term %d: until" % i)
+                if not int(t["after"]) < int(t["until"]):
+                    raise DeclError("term %d: after < until required" % i)
+        for i, t in enumerate(terms):
+            if t["kind"] == "pay" and t["onDelivery"] is not None:
+                od = t["onDelivery"]
+                if not (is_int_string(od) and int(od) < len(terms) and terms[int(od)]["kind"] == "deliver"):
+                    raise DeclError("term %d: onDelivery must name a deliver term" % i)
+                if t["after"] != "0":
+                    raise DeclError("term %d: onDelivery requires after 0" % i)
+        for r in RESOURCES:                      # the conservation of every resource
+            dep = sum(int(t["qty"]) for t in terms if t["kind"] == "deposit" and t["resource"] == r)
+            dlv = sum(int(t["qty"]) for t in terms if t["kind"] == "deliver" and t["resource"] == r)
+            pay = sum(int(t["qty"]) for t in terms if t["kind"] == "pay" and t["resource"] == r)
+            pay0 = sum(int(t["qty"]) for t in terms if t["kind"] == "pay" and t["resource"] == r
+                       and t["onDelivery"] is None)
+            if pay > dep + dlv or pay0 > dep:
+                raise DeclError("contract-v1: pays of %s exceed what the contract holds" % r)
+        return "contract"
+    fields = {"accept-v1": ("schema", "key", "actor", "contract"),
+              "fulfil-v1": ("schema", "key", "actor", "contract", "term"),
+              "revoke-v1": ("schema", "key", "actor", "contract", "term"),
+              "withdraw-v1": ("schema", "key", "actor", "contract")}[schema]
+    _exact(payload, fields, schema)
+    if not (is_id(payload["key"]) and is_id(payload["actor"]) and is_id(payload["contract"])):
+        raise DeclError("%s: key/actor/contract must be Id" % schema)
+    if "term" in payload and not is_int_string(payload["term"]):
+        raise DeclError("%s: term must be an IntString" % schema)
+    return CONTRACT_SCHEMAS[schema]
+
+
 def check_structure(payload, limits, family="r2", max_trade=None, max_speech=None, max_runs=None, E=None,
-                    step=None):
+                    step=None, contract_limits=None):
     """S6.4 step 1 after strict parsing.  Returns "command", "cancel" or (family r8, P2 S7)
     "config".  For a config, max_runs is muse.maxRoutineRuns and E the eligible tick t + 1
     (a routine's untilTick must exceed it)."""
@@ -1113,7 +1210,7 @@ def check_structure(payload, limits, family="r2", max_trade=None, max_speech=Non
         if not (is_id(payload["key"]) and is_id(payload["targetKey"])):
             raise DeclError("cancel-v2: key/targetKey must be Id")
         return "cancel"
-    if family == "r10" and schema == "config-v1":
+    if family == "r11" and schema == "config-v1":
         keys = set(payload)
         if not ({"schema", "key", "actor"} <= keys <= {"schema", "key", "actor", "attention", "routine"}
                 and keys & {"attention", "routine"}):
@@ -1138,6 +1235,8 @@ def check_structure(payload, limits, family="r2", max_trade=None, max_speech=Non
             if not is_int_string(routine["stopIfHungerAtLeast"]) or int(routine["stopIfHungerAtLeast"]) < 1:
                 raise DeclError("routine: stopIfHungerAtLeast must be an IntString >= 1")
         return "config"
+    if family == "r11" and schema in CONTRACT_SCHEMAS:
+        return check_contract_envelope(payload, schema, contract_limits, E)
     if schema != "command-v1":
         # cancel-v1 included (S6.2): an unknown schema in v2
         raise DeclError("unknown schema")
@@ -1252,6 +1351,7 @@ def authority_ok(row, op_name, at_tick):
 
 
 LIVE = ("pending", "waiting")
+CONTRACT_KINDS = ("contract", "accept", "fulfil", "revoke", "withdraw")
 
 # S8.3: the public receipt, in this field order.  Never carries acceptSeq,
 # orderId, jobId, enqueueSeq or deltaSeq(s).
@@ -1268,7 +1368,7 @@ class World:
     def __init__(self, seed, params, cell_order=None, world_id=DEFAULT_WORLD_ID,
                  registry=None):
         """Create a world.  Parameters with a g2-params-* schema select generator g2
-        version 8 (M1 .. M5 and P2, P3, P4, rules r10; only g2-params-v8 validates); anything else is
+        version 9 (M1 .. M5, P2, P3, P4 and C1, rules r11; only g2-params-v9 validates); anything else is
         generator g1 version 2 (rules r2).
         cell_order (optional) is only a test hook: a permutation of the (x, y)
         generation order; it must not change any digest.  world_id is outside both
@@ -1292,13 +1392,14 @@ class World:
         self.params = params
         self.limits = params["limits"]
         self.gen_id = "g2" if g2 else "g1"
-        self.family = "r10" if g2 else "r2"
+        self.family = "r11" if g2 else "r2"
         if registry is None:
             registry = G2_REGISTRY if g2 else DEFAULT_REGISTRY
         self.registry = tuple(registry)
         self.gen = GEN2_DIGEST if g2 else GEN_DIGEST
         # always equal to the rules row's "rules" field
-        self.rules = RULES10_DIGEST if g2 else RULES_DIGEST
+        self.rules = RULES11_DIGEST if g2 else RULES_DIGEST
+        self.contract_limits = ({k: int(params["contract"][k]) for k in G2_CONTRACT_KEYS} if g2 else None)
         self._last_mind_order = {}   # actorId -> newest mind orderId (an index, not state)
         self._centre_dist = {}       # (host, about) -> whole-map steps (cells never change)
         self.params_digest = params_digest(params)
@@ -1348,9 +1449,11 @@ class World:
         p = self.params
         for pid, actors in p["principals"].items():
             for a in actors:
-                self.control.put("authority", [pid, a], {
-                    "principalId": pid, "actorId": a, "ops": ["cancel", "command"],
-                    "fromTick": "0", "untilTick": None, "revision": "0"})
+                row = {"principalId": pid, "actorId": a, "ops": ["cancel", "command"],
+                       "fromTick": "0", "untilTick": None, "revision": "0"}
+                if self.gen_id == "g2":
+                    row["grant"] = None                                  # C1 S3.2
+                self.control.put("authority", [pid, a], row)
             self.control.put("principal", pid, {"principalId": pid, "seq": "0"})
         self.control.put("clock", "clock", {"id": "clock", "tick": "0"})
         counters = {"id": "counters", "acceptSeq": "0", "enqueueSeq": "0", "deltaSeq": "0"}
@@ -1570,6 +1673,124 @@ class World:
         return any(j["kind"] == "cancel" and j["orderId"] == order_id and j["status"] == "pending"
                    for _, j in self.control.rows("job"))
 
+    # ---- C1 S4: the contract envelopes -------------------------------------------------------
+
+    @staticmethod
+    def contract_id(principal, key):
+        """C1 S3.1: "c/" + the first 24 hex digits of H("contract-id", [p, key]); the escrow actor is "k/" + the same."""
+        return "c/" + H("contract-id", [principal, key])[:24]
+
+    def live_contracts(self, principal):
+        """C1 S4.1 step 4 with the C1 S12 ruling: p's live contracts are those offered with one of p's bodies in
+        accepted, and those active with one of p's bodies a party (being named in an offer does not count)."""
+        def owned(actors):
+            return any((self.control.get("muse", a) or {}).get("owner") == principal for a in actors)
+        n = 0
+        for _, c in self.control.rows("contract"):
+            if (c["status"] == "offered" and owned(c["accepted"])) or (c["status"] == "active" and owned(c["parties"])):
+                n += 1
+        return n
+
+    def _body_alive(self, a, at):
+        actor = self.state.get("actor", a)
+        body = self.state.get("body", a)
+        return actor is not None and actor["status"] == "active" and body is not None and at < int(body["end"])
+
+    def _accept_contract_envelope(self, principal, payload, kind, key, digest, t, E):
+        """C1 S4.1 steps 3 .. 5 for contract-v1, accept-v1, fulfil-v1, revoke-v1, withdraw-v1."""
+        lim = self.limits
+        actor_id = payload["actor"]
+        # 3. machine authority: the common conditions, then the envelope's own
+        muse = self.control.get("muse", actor_id)
+        if muse is None or muse["owner"] != principal or not self._body_alive(actor_id, E):
+            return {"code": NA}
+        if kind == "contract":
+            cid = self.contract_id(principal, key)
+            if self.control.get("contract", cid) is not None:
+                return {"code": NA}
+            for a in payload["parties"]:
+                ar = self.state.get("actor", a)
+                if (self.control.get("muse", a) is None or ar is None or ar["kind"] != "person"
+                        or ar["status"] != "active" or self.state.get("body", a) is None):
+                    return {"code": NA}
+            c = None
+        else:
+            cid = payload["contract"]
+            c = self.control.get("contract", cid)
+            if c is None:
+                return {"code": NA}
+            if kind == "accept":
+                if not (c["status"] == "offered" and E <= int(c["acceptBy"]) and actor_id in c["parties"]
+                        and actor_id not in c["accepted"]):
+                    return {"code": NA}
+            elif kind in ("fulfil", "revoke"):
+                i = int(payload["term"])
+                want = "deliver" if kind == "fulfil" else "grant"
+                field = "party" if kind == "fulfil" else "from"
+                states = ("open",) if kind == "fulfil" else ("open", "granted")
+                if not (c["status"] == "active" and i < len(c["terms"]) and c["terms"][i]["kind"] == want
+                        and c["terms"][i][field] == actor_id and c["termState"][i] in states
+                        and istr(i) not in c[kind]):
+                    return {"code": NA}
+            else:
+                if not (c["status"] in ("offered", "active") and actor_id in c["parties"]
+                        and actor_id not in c["withdraw"]):
+                    return {"code": NA}
+        # 4. admission limits: the v2 count of admissions for E, and for contract-v1 and accept-v1
+        # the live contracts of p
+        if self.admissions(principal, E) >= int(lim["maxAdmissionsPerPrincipalPerTick"]):
+            return {"code": "BUSY", "retryAfterTick": istr(E)}
+        if kind in ("contract", "accept") and \
+                self.live_contracts(principal) >= self.contract_limits["maxLivePerPrincipal"]:
+            return {"code": "BUSY", "retryAfterTick": istr(E)}
+        # 5. accept: acceptSeq and principalSeq as v2 issues them (C1 S4.1 step 5 names these two; no order and
+        # no job, so no enqueueSeq is drawn, unlike a config: P2 S12 names all three for config-v1); the inbox
+        # row; the contract row in the same commit
+        before = self.control.copy()
+        (accept_seq,) = self._bump("acceptSeq")
+        prow = self.control.get("principal", principal) or {"principalId": principal, "seq": "0"}
+        principal_seq = istr(int(prow["seq"]) + 1)
+        self.control.put("principal", principal, dict(prow, seq=principal_seq))
+        self.control.put("inbox", [principal, key], {
+            "principalId": principal, "key": key, "kind": kind,
+            "payloadDigest": digest, "principalSeq": principal_seq,
+            "acceptSeq": accept_seq, "eligibleTick": istr(E), "body": payload})
+        if kind == "contract":
+            parties = payload["parties"]
+            c = {"contractId": cid, "proposer": actor_id, "parties": parties, "terms": payload["terms"],
+                 "acceptBy": payload["acceptBy"], "status": "offered", "reason": None, "accepted": [actor_id],
+                 "activeTick": None, "endTick": None, "termState": ["open"] * len(payload["terms"]),
+                 "lots": [], "fulfil": [], "revoke": [], "withdraw": []}
+            detail = {"proposer": actor_id, "parties": parties, "acceptBy": payload["acceptBy"],
+                      "terms": payload["terms"]}
+            for a in parties:                                       # C1 S7: offered, to the others
+                if a != actor_id:
+                    self._contract_exp(a, cid, "offered", None, detail, t)
+        elif kind == "accept":
+            c = dict(c, accepted=sorted(c["accepted"] + [actor_id], key=lambda x: x.encode("utf-8")))
+            for a in c["parties"]:
+                self._contract_exp(a, cid, "accepted", None, actor_id, t)
+        elif kind in ("fulfil", "revoke"):
+            c = dict(c, **{kind: sorted(c[kind] + [payload["term"]], key=int)})
+        else:
+            c = dict(c, withdraw=sorted(c["withdraw"] + [actor_id], key=lambda x: x.encode("utf-8")))
+        self.control.put("contract", cid, c)
+        record = {
+            "commitNo": str(len(self.commits)), "kind": "accept",
+            "tickBefore": str(t), "tickAfter": str(t), "cutoff": accept_seq,
+            "input": {"principalId": principal, "payloadDigest": digest},
+            "executed": [], "deltas": [],
+            "control": change_items(before, self.control),
+            "stateRoot": self.state_root(), "controlRoot": self.control_root(),
+            "rules": self.rules}
+        self._append_commit(record)
+        return {"code": "ACCEPTED", "receipt": self.receipt(principal, key)}
+
+    def _contract_exp(self, a, cid, event, term, detail, T):
+        """C1 S7: the contract item, level attention.contract."""
+        self._append_exp(a, {"kind": "contract", "contract": cid, "event": event, "term": term,
+                             "detail": detail}, T)
+
     def admissions(self, principal, eligible_tick):
         """S6.4 step 4: p's inbox rows with eligibleTick == E (commands and cancels)."""
         return sum(1 for _, r in self.control.rows("inbox")
@@ -1588,10 +1809,10 @@ class World:
             return {"code": INV, "detail": "raw input exceeds maxCommandBytes"}
         try:
             payload = strict_parse(data)
-            if self.family == "r10":
+            if self.family == "r11":
                 kind = check_structure(payload, lim, self.family, int(self.params["market"]["maxTradeQty"]),
                                        self.muse["maxSpeechBytes"], self.muse["maxRoutineRuns"], E,
-                                       self.laws["ticksPerStep"])
+                                       self.laws["ticksPerStep"], self.contract_limits)
             else:
                 kind = check_structure(payload, lim, self.family)
         except (StrictError, DeclError) as e:
@@ -1608,6 +1829,8 @@ class World:
             if existing["payloadDigest"] == digest:
                 return {"code": "DUPLICATE", "receipt": self.receipt(principal, key)}
             return {"code": "KEY_REUSED"}
+        if kind in CONTRACT_KINDS:                                       # C1 S4
+            return self._accept_contract_envelope(principal, payload, kind, key, digest, t, E)
         # 3. machine authority.  A cancel names a command of the same principal whose
         # order is still pending/waiting and has no pending cancel job yet; not found,
         # no authority and "cannot be cancelled" are one and the same answer.  A config
@@ -1719,6 +1942,8 @@ class World:
         kind = item["kind"]
         if kind == "born":
             level = "notify"
+        elif kind == "contract":
+            level = att["contract"]                                          # C1 S7
         elif kind == "order":
             level = att["orderDone"] if item["status"] == "completed" else att["orderFailed"]
             if item["routine"] and level == "wake":        # P3 S6: a routine order never wakes
@@ -1787,7 +2012,7 @@ class World:
                                        for name in TRAIT_NAMES}})          # M2 S3.2 draw (M2 S12 ruling)
         self.control.put("authority", [principal, a], {
             "principalId": principal, "actorId": a, "ops": ["cancel", "command"],
-            "fromTick": istr(t + 1), "untilTick": None, "revision": "0"})
+            "fromTick": istr(t + 1), "untilTick": None, "revision": "0", "grant": None})   # C1 S3.2
         if self.control.get("principal", principal) is None:
             self.control.put("principal", principal, {"principalId": principal, "seq": "0"})
         self.control.put("muse", a, {"actorId": a, "owner": principal, "expSeq": "0", "routine": None,
@@ -1857,8 +2082,11 @@ class World:
         if actor is None or "transfer" not in actor["capabilities"]:
             return NA
         to = op["to"]
-        if work.get("actor", to) is None or to == actor_id:
+        to_row = work.get("actor", to)
+        if to_row is None or to == actor_id:
             return NA
+        if self.family == "r11" and to_row["kind"] == "escrow":
+            return NA                     # C1 S12: only the contract phase moves resources into an escrow
         res = op["resource"]
         qty = int(op["qty"])
         src = work.get("balance", [actor_id, res])
@@ -2776,6 +3004,8 @@ class World:
             else:
                 self._run_cancel(J, O, T, executed)
         if self.gen_id == "g2":
+            # C1 S5: the contract phase, after every job, before the routine phase
+            self._contract_phase(T, executed, delta_digests)
             # P2 S8: the routine phase, after every job, before the think phase
             self._routine_phase(T)
             # M2 S6.1: after every job (and the budget cut-off), before the commit
@@ -2907,6 +3137,212 @@ class World:
         executed.append({"jobId": J["jobId"], "outcome": outcome,
                          "reason": None, "deltaSeq": None})
 
+    def _contract_phase(self, T, executed, delta_digests):
+        """C1 S5: offered and active contracts in contractId byte order; each on a working copy of
+        the state, one delta when it changed the state (not listed in executed), its control rows
+        in the tick's commit; no tick budget."""
+        live = [row for _, row in self.control.rows("contract") if row["status"] in ("offered", "active")]
+        for c in sorted(live, key=lambda r: r["contractId"].encode("utf-8")):
+            work = self._run_contract(dict(c), self.state.copy(), T)
+            changes = change_items(self.state, work)
+            if changes:
+                (delta_seq,) = self._bump("deltaSeq")
+                delta = {
+                    "deltaSeq": delta_seq, "tick": istr(T), "execIndex": istr(len(executed)), "class": "V",
+                    "cause": {"jobId": "sys/contract/" + c["contractId"], "orderId": None, "stage": None},
+                    "rules": self.rules, "ops": [], "changes": changes, "rng": []}
+                self.deltas.append(delta)
+                delta_digests.append(delta_digest(delta))
+                self.state = work
+
+    def _all_parties(self, c, event, term, detail, T):
+        for a in c["parties"]:
+            self._contract_exp(a, c["contractId"], event, term, detail, T)
+
+    def _pay(self, c, work, j, T):
+        """C1 S5.2: a pay uses the lots of its resource in lots order (FIFO); void when they hold less
+        than qty or when to is not active."""
+        term = c["terms"][j]
+        r, q, to = term["resource"], int(term["qty"]), term["to"]
+        escrow = "k/" + c["contractId"][2:]
+        have = sum(int(lot["qty"]) for lot in c["lots"] if lot["resource"] == r)
+        to_row = work.get("actor", to)
+        if have < q or to_row is None or to_row["status"] != "active":
+            c["termState"][j] = "void"
+            self._all_parties(c, "void", istr(j), None, T)
+            return
+        need = q
+        lots = []
+        for lot in c["lots"]:
+            if lot["resource"] == r and need > 0 and int(lot["qty"]) > 0:
+                take = min(need, int(lot["qty"]))
+                need -= take
+                lot = dict(lot, qty=istr(int(lot["qty"]) - take))
+            lots.append(lot)
+        c["lots"] = lots
+        self._set_qty(work, escrow, r, self._qty(work, escrow, r) - q)
+        self._set_qty(work, to, r, self._qty(work, to, r) + q)
+        c["termState"][j] = "paid"
+        self._all_parties(c, "paid", istr(j), {"to": to, "resource": r, "qty": term["qty"]}, T)
+
+    def _run_contract(self, c, work, T):
+        """C1 S5.3 a .. g for one contract at tick T on the working copy work; returns the working copy
+        (a failed activation keeps the one it was given)."""
+        cid = c["contractId"]
+        escrow = "k/" + cid[2:]
+        terms = c["terms"]
+        c["termState"] = list(c["termState"])
+        c["lots"] = [dict(lot) for lot in c["lots"]]
+        if c["status"] == "offered":                                                     # a
+            if c["withdraw"]:
+                c.update(status="withdrawn", endTick=istr(T))
+                self._all_parties(c, "withdrawn", None, None, T)
+                self.control.put("contract", cid, c)
+                return work
+            if set(c["accepted"]) != set(c["parties"]):
+                if T > int(c["acceptBy"]):
+                    c.update(status="expired", endTick=istr(T))
+                    self._all_parties(c, "expired", None, None, T)
+                    self.control.put("contract", cid, c)
+                return work
+            reason = None
+            if not all(self.state.get("actor", a) is not None and self.state.get("actor", a)["kind"] == "person"
+                       and self._body_alive(a, T) for a in c["parties"]):                   # a.2.1
+                reason = NA
+            elif any(t_["kind"] == "grant" and self.control.get(
+                    "authority", [self.control.get("muse", t_["to"])["owner"], t_["from"]]) is not None
+                     for t_ in terms):                                                       # a.2.2
+                reason = NA
+            else:                                                                            # a.2.3
+                trial = work.copy()
+                trial.put("actor", escrow, {"actorId": escrow, "capabilities": [], "kind": "escrow",
+                                            "status": "active"})
+                for r in RESOURCES:
+                    trial.put("balance", [escrow, r], {"actorId": escrow, "resource": r, "qty": "0"})
+                lots = []
+                for i, t_ in enumerate(terms):
+                    if t_["kind"] != "deposit":
+                        continue
+                    q, r, a = int(t_["qty"]), t_["resource"], t_["party"]
+                    if self._qty(trial, a, r) < q:
+                        reason = INS
+                        break
+                    self._set_qty(trial, a, r, self._qty(trial, a, r) - q)
+                    self._set_qty(trial, escrow, r, self._qty(trial, escrow, r) + q)
+                    lots.append({"term": istr(i), "party": a, "resource": r, "qty": t_["qty"]})
+            if reason is not None:
+                c.update(status="failed", reason=reason, endTick=istr(T))
+                self._all_parties(c, "failed", None, reason, T)
+                self.control.put("contract", cid, c)
+                return work
+            work = trial                                                                     # a.2.4
+            c.update(status="active", activeTick=istr(T), lots=lots)
+            for i, t_ in enumerate(terms):
+                if t_["kind"] == "deposit":
+                    c["termState"][i] = "done"
+            self._all_parties(c, "activated", None, None, T)
+        A = int(c["activeTick"])
+        cancelled = False
+        if set(c["withdraw"]) == set(c["parties"]):                                       # b
+            cancelled = True
+            c["fulfil"], c["revoke"] = [], []                   # C1 S12: b clears the pending fulfil and revoke
+            for i, t_ in enumerate(terms):
+                st = c["termState"][i]
+                if t_["kind"] in ("deliver", "pay") and st == "open":
+                    c["termState"][i] = "void"
+                    self._all_parties(c, "void", istr(i), None, T)
+                elif t_["kind"] == "grant" and st == "granted":
+                    self.control.delete("authority", [self.control.get("muse", t_["to"])["owner"], t_["from"]])
+                    c["termState"][i] = "ended"
+                    self._all_parties(c, "ended", istr(i), None, T)
+                elif t_["kind"] == "grant" and st == "open":
+                    c["termState"][i] = "void"
+                    self._all_parties(c, "void", istr(i), None, T)
+        else:
+            for k in sorted(c["fulfil"], key=int):                                          # c
+                i = int(k)
+                t_ = terms[i]
+                if c["termState"][i] != "open":
+                    continue
+                q, r, a = int(t_["qty"]), t_["resource"], t_["party"]
+                if self._qty(work, a, r) >= q:
+                    self._set_qty(work, a, r, self._qty(work, a, r) - q)
+                    self._set_qty(work, escrow, r, self._qty(work, escrow, r) + q)
+                    c["lots"].append({"term": istr(i), "party": a, "resource": r, "qty": t_["qty"]})
+                    c["termState"][i] = "delivered"
+                    self._all_parties(c, "delivered", istr(i), None, T)
+                    for j, p_ in enumerate(terms):
+                        if p_["kind"] == "pay" and p_["onDelivery"] == istr(i) and c["termState"][j] == "open":
+                            self._pay(c, work, j, T)
+                else:
+                    self._contract_exp(a, cid, "fulfilFailed", istr(i), None, T)
+            c["fulfil"] = []
+            for j, p_ in enumerate(terms):                                                   # d
+                if (p_["kind"] == "pay" and p_["onDelivery"] is None and c["termState"][j] == "open"
+                        and A + int(p_["after"]) == T):
+                    self._pay(c, work, j, T)
+            for i, t_ in enumerate(terms):                                                   # e
+                if t_["kind"] == "deliver" and c["termState"][i] == "open" and A + int(t_["within"]) == T:
+                    c["termState"][i] = "breached"
+                    self._all_parties(c, "breached", istr(i), None, T)
+                    for j, p_ in enumerate(terms):
+                        if p_["kind"] == "pay" and p_["onDelivery"] == istr(i) and c["termState"][j] == "open":
+                            c["termState"][j] = "void"
+                            self._all_parties(c, "void", istr(j), None, T)
+            for i, t_ in enumerate(terms):                                                   # f
+                if t_["kind"] != "grant":
+                    continue
+                key = [self.control.get("muse", t_["to"])["owner"], t_["from"]]
+                st = c["termState"][i]
+                if istr(i) in c["revoke"]:
+                    if st == "granted":
+                        self.control.delete("authority", key)
+                        c["termState"][i] = "revoked"
+                        self._all_parties(c, "revoked", istr(i), None, T)
+                    elif st == "open":
+                        c["termState"][i] = "revoked"
+                        self._all_parties(c, "revoked", istr(i), None, T)
+                elif st == "open" and A + int(t_["after"]) == T:
+                    if self.control.get("authority", key) is not None:
+                        c["termState"][i] = "void"
+                        self._all_parties(c, "void", istr(i), None, T)
+                    else:
+                        self.control.put("authority", key, {
+                            "principalId": key[0], "actorId": t_["from"], "ops": list(t_["ops"]),
+                            "fromTick": istr(T + 1), "untilTick": istr(A + int(t_["until"])), "revision": "0",
+                            "grant": {"contract": cid, "term": istr(i)}})
+                        c["termState"][i] = "granted"
+                        self._all_parties(c, "granted", istr(i), None, T)
+                elif st == "granted" and A + int(t_["until"]) == T:
+                    self.control.delete("authority", key)
+                    c["termState"][i] = "ended"
+                    self._all_parties(c, "ended", istr(i), None, T)
+            c["revoke"] = []
+        if all(st not in ("open", "granted") for st in c["termState"]):                     # g
+            refunds = {}
+            for lot in c["lots"]:
+                q = int(lot["qty"])
+                if q > 0:
+                    a, r = lot["party"], lot["resource"]
+                    self._set_qty(work, escrow, r, self._qty(work, escrow, r) - q)
+                    self._set_qty(work, a, r, self._qty(work, a, r) + q)
+                    per = refunds.setdefault(a, {})
+                    per[r] = per.get(r, 0) + q
+            c["lots"] = [dict(lot, qty="0") for lot in c["lots"]]
+            work.put("actor", escrow, dict(work.get("actor", escrow), status="closed"))
+            for a in c["parties"]:
+                for r, q in refunds.get(a, {}).items():
+                    self._contract_exp(a, cid, "refunded", None, {"resource": r, "qty": istr(q)}, T)
+            if cancelled:
+                c.update(status="cancelled", endTick=istr(T))
+                self._all_parties(c, "cancelled", None, None, T)
+            else:
+                breached = any(st == "breached" for st in c["termState"])
+                c.update(status="completed", reason="BREACHED" if breached else None, endTick=istr(T))
+                self._all_parties(c, "completed", None, c["reason"], T)
+        self.control.put("contract", cid, c)
+        return work
+
     def _routine_phase(self, T):
         """P3 S5.2 (replacing P2 S8): muse rows with a routine, in actorId byte order.
         1. any pending / waiting order of the actor (any issuer): nothing;
@@ -2999,8 +3435,9 @@ class World:
                         "stageCount": order["stageCount"],
                         "deltaCount": istr(len(order["deltaSeqs"])),
                         "targetKey": None, "outcome": None})
-        elif inbox["kind"] == "config":
-            # P2 S7: a config is applied in its accept commit; no order, no job
+        elif inbox["kind"] == "config" or inbox["kind"] in CONTRACT_KINDS:
+            # P2 S7: a config is applied in its accept commit; no order, no job (C1 S4.1: the
+            # contract envelopes alike)
             out.update({"status": "applied", "reason": None, "resultTick": None,
                         "pc": None, "stageCount": None, "deltaCount": None,
                         "targetKey": None, "outcome": None})
@@ -3177,6 +3614,7 @@ class World:
         # P2 S10: every muse row whole, and every actor's experience items in seq order
         muses = {key: row for key, row in sorted(self.control.rows("muse"),
                                                  key=lambda kr: kr[0].encode("utf-8"))}
+        contracts = {key: row for key, row in self.control.rows("contract")}             # C1 S12
         exp = {}
         for (aid, seq), row in sorted(self.control.rows("exp"),
                                       key=lambda kr: (kr[0][0].encode("utf-8"), int(kr[0][1]))):
@@ -3185,7 +3623,7 @@ class World:
                 "receipts": common["receipts"], "ledger": ledger, "sites": sites,
                 "vital": vital, "npc": npc, "mind": mind, "settlements": settlements,
                 "markets": markets, "beliefs": beliefs, "population": population, "boards": boards,
-                "muses": muses, "exp": exp}
+                "muses": muses, "exp": exp, "contracts": contracts}
 
     def _final_common(self):
         bodies = {}

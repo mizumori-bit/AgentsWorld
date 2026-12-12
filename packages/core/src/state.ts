@@ -108,7 +108,7 @@ type TableData = {
 
 /**
  * Memo of bucket indexes (a pure function of table and key). Every row read
- * needs one, and the think phase of r10 reads the same cells and sites over and
+ * needs one, and the think phase of r11 reads the same cells and sites over and
  * over; the memo is bounded and simply emptied when full.
  */
 const bucketMemo = new Map<string, number>();
@@ -283,6 +283,10 @@ function unorderedEntries(t: TableData): Entry[] {
 //                      newest tick of a principal is the only one that is ever looked
 //                      up; any other tick is counted directly from the rows.
 //                      (A full per-tick map would grow with the number of ticks.)
+//  - liveContracts:    contractIds (string keys) of contract rows with status "offered" or
+//                      "active", in byte order (phase3-rules-m1 §4.1 step 4, §5: the live
+//                      contracts, without enumerating the ended ones). Empty for a table set
+//                      without the contract table.
 // ---------------------------------------------------------------------------
 
 /** A pending job as the tick orders it (profile §7). */
@@ -304,6 +308,7 @@ type Indexes = {
   readonly pendingCancelsByOrder: ReadonlyMap<string, number>;
   readonly pendingCancelDue: ReadonlyMap<string, ReadonlyMap<string, number>>;
   readonly latestInbox: ReadonlyMap<string, LatestInbox>;
+  readonly liveContracts: readonly string[];
 };
 
 const EMPTY_INDEXES: Indexes = Object.freeze({
@@ -317,7 +322,29 @@ const EMPTY_INDEXES: Indexes = Object.freeze({
   pendingCancelsByOrder: new Map<string, number>(),
   pendingCancelDue: new Map<string, ReadonlyMap<string, number>>(),
   latestInbox: new Map<string, LatestInbox>(),
+  liveContracts: Object.freeze([]),
 });
+
+/** For a live contract row (offered or active) with a string key, that key; otherwise undefined. */
+function liveContractOf(key: Key, row: Row): string | undefined {
+  const status = row['status'];
+  return typeof key === 'string' && (status === 'offered' || status === 'active') ? key : undefined;
+}
+
+/** Insert or remove `id` in a byte-ordered list of contractIds. */
+function sortedToggle(list: string[], id: string, present: boolean): void {
+  let lo = 0;
+  let hi = list.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    const e = list[mid];
+    if (e !== undefined && compareUtf8(e, id) < 0) lo = mid + 1;
+    else hi = mid;
+  }
+  const found = list[lo] === id;
+  if (present && !found) list.splice(lo, 0, id);
+  else if (!present && found) list.splice(lo, 1);
+}
 
 function comparePending(a: PendingEntry, b: PendingEntry): number {
   if (a.dueTick !== b.dueTick) return a.dueTick < b.dueTick ? -1 : 1;
@@ -489,6 +516,15 @@ function deriveIndexes(tables: ReadonlyMap<TableName, TableData>): Indexes {
     const issuer = liveIssuerKeyOf(row);
     if (issuer !== undefined) bumpIn(liveByIssuer, issuer, 1);
   }
+  const liveContracts: string[] = [];
+  const contracts = tables.get('contract');
+  if (contracts !== undefined) {
+    for (const e of unorderedEntries(contracts)) {
+      const id = liveContractOf(e.key, e.row);
+      if (id !== undefined) liveContracts.push(id);
+    }
+    liveContracts.sort(compareUtf8);
+  }
   return {
     pending,
     malformedPending,
@@ -500,6 +536,7 @@ function deriveIndexes(tables: ReadonlyMap<TableName, TableData>): Indexes {
     pendingCancelsByOrder,
     pendingCancelDue,
     latestInbox: latestInboxOf(rowsOf(mustTable(tables, 'inbox'))),
+    liveContracts,
   };
 }
 
@@ -542,6 +579,7 @@ function indexMismatch(have: Indexes, want: Indexes): string | null {
     const problem = countMapMismatch(`pendingCancelDue[${p}]`, have.pendingCancelDue.get(p) ?? new Map<string, number>(), inner);
     if (problem !== null) return problem;
   }
+  if (have.liveContracts.join(' ') !== want.liveContracts.join(' ')) return `liveContracts: [${have.liveContracts.join(', ')}], rows give [${want.liveContracts.join(', ')}]`;
   if (have.latestInbox.size !== want.latestInbox.size) return 'latestInbox: different principals';
   for (const [p, b] of want.latestInbox) {
     const a = have.latestInbox.get(p);
@@ -596,6 +634,7 @@ class IndexEditor {
   #cancelsByOrder: Map<string, number> | null = null;
   #cancelDue: Map<string, ReadonlyMap<string, number>> | null = null;
   #latest: Map<string, LatestInbox> | null = null;
+  #contracts: string[] | null = null;
   /** Principals whose newest-tick count went to zero; recounted from the rows when next needed. */
   readonly #staleInbox = new Set<string>();
 
@@ -609,6 +648,16 @@ class IndexEditor {
     if (table === 'job') this.#job(key, keyC1, before, after);
     else if (table === 'order') this.#order(before, after);
     else if (table === 'inbox') this.#inbox(before, after);
+    else if (table === 'contract') this.#contract(key, before, after);
+  }
+
+  #contract(key: Key, before: Row | undefined, after: Row | undefined): void {
+    const old = before === undefined ? undefined : liveContractOf(key, before);
+    const now = after === undefined ? undefined : liveContractOf(key, after);
+    if (old === now) return;
+    this.#contracts ??= [...this.#base.liveContracts];
+    if (old !== undefined) sortedToggle(this.#contracts, old, false);
+    if (now !== undefined) sortedToggle(this.#contracts, now, true);
   }
 
   /** The current indexes; arrays and maps may be this editor's working copies. */
@@ -634,6 +683,7 @@ class IndexEditor {
       pendingCancelsByOrder: this.#cancelsByOrder ?? this.#base.pendingCancelsByOrder,
       pendingCancelDue: this.#cancelDue ?? this.#base.pendingCancelDue,
       latestInbox: this.#latest ?? this.#base.latestInbox,
+      liveContracts: this.#contracts ?? this.#base.liveContracts,
     };
   }
 
@@ -650,11 +700,13 @@ class IndexEditor {
       ix.pendingCancelsByPrincipal === this.#base.pendingCancelsByPrincipal &&
       ix.pendingCancelsByOrder === this.#base.pendingCancelsByOrder &&
       ix.pendingCancelDue === this.#base.pendingCancelDue &&
-      ix.latestInbox === this.#base.latestInbox
+      ix.latestInbox === this.#base.latestInbox &&
+      ix.liveContracts === this.#base.liveContracts
     ) {
       return this.#base;
     }
     if (this.#pending !== null) Object.freeze(this.#pending);
+    if (this.#contracts !== null) Object.freeze(this.#contracts);
     return Object.freeze(ix);
   }
 
@@ -1016,6 +1068,11 @@ export class WorldState implements RowReader {
     return inboxCountIn(this.#indexes, principalId, eligibleTick, mustTable(this.#tables, 'inbox'));
   }
 
+  /** The contractIds of the live (offered or active) contracts, in byte order (phase3-rules-m1 §5). */
+  liveContractIds(): readonly string[] {
+    return this.#indexes.liveContracts;
+  }
+
   /** rowHash(table, key, row) of the stored row (profile §5), or undefined when there is no such row. */
   rowHashOf(table: TableName, key: Key): string | undefined {
     return findEntry(mustTable(this.#tables, table), canonicalKey(key))?.rowHash;
@@ -1198,6 +1255,11 @@ export class StateDraft implements RowReader {
   /** `WorldState.inboxCountOf` for the rows as edited so far. */
   inboxCountOf(principalId: string, eligibleTick: string): number {
     return inboxCountIn(this.#peekIndexes(), principalId, eligibleTick, mustTable(this.#tables, 'inbox'));
+  }
+
+  /** `WorldState.liveContractIds` for the rows as edited so far (a copy). */
+  liveContractIds(): string[] {
+    return [...this.#peekIndexes().liveContracts];
   }
 
   /** `WorldState.rowHashOf` for the rows as edited so far. */

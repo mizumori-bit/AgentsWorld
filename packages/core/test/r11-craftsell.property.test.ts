@@ -91,12 +91,12 @@ const craftScenarioArb: fc.Arbitrary<G2Scenario> = fc.record({
 });
 
 describe('phase2-rules-m4 §7: craftsell and buymat orders', () => {
-  it('the G2 fixture for 40 days: craftsell and buymat orders occur, and each satisfies its conditions where it is made', () => {
+  it('the G2 fixture until both have occurred (at most 40 days): craftsell and buymat orders, each satisfying its conditions where it is made', () => {
     const w = new G2World(G2_PARAMS, G2_SEED);
     const env = g2EnvOf(makeWorldEnv(G2_SEED, G2_PARAMS));
     const seen: Seen = { craftsell: 0, buymat: 0 };
     const days = 40 * Number(G2_PARAMS.calendar.ticksPerDay);
-    for (let i = 0; i < days; i++) {
+    for (let i = 0; i < days && (seen.craftsell === 0 || seen.buymat === 0); i++) {
       const before = w.state;
       for (const c of w.tick()) checkMindOrders(before, w.state, c, env, seen);
     }

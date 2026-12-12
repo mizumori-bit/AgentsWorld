@@ -71,6 +71,26 @@ describe('AC-14 at the gateway: pA is told the same, whatever pB does', { timeou
     const other = answerOf((await rawCall(busy.url, null, 1, 'register', { code: otherMuse.code })).body)['token'] as string;
     const b64 = (s: string): string => Buffer.from(s, 'utf8').toString('base64');
     expect(answerOf((await rawCall(busy.url, other, 2, 'set_routine', { key: 'r', routine: { plan: [{ after: '0', ops: [{ kind: 'SAY', textB64: b64('nobody hears this') }] }], maxRuns: '50', untilTick: '100000', stopIfHungerAtLeast: '50', everyTicks: '1', stopAfterFailures: '5' } })).body)['code']).toBe('ACCEPTED');
+    // pB and the other Muse make a contract (phase3-rules-m1): a payment through escrow, and a grant of the
+    // other Muse's body to pB. pA is no party: for pA the contract does not exist, nor the delegation.
+    const deal = {
+      key: 'deal',
+      parties: ['n/1/0', 'm/1'],
+      acceptBy: '500',
+      terms: [
+        { kind: 'grant', from: 'm/1', to: 'n/1/0', ops: ['cancel', 'command'], after: '0', until: '400' },
+        { kind: 'deposit', party: 'n/1/0', resource: 'coin', qty: '5' },
+        { kind: 'pay', to: 'm/1', resource: 'coin', qty: '5', after: '4', onDelivery: null },
+      ],
+    };
+    const offered = answerOf((await rawCall(busy.url, pb, 3, 'offer_contract', deal)).body);
+    expect(offered).toMatchObject({ code: 'ACCEPTED', contract: expect.stringMatching(/^c\/[0-9a-f]{24}$/) });
+    const cid = offered['contract'] as string;
+    expect(answerOf((await rawCall(busy.url, other, 4, 'accept_contract', { key: 'yes', contract: cid })).body)['code']).toBe('ACCEPTED');
+    // (the offer took one of pB's admissions of this tick: on to the next, in both worlds alike)
+    quiet.engine.step(1);
+    busy.engine.step(1);
+    const nowhere = 'c/000000000000000000000000';
     let pollCursor: string | undefined;
 
     let pbKey = 0;
@@ -117,15 +137,25 @@ describe('AC-14 at the gateway: pA is told the same, whatever pB does', { timeou
       await both('get_experience', { from: '1', to: '20' }, pa);
       await both('get_experience', { from: '1', to: '3', actor: 'm/1' }, pa); // the other Muse's body (busy) / nobody (quiet)
       await both('say', { key: `s${String(round)}`, text: `round ${String(round)}` }, pa);
-      if (round === 1) await both('set_attention', { key: 'att', attention: { daily: 'notify', heard: 'wake', hungerWake: '2', orderDone: 'low', orderFailed: 'wake', routineStopped: 'wake' } }, pa);
+      // contracts: pB's contract, one that exists nowhere, pA's (empty) list, the body delegated to pB
+      await both('get_contract', { contract: cid }, pa);
+      await both('get_contract', { contract: nowhere }, pa);
+      await both('list_contracts', {}, pa);
+      await both('observe', { actor: 'm/1' }, pa);
+      await both('accept_contract', { key: `acc${String(round)}`, contract: cid }, pa);
+      // a non-party's get_contract is byte-identical to one for a contract that does not exist
+      expect((await rawCall(busy.url, pa.busy, 9, 'get_contract', { contract: cid })).body).toBe((await rawCall(busy.url, pa.busy, 9, 'get_contract', { contract: nowhere })).body);
+      if (round === 1) await both('set_attention', { key: 'att', attention: { daily: 'notify', heard: 'wake', hungerWake: '2', orderDone: 'low', orderFailed: 'wake', routineStopped: 'wake', contract: 'wake' } }, pa);
       if (round === 2) await both('set_routine', { key: 'rt', routine: { plan: [{ after: '0', ops: [{ kind: 'SAY', textB64: b64('mine') }] }], maxRuns: '4', untilTick: '1000', stopIfHungerAtLeast: '9', everyTicks: '2', stopAfterFailures: '2' } }, pa);
       quiet.engine.step(3);
       busy.engine.step(3);
       await both('get_self', {}, pa);
     }
 
-    // the worlds really differ underneath
+    // the worlds really differ underneath: pB's contract ran (and pB really commands the other Muse's body)
     expect(quiet.engine.head().commitNo).not.toBe(busy.engine.head().commitNo);
+    expect(answerOf((await rawCall(busy.url, pb, 5, 'get_contract', { contract: cid })).body)).toMatchObject({ code: 'OK', contract: { status: 'active', termState: ['granted', 'done', 'paid'] } });
+    expect(answerOf((await rawCall(busy.url, pb, 6, 'observe', { actor: 'm/1' })).body)).toMatchObject({ code: 'OK', view: { actorId: 'm/1' } });
     expect(answers.quiet.length).toBeGreaterThan(50);
     for (let i = 0; i < answers.quiet.length; i++) {
       expect(answers.busy[i], `answer ${String(i)}`).toBe(answers.quiet[i]);

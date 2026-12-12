@@ -21,8 +21,9 @@ export function firstDueTick(reader: RowReader, actorId: string, d: bigint): big
 /** The issuer principal of every routine order (phase2-rules-m1 §8). */
 export const ROUTINE_ISSUER = 'sys/routine';
 
-/** The attention settings a new muse row starts with (phase2-rules-m1 §4.1). */
+/** The attention settings a new muse row starts with (phase2-rules-m1 §4.1; contract: phase3-rules-m1 §7). */
 export const DEFAULT_ATTENTION: Attention = Object.freeze({
+  contract: 'notify',
   daily: 'low',
   heard: 'notify',
   hungerWake: '3',
@@ -57,6 +58,8 @@ export function attentionFor(attention: Attention, item: ExpItem): AttentionLeve
       return attention.heard;
     case 'routineStopped':
       return attention.routineStopped;
+    case 'contract':
+      return attention.contract;
   }
 }
 

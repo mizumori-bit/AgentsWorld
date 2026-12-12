@@ -8,13 +8,13 @@
 // nothing that depends on what other principals did.
 import { createHash } from 'node:crypto';
 import { canonicalize, isId, isWellFormedUnicode, parseStrict } from '@mw/canon';
-import { TERRAIN_LETTER } from '@mw/core';
+import { TERRAIN_LETTER, contractIdOf } from '@mw/core';
 import type { ViewCell } from '@mw/core';
-import type { AcceptResponse } from '@mw/engine';
+import type { AcceptResponse, PerceptionResponse } from '@mw/engine';
 import { McpServer, createMcpHandler, fromJsonSchema } from '@modelcontextprotocol/server';
 import type { CallToolResult, JsonSchemaType, McpHttpHandler } from '@modelcontextprotocol/server';
 import { CursorCodec } from './cursor.ts';
-import type { WorldLink } from './link.ts';
+import type { LinkFailure, WorldLink } from './link.ts';
 import { RULE_TOPICS, rulesText } from './rules.ts';
 import { NO_SIGHT, WorldSight } from './sight.ts';
 import type { Sight } from './sight.ts';
@@ -32,7 +32,25 @@ export const DEFAULT_GATEWAY_LIMITS: GatewayLimits = { readsPerMinute: 120, writ
 /** Every tool answer: a JSON object with `code` and `retryable` (profile §9), values as strings. */
 export type ToolResult = { readonly code: string; readonly retryable: boolean; readonly [field: string]: unknown };
 
-export type ToolName = 'register' | 'get_self' | 'observe' | 'act' | 'cancel' | 'rules' | 'poll' | 'get_experience' | 'say' | 'set_routine' | 'set_attention';
+export type ToolName =
+  | 'register'
+  | 'get_self'
+  | 'observe'
+  | 'act'
+  | 'cancel'
+  | 'rules'
+  | 'poll'
+  | 'get_experience'
+  | 'say'
+  | 'set_routine'
+  | 'set_attention'
+  | 'offer_contract'
+  | 'accept_contract'
+  | 'fulfil'
+  | 'revoke_grant'
+  | 'withdraw_contract'
+  | 'get_contract'
+  | 'list_contracts';
 type Bucket = 'read' | 'write' | null;
 
 /** Items per poll / get_experience call: the most, and the default of poll. */
@@ -72,6 +90,19 @@ const BODY_INPUT = (field: string, what: string): JsonSchemaType => ({
 
 const EMPTY_INPUT: JsonSchemaType = { type: 'object', properties: {}, additionalProperties: false };
 
+/** A decimal number argument: a decimal string or a non-negative JSON integer. */
+const NUMBER_ARG: JsonSchemaType = { anyOf: [{ type: 'string' }, { type: 'integer', minimum: 0 }] };
+const KEY_ARG: JsonSchemaType = { type: 'string', description: 'A new key for this intention (an Id). Re-sending the same arguments under the same key is safe.' };
+const CONTRACT_ARG: JsonSchemaType = { type: 'string', description: 'The contract id (c/…), as offer_contract answered or the offered item named it.' };
+
+/** The input of a tool that sends one contract envelope for the Muse's own body. */
+const contractInput = (extra: Record<string, JsonSchemaType>, required: readonly string[]): JsonSchemaType => ({
+  type: 'object',
+  properties: { key: KEY_ARG, ...extra },
+  required: ['key', ...required],
+  additionalProperties: false,
+});
+
 export const TOOL_SPECS: readonly ToolSpec[] = [
   {
     name: 'register',
@@ -96,10 +127,14 @@ export const TOOL_SPECS: readonly ToolSpec[] = [
     title: 'Observe',
     description:
       "What your body perceives now: the cells and sites within sight, the settlement centres, their markets' prices and depth, their rumour boards, " +
-      'and the other people within sight (bodies). Only what your body can see. Pass {"map": true} to get the whole map terrain too.',
+      'and the other people within sight (bodies). Only what your body can see. Pass {"map": true} to get the whole map terrain too. ' +
+      'Pass {"actor": "<actorId>"} to see through a body delegated to you, while the grant is in force.',
     input: {
       type: 'object',
-      properties: { map: { type: 'boolean', description: 'Also return the whole map (terrain and passability of every cell). Default false.' } },
+      properties: {
+        map: { type: 'boolean', description: 'Also return the whole map (terrain and passability of every cell). Default false.' },
+        actor: { type: 'string', description: 'A body delegated to you (default: your own body).' },
+      },
       additionalProperties: false,
     },
     readOnly: true,
@@ -108,7 +143,9 @@ export const TOOL_SPECS: readonly ToolSpec[] = [
     name: 'act',
     bucket: 'write',
     title: 'Act',
-    description: 'Give your body a command (a command-v1 body; see rules topic "commands"). Idempotent by key: re-sending the same body returns the same receipt and never acts twice.',
+    description:
+      'Give a body a command (a command-v1 body; see rules topic "commands"): your own body, or a body whose owner granted you command (rules topic "contracts") — its actorId goes in "actor". ' +
+      'Idempotent by key: re-sending the same body returns the same receipt and never acts twice.',
     input: BODY_INPUT('command', 'command-v1'),
     readOnly: false,
   },
@@ -116,7 +153,7 @@ export const TOOL_SPECS: readonly ToolSpec[] = [
     name: 'cancel',
     bucket: 'write',
     title: 'Cancel',
-    description: 'Cancel one of your own commands by its key (a cancel-v2 body). Idempotent by key.',
+    description: 'Cancel one of your own commands by its key (a cancel-v2 body), also one you gave a body delegated to you (that needs the cancel grant). Idempotent by key.',
     input: BODY_INPUT('cancel', 'cancel-v2'),
     readOnly: false,
   },
@@ -193,16 +230,82 @@ export const TOOL_SPECS: readonly ToolSpec[] = [
     bucket: 'write',
     title: 'Set attention',
     description:
-      'How much each kind of experience matters to you: {"daily","heard","orderDone","orderFailed","routineStopped": "low" | "notify" | "wake", "hungerWake": "n"} (all six). ' +
+      'How much each kind of experience matters to you: {"daily","heard","orderDone","orderFailed","routineStopped","contract": "low" | "notify" | "wake", "hungerWake": "n"} (all seven). ' +
       'A daily item is "wake" whenever hunger reaches hungerWake. Idempotent by `key`.',
     input: { type: 'object', properties: { key: { type: 'string' }, attention: { type: 'object' } }, required: ['key', 'attention'], additionalProperties: false },
     readOnly: false,
+  },
+  {
+    name: 'offer_contract',
+    bucket: 'write',
+    title: 'Offer a contract',
+    description:
+      'Offer a contract from your body to the other parties (rules topic "contracts"): parties (actorIds, yours among them), acceptBy (the last tick to accept), and terms — ' +
+      'deposit {party, resource, qty}, deliver {party, resource, qty, within}, pay {to, resource, qty, after, onDelivery}, grant {from, to, ops, after, until}. ' +
+      'It takes effect when every party has accepted and the deposits are there. The answer names the contract id ("contract"): the other parties get it in an "offered" item. Idempotent by key.',
+    input: contractInput(
+      {
+        parties: { type: 'array', items: { type: 'string' } },
+        acceptBy: NUMBER_ARG,
+        terms: { type: 'array', items: { type: 'object' } },
+      },
+      ['parties', 'acceptBy', 'terms'],
+    ),
+    readOnly: false,
+  },
+  {
+    name: 'accept_contract',
+    bucket: 'write',
+    title: 'Accept a contract',
+    description: 'Accept a contract offered to your body (by acceptBy). Read it first with get_contract: accepting binds your body to every term. Idempotent by key.',
+    input: contractInput({ contract: CONTRACT_ARG }, ['contract']),
+    readOnly: false,
+  },
+  {
+    name: 'fulfil',
+    bucket: 'write',
+    title: 'Fulfil a delivery',
+    description: 'Deliver what a "deliver" term of an active contract asks of your body (term: its number, from 0): the goods go into escrow at the next tick, and the payments due on that delivery are made. Idempotent by key.',
+    input: contractInput({ contract: CONTRACT_ARG, term: NUMBER_ARG }, ['contract', 'term']),
+    readOnly: false,
+  },
+  {
+    name: 'revoke_grant',
+    bucket: 'write',
+    title: 'Revoke a grant',
+    description: 'Take back a "grant" term that gave someone command over your body (term: its number): the delegation ends at the next tick. You can always do this. Idempotent by key.',
+    input: contractInput({ contract: CONTRACT_ARG, term: NUMBER_ARG }, ['contract', 'term']),
+    readOnly: false,
+  },
+  {
+    name: 'withdraw_contract',
+    bucket: 'write',
+    title: 'Withdraw from a contract',
+    description: 'Withdraw your body from a contract: an offered one ends at once; an active one is cancelled (everything in escrow returned) once every party has withdrawn. Idempotent by key.',
+    input: contractInput({ contract: CONTRACT_ARG }, ['contract']),
+    readOnly: false,
+  },
+  {
+    name: 'get_contract',
+    bucket: 'read',
+    title: 'Get a contract',
+    description: 'One contract your body is party to: its parties, terms and the state of each term, what is held in escrow, and its status. Anything else answers NOT_AVAILABLE.',
+    input: { type: 'object', properties: { contract: CONTRACT_ARG }, required: ['contract'], additionalProperties: false },
+    readOnly: true,
+  },
+  {
+    name: 'list_contracts',
+    bucket: 'read',
+    title: 'List contracts',
+    description: 'The contracts your bodies are party to: those offered or active, and those that ended within the last day.',
+    input: EMPTY_INPUT,
+    readOnly: true,
   },
 ];
 
 const INSTRUCTIONS =
   'Muse World: you live in this world through one body. Register once with the code you were given, then send your token as a Bearer token. ' +
-  'Start with rules (topics overview, body, actions, market, commands, experience), then get_self and observe; act with commands. ' +
+  'Start with rules (topics overview, body, actions, market, commands, experience, contracts), then get_self and observe; act with commands, trade safely with contracts. ' +
   'The world does not wait for you: while you are away your body only repeats the routine you set, and what happens to it waits for you in poll.';
 
 export type MuseGatewayOptions = {
@@ -294,6 +397,16 @@ function countOf(v: unknown, fallback: number | null): number | null {
   return null;
 }
 
+type Perceived = Extract<PerceptionResponse, { readonly code: 'OK' }>;
+function isPerception(r: PerceptionResponse | LinkFailure): r is Perceived {
+  return r.code === 'OK' && 'view' in r;
+}
+
+/** A number argument as the envelope's decimal string: a JSON integer is written as one; anything else is left for the world to judge. */
+function numberArg(v: unknown): unknown {
+  return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? String(v) : v;
+}
+
 /** A world answer as a tool answer: only the principal-facing fields, values as they are. */
 function fromAccept(r: AcceptResponse): ToolResult {
   return r;
@@ -365,7 +478,7 @@ export class MuseGateway {
         case 'get_self':
           return await this.#self(principalId);
         case 'observe':
-          return await this.#observe(principalId, input['map']);
+          return await this.#observe(principalId, input['map'], input['actor']);
         case 'act':
           return await this.#submit(principalId, input['command'], 'command-v1');
         case 'cancel':
@@ -380,6 +493,20 @@ export class MuseGateway {
           return await this.#config(principalId, input['key'], 'routine', input['routine']);
         case 'set_attention':
           return await this.#config(principalId, input['key'], 'attention', input['attention']);
+        case 'offer_contract':
+          return await this.#envelope(principalId, 'contract-v1', input['key'], { parties: input['parties'], acceptBy: numberArg(input['acceptBy']), terms: input['terms'] });
+        case 'accept_contract':
+          return await this.#envelope(principalId, 'accept-v1', input['key'], { contract: input['contract'] });
+        case 'fulfil':
+          return await this.#envelope(principalId, 'fulfil-v1', input['key'], { contract: input['contract'], term: numberArg(input['term']) });
+        case 'revoke_grant':
+          return await this.#envelope(principalId, 'revoke-v1', input['key'], { contract: input['contract'], term: numberArg(input['term']) });
+        case 'withdraw_contract':
+          return await this.#envelope(principalId, 'withdraw-v1', input['key'], { contract: input['contract'] });
+        case 'get_contract':
+          return await this.#contract(principalId, input['contract']);
+        case 'list_contracts':
+          return await this.#contracts(principalId);
       }
     } catch {
       // the gateway's own table could not be read or written: nothing was done in the world by this call
@@ -523,19 +650,61 @@ export class MuseGateway {
    * phase2-trial-1 §3.2) and, only when asked for, the whole map. The bodies must be read at the
    * view's tick: when a tick commits in between, the whole observation is taken again.
    */
-  async #observe(principalId: string, wantMap: unknown): Promise<ToolResult> {
+  async #observe(principalId: string, wantMap: unknown, actor: unknown): Promise<ToolResult> {
     if (wantMap !== undefined && typeof wantMap !== 'boolean') return { code: 'INVALID_DECLARATION', retryable: false, detail: 'map is true or false' };
+    if (actor !== undefined && typeof actor !== 'string') return { code: 'INVALID_DECLARATION', retryable: false, detail: 'actor is an actor id' };
     const radius = BigInt(this.link.params.laws.sightRadius);
     for (let attempt = 0; attempt < SIGHT_ATTEMPTS; attempt++) {
-      const r = await this.link.perceive(principalId);
-      if (r.code === 'NOT_AVAILABLE') return NOT_INCARNATE;
-      if (r.code !== 'OK' || !('view' in r)) return r;
+      // another body: only one delegated to this principal now (or its own); anything else looks the same
+      const r: PerceptionResponse | LinkFailure = actor === undefined ? await this.link.perceive(principalId) : await this.link.observe(principalId, actor);
+      if (r.code === 'NOT_AVAILABLE') return actor === undefined ? NOT_INCARNATE : NOT_AVAILABLE;
+      if (!isPerception(r)) return r;
       const bodies = this.#sight.bodiesNear(r.view.actorId, r.tick, radius);
       if (bodies === null) continue;
       const { map, cells, ...rest } = r.view;
       return { code: 'OK', retryable: false, tick: r.tick, view: { ...rest, cells: compactCells(cells), bodies, ...(wantMap === true ? { map } : {}) } };
     }
     return UNAVAILABLE;
+  }
+
+  /**
+   * One contract envelope (phase3-rules-m1 §4) for the Muse's own living body, built from the arguments
+   * in canonical form: the same arguments under the same key are the same envelope (a DUPLICATE in the
+   * world). An offer's answer names the contract id, which is fixed by the principal and the key
+   * (§3.1) — the one thing the other parties need to find it.
+   */
+  async #envelope(principalId: string, schema: 'contract-v1' | 'accept-v1' | 'fulfil-v1' | 'revoke-v1' | 'withdraw-v1', key: unknown, fields: Record<string, unknown>): Promise<ToolResult> {
+    if (!isId(key)) return { code: 'INVALID_DECLARATION', retryable: false, detail: 'key must be an Id' };
+    for (const [name, value] of Object.entries(fields)) {
+      if (value === undefined) return { code: 'INVALID_DECLARATION', retryable: false, detail: `${name} is required` };
+    }
+    const body = await this.#living(principalId);
+    if (!body.ok) return body.refusal;
+    let raw: string;
+    try {
+      raw = canonicalize({ ...fields, actor: body.actorId, key, schema });
+    } catch {
+      return { code: 'INVALID_DECLARATION', retryable: false, detail: 'the arguments must be JSON with decimal strings for numbers' };
+    }
+    const r = fromAccept(await this.link.submit(principalId, raw));
+    return schema === 'contract-v1' && SUCCESS.has(r.code) ? { ...r, contract: contractIdOf(principalId, key) } : r;
+  }
+
+  /** `get_contract`: the contract and its escrow for the owner of a party; NOT_AVAILABLE, the same for every other case. */
+  async #contract(principalId: string, contractId: unknown): Promise<ToolResult> {
+    if (typeof contractId !== 'string') return { code: 'INVALID_DECLARATION', retryable: false, detail: 'contract is a contract id' };
+    const r = await this.link.contract(principalId, contractId);
+    if (r.code === 'NOT_AVAILABLE') return NOT_AVAILABLE;
+    if (r.code !== 'OK' || !('contract' in r)) return r;
+    return { code: 'OK', retryable: false, tick: r.tick, contract: r.contract, escrow: r.escrow };
+  }
+
+  /** `list_contracts`: the contracts the principal's bodies are party to, live or ended within the last day. */
+  async #contracts(principalId: string): Promise<ToolResult> {
+    const r = await this.link.contracts(principalId);
+    if (r.code === 'NOT_AVAILABLE') return NOT_INCARNATE;
+    if (r.code !== 'OK' || !('contracts' in r)) return r;
+    return { code: 'OK', retryable: false, tick: r.tick, contracts: r.contracts };
   }
 
   async #submit(principalId: string, value: unknown, schema: 'command-v1' | 'cancel-v2'): Promise<ToolResult> {

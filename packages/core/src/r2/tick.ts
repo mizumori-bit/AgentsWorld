@@ -127,10 +127,18 @@ export type TickDialect = {
   readonly stageAuthorized: (reader: RowReader, order: OrderRow, T: bigint) => boolean;
   /**
    * A phase after every job (budget cut-off included) and before the commit
-   * (r4–r10: thinking, phase1-rules-m2 §6). It may change control rows only;
+   * (r4–r11: thinking, phase1-rules-m2 §6). It may change control rows only;
    * `nextEnqueueSeq` issues the next enqueue sequence number.
    */
   readonly afterJobs?: (draft: StateDraft, env: WorldEnv, T: bigint, nextEnqueueSeq: () => string) => void;
+  /**
+   * A phase after every job and before `afterJobs` that changes state (r11: the contract phase,
+   * phase3-rules-m1 §5): it applies its changes to the draft itself and returns, in order, each unit that
+   * changed state; the tick records one delta per unit (deltaSeq issued, no `executed` entry, cause
+   * {jobId: the unit's id, orderId: null, stage: null}, execIndex = the number of executed entries; r11: the id is
+   * "sys/contract/" + contractId).
+   */
+  readonly stateUnits?: (draft: StateDraft, env: WorldEnv, T: bigint) => readonly { readonly id: string; readonly changes: readonly RowChange[] }[];
   /**
    * Split budgets (phase2-rules-m1 §3): the pool each job is charged to and the
    * mind pool's budget (the principal pool has tickBudget). Absent: one pool of
@@ -375,6 +383,24 @@ function runTick(dialect: TickDialect, draft: StateDraft, env: WorldEnv): TickRu
     }
     draft.put('job', job.jobId, { ...job, status: 'done', outcome: 'ok' });
     executed.push({ jobId: job.jobId, outcome: 'ok', reason: null, deltaSeq: deltaSeqStr });
+  }
+
+  // r11: the contract phase, one delta per contract that changed state (phase3-rules-m1 §5)
+  if (dialect.stateUnits !== undefined) {
+    for (const unit of dialect.stateUnits(draft, env, T)) {
+      deltaSeq += 1n;
+      deltas.push({
+        deltaSeq: toIntString(deltaSeq),
+        tick: tStr,
+        execIndex: toIntString(BigInt(executed.length)),
+        class: 'V',
+        cause: { jobId: unit.id, orderId: null, stage: null },
+        rules: rulesDigest,
+        ops: [],
+        changes: unit.changes,
+        rng: [],
+      });
+    }
   }
 
   // after every job (the g2 bundles: the think phase); control rows only, no delta, no executed entry

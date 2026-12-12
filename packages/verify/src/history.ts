@@ -254,7 +254,7 @@ export class MemoryHistory implements HistorySource {
 }
 
 /** Human-readable list of the generators this build implements, for UNSUPPORTED_VERSION details. */
-export const IMPLEMENTED_GENERATORS = 'generator g1 version 2 and generator g2 version 8';
+export const IMPLEMENTED_GENERATORS = 'generator g1 version 2 and generator g2 version 9';
 
 /**
  * The generator digest a history names at its starting point when that is a

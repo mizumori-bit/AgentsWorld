@@ -1,4 +1,4 @@
-// Verify re-runs the think phase (phase1-rules-m2 §5–§7), so the r10 candidates of phase2-rules-m4 §4 are
+// Verify re-runs the think phase (phase1-rules-m2 §5–§7), so the r11 candidates of phase2-rules-m4 §4 are
 // re-derived too: a mind order for crafting to sell where K does not hold, or a materials purchase above the
 // NPC's spendable coin, is refused (replay, which re-derives nothing, accepts both).
 import { describe, expect, it, vi } from 'vitest';
@@ -60,7 +60,7 @@ function expectRefused(result: VerifyResult, commitNo: number, orderId: string):
   expect(result.mismatch).toMatchObject({ commitNo: String(commitNo), what: 'control', table: 'order', key: orderId });
 }
 
-describe('forged r10 mind orders (phase2-rules-m4 §4): replay accepts them, verify re-thinks and refuses them', () => {
+describe('forged r11 mind orders (phase2-rules-m4 §4): replay accepts them, verify re-thinks and refuses them', () => {
   it('a craftsell (CRAFT while holding a tool) by an NPC for which crafting to sell is closed or does not pay', () => {
     const { w, states, found } = runUntil((_b, after, commit, order) => {
       const a = order.actorId;

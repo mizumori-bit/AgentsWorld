@@ -358,7 +358,7 @@ export function adjustedPrice(n: Pick<G2Numbers, 'priceMin' | 'priceMax'>, p: bi
   return p;
 }
 
-/** The system jobs of tick T under r10: the daily job when T starts a day, else none. */
-export function r10SystemJobsAt(env: G2Env, T: bigint): readonly SystemJob[] {
+/** The system jobs of tick T under r11: the daily job when T starts a day, else none. */
+export function r11SystemJobsAt(env: G2Env, T: bigint): readonly SystemJob[] {
   return isDayStart(g2Numbers(env.params), T) ? [dailyJob(env, T)] : [];
 }

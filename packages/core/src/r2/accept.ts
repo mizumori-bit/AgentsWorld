@@ -5,8 +5,8 @@ import { isSystemPrincipal } from '../params-common.ts';
 import { limitsOf } from '../params.ts';
 import { publicReceiptOf } from '../receipt.ts';
 import { assertEnvMatches, clockOf, countersOf, sealCommit } from '../records.ts';
-import type { WorldState } from '../state.ts';
-import type { AcceptResult, InboxRow, JobRow, MuseRow, OrderRow, PrincipalRow, WorldEnv } from '../types.ts';
+import type { StateDraft, WorldState } from '../state.ts';
+import type { AcceptResult, InboxKind, InboxRow, JobRow, MuseRow, OrderRow, Payload, PrincipalRow, WorldEnv } from '../types.ts';
 import { authorityAllows } from './authority.ts';
 import { spanOf, validatePayload } from './schema.ts';
 import type { PayloadValidator } from './schema.ts';
@@ -28,7 +28,29 @@ const DETAIL = {
   cancelWaiting: 'a cancel of this principal is still waiting to run',
   admissions: 'maxAdmissionsPerPrincipalPerTick reached',
   unreachable: 'plan cannot complete before expiresTick',
+  envelope: 'not available',
+  liveContracts: 'maxLivePerPrincipal reached',
 } as const;
+
+/**
+ * Envelopes a bundle adds beyond command, cancel and config (r11: the contract envelopes of phase3-rules-m1
+ * §4): no order or job; step 3 is the bundle's own check, step 4 may add a limit after the admissions per
+ * tick, and step 6 writes the bundle's control rows in the acceptance commit.
+ */
+export type EnvelopeExtension = {
+  /** True for a payload this extension accepts. */
+  readonly handles: (payload: Payload) => boolean;
+  /** The body the envelope speaks for (its `actor`). */
+  readonly actorOf: (payload: Payload) => string;
+  /** Step 3: may the principal send it at E? */
+  readonly authorized: (state: WorldState, principalId: string, payload: Payload, E: bigint) => boolean;
+  /** Step 4, after the admissions per tick: true when the principal is at a limit of the bundle's own. */
+  readonly busy: (state: WorldState, principalId: string, payload: Payload) => boolean;
+  /** The inbox kind (step 6). */
+  readonly kind: (payload: Payload) => InboxKind;
+  /** Step 6: the envelope's effect, in the acceptance commit at tick `tick`. */
+  readonly apply: (draft: StateDraft, principalId: string, payload: Payload, tick: string) => void;
+};
 
 /** The order a command inbox row created: key "o/" + acceptSeq (profile §6.4). */
 function orderOfCommand(state: WorldState, inbox: InboxRow): OrderRow {
@@ -55,7 +77,7 @@ export function acceptR2(
 }
 
 /**
- * When a command's first stage job is due (r10, phase2-rules-m3 §3.3): from E, the eligible tick, and the
+ * When a command's first stage job is due (r11, phase2-rules-m3 §3.3): from E, the eligible tick, and the
  * state. The reachability check (step 5) counts from it and the public receipt shows it as eligibleTick
  * (§10); the inbox row keeps E. Absent: E (profile v2 §6.4).
  */
@@ -66,7 +88,7 @@ export type FirstDue = (state: WorldState, actorId: string, E: bigint) => bigint
  * validator (r3 admits WORK and CRAFT ops, phase1-rules-m1 §6; nothing else
  * of the procedure differs).
  *
- * `config-v1` (phase2-rules-m1 §7; only r10's validator admits it): step 3 needs
+ * `config-v1` (phase2-rules-m1 §7; only r11's validator admits it): step 3 needs
  * command authority at E and that the principal owns the body (its muse row);
  * step 4 counts it among the admissions per tick only; there is no step 5;
  * step 6 issues acceptSeq, enqueueSeq and principalSeq as for every acceptance,
@@ -80,6 +102,7 @@ export function acceptWith(
   principalId: string,
   rawBody: Uint8Array | string,
   firstDueOf?: FirstDue,
+  extension?: EnvelopeExtension,
 ): AcceptResult {
   assertEnvMatches(state, env);
   const limits = limitsOf(env.params);
@@ -121,7 +144,11 @@ export function acceptWith(
   // 3. machine authority (missing target and missing authority are not distinguished)
   let actorId: string;
   let targetOrderId: string | null = null;
-  if (payload.schema === 'command-v1') {
+  const extra = extension !== undefined && extension.handles(payload) ? extension : undefined;
+  if (extra !== undefined) {
+    actorId = extra.actorOf(payload);
+    if (!extra.authorized(state, principalId, payload, E)) return { code: 'NOT_AVAILABLE', detail: DETAIL.envelope };
+  } else if (payload.schema === 'command-v1') {
     actorId = payload.actor;
     if (!authorityAllows(state, principalId, actorId, 'command', E)) {
       return { code: 'NOT_AVAILABLE', detail: DETAIL.noCommandAuthority };
@@ -134,6 +161,7 @@ export function acceptWith(
       return { code: 'NOT_AVAILABLE', detail: DETAIL.notOwner };
     }
   } else {
+    if (payload.schema !== 'cancel-v2') throw new InvariantError(`no acceptance for ${payload.schema}`);
     // cancel-v2: the target is resolved in the caller's own inbox only; it must name a command whose
     // order is still running and has no cancel pending. Not found, not allowed and not cancellable
     // (ended, or a cancel already waiting) are one and the same answer.
@@ -168,9 +196,10 @@ export function acceptWith(
   if (BigInt(state.inboxCountOf(principalId, eStr)) >= limits.maxAdmissionsPerPrincipalPerTick) {
     return { code: 'BUSY', retryAfterTick: eStr, detail: DETAIL.admissions };
   }
+  if (extra?.busy(state, principalId, payload) === true) return { code: 'BUSY', retryAfterTick: eStr, detail: DETAIL.liveContracts };
 
   // 5. reachability (command only): the last stage must be able to run before expiry, counted from the first
-  // job's due tick (r10: max(E, body.readyTick), phase2-rules-m3 §3.3 and §10; E otherwise)
+  // job's due tick (r11: max(E, body.readyTick), phase2-rules-m3 §3.3 and §10; E otherwise)
   const firstDueTick = payload.schema === 'command-v1' && firstDueOf !== undefined ? firstDueOf(state, actorId, E) : E;
   if (payload.schema === 'command-v1') {
     if (!(firstDueTick + spanOf(payload.plan) < BigInt(payload.expiresTick))) {
@@ -181,20 +210,21 @@ export function acceptWith(
   // 6. accept
   const counters = countersOf(state);
   const acceptSeq = toIntString(BigInt(counters.acceptSeq) + 1n);
-  const enqueueSeq = toIntString(BigInt(counters.enqueueSeq) + 1n);
+  // r11 (phase3-rules-m1 §4.1 step 5): a contract envelope issues acceptSeq and principalSeq only (no job is made)
+  const enqueueSeq = extra !== undefined ? counters.enqueueSeq : toIntString(BigInt(counters.enqueueSeq) + 1n);
   const principalRow: PrincipalRow = state.get('principal', principalId) ?? { principalId, seq: '0' };
   const principalSeq = toIntString(BigInt(principalRow.seq) + 1n);
   const draft = state.edit();
   draft.put('counters', 'counters', { ...counters, acceptSeq, enqueueSeq });
   draft.put('principal', principalId, { ...principalRow, seq: principalSeq });
   const issuer = [principalId, payload.key] as const;
-  // a command's first job may wait for the body (r10: phase2-rules-m3 §3.3); the inbox row keeps E, so that the
+  // a command's first job may wait for the body (r11: phase2-rules-m3 §3.3); the inbox row keeps E, so that the
   // admissions per tick are counted as before (§10); the public receipt shows the job's due tick
   const firstDue = toIntString(firstDueTick);
   const inboxRow: InboxRow = {
     principalId,
     key: payload.key,
-    kind: payload.schema === 'command-v1' ? 'command' : payload.schema === 'cancel-v2' ? 'cancel' : 'config',
+    kind: extra !== undefined ? extra.kind(payload) : payload.schema === 'command-v1' ? 'command' : payload.schema === 'cancel-v2' ? 'cancel' : 'config',
     payloadDigest,
     principalSeq,
     acceptSeq,
@@ -202,7 +232,10 @@ export function acceptWith(
     body: payload,
   };
   draft.put('inbox', issuer, inboxRow);
-  if (payload.schema === 'command-v1') {
+  if (extra !== undefined) {
+    // r11 (phase3-rules-m1 §4.1 step 5): no order or job; the envelope's rows in this commit
+    extra.apply(draft, principalId, payload, toIntString(tick));
+  } else if (payload.schema === 'command-v1') {
     const orderId = `o/${acceptSeq}`;
     const orderRow: OrderRow = {
       orderId,

@@ -11,7 +11,7 @@ export type OpFailure = 'NOT_AVAILABLE' | 'INSUFFICIENT' | 'DEPLETED' | 'MARKET_
 /**
  * The op semantics of a rule bundle: check and apply one op on a working copy; null on success.
  * `dryRun` is true for the stage-0 simulation of every stage (profile v2 §7 step 4), false for the
- * execution of a stage (step 5); r10 checks the pace in step 5 only (phase2-rules-m3 §3.2).
+ * execution of a stage (step 5); r11 checks the pace in step 5 only (phase2-rules-m3 §3.2).
  */
 export type OpApplier = (view: WorkingCopy, actorId: string, op: Op, dryRun: boolean) => OpFailure | null;
 

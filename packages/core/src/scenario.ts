@@ -1,6 +1,6 @@
 import { CanonError, canonicalize, isIntString } from '@mw/canon';
 import { adoptDecision } from './decision.ts';
-import { GEN_G2_DIGEST, RULES_R10_DIGEST } from './digests.ts';
+import { GEN_G2_DIGEST, RULES_R11_DIGEST } from './digests.ts';
 import { InvalidParamsError } from './errors.ts';
 import type { GenesisStage } from './errors.ts';
 import { TERRAIN_LETTER, g2Layout } from './g2/generate.ts';
@@ -14,7 +14,7 @@ import type { RuleRegistry } from './registry.ts';
 import { switchRules } from './rules-switch.ts';
 import type { WorldState } from './state.ts';
 import { accept, makeWorldEnv, testRegistry, tick } from './transitions.ts';
-import type { CommitBundle, ExpRow, G2Env, LedgerRow, MuseRow, PopulationRow, PublicReceipt, SettlementRow, TradedAmounts, WorldEnv } from './types.ts';
+import type { CommitBundle, ContractRow, ExpRow, G2Env, LedgerRow, MuseRow, PopulationRow, PublicReceipt, SettlementRow, TradedAmounts, WorldEnv } from './types.ts';
 
 export type ScenarioStepOutput = {
   code: string;
@@ -86,6 +86,8 @@ export type G2ScenarioOutput = {
     muses: { [actorId: string]: MuseRow };
     /** Every body's experience rows, by actorId, in seq order; bodies without any item are absent (phase2-rules-m1 §10). */
     exp: { [actorId: string]: ExpRow[] };
+    /** The rows of the contract table, by contractId (phase3-rules-m1 §12). */
+    contracts: { [contractId: string]: ContractRow };
   };
 };
 
@@ -179,7 +181,7 @@ function rawBodyOf(step: Record<string, unknown>, where: string): string | Uint8
  * `hex`, like `acceptRaw` but without `as`) and `incarnate` (`principal`,
  * `settlement`; phase2-rules-m1 §10); adoptions are checked against the
  * scenario's `worldId`, default "w-test". Unless a registry is passed, the
- * runner uses `testRegistry()` (r2 and r10, each with its test alias version 2),
+ * runner uses `testRegistry()` (r2 and r11, each with its test alias version 2),
  * like the reference tooling. `final.receipts` holds the public receipt of
  * every inbox row, by principal and key (profile §10).
  *
@@ -387,6 +389,9 @@ function g2Output(
     if (list === undefined) setOwn(exp, row.actorId, [row]);
     else list.push(row);
   }
+  // phase3-rules-m1 §12: the rows of the contract table, by contractId
+  const contracts: G2ScenarioOutput['final']['contracts'] = {};
+  for (const row of state.rows('contract')) setOwn(contracts, row.contractId, row);
   // rows come in C1(key) order, which is not seq order ("10" before "9"): sort each log by seq
   for (const list of Object.values(exp)) list.sort((a, b) => (BigInt(a.seq) < BigInt(b.seq) ? -1 : BigInt(a.seq) > BigInt(b.seq) ? 1 : 0));
 
@@ -394,7 +399,7 @@ function g2Output(
     name,
     genesis: {
       genDigest: GEN_G2_DIGEST,
-      rulesDigest: RULES_R10_DIGEST,
+      rulesDigest: RULES_R11_DIGEST,
       paramsDigest: paramsDigestOf(env.params),
       stateRoot: genesisState.stateRoot,
       controlRoot: genesisState.controlRoot,
@@ -403,6 +408,6 @@ function g2Output(
       settlements,
     },
     steps,
-    final: { balances, ...common, ledger, sites, vital, npc, mind, settlements: settlementRows, markets, beliefs, population, boards, muses, exp },
+    final: { balances, ...common, ledger, sites, vital, npc, mind, settlements: settlementRows, markets, beliefs, population, boards, muses, exp, contracts },
   };
 }

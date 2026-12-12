@@ -1,8 +1,8 @@
 {
   "name": "g2-attention",
-  "seed": "00000000000000000000000000000000000000000000000000000000013de267",
+  "seed": "0000000000000000000000000000000000000000000000000000000004781f82",
   "params": {
-    "schema": "g2-params-v8",
+    "schema": "g2-params-v9",
     "map": {
       "width": "10",
       "height": "10",
@@ -124,6 +124,12 @@
       "hearRadius": "3",
       "maxSpeechBytes": "280",
       "maxRoutineRuns": "1000"
+    },
+    "contract": {
+      "maxParties": "4",
+      "maxTerms": "16",
+      "maxTicks": "51840",
+      "maxLivePerPrincipal": "8"
     }
   },
   "steps": [
@@ -252,6 +258,7 @@
         "key": "c1",
         "actor": "m/1",
         "attention": {
+          "contract": "low",
           "daily": "notify",
           "heard": "wake",
           "hungerWake": "2",
@@ -287,6 +294,7 @@
         "key": "c2",
         "actor": "n/0/0",
         "attention": {
+          "contract": "notify",
           "daily": "wake",
           "heard": "notify",
           "hungerWake": "3",

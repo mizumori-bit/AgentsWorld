@@ -7,8 +7,8 @@
 // deltaSeq) or anything about other principals. The perception is core's `perceive`, the same view
 // an NPC thinks with (phase1-rules-m2 §6.2, m3 §7.1, m4 §8.1).
 import { isIntString } from '@mw/canon';
-import { G2_RESOURCES, expRange, isG2Params, musesOwnedBy, perceive, publicReceiptOf } from '@mw/core';
-import type { Attention, ExpRow, G2Env, PerceptionView, PublicReceipt, RoutineState, WorldEnv, WorldState } from '@mw/core';
+import { G2_RESOURCES, contractFor, escrowBalancesFor, expRange, g2Numbers, isG2Params, musesOwnedBy, perceive, publicReceiptOf } from '@mw/core';
+import type { Attention, ContractRow, ExpRow, G2Env, PerceptionView, PublicReceipt, RoutineState, WorldEnv, WorldState } from '@mw/core';
 import { NOT_AVAILABLE } from './types.ts';
 import type { NotAvailable } from './types.ts';
 
@@ -170,6 +170,65 @@ export function perceptionOf(state: WorldState, env: WorldEnv, principalId: stri
   if (actorId === null) return NOT_AVAILABLE;
   const tick = state.get('clock', 'clock')?.tick ?? '0';
   return { code: 'OK', retryable: false, tick, view: perceive(state, env as G2Env, actorId, bigOf(tick)) };
+}
+
+/**
+ * What a body the principal may drive perceives now (phase3-rules-m1 §6): its own body, or a body whose
+ * owner delegated command or cancel authority to the principal, in force at the current tick. Another
+ * body, an unknown actor and an ended delegation all look the same (NOT_AVAILABLE).
+ */
+export function observedBodyOf(state: WorldState, env: WorldEnv, principalId: string, actorId: string): PerceptionResponse {
+  if (!isG2Params(env.params) || typeof actorId !== 'string') return NOT_AVAILABLE;
+  const tick = state.get('clock', 'clock')?.tick ?? '0';
+  const T = bigOf(tick);
+  const own = state.hasTable('muse') && state.get('muse', actorId)?.owner === principalId;
+  const row = state.get('authority', [principalId, actorId]);
+  const delegated =
+    row !== undefined &&
+    row.grant !== undefined &&
+    row.grant !== null &&
+    bigOf(row.fromTick) <= T &&
+    (row.untilTick === null || T < bigOf(row.untilTick));
+  const actor = state.get('actor', actorId);
+  if ((!own && !delegated) || actor?.status !== 'active' || state.get('body', actorId) === undefined) return NOT_AVAILABLE;
+  return { code: 'OK', retryable: false, tick, view: perceive(state, env as G2Env, actorId, T) };
+}
+
+/** One contract as a party's owner may see it (phase3-rules-m1 §8, §11): the row and the escrow's balances. */
+export type ContractResponse =
+  | { readonly code: 'OK'; readonly retryable: false; readonly tick: string; readonly contract: ContractRow; readonly escrow: { readonly [resource: string]: string } }
+  | NotAvailable;
+
+/**
+ * A contract for the owner of one of its parties (phase3-rules-m1 §8): anybody else, and an unknown contract,
+ * get NOT_AVAILABLE — the contract does not exist for them.
+ */
+export function contractOf(state: WorldState, principalId: string, contractId: string): ContractResponse {
+  if (typeof principalId !== 'string' || typeof contractId !== 'string' || !state.hasTable('contract')) return NOT_AVAILABLE;
+  const contract = contractFor(state, principalId, contractId);
+  const escrow = escrowBalancesFor(state, principalId, contractId);
+  if (contract === undefined || escrow === undefined) return NOT_AVAILABLE;
+  return { code: 'OK', retryable: false, tick: state.get('clock', 'clock')?.tick ?? '0', contract, escrow };
+}
+
+/** The principal's contracts: live ones, and those that ended within the last day. */
+export type ContractListResponse = { readonly code: 'OK'; readonly retryable: false; readonly tick: string; readonly contracts: readonly ContractRow[] } | NotAvailable;
+
+/**
+ * The contracts one of the principal's bodies is party to (phase3-rules-m1 §11 `list_contracts`): the live
+ * ones (offered, active) and those that ended within the last ticksPerDay ticks, in contractId order.
+ */
+export function contractsOf(state: WorldState, env: WorldEnv, principalId: string): ContractListResponse {
+  if (typeof principalId !== 'string' || !isG2Params(env.params) || !state.hasTable('contract')) return NOT_AVAILABLE;
+  const tick = state.get('clock', 'clock')?.tick ?? '0';
+  const since = bigOf(tick) - g2Numbers(env.params).ticksPerDay;
+  const contracts: ContractRow[] = [];
+  for (const row of state.rows('contract')) {
+    const mine = contractFor(state, principalId, row.contractId);
+    if (mine === undefined) continue;
+    if (mine.status === 'offered' || mine.status === 'active' || (mine.endTick !== null && bigOf(mine.endTick) >= since)) contracts.push(mine);
+  }
+  return { code: 'OK', retryable: false, tick, contracts };
 }
 
 /** Most items one experience read returns. */

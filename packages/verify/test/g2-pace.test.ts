@@ -1,4 +1,4 @@
-// Replay and Verify of r10 histories (phase2-rules-m3): the pace of the bodies, the fatigue ceiling and the
+// Replay and Verify of r11 histories (phase2-rules-m3): the pace of the bodies, the fatigue ceiling and the
 // routine accounting are rules, so Verify re-executes them and catches a forged history that breaks them —
 // a second MOVE of a body in one tick, a WORK by an exhausted body, a readyTick that was not advanced, a
 // routine whose failed run was not counted — even when every root, digest and hash is consistent.

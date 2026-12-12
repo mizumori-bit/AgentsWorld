@@ -1,31 +1,31 @@
 {
   "name": "g2-terrain-b",
   "genesis": {
-    "genDigest": "aea3d536d5188083c2f07b49683977a305567b69963b0b919a44b76582da4be1",
-    "rulesDigest": "b0dade4515cc7153fd679f449ce08b5b2b7b8815056cef0e0b5eee00214dce4c",
-    "paramsDigest": "edb3e124270ee4c917ec5847d8458f97f9eb3b602f5fdf640fcd8fccd07113f0",
-    "stateRoot": "4486bedcf2e3084a5baaab6bd9708bf6932355f922fb9aac913c45773a3cb7f1",
-    "controlRoot": "271136d7c1f68525ead9ccdeae8e104eb037d5b063b634e8a95707d2d33ac543",
-    "logHead": "8d5d2fa519b20dfea1db0fc82d122f424619a8fa220a6def0773fff9bd1da2b9",
+    "genDigest": "131adc40450dc0c813fee3736cb661cdda088458bd87ff44c8772559d52bafac",
+    "rulesDigest": "8eb8df202907509954ccd1b05b879a698c42d19bc694a8b0c8b115b286ed5a49",
+    "paramsDigest": "bc2c334104afe06e965124886954509468e016a3f7f54fba295d6e6cbad68b72",
+    "stateRoot": "f7b048dcc52e1db61ca7a8381b10ee3b4815e71f469fae5411d21b9fe072bc5e",
+    "controlRoot": "ae5e0315de46f7b8f830517609fb151d84370fe07bc531d945a7de52230b52bc",
+    "logHead": "ec9965493fc384703b5b0ad3f8217c86f9bd0c892342e6394cb3e03b786ae974",
     "cells": [
-      "fffphppppphh",
-      "fpppppppppph",
-      "pppppppppppp",
-      "pppppppppppp",
-      "pppppppppppf",
-      "pppppppppppp",
-      "ppppphhhhppp",
-      "hhhhhhhhhhhp",
-      "mmmmmmmmhhhh"
+      "fffhmmhhffpp",
+      "ppphmmhfffpp",
+      "ppphmhhfffpp",
+      "wpphmhppffpp",
+      "wpphmhppwpff",
+      "wppphhpppfff",
+      "wwppppppffff",
+      "wwppppphhhhf",
+      "wwwwppfhmmhh"
     ],
     "settlements": [
       [
-        "4",
-        "3"
+        "8",
+        "5"
       ],
       [
-        "9",
-        "3"
+        "2",
+        "2"
       ]
     ]
   },
@@ -77,20 +77,20 @@
     },
     "bodies": {
       "n/0/0": [
-        "4",
-        "3"
+        "8",
+        "5"
       ],
       "n/0/1": [
-        "4",
-        "3"
+        "8",
+        "5"
       ],
       "n/1/0": [
-        "9",
-        "3"
+        "2",
+        "2"
       ],
       "n/1/1": [
-        "9",
-        "3"
+        "2",
+        "2"
       ]
     },
     "orders": {},
@@ -195,36 +195,36 @@
         "home": "s/0",
         "controller": "external",
         "traits": {
-          "caution": "8",
-          "diligence": "5",
-          "thrift": "0"
+          "caution": "6",
+          "diligence": "1",
+          "thrift": "6"
         }
       },
       "n/0/1": {
         "home": "s/0",
         "controller": "internal",
         "traits": {
-          "caution": "5",
+          "caution": "0",
           "diligence": "9",
-          "thrift": "1"
+          "thrift": "3"
         }
       },
       "n/1/0": {
         "home": "s/1",
         "controller": "internal",
         "traits": {
-          "caution": "1",
-          "diligence": "9",
-          "thrift": "0"
+          "caution": "3",
+          "diligence": "0",
+          "thrift": "1"
         }
       },
       "n/1/1": {
         "home": "s/1",
         "controller": "internal",
         "traits": {
-          "caution": "7",
-          "diligence": "3",
-          "thrift": "4"
+          "caution": "0",
+          "diligence": "5",
+          "thrift": "5"
         }
       }
     },
@@ -242,14 +242,14 @@
     "settlements": {
       "s/0": {
         "settlementId": "s/0",
-        "x": "4",
-        "y": "3",
+        "x": "8",
+        "y": "5",
         "radius": "2"
       },
       "s/1": {
         "settlementId": "s/1",
-        "x": "9",
-        "y": "3",
+        "x": "2",
+        "y": "2",
         "radius": "2"
       }
     },
@@ -281,8 +281,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "4",
-          "y": "3"
+          "x": "8",
+          "y": "5"
         }
       },
       "n/1/0": {
@@ -294,8 +294,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "9",
-          "y": "3"
+          "x": "2",
+          "y": "2"
         }
       },
       "n/1/1": {
@@ -307,8 +307,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "9",
-          "y": "3"
+          "x": "2",
+          "y": "2"
         }
       }
     },
@@ -346,6 +346,7 @@
         "expSeq": "0",
         "routine": null,
         "attention": {
+          "contract": "notify",
           "daily": "low",
           "heard": "notify",
           "hungerWake": "3",
@@ -355,6 +356,7 @@
         }
       }
     },
-    "exp": {}
+    "exp": {},
+    "contracts": {}
   }
 }

@@ -9,7 +9,8 @@
 //        code and writes its Bearer token to D/tokens/<name>.token (owner-only). Prints, per Muse,
 //        the URL, the token file and the body; D/trial.json keeps the operator's record.
 // report prints, per Muse, its experience by kind, its orders by outcome, what its body holds and
-//        where it stands, how far it has read; and whether the world verifies.
+//        where it stands, how far it has read, its contracts (status, terms and their states,
+//        escrow) and the delegations in force to and from it; and whether the world verifies.
 // stop   ends the background `mw serve`.
 //
 // The operator's record (D/trial.json) names each Muse's principal and body; it is never shown to
@@ -19,7 +20,7 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { expRange } from '@mw/core';
+import { escrowIdOf, expRange } from '@mw/core';
 import { statusViaPort } from '@mw/engine';
 import { GatewayStore } from '@mw/mcp';
 import { callTool } from '@mw/mcp/client';
@@ -190,6 +191,9 @@ async function report(argv: string[]): Promise<void> {
     const state = reader.loadState();
     const tick = state.get('clock', 'clock')?.tick ?? '?';
     const orders = state.rows('order');
+    const now = BigInt(tick === '?' ? '0' : tick);
+    const authority = state.rows('authority').filter((r) => r.grant !== undefined && r.grant !== null && BigInt(r.fromTick) <= now && (r.untilTick === null || now < BigInt(r.untilTick)));
+    const nameOf = (actorId: string): string => trial.muses.find((x) => x.actorId === actorId)?.name ?? actorId;
     const muses = trial.muses.map((m) => {
       const a = m.actorId;
       const muse = state.get('muse', a);
@@ -227,6 +231,30 @@ async function report(argv: string[]): Promise<void> {
               },
         routineStops: items.flatMap((i) => (i.kind === 'routineStopped' ? [{ tick: i.tick, reason: i.reason, runs: i.runs }] : [])),
         heard: items.flatMap((i) => (i.kind === 'heard' ? [{ tick: i.tick, from: i.speaker, text: Buffer.from(i.textB64, 'base64').toString('utf8') }] : [])),
+        contracts: state
+          .rows('contract')
+          .filter((c) => c.parties.includes(a))
+          .map((c) => ({
+            contract: c.contractId,
+            status: c.reason === null ? c.status : `${c.status}:${c.reason}`,
+            proposer: nameOf(c.proposer),
+            parties: c.parties.map(nameOf),
+            accepted: c.accepted.map(nameOf),
+            activeTick: c.activeTick,
+            endTick: c.endTick,
+            terms: c.terms.map((t, i) => ({ ...t, state: c.termState[i] })),
+            escrow: Object.fromEntries(
+              ['coin', 'grain', 'ore', 'tools', 'wood'].flatMap((r) => {
+                const q = state.get('balance', [escrowIdOf(c.contractId), r])?.qty;
+                return q === undefined || q === '0' ? [] : [[r, q]];
+              }),
+            ),
+          })),
+        delegations: {
+          // others may command this Muse's body / this Muse may command these bodies, now
+          given: authority.filter((r) => r.actorId === a).map((r) => ({ to: trial.muses.find((x) => x.principal === r.principalId)?.name ?? 'another principal', ops: r.ops, untilTick: r.untilTick, contract: r.grant?.contract ?? null })),
+          received: authority.filter((r) => r.principalId === m.principal).map((r) => ({ body: nameOf(r.actorId), ops: r.ops, untilTick: r.untilTick, contract: r.grant?.contract ?? null })),
+        },
       };
     });
     const verified = await runCli(['verify', '--dir', trial.world]);

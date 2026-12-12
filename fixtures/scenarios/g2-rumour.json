@@ -1,8 +1,8 @@
 {
   "name": "g2-rumour",
-  "seed": "000000000000000000000000000000000000000000000000000000000003ed9a",
+  "seed": "0000000000000000000000000000000000000000000000000000000000009336",
   "params": {
-    "schema": "g2-params-v8",
+    "schema": "g2-params-v9",
     "map": {
       "width": "14",
       "height": "10",
@@ -129,6 +129,12 @@
       "hearRadius": "3",
       "maxSpeechBytes": "280",
       "maxRoutineRuns": "1000"
+    },
+    "contract": {
+      "maxParties": "4",
+      "maxTerms": "16",
+      "maxTicks": "51840",
+      "maxLivePerPrincipal": "8"
     }
   },
   "steps": [

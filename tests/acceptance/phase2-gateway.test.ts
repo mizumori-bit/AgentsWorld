@@ -33,7 +33,7 @@ describe('mw serve: a Muse lives through its body (G2: pA steers n/0/0)', slow, 
 
     const anon = await museClient(url);
     const tools = (await anon.client.listTools()).tools.map((t) => t.name).sort();
-    expect(tools).toEqual(['act', 'cancel', 'get_experience', 'get_self', 'observe', 'poll', 'register', 'rules', 'say', 'set_attention', 'set_routine']);
+    expect(tools).toEqual(['accept_contract', 'act', 'cancel', 'fulfil', 'get_contract', 'get_experience', 'get_self', 'list_contracts', 'observe', 'offer_contract', 'poll', 'register', 'revoke_grant', 'rules', 'say', 'set_attention', 'set_routine', 'withdraw_contract']);
     expect(await anon.call('get_self')).toEqual({ code: 'UNAUTHORIZED', retryable: false });
     const reg = await anon.call('register', { code: invited['registrationCode'] });
     expect(reg).toMatchObject({ code: 'OK', token: expect.stringMatching(/^mwt_/) });

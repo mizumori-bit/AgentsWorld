@@ -9,7 +9,7 @@ import type { BodyRow, G2Env, LedgerRow, MuseRow, SiteRow, VitalRow } from '../t
 import { availableStock, dayOf } from './calendar.ts';
 import { appendExp } from './muse.ts';
 
-// Ops of rule bundle r10 (phase1-rules-m1 §6, phase1-rules-m2 §4, phase1-rules-m3 §5, phase2-rules-m1 §6,
+// Ops of rule bundle r11 (phase1-rules-m1 §6, phase1-rules-m2 §4, phase1-rules-m3 §5, phase2-rules-m1 §6,
 // phase2-rules-m3 §3, §4). The body ops MOVE, WORK and CRAFT keep the body's pace: right after their
 // NOT_AVAILABLE checks, T < body.readyTick fails PACE (in the execution of a stage only, never in the
 // stage-0 dry run); on success readyTick becomes T + ticksPerStep (MOVE) or T + 1 (WORK, CRAFT). WORK and
@@ -345,8 +345,8 @@ function say(n: G2Numbers, bodies: () => readonly string[], view: WorkingCopy, a
 
 type MuseRows = { rows(table: 'muse'): readonly MuseRow[] };
 
-/** The op semantics of r10 during tick T; `reader` is the state of the tick (for the settlement and muse tables). */
-export function r10OpsAt(env: G2Env, T: bigint, reader: RowReader & SettlementRows & MuseRows): OpApplier {
+/** The op semantics of r11 during tick T; `reader` is the state of the tick (for the settlement and muse tables). */
+export function r11OpsAt(env: G2Env, T: bigint, reader: RowReader & SettlementRows & MuseRows): OpApplier {
   const n = g2Numbers(env.params);
   const day = dayOf(n, T);
   const tick = toIntString(T);
@@ -363,6 +363,8 @@ export function r10OpsAt(env: G2Env, T: bigint, reader: RowReader & SettlementRo
       case 'MOVE':
         return move(n, T, view, actorId, op.toX, op.toY, dryRun);
       case 'TRANSFER':
+        // phase3-rules-m1 §12: nothing is transferred into an escrow (only the contract phase fills one)
+        if (view.get('actor', op.to)?.kind === 'escrow') return 'NOT_AVAILABLE';
         return applyR2Op(view, actorId, op);
       case 'WORK':
         return work(n, T, view, actorId, op.site, day, dryRun);

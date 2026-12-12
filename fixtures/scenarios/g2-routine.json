@@ -1,8 +1,8 @@
 {
   "name": "g2-routine",
-  "seed": "00000000000000000000000000000000000000000000000000000000013de267",
+  "seed": "0000000000000000000000000000000000000000000000000000000004781f82",
   "params": {
-    "schema": "g2-params-v8",
+    "schema": "g2-params-v9",
     "map": {
       "width": "10",
       "height": "10",
@@ -127,6 +127,12 @@
       "hearRadius": "3",
       "maxSpeechBytes": "280",
       "maxRoutineRuns": "5"
+    },
+    "contract": {
+      "maxParties": "4",
+      "maxTerms": "16",
+      "maxTicks": "51840",
+      "maxLivePerPrincipal": "8"
     }
   },
   "steps": [
@@ -224,6 +230,7 @@
         "key": "c3",
         "actor": "n/0/0",
         "attention": {
+          "contract": "notify",
           "daily": "wake",
           "heard": "notify",
           "hungerWake": "3",
@@ -461,7 +468,7 @@
     },
     {
       "op": "switchRules",
-      "rules": "6b51cef96aafb1934127339faa2dc26964c133411ff828008e1e7fb4a90e2549"
+      "rules": "81e2f0e4388785f556ec2b18960fc6066bc51c73e4fb991b36fe07b4264b4dea"
     },
     {
       "op": "tick",

@@ -1,8 +1,8 @@
 {
   "name": "g2-market-learn",
-  "seed": "0000000000000000000000000000000000000000000000000000000000000218",
+  "seed": "0000000000000000000000000000000000000000000000000000000000000092",
   "params": {
-    "schema": "g2-params-v8",
+    "schema": "g2-params-v9",
     "map": {
       "width": "10",
       "height": "10",
@@ -121,6 +121,12 @@
       "hearRadius": "3",
       "maxSpeechBytes": "280",
       "maxRoutineRuns": "1000"
+    },
+    "contract": {
+      "maxParties": "4",
+      "maxTerms": "16",
+      "maxTicks": "51840",
+      "maxLivePerPrincipal": "8"
     }
   },
   "steps": [

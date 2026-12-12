@@ -1,10 +1,10 @@
 import { canonicalize, compareUtf8, divNonNeg, draw64, toIntString } from '@mw/canon';
 import { CANON_VERSION, RNG_VERSION } from '../params.ts';
-import { GEN_G2_DIGEST, RULES_R10_DIGEST } from '../digests.ts';
+import { GEN_G2_DIGEST, RULES_R11_DIGEST } from '../digests.ts';
 import { InvalidParamsError } from '../errors.ts';
 import type { G2Params, Key, Row, TableName } from '../types.ts';
-import { newMuseRow } from '../r10/muse.ts';
-import { marketDepth } from '../r10/ops.ts';
+import { newMuseRow } from '../r11/muse.ts';
+import { marketDepth } from '../r11/ops.ts';
 import { G2_RESOURCES, TRADED, g2Numbers } from './params.ts';
 
 /** Terrain of a g2 cell (phase1-rules-m1 §3.1). */
@@ -185,7 +185,7 @@ export function externalActors(params: G2Params): Set<string> {
 }
 
 /**
- * Every genesis row of generator g2 version 8 (phase1-rules-m1 §3 with
+ * Every genesis row of generator g2 version 9 (phase1-rules-m1 §3 with
  * phase1-rules-m2 §3, phase1-rules-m3 §3, phase1-rules-m4 §3, phase2-rules-m1
  * §4.1, §5): cells, sites, settlements, markets, populations, actors, bodies,
  * npc rows, balances, vital, ledger, the control rows of profile v2 §4.2, the
@@ -323,7 +323,8 @@ export function g2Rows(seed: string, params: G2Params, paramsDigest: string): G2
       rows.push({
         table: 'authority',
         key: [principalId, actorId],
-        row: { principalId, actorId, ops: ['cancel', 'command'], fromTick: '0', untilTick: null, revision: '0' },
+        // g2 version 9 (phase3-rules-m1 §3.2): grant null
+        row: { principalId, actorId, ops: ['cancel', 'command'], fromTick: '0', untilTick: null, revision: '0', grant: null },
       });
     }
     rows.push({ table: 'principal', key: principalId, row: { principalId, seq: '0' } });
@@ -336,7 +337,7 @@ export function g2Rows(seed: string, params: G2Params, paramsDigest: string): G2
     row: {
       id: 'rules',
       gen: GEN_G2_DIGEST,
-      rules: RULES_R10_DIGEST,
+      rules: RULES_R11_DIGEST,
       params: paramsDigest,
       canon: CANON_VERSION,
       rng: RNG_VERSION,

@@ -12,7 +12,7 @@ import { firstDueTick } from './muse.ts';
 import { bidOf, marketDepth } from './ops.ts';
 
 // The Controller of internally controlled NPCs (phase1-rules-m2 §5, §6;
-// phase1-rules-m3 §7; under r10 also phase2-rules-m4 §3, §4: crafting to sell,
+// phase1-rules-m3 §7; under r11 also phase2-rules-m4 §3, §4: crafting to sell,
 // buying its materials, and the coin a purchase for gain may spend).
 //
 // The Controller is split in two so that what an NPC may know is enforced by
@@ -712,7 +712,7 @@ export function craftSaleOf(view: PerceptionView, k: MindConstants, beliefs: rea
  * beliefs (`beliefsAfter`), `intent` the trade intent at the start of thinking.
  * A carrier (phase1-rules-m4 §8b) has a single candidate, its committed sale;
  * when that sale is impossible its intent is dropped and it chooses as anyone.
- * Under r10 (phase2-rules-m4 §4) the NPC also crafts to sell ("craftsell"), buys
+ * Under r11 (phase2-rules-m4 §4) the NPC also crafts to sell ("craftsell"), buys
  * the materials for it ("buymat"), and a trade spends only `spendable`.
  */
 export function candidatesOf(

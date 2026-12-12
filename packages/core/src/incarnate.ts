@@ -5,7 +5,7 @@ import { G2_RESOURCES, g2Numbers } from './g2/params.ts';
 import { isSystemPrincipal } from './params-common.ts';
 import { isG2Params } from './params.ts';
 import { WorkingCopy } from './r2/ops.ts';
-import { appendExp, newMuseRow } from './r10/muse.ts';
+import { appendExp, newMuseRow } from './r11/muse.ts';
 import { assertEnvMatches, clockOf, countersOf, rulesRowOf, sealCommit } from './records.ts';
 import type { WorldState } from './state.ts';
 import type { DeltaRecord, IncarnateResult, WorldEnv } from './types.ts';
@@ -103,6 +103,7 @@ export function incarnate(state: WorldState, env: WorldEnv, principalId: string,
     fromTick: toIntString(t + 1n),
     untilTick: null,
     revision: '0',
+    grant: null,
   });
   if (state.get('principal', principalId) === undefined) draft.put('principal', principalId, { principalId, seq: '0' });
   draft.put('muse', actorId, newMuseRow(actorId, principalId));

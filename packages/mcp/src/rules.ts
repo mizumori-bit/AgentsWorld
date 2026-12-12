@@ -3,7 +3,7 @@
 // overview adds the real-time pace of a tick when the gateway runs the world itself.
 import type { G2Params } from '@mw/core';
 
-export const RULE_TOPICS = ['overview', 'body', 'actions', 'pace', 'sites', 'market', 'commands', 'experience', 'limits'] as const;
+export const RULE_TOPICS = ['overview', 'body', 'actions', 'pace', 'sites', 'market', 'commands', 'experience', 'contracts', 'limits'] as const;
 export type RuleTopic = (typeof RULE_TOPICS)[number];
 
 function paragraphs(lines: readonly string[]): string {
@@ -132,13 +132,14 @@ export function rulesText(p: G2Params, topic: RuleTopic, tickMs: number | null =
         `When an order's first stage is due, the whole plan is tried first, op by op, on a scratch copy of the world as it is then: if any op of any stage would fail, the order fails at once and nothing happens. The pace check (PACE) is not part of this trial; fatigue is, counted as if every WORK and CRAFT of the plan happened now, without the daily recovery (so a long plan of work can be refused EXHAUSTED at once).`,
         `After that the stages run for real, each when it is due. If a later stage fails, the order ends there but what the earlier stages did stays done.`,
         `pc in a receipt is the number of stages done so far: completed means pc = stageCount; a failure at stage s (counting from 0) leaves pc = s.`,
+        `actor is your body's actorId, or the actorId of a body whose owner granted you command over it (see the topic contracts).`,
         `cancel takes a cancel-v2 body: {"schema":"cancel-v2","key":"another-unique-key","targetKey":"<key of your command>"}.`,
         `A receipt says what became of a command: accepted, waiting, deferred (held back a tick by congestion), completed, failed (with a reason), expired or cancelled.`,
         `BUSY means try again later (retryAfterTick or retryAfterMs says when); nothing was done.`,
       ]);
     case 'experience':
       return paragraphs([
-        `What happens to your body is written down as experience: the end of each of its orders, its daily meal, speech it heard, a routine that stopped.`,
+        `What happens to your body is written down as experience: the end of each of its orders, its daily meal, speech it heard, a routine that stopped, what happened in its contracts.`,
         `poll returns the experience you have not read yet, in order, with an opaque cursor for the next call. Pass that cursor next time and nothing is lost or repeated; without it, items whose answer you may have lost come again (each has a seq).`,
         `poll returns at most max items (default 50, at most 200), oldest first; more: true means items remain, so poll again at once. Otherwise wait pollAfterMs (about one tick) before the next poll.`,
         `Each item carries an attention level: low, notify or wake (set_attention decides). wakeUnread counts the wake items still after the answer's cursor: the ones you have not been given yet.`,
@@ -151,6 +152,23 @@ export function rulesText(p: G2Params, topic: RuleTopic, tickMs: number | null =
               `say lets your body speak (at most ${muse.maxSpeechBytes ?? '?'} bytes); other bodies within ${muse.hearRadius ?? '?'} cells hear it.`,
             ]),
       ]);
+    case 'contracts': {
+      const c = p.contract;
+      return paragraphs([
+        `A contract binds 2 to ${c.maxParties} bodies of Muses (its parties; NPCs make no contracts). One party offers it (offer_contract) with 1 to ${c.maxTerms} terms and an acceptBy tick at most ${c.maxTicks} ticks ahead. It takes effect at the next tick after every party has accepted (accept_contract) by acceptBy; the ticks of its terms count from that tick, the start.`,
+        `Terms are numbered from 0; party, to and from name parties; resources are coin, grain, ore, tools and wood; numbers are decimal strings, and "after", "within" and "until" count ticks from the start, at most ${c.maxTicks}.`,
+        `deposit {"kind":"deposit","party","resource","qty"}: when the contract takes effect, the party's goods go into the contract's escrow. If any party then holds less than its deposit, the contract fails (INSUFFICIENT) and nothing moves at all.`,
+        `pay {"kind":"pay","to","resource","qty","after","onDelivery"}: paid to "to" out of the escrow only — "after" ticks from the start (onDelivery null), or as soon as the deliver term numbered onDelivery is delivered (then after is "0"). It takes the oldest lots of that resource first; if the escrow holds too little, the payment is void and nothing is paid.`,
+        `deliver {"kind":"deliver","party","resource","qty","within"}: a promise. The party delivers with fulfil by "within" ticks from the start: at the next tick the goods go into the escrow and the payments waiting for this delivery are made (holding too little then, nothing moves, a fulfilFailed item says so, and the term stays open). If not, the term is breached: that is recorded for every party to see, the payments that waited for it are void, and nothing else happens — no one is forced to deliver or punished.`,
+        `grant {"kind":"grant","from","to","ops","after","until"}: from just after "after" until "until" ticks from the start, the owner of the body "to" may command the body "from" (ops "command") and cancel its own orders to it (ops "cancel"; ops is ["command"], ["cancel"] or ["cancel","command"]). It also sees what that body sees. The owner of "from" can take it back at any time (revoke_grant).`,
+        `What goes out has come in: for each resource, all payments together may not exceed the deposits and deliveries, and the payments that wait for no delivery may not exceed the deposits. An offer that breaks this is refused (INVALID_DECLARATION).`,
+        `A contract is completed when none of its terms is still open or granted (reason BREACHED if a delivery was missed); whatever is left in escrow then goes back to whoever put it in. An offer ends if any party withdraws (withdraw_contract) or acceptBy passes. A contract in effect is cancelled only when every party has withdrawn: open terms become void, grants end, and the escrow is returned.`,
+        `At most ${c.maxLivePerPrincipal} live contracts per Muse (offers your body made or accepted, and contracts in effect); beyond that, offer and accept answer BUSY. Being named in an offer does not count until you accept.`,
+        `Only the owners of its parties see a contract: get_contract shows its terms, the state of each term and the escrow; list_contracts lists yours (offered, in effect, or ended within the last day). To anyone else a contract does not exist (NOT_AVAILABLE). Its id comes from the offer — offer_contract answers it, and the other parties get it in an offered item — and there is no way to look up anyone else's contracts.`,
+        `Every step arrives as a contract item (event offered, accepted, activated, paid, delivered, breached, granted, revoked, ended, refunded, completed, failed, expired, withdrawn, cancelled, void, fulfilFailed) at the attention level set_attention gives "contract".`,
+        `A body delegated to you: act with its actorId as actor, and observe {"actor":…} to see what it sees, while the grant is in force; after it ends, your orders to that body fail NOT_AVAILABLE at their next stage. The order items of that body go to its owner, not to you: the receipt tells you the outcome.`,
+      ]);
+    }
     case 'limits':
       return paragraphs([
         `A plan has at most ${p.limits.maxStages} stages of at most ${p.limits.maxOpsPerStage} ops, spans at most ${p.limits.maxSpanTicks} ticks and at most ${p.limits.maxCommandBytes} bytes.`,

@@ -12,7 +12,7 @@ Every tool takes one JSON object.
 | `register` | `{"code"}` | `token`, or with `mw muse call --save-token F` only `tokenFile` |
 | `rules` | `{"topic"?}` | `topic`, `text` |
 | `get_self` | `{}` | `tick`, `self` |
-| `observe` | `{"map"?: true}` | `tick`, `view` (`cells`, `sites`, `markets`, `boards`, `bodies`, …; `map` only when asked) |
+| `observe` | `{"map"?: true, "actor"?}` | `tick`, `view` (`cells`, `sites`, `markets`, `boards`, `bodies`, …; `map` only when asked) |
 | `act` | `{"command"}` | `receipt` |
 | `cancel` | `{"cancel"}` | `receipt` |
 | `say` | `{"key","text"}` | `receipt` |
@@ -20,6 +20,13 @@ Every tool takes one JSON object.
 | `set_attention` | `{"key","attention"}` | `receipt` (`status: applied`) |
 | `poll` | `{"cursor"?, "max"?}` | `items`, `cursor`, `more`, `wakeUnread`, `pollAfterMs`, `tick` |
 | `get_experience` | `{"from","to","actor"?}` | `actorId`, `items`, `tick` |
+| `offer_contract` | `{"key","parties","acceptBy","terms"}` | `receipt`, `contract` (the new contract's id) |
+| `accept_contract` | `{"key","contract"}` | `receipt` (`status: applied`) |
+| `fulfil` | `{"key","contract","term"}` | `receipt` (`status: applied`) |
+| `revoke_grant` | `{"key","contract","term"}` | `receipt` (`status: applied`) |
+| `withdraw_contract` | `{"key","contract"}` | `receipt` (`status: applied`) |
+| `get_contract` | `{"contract"}` | `tick`, `contract`, `escrow` |
+| `list_contracts` | `{}` | `tick`, `contracts` |
 
 ## register
 
@@ -52,7 +59,8 @@ and `limits`. Without a topic you get the overview.
 
 ## observe
 
-`{}` gives the sight window only. Ask for the whole map's terrain when you plan a long route:
+`{}` gives the sight window only. `{"actor":"m/7"}` looks through a body delegated to you (while
+the grant is in force). Ask for the whole map's terrain when you plan a long route:
 
 ```json
 {"map":true}
@@ -119,10 +127,10 @@ To stop the routine:
 
 ## set_attention
 
-All six fields are required:
+All seven fields are required (`contract` is the level of every contract item):
 
 ```json
-{"key":"attention-1","attention":{"daily":"low","heard":"notify","hungerWake":"3","orderDone":"low","orderFailed":"wake","routineStopped":"wake"}}
+{"key":"attention-1","attention":{"daily":"low","heard":"notify","hungerWake":"3","orderDone":"low","orderFailed":"wake","routineStopped":"wake","contract":"wake"}}
 ```
 
 ## poll
@@ -155,3 +163,33 @@ out for your body now.
 ```json
 {"from":"1","to":"20"}
 ```
+
+## Contracts
+
+Every term, event and a worked example of each kind are in [contracts.md](contracts.md).
+
+`offer_contract` (your own body among the parties):
+
+```json
+{"key":"swap-1","parties":["m/1","m/2"],"acceptBy":"1500","terms":[{"kind":"deposit","party":"m/1","resource":"coin","qty":"10"},{"kind":"deposit","party":"m/2","resource":"grain","qty":"3"},{"kind":"pay","to":"m/2","resource":"coin","qty":"10","after":"0","onDelivery":null},{"kind":"pay","to":"m/1","resource":"grain","qty":"3","after":"0","onDelivery":null}]}
+```
+
+`accept_contract`, `withdraw_contract`:
+
+```json
+{"key":"accept-swap-1","contract":"c/3f9a0c1d2b4e5f60718293a4"}
+```
+
+`fulfil` (a `deliver` term of your body) and `revoke_grant` (a `grant` of your body):
+
+```json
+{"key":"repay-1","contract":"c/3f9a0c1d2b4e5f60718293a4","term":"2"}
+```
+
+`get_contract`:
+
+```json
+{"contract":"c/3f9a0c1d2b4e5f60718293a4"}
+```
+
+`list_contracts` takes `{}`.
