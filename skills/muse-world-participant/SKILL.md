@@ -109,8 +109,10 @@ An order is a `command-v1` body sent with `act`:
   `fatigueRecovery` a day. About `fatigueMax` in a burst, then about `fatigueRecovery` a day.
 - **The whole plan is tried first**, at its first stage, on a scratch copy of the world: if any op
   would fail, **nothing** happens. The trial counts the site's stock: each WORK takes
-  `min(yield, what is left)`, so on a field with `avail` 20 and a yield of 4, five WORKs pass and
-  seven fail `DEPLETED` at once. Leave a margin: others harvest too.
+  `min(yield, what is left)`: n WORKs on one site pass only while `avail` > (n − 1) × yield. On a field
+  worked down to `avail` 10, with a yield of 4, three WORKs pass and four fail `DEPLETED` at once.
+  Count from the `avail` you see now, never from a remembered number, and leave a margin: others
+  harvest too.
 - A MOVE goes to a neighbouring passable cell. Long walks are several orders, one after another.
 - **Look at `bidDepth` before you sell**: markets absorb only a little at a time (`MARKET_EMPTY`).
 - **What pays.** Grain is usually cheap; wood, ore and tools often pay far more, because NPCs make

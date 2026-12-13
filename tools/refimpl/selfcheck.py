@@ -2188,7 +2188,7 @@ G2_PARAMS_CANON = (
     b'{"calendar":{"daysPerSeason":"90","daysPerYear":"360","ticksPerDay":"144"},'
     b'"contract":{"maxLivePerPrincipal":"8","maxParties":"4","maxTerms":"16","maxTicks":"51840"},'
     b'"keep":{"coin":"100","grain":"8","ore":"1","tools":"1","wood":"2"},'
-    b'"laws":{"fatigueMax":"12","fatigueRecovery":"6","fieldCap":"40","fieldGrowth":"2","growingSeasons":["0","1","2"],'
+    b'"laws":{"fatigueMax":"12","fatigueRecovery":"6","fieldCap":"80","fieldGrowth":"2","growingSeasons":["0","1","2"],'
     b'"hungerMax":"255","oreMin":"100","oreSpan":"201","restTicks":"36","sightRadius":"6",'
     b'"stepCost":"15","ticksPerStep":"2","timberCap":"60","timberGrowth":"1","toolBonus":"2",'
     b'"toolLife":"10","yieldField":"4","yieldOre":"2","yieldWood":"3"},'
@@ -2204,7 +2204,7 @@ G2_PARAMS_CANON = (
     b'"npcsPerSettlement":"8",'
     b'"population":{"birthEveryDays":"30","birthPerMille":"20","deathPerMille":"50","grainPerMille":"40",'
     b'"max":"100000","migrateDays":"5","migratePerMille":"100","start":"100","starveDays":"3",'
-    b'"toolWearPerMille":"5","woodPerBirth":"5","workPerMille":"60"},'
+    b'"toolWearPerMille":"5","woodPerBirth":"5","workPerMille":"80"},'
     b'"principals":{"pA":["n/0/0"],"pB":["n/1/0"]},"rumour":{"cellsPerDay":"10"},"schema":"g2-params-v9",'
     b'"settlements":{"count":"3","minSpacing":"11","radius":"5"},'
     b'"start":{"coin":"100","grain":"6","toolsEvery":"2"},"tax":{"head":"0","wealthPerMille":"20"}}')
@@ -7857,7 +7857,7 @@ def check_g2_contract_grant():
        name + ": d1 fails at untilTick; d2 cancelled by its issuer; b1's third stage fails at T=5, the tick after "
        "the revocation")
     # b1 under work only: MOVE (8,4) at T=3, WORK the field (8,4) at T=4: y = yieldField 4 + toolBonus 2 = 6 of
-    # the field's 40 (M1 S5): A's grain 5 -> 11
+    # the field's 20 (fieldCap 40 div 2, M1 S3.4, S5): A's grain 5 -> 11
     eq([(d["tick"], d["cause"]["stage"], [op["kind"] for op in d["ops"]]) for d in world.deltas
         if d["cause"]["orderId"] == "o/8"], [("3", "0", ["MOVE"]), ("4", "1", ["WORK"])],
        name + ": the labour plan runs under the work grant until the revocation")

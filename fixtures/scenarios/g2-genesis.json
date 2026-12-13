@@ -25,7 +25,7 @@
       "toolsEvery": "2"
     },
     "laws": {
-      "fieldCap": "40",
+      "fieldCap": "80",
       "fieldGrowth": "2",
       "timberCap": "60",
       "timberGrowth": "1",
@@ -104,7 +104,7 @@
       "start": "100",
       "max": "100000",
       "grainPerMille": "40",
-      "workPerMille": "60",
+      "workPerMille": "80",
       "toolWearPerMille": "5",
       "woodPerBirth": "5",
       "birthPerMille": "20",

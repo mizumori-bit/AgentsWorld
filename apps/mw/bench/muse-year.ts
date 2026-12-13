@@ -106,6 +106,7 @@ type Params = {
     readonly yieldWood: string;
     readonly yieldOre: string;
     readonly toolBonus: string;
+    readonly fieldCap: string;
     readonly growingSeasons: readonly string[];
   };
   readonly limits: { readonly maxStages: string };
@@ -433,7 +434,7 @@ class ScriptedMuse {
         if (s.kind !== kind || !allowed(s) || Number(s.avail) < minWorks * yieldOf(kind)) continue;
         const cells = this.path(at, { x: Number(s.x), y: Number(s.y) });
         if (cells === null) continue;
-        const score = Math.min(Number(s.avail), 40) - 3 * cells.length;
+        const score = Math.min(Number(s.avail), Number(L.fieldCap)) - 3 * cells.length; // stock beyond a full field adds nothing
         if (best === null || score > best.score) best = { site: s, yield: yieldOf(kind), score };
       }
       if (best !== null) return { site: best.site, yield: best.yield };

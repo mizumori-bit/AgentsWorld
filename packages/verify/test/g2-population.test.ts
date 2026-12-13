@@ -41,11 +41,17 @@ const forgeAt = (index: number, change: (c: LooseCommit) => void): ReturnType<ty
 const changeOf = (changes: LooseChange[], table: string, key: unknown): LooseChange | undefined => changes.find((ch) => ch.table === table && indepC1(ch.key) === indepC1(key));
 const day1 = 144; // commit 144 is the tick T = 144 that starts day 1
 /**
- * What a population of 100 harvests on day 1 (phase1-rules-m5 §4a, §4b): (100·60 + 999) div 1000 = 6, halved
- * (rounded up) to 3 when its market holds no tool before the job. Under g2-params-v8 the NPCs start with 100
- * coin, and those without a tool buy the markets' tools on day 0, so this is the market's stock, not a constant.
+ * What a population of 100 harvests on day 1 (phase1-rules-m5 §4a, §4b): w0 = (100·workPerMille + 999) div 1000
+ * (8 under the fixture's workPerMille 80), halved (rounded up) when its market holds no tool before the job. The
+ * NPCs start with 100 coin, and those without a tool buy the markets' tools on day 0, so this is the market's
+ * stock, not a constant.
  */
-const workOf = (id: string): bigint => (BigInt(states[day1 - 1]!.get('balance', [id, 'tools'])?.qty ?? '0') === 0n ? 3n : 6n);
+const workOf = (id: string): bigint => {
+  const w0 = (100n * BigInt(G2_PARAMS.population.workPerMille) + 999n) / 1000n;
+  return BigInt(states[day1 - 1]!.get('balance', [id, 'tools'])?.qty ?? '0') === 0n ? (w0 + 1n) / 2n : w0;
+};
+/** The meal of a population of 100: (100·grainPerMille + 999) div 1000. */
+const MEAL = (100n * BigInt(G2_PARAMS.population.grainPerMille) + 999n) / 1000n;
 
 describe('verify and replay a history with tax, populations and rumours', () => {
   it('verifies from Genesis and replays to the last state; the day-1 delta holds the tax and the meals', () => {
@@ -53,9 +59,19 @@ describe('verify and replay a history with tax, populations and rumours', () => 
     expect(replay(historyOf(w), { resume: true }).head).toEqual(w.state.head());
     const daily = w.commits[day1]!.deltas[0]!;
     expect(daily.cause.jobId).toBe('sys/day/1');
-    // the grain before + the population's harvest − 4 eaten (100·40 div 1000)
+    // the grain before + the population's harvest − its meal; a settlement whose harvest equals its meal (no
+    // tool: 8 halved = 4) has no grain change at all, so the ledger is what shows the harvest and the meals
     const grainBefore = BigInt(states[day1 - 1]!.get('balance', ['s/0', 'grain'])!.qty);
-    expect(changeOf(daily.changes as never, 'balance', ['s/0', 'grain'])?.after).toMatchObject({ qty: String(grainBefore + workOf('s/0') - 4n) });
+    const net = workOf('s/0') - MEAL;
+    const grain = changeOf(daily.changes as never, 'balance', ['s/0', 'grain']);
+    if (net === 0n) expect(grain).toBeUndefined();
+    else expect(grain?.after).toMatchObject({ qty: String(grainBefore + net) });
+    const ledger = changeOf(daily.changes as never, 'ledger', 'grain')!;
+    const sum = (r: unknown, f: 'sources' | 'sinks', k: string): bigint => BigInt((r as Record<string, Record<string, string>>)[f]![k]!);
+    expect(sum(ledger.after, 'sources', 'harvest') - sum(ledger.before, 'sources', 'harvest')).toBe(workOf('s/0') + workOf('s/1') + workOf('s/2'));
+    // the meals of the three populations and of every person (1 grain each, phase1-rules-m1 §6)
+    const persons = BigInt(states[day1 - 1]!.rows('actor').filter((a) => a.kind === 'person' && a.status === 'active').length);
+    expect(sum(ledger.after, 'sinks', 'eat') - sum(ledger.before, 'sinks', 'eat')).toBe(3n * MEAL + persons);
     const coin = changeOf(daily.changes as never, 'balance', ['s/0', 'coin'])!;
     expect(BigInt((coin.after as { qty: string }).qty)).toBeGreaterThan(BigInt((coin.before as { qty: string }).qty)); // the tax arrived
     expect(w.state.size('board')).toBeGreaterThan(0);
@@ -287,18 +303,25 @@ describe('tax and buying-ceiling forgeries (phase1-rules-m5 §3, §4)', () => {
 });
 
 describe('population-work forgery (phase1-rules-m5 §4a)', () => {
-  it('a production larger than want (s/0 takes 7 where 100 people at 60 per mille want 6; field, grain and ledger agree): replay accepts it, verify does not', () => {
+  it('a production larger than want (s/0 takes one more than (100·workPerMille + 999) div 1000, halved without a tool; field, grain and ledger agree): replay accepts it, verify does not', () => {
     const daily = w.commits[day1]!.deltas[0]!;
     const fields = daily.changes.filter((ch) => ch.table === 'site' && (ch.after as { settlement: string }).settlement === 's/0');
     expect(fields.length).toBeGreaterThan(0);
-    // the honest day: three populations of 100 harvest (100·60 + 999) div 1000 = 6 each, 3 without a tool
+    // the honest day: three populations of 100 harvest (100·workPerMille + 999) div 1000 each, halved without a tool
     const ledgerChange = changeOf(daily.changes as never, 'ledger', 'grain')!;
     const harvested = BigInt((ledgerChange.after as { sources: { harvest: string } }).sources.harvest) - BigInt((ledgerChange.before as { sources: { harvest: string } }).sources.harvest);
     const h = forgeAt(day1, (c) => {
       const d = c.deltas[0]!;
       const field = d.changes.find((ch) => ch.table === 'site' && (ch.after as { settlement: string; stock: string }).settlement === 's/0' && BigInt((ch.after as { stock: string }).stock) >= 1n)!;
       (field.after as { stock: string }).stock = String(BigInt((field.after as { stock: string }).stock) - 1n);
-      const grain = changeOf(d.changes, 'balance', ['s/0', 'grain'])!;
+      // (s/0's grain may not have changed on the honest day: its harvest can equal its meal)
+      const before = states[day1 - 1]!.get('balance', ['s/0', 'grain'])!;
+      let grain = changeOf(d.changes, 'balance', ['s/0', 'grain']);
+      if (grain === undefined) {
+        grain = { table: 'balance', key: ['s/0', 'grain'], before: JSON.parse(JSON.stringify(before)), after: JSON.parse(JSON.stringify(before)) };
+        d.changes.push(grain);
+        d.changes.sort((a, b) => (a.table < b.table ? -1 : a.table > b.table ? 1 : indepC1(a.key) < indepC1(b.key) ? -1 : 1));
+      }
       (grain.after as { qty: string }).qty = String(BigInt((grain.after as { qty: string }).qty) + 1n);
       const ledger = changeOf(d.changes, 'ledger', 'grain')!;
       const sources = (ledger.after as { sources: { harvest: string } }).sources;

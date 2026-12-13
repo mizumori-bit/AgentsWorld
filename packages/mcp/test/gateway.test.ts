@@ -267,6 +267,9 @@ describe('bodies and answers', () => {
     expect(String((await gw.call('rules', t, { topic: 'market' }))['text'])).toContain(`${PARAMS.market.bidPerMille} / 1000`);
     const text = async (topic: string): Promise<string> => String((await gw.call('rules', t, { topic }))['text']);
     expect(await text('sites')).toContain(`up to ${PARAMS.laws.fieldCap}`);
+    const start = BigInt(PARAMS.laws.fieldCap) / 2n;
+    expect(await text('sites')).toContain(`a field holds ${String(start)} grain (${String((start + BigInt(PARAMS.laws.yieldField) - 1n) / BigInt(PARAMS.laws.yieldField))} WORKs' worth without a tool`);
+    expect(await text('sites')).toContain(`about ${PARAMS.population.workPerMille} grain a day per 1000 people`);
     expect(await text('sites')).toContain(`${PARAMS.laws.timberGrowth} wood every day`);
     expect(await text('market')).toContain('bidDepth = min(');
     expect(await text('commands')).toContain('the whole plan is tried first');

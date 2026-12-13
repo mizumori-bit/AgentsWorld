@@ -106,12 +106,19 @@ export function rulesText(p: G2Params, topic: RuleTopic, tickMs: number | null =
         `Fatigue: each successful WORK or CRAFT adds 1 (MOVE does not); every day it falls by ${L.fatigueRecovery}. At ${fatigueMax} or more, WORK and CRAFT fail EXHAUSTED. So a rested body can do about ${fatigueMax} WORK or CRAFT in a burst, and then about ${L.fatigueRecovery} a day.`,
         `The trial of a whole plan at its first stage counts fatigue too, as if all its WORK and CRAFT happened now: a plan with more work than the body can still do is refused EXHAUSTED at once.`,
       ]);
-    case 'sites':
+    case 'sites': {
+      // the generator's starting stock (g2: a field half its cap, a woodlot full) and what it is worth in WORKs
+      const fieldStart = BigInt(L.fieldCap) / 2n;
+      const works = (stock: bigint, y: bigint): string => String((stock + y - 1n) / y);
+      const y0 = BigInt(L.yieldField);
+      const y1 = y0 + BigInt(L.toolBonus);
       return paragraphs([
         `Sites are fields (grain), woodlots (wood) and mines (ore). observe shows each site in sight with its stock now (avail).`,
         `A field grows ${L.fieldGrowth} grain a day, ${seasons}, up to ${L.fieldCap}. A woodlot grows ${L.timberGrowth} wood every day, up to ${L.timberCap}. A mine does not grow back: its ore is what it had at the start.`,
+        `At the start of the world a field holds ${String(fieldStart)} grain (${works(fieldStart, y0)} WORKs' worth without a tool, ${works(fieldStart, y1)} with one) and a woodlot ${L.timberCap} wood. What a site holds now is its avail in observe: count from that, never from a remembered number.`,
         `You are not the only one working them: NPCs work the same sites, and each settlement's background population harvests its own fields every day (about ${p.population.workPerMille} grain a day per 1000 people). Stock can drop between your observe and your WORK; a WORK on an empty site fails DEPLETED.`,
       ]);
+    }
     case 'market':
       return paragraphs([
         `Every settlement's market buys and sells grain, ore, tools and wood for coin, at most ${m.maxTradeQty} units per op.`,

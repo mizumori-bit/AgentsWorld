@@ -553,7 +553,7 @@ G2_MARKET = {"coin": "2000",
              "price": {"grain": "2", "ore": "6", "tools": "30", "wood": "4"},
              "priceMin": "1", "priceMax": "1000", "bidPerMille": "900", "maxTradeQty": "10"}
 G2_KEEP = {"grain": "8", "ore": "1", "tools": "1", "wood": "2", "coin": "100"}     # P4 S2: keep.coin
-G2_POPULATION = {"start": "100", "max": "100000", "grainPerMille": "40", "workPerMille": "60",
+G2_POPULATION = {"start": "100", "max": "100000", "grainPerMille": "40", "workPerMille": "80",
                  "toolWearPerMille": "5", "woodPerBirth": "5", "birthPerMille": "20",
                  "birthEveryDays": "30", "starveDays": "3", "deathPerMille": "50", "migrateDays": "5",
                  "migratePerMille": "100"}
@@ -564,7 +564,7 @@ G2_PARAMS = {
     "settlements": {"count": "3", "radius": "5", "minSpacing": "11"},
     "npcsPerSettlement": "8",
     "start": {"grain": "6", "coin": "100", "toolsEvery": "2"},
-    "laws": {"fieldCap": "40", "fieldGrowth": "2", "timberCap": "60", "timberGrowth": "1",
+    "laws": {"fieldCap": "80", "fieldGrowth": "2", "timberCap": "60", "timberGrowth": "1",
              "oreMin": "100", "oreSpan": "201",
              "yieldField": "4", "yieldWood": "3", "yieldOre": "2", "toolBonus": "2", "toolLife": "10",
              "growingSeasons": ["0", "1", "2"], "hungerMax": "255",
@@ -596,6 +596,10 @@ def g2(width, height, lattice, count, radius, spacing, npcs="2", calendar=("4", 
     there is no background population (start 0) and no tax (M4 S10, M5 S5): tax = (head,
     wealthPerMille); population, rumour and muse override field by field."""
     p = copy.deepcopy(G2_PARAMS)
+    # The small worlds keep the earlier calibration of fieldCap (40) and workPerMille (60): the 2026-12 fixture
+    # change (phase2-economy.md S8: fieldCap 80, workPerMille 80) is the G2 fixture's alone
+    p["laws"]["fieldCap"] = "40"
+    p["population"]["workPerMille"] = "60"
     # P4: the small worlds keep the v7 market coin (200) and keep.coin 0 (spendable = coin) unless a
     # scenario says otherwise, so the Phase 1 and P2 / P3 ports keep their meaning
     p["market"]["coin"] = "200"
