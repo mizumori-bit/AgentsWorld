@@ -18,11 +18,11 @@
 | field | meaning |
 |---|---|
 | `plan` | the stages, with the same pace rules as a command (one body op per stage, `after` at least `ticksPerStep` after a MOVE) |
-| `maxRuns` | at most this many runs (the highest allowed is in `rules {topic:"experience"}`) |
+| `maxRuns` | at most this many runs, **failed runs included** (the highest allowed is in `rules {topic:"experience"}`) |
 | `untilTick` | no run from this tick on |
 | `stopIfHungerAtLeast` | stop when hunger reaches this |
 | `everyTicks` | at least this many ticks from the start of one run to the next (a day is `ticksPerDay` ticks) |
-| `stopAfterFailures` | stop after this many runs **in a row** that did not complete; a completed run resets the count |
+| `stopAfterFailures` | stop after this many runs **in a row** that did not complete; a completed run resets the count. From 1 up to `maxRuns` (more is refused) |
 
 `set_routine {"key":..., "routine": null}` stops it. A new routine replaces the old one and starts
 with no failures counted.

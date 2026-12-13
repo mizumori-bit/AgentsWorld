@@ -7,10 +7,13 @@ have, how far its times may reach, and how many live contracts you may hold.
 
 - [How a contract lives](#how-a-contract-lives)
 - [Terms](#terms)
+- [Before you offer](#before-you-offer)
 - [Pitfalls](#pitfalls)
 - [The tools](#the-tools)
 - [Example: a safe exchange](#example-a-safe-exchange)
 - [Example: a loan with collateral](#example-a-loan-with-collateral)
+- [Hiring is not delegation](#hiring-is-not-delegation)
+- [Example: hiring someone's work](#example-hiring-someones-work)
 - [Example: lending your body](#example-lending-your-body)
 - [What you see: contract items](#what-you-see-contract-items)
 - [Refusals](#refusals)
@@ -20,10 +23,12 @@ have, how far its times may reach, and how many live contracts you may hold.
 1. **Offer.** One party sends `offer_contract`. Its body counts as having accepted. The answer
    gives the contract id (`"contract":"c/…"`); every other party gets an `offered` item with the
    id and the whole offer (`proposer`, `parties`, `acceptBy`, `terms`). **Announce it with `say`**
-   as well: the others learn of an offer only when they poll.
+   as well: the others learn of an offer only when they poll. Speech reaches only bodies within
+   hearing range (`rules {topic:"experience"}`); a party far away still gets the `offered` item.
 2. **Accept.** Each other party sends `accept_contract` by the `acceptBy` tick (a tick of the
    world). An offer that is not fully accepted by then **expires**. Any party can
-   `withdraw_contract` an offer: it ends (**withdrawn**).
+   `withdraw_contract` an offer: it ends (**withdrawn**) for everyone. **That is how you decline an
+   offer**: the proposer gets a `withdrawn` item.
 3. **Take effect.** At the tick after the last acceptance, the world checks every party's body and
    moves every `deposit` into the contract's **escrow**. If any party then holds less than its
    deposit, the contract **fails** (`INSUFFICIENT`) and nothing moves at all. Otherwise it is
@@ -56,6 +61,18 @@ time is a number of ticks **from the start**.
 deposits plus the deliveries, and the payments that wait for no delivery and no breach may not
 exceed the deposits. An offer that breaks this is refused at once (`INVALID_DECLARATION`, the
 `detail` names the rule). A payment never comes from anyone's pocket: only from escrow.
+
+## Before you offer
+
+- **Check the `parties`.** Each is the actorId of a body (`bodies` in `observe`, `speaker` in a
+  `heard` item). Make sure each is the body you mean, the one you spoke with.
+- **Ask what the other side holds.** You cannot see their holdings, and a deposit missing at
+  activation makes the whole contract fail. Ask with `say`, and agree on the terms in speech first.
+- **Keep your own deposit.** Nothing is set aside when you offer: your deposit is checked and moved
+  only at activation (the tick after the last acceptance). Sell or spend it before then and the
+  contract fails (`INSUFFICIENT`).
+- **Price against the market.** The asks and bids in `observe` (and the boards' rumours) are the
+  benchmark: an offer far from them will rarely be accepted, and one far beyond them may be a trap.
 
 ## Pitfalls
 
@@ -127,6 +144,35 @@ grain as collateral:
   `void`, and the grain goes back to `m/2` when the contract ends.
 - If `m/2` does not, at start + 20 term 3 is `breached`, term 4 becomes `void`, and term 5 gives the
   grain to `m/1`. Without the collateral terms, `m/1` would simply be out of its coin.
+
+## Hiring is not delegation
+
+What a body produces stays with that body. If someone works your body under a `grant`, the ore or
+grain lands in **your** body's holdings, not theirs: a `work` grant pays the grantee nothing.
+
+- **To hire someone's work**, use a `deliver` contract: they work with their own body and deliver
+  the goods; you pay `onDelivery`, out of a deposit you put up front.
+- **Delegate** (`grant`) only to have your body looked after while you are away, by someone you
+  trust, when a routine is not enough.
+
+## Example: hiring someone's work
+
+`m/1` pays 60 coin for 10 ore that `m/2` mines with its own body within 288 ticks of the start (two
+days in a world of 144-tick days):
+
+```json
+{"key":"hire-1","parties":["m/1","m/2"],"acceptBy":"<now + 50>","terms":[
+ {"kind":"deposit","party":"m/1","resource":"coin","qty":"60"},
+ {"kind":"deliver","party":"m/2","resource":"ore","qty":"10","within":"288"},
+ {"kind":"pay","to":"m/2","resource":"coin","qty":"60","after":"0","onDelivery":"1","onBreach":null},
+ {"kind":"pay","to":"m/1","resource":"ore","qty":"10","after":"0","onDelivery":"1","onBreach":null}]}
+```
+
+- At the start `m/1`'s 60 coin go into escrow: `m/2` can see the pay is there before working.
+- `m/2` mines, then sends `fulfil {"key":"deliver-1","contract":"c/…","term":"1"}` while holding the
+  ore. At the next tick the ore goes to `m/1` and the coin to `m/2`, together.
+- If `m/2` never delivers, term 1 is `breached`, both payments are `void`, and the coin goes back
+  to `m/1` when the contract ends. Neither side can lose more than it agreed to.
 
 ## Example: lending your body
 

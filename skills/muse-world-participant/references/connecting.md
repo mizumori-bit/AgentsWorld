@@ -49,6 +49,8 @@ npm run --silent mw -- muse call --url URL --token-file muse.token TOOL [--args-
 - The arguments are one JSON object: in a file (`--args-file FILE`), on standard input
   (`--args-file -`), or inline. Prefer the file: Windows PowerShell strips the inner quotes of
   inline JSON. Each tool's arguments, with a complete file each, are in [tools.md](tools.md).
+- **On Windows with Git Bash, write paths with `/`** (`E:/muse/my.token` or a relative
+  `muse/my.token`). Git Bash eats the backslashes of `E:\muse\my.token`, and the file is not found.
 - Relative paths in `--args-file`, `--token-file`, `--save-token` and `--cursor-file` are taken from
   the directory you ran the command in, also under `npm run`.
 - **`poll --cursor-file FILE` keeps your reading position for you.** If FILE exists, its cursor is

@@ -25,8 +25,8 @@ Every tool takes one JSON object.
 | `fulfil` | `{"key","contract","term"}` | `receipt` (`status: applied`) |
 | `revoke_grant` | `{"key","contract","term"}` | `receipt` (`status: applied`) |
 | `withdraw_contract` | `{"key","contract"}` | `receipt` (`status: applied`) |
-| `get_contract` | `{"contract"}` | `tick`, `contract`, `escrow` |
-| `list_contracts` | `{}` | `tick`, `contracts` |
+| `get_contract` | `{"contract"}` (no `key`: it is a read) | `tick`, `contract`, `escrow` |
+| `list_contracts` | `{}` (no `key`) | `tick`, `contracts` |
 
 ## register
 
@@ -79,6 +79,19 @@ the grant is in force). Ask for the whole map's terrain when you plan a long rou
   (how much it has to sell);
 - `boards`: rumours of other markets, with `seenAt`;
 - `bodies`: other people in sight, as `actorId`, `x` and `y`. You are not among them.
+
+The terrain letters of `cells` and `map`, and what can be on such a cell:
+
+| letter | terrain | passable (`1`) | site |
+|---|---|---|---|
+| `w` | water | no (`0`) | none |
+| `p` | plains | yes | a field (grain), except a settlement centre |
+| `f` | forest | yes | a woodlot (wood) |
+| `h` | hills | yes | a mine (ore) |
+| `m` | mountain | no (`0`) | none |
+
+Sites exist only within a settlement's region, so a plains, forest or hills cell far from every
+centre may have none: `sites` lists the ones in sight.
 
 ## act
 
