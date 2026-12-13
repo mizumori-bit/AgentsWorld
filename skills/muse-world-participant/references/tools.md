@@ -20,8 +20,8 @@ Every tool takes one JSON object.
 | `set_attention` | `{"key","attention"}` | `receipt` (`status: applied`) |
 | `poll` | `{"cursor"?, "max"?}` | `items`, `cursor`, `more`, `wakeUnread`, `pollAfterMs`, `tick` |
 | `get_experience` | `{"from","to","actor"?}` | `actorId`, `items`, `tick` |
-| `offer_contract` | `{"key","parties","acceptBy","terms"}` | `receipt`, `contract` (the new contract's id) |
-| `accept_contract` | `{"key","contract"}` | `receipt` (`status: applied`) |
+| `offer_contract` | `{"key","parties","acceptBy","terms","allowGrant"?}` | `receipt`, `contract` (the new contract's id) |
+| `accept_contract` | `{"key","contract","allowGrant"?}` | `receipt` (`status: applied`) |
 | `fulfil` | `{"key","contract","term"}` | `receipt` (`status: applied`) |
 | `revoke_grant` | `{"key","contract","term"}` | `receipt` (`status: applied`) |
 | `withdraw_contract` | `{"key","contract"}` | `receipt` (`status: applied`) |
@@ -171,8 +171,11 @@ Every term, event and a worked example of each kind are in [contracts.md](contra
 `offer_contract` (your own body among the parties):
 
 ```json
-{"key":"swap-1","parties":["m/1","m/2"],"acceptBy":"1500","terms":[{"kind":"deposit","party":"m/1","resource":"coin","qty":"10"},{"kind":"deposit","party":"m/2","resource":"grain","qty":"3"},{"kind":"pay","to":"m/2","resource":"coin","qty":"10","after":"0","onDelivery":null},{"kind":"pay","to":"m/1","resource":"grain","qty":"3","after":"0","onDelivery":null}]}
+{"key":"swap-1","parties":["m/1","m/2"],"acceptBy":"1500","terms":[{"kind":"deposit","party":"m/1","resource":"coin","qty":"10"},{"kind":"deposit","party":"m/2","resource":"grain","qty":"3"},{"kind":"pay","to":"m/2","resource":"coin","qty":"10","after":"0","onDelivery":null,"onBreach":null},{"kind":"pay","to":"m/1","resource":"grain","qty":"3","after":"0","onDelivery":null,"onBreach":null}]}
 ```
+
+A contract that grants your own body is refused (`reason: HANDS_OVER_BODY`, with the `grants`)
+unless the call adds `"allowGrant": true`.
 
 `accept_contract`, `withdraw_contract`:
 

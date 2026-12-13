@@ -1,8 +1,9 @@
-// Contracts and delegation through the gateway (phase3-rules-m1, its §11 tools): two Muses — pA's body
-// n/0/0 and pB's body n/1/0 — and a third, C, who is party to nothing. An exchange through escrow
+// Contracts and delegation through the gateway (phase3-rules-m1 and m1b, rules r12): two Muses — pA's
+// body n/0/0 and pB's body n/1/0 — and a third, C, who is party to nothing. An exchange through escrow
 // swaps the goods; a loan whose repayment is never delivered is breached (recorded, nothing
-// enforced); a grant lets pB move pA's body until pA revokes it. C never sees any of it. Ticks are
-// stepped by hand, all within the first day (no meal or tax in between).
+// enforced) unless collateral is forfeited; a command grant lets pB move pA's body until pA revokes it
+// (at once); a work grant lets pB walk it but not trade with it; the gateway's grant guard. C never
+// sees any of it. Ticks are stepped by hand, all within the first day (no meal or tax in between).
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -19,7 +20,7 @@ const A = 'n/0/0';
 const B = 'n/1/0';
 const NOWHERE = 'c/000000000000000000000000';
 
-type Item = { kind: string; contract?: string; event?: string; term?: string | null; detail?: unknown; orderKey?: string | null; status?: string };
+type Item = { kind: string; attention?: string; actor?: string; contract?: string; event?: string; term?: string | null; detail?: unknown; orderKey?: string | null; status?: string; reason?: string | null };
 type Who = 'a' | 'b' | 'c';
 
 async function threeMuses(): Promise<{
@@ -77,25 +78,31 @@ async function threeMuses(): Promise<{
 const events = (items: readonly Item[], contract: string): string[] => items.filter((i) => i.kind === 'contract' && i.contract === contract).map((i) => `${String(i.event)}${i.term === null || i.term === undefined ? '' : `:${i.term}`}`);
 const DAY = Number(PARAMS.calendar.ticksPerDay);
 
-describe('contracts through the gateway (phase3-rules-m1)', { timeout: SLOW_TEST_TIMEOUT_MS }, () => {
-  it('an exchange through escrow: the offer reaches the other party, the goods swap when it takes effect; C sees nothing', async () => {
+/** A labour step for a body: one MOVE to a passable neighbour (from an observe answer). */
+function stepTo(view: Answer): { to: { x: string; y: string }; home: { x: string; y: string } } {
+  const home = view['view'].position as { x: string; y: string };
+  return { to: passableNeighbour(view['view'], home.x, home.y), home };
+}
+
+describe('contracts through the gateway (phase3-rules-m1, m1b)', { timeout: SLOW_TEST_TIMEOUT_MS }, () => {
+  it('an exchange through escrow: the offer reaches the other party (louder), the goods swap when it takes effect; C sees nothing', async () => {
     const { engine, call, raw, items, holds } = await threeMuses();
     const T = Number(engine.head().tick);
     const before = { a: await holds('a'), b: await holds('b') };
     const terms = [
       { kind: 'deposit', party: A, resource: 'coin', qty: '10' },
       { kind: 'deposit', party: B, resource: 'grain', qty: '3' },
-      { kind: 'pay', to: B, resource: 'coin', qty: '10', after: '0', onDelivery: null },
-      { kind: 'pay', to: A, resource: 'grain', qty: '3', after: '0', onDelivery: null },
+      { kind: 'pay', to: B, resource: 'coin', qty: '10', after: '0', onDelivery: null, onBreach: null },
+      { kind: 'pay', to: A, resource: 'grain', qty: '3', after: '0', onDelivery: null, onBreach: null },
     ];
     const offer = await call('a', 'offer_contract', { key: 'swap', parties: [A, B], acceptBy: String(T + 20), terms });
     expect(offer).toMatchObject({ code: 'ACCEPTED', receipt: { kind: 'contract', status: 'applied', key: 'swap' }, contract: expect.stringMatching(/^c\/[0-9a-f]{24}$/) });
     const cid = offer['contract'] as string;
     expect(await call('a', 'offer_contract', { key: 'swap', parties: [A, B], acceptBy: String(T + 20), terms })).toMatchObject({ code: 'DUPLICATE', contract: cid });
 
-    // B learns of it from its experience, reads it, accepts
+    // B learns of it from its experience — one level above its contract attention (notify by default) — reads it, accepts
     const offered = (await items('b')).find((i) => i.kind === 'contract' && i.event === 'offered');
-    expect(offered).toMatchObject({ contract: cid, term: null, detail: { proposer: A, parties: [A, B], acceptBy: String(T + 20), terms } });
+    expect(offered).toMatchObject({ contract: cid, term: null, attention: 'wake', detail: { proposer: A, parties: [A, B], acceptBy: String(T + 20), terms } });
     expect(await call('b', 'get_contract', { contract: cid })).toMatchObject({ code: 'OK', contract: { contractId: cid, status: 'offered', accepted: [A], terms }, escrow: {} });
     expect(await call('b', 'list_contracts')).toMatchObject({ code: 'OK', contracts: [{ contractId: cid }] });
     // C, no party: the contract does not exist — byte for byte the answer for one that exists nowhere
@@ -127,14 +134,16 @@ describe('contracts through the gateway (phase3-rules-m1)', { timeout: SLOW_TEST
     const before = { a: await holds('a'), b: await holds('b') };
     const terms = [
       { kind: 'deposit', party: A, resource: 'coin', qty: '20' },
-      { kind: 'pay', to: B, resource: 'coin', qty: '20', after: '0', onDelivery: null },
+      { kind: 'pay', to: B, resource: 'coin', qty: '20', after: '0', onDelivery: null, onBreach: null },
       { kind: 'deliver', party: B, resource: 'coin', qty: '22', within: '6' },
-      { kind: 'pay', to: A, resource: 'coin', qty: '22', after: '0', onDelivery: '2' },
+      { kind: 'pay', to: A, resource: 'coin', qty: '22', after: '0', onDelivery: '2', onBreach: null },
     ];
     const cid = (await call('a', 'offer_contract', { key: 'loan', parties: [A, B], acceptBy: String(T + 20), terms }))['contract'] as string;
-    // a repayment without the delivery it waits for would pay out of nothing: refused
-    const greedy = [terms[0], { ...terms[1], qty: '25' }];
-    expect(await call('a', 'offer_contract', { key: 'greedy', parties: [A, B], acceptBy: String(T + 20), terms: greedy })).toMatchObject({ code: 'INVALID_DECLARATION' });
+    // a payment beyond what comes in is refused, and the world says which rule (passed on unchanged)
+    const greedy = await call('a', 'offer_contract', { key: 'greedy', parties: [A, B], acceptBy: String(T + 20), terms: [terms[0], { kind: 'pay', to: B, resource: 'coin', qty: '25', after: '0', onDelivery: null, onBreach: null }] });
+    expect(greedy).toMatchObject({ code: 'INVALID_DECLARATION', detail: expect.stringContaining('conservation') });
+    const late = await call('a', 'offer_contract', { key: 'late', parties: [A, B], acceptBy: String(T + 20), terms: [terms[0], terms[1], { ...terms[2], within: '99999' }, terms[3]] });
+    expect(late).toMatchObject({ code: 'INVALID_DECLARATION', detail: expect.stringContaining('terms[2]') });
     expect(await call('b', 'accept_contract', { key: 'borrow', contract: cid })).toMatchObject({ code: 'ACCEPTED' });
     engine.step(2);
     expect((await call('b', 'get_contract', { contract: cid }))['contract']).toMatchObject({ status: 'active', termState: ['done', 'paid', 'open', 'open'] });
@@ -152,13 +161,52 @@ describe('contracts through the gateway (phase3-rules-m1)', { timeout: SLOW_TEST
     expect(events(await items('b'), cid)).toContain('breached:2');
   });
 
-  it('a grant: pB moves pA\'s body and sees through it; pA revokes; pB\'s next stage and next order fail; C never could', async () => {
+  it('collateral (onBreach): returned when the loan is repaid in time, forfeited to the lender on breach', async () => {
+    const { engine, call, items, holds } = await threeMuses();
+    const T = Number(engine.head().tick);
+    const loan = [
+      { kind: 'deposit', party: A, resource: 'coin', qty: '30' },
+      { kind: 'pay', to: B, resource: 'coin', qty: '30', after: '0', onDelivery: null, onBreach: null },
+      { kind: 'deposit', party: B, resource: 'grain', qty: '3' },
+      { kind: 'deliver', party: B, resource: 'coin', qty: '33', within: '8' },
+      { kind: 'pay', to: A, resource: 'coin', qty: '33', after: '0', onDelivery: '3', onBreach: null },
+      { kind: 'pay', to: A, resource: 'grain', qty: '3', after: '0', onDelivery: null, onBreach: '3' },
+    ];
+    const before = { a: await holds('a'), b: await holds('b') };
+    const kept = (await call('a', 'offer_contract', { key: 'repaid', parties: [A, B], acceptBy: String(T + 20), terms: loan }))['contract'] as string;
+    const lost = (await call('a', 'offer_contract', { key: 'forfeit', parties: [A, B], acceptBy: String(T + 20), terms: loan }))['contract'] as string;
+    expect(await call('b', 'accept_contract', { key: 'k1', contract: kept })).toMatchObject({ code: 'ACCEPTED' });
+    expect(await call('b', 'accept_contract', { key: 'k2', contract: lost })).toMatchObject({ code: 'ACCEPTED' });
+    engine.step(2);
+    for (const cid of [kept, lost]) expect((await call('a', 'get_contract', { contract: cid }))['contract']).toMatchObject({ status: 'active', termState: ['done', 'paid', 'done', 'open', 'open', 'open'] });
+    // B repays the first loan in time (accepted before the deadline), and lets the second lapse
+    expect(await call('b', 'fulfil', { key: 'repay', contract: kept, term: '3' })).toMatchObject({ code: 'ACCEPTED', receipt: { kind: 'fulfil', status: 'applied' } });
+    engine.step(10);
+    expect(Number(engine.head().tick)).toBeLessThan(DAY);
+    expect((await call('a', 'get_contract', { contract: kept }))['contract']).toMatchObject({ status: 'completed', reason: null, termState: ['done', 'paid', 'done', 'delivered', 'paid', 'void'] });
+    expect((await call('a', 'get_contract', { contract: lost }))['contract']).toMatchObject({ status: 'completed', reason: 'BREACHED', termState: ['done', 'paid', 'done', 'breached', 'void', 'paid'] });
+    // A: lent 60, got 33 back and the forfeited grain; B: borrowed 60, repaid 33, lost its collateral of the second loan
+    const after = { a: await holds('a'), b: await holds('b') };
+    expect(BigInt(after.a['coin']!) - BigInt(before.a['coin']!)).toBe(-60n + 33n);
+    expect(BigInt(after.a['grain']!) - BigInt(before.a['grain']!)).toBe(3n);
+    expect(BigInt(after.b['coin']!) - BigInt(before.b['coin']!)).toBe(60n - 33n);
+    expect(BigInt(after.b['grain']!) - BigInt(before.b['grain']!)).toBe(-3n);
+    const b = await items('b');
+    expect(events(b, kept)).toEqual(expect.arrayContaining(['delivered:3', 'paid:4', 'void:5', 'refunded', 'completed']));
+    expect(b.find((i) => i.contract === kept && i.event === 'refunded')).toMatchObject({ detail: { resource: 'grain', qty: '3' } });
+    expect(events(b, lost)).toEqual(expect.arrayContaining(['breached:3', 'void:4', 'paid:5', 'completed']));
+  });
+
+  it('a command grant: pB moves pA\'s body and sees through it; pA revokes — at once; pB\'s next stage and order fail; both get the order item', async () => {
     const { engine, call, items } = await threeMuses();
     const T = Number(engine.head().tick);
     const terms = [{ kind: 'grant', from: A, to: B, ops: ['cancel', 'command'], after: '0', until: '120' }];
-    const cid = (await call('a', 'offer_contract', { key: 'lend-body', parties: [A, B], acceptBy: String(T + 20), terms }))['contract'] as string;
+    // handing over one's own body is never an accident: without allowGrant the gateway refuses, naming what would be given
+    const guarded = await call('a', 'offer_contract', { key: 'lend-body', parties: [A, B], acceptBy: String(T + 20), terms });
+    expect(guarded).toMatchObject({ code: 'INVALID_DECLARATION', reason: 'HANDS_OVER_BODY', grants: [{ term: '0', to: B, ops: ['cancel', 'command'], after: '0', until: '120' }] });
+    const cid = (await call('a', 'offer_contract', { key: 'lend-body', parties: [A, B], acceptBy: String(T + 20), terms, allowGrant: true }))['contract'] as string;
     expect(await call('b', 'observe', { actor: A })).toEqual({ code: 'NOT_AVAILABLE', retryable: false }); // not yet
-    expect(await call('b', 'accept_contract', { key: 'take', contract: cid })).toMatchObject({ code: 'ACCEPTED' });
+    expect(await call('b', 'accept_contract', { key: 'take', contract: cid })).toMatchObject({ code: 'ACCEPTED' }); // not B's body: no flag needed
     engine.step(2);
     expect((await call('a', 'get_contract', { contract: cid }))['contract']).toMatchObject({ status: 'active', termState: ['granted'] });
 
@@ -166,15 +214,13 @@ describe('contracts through the gateway (phase3-rules-m1)', { timeout: SLOW_TEST
     const seen = await call('b', 'observe', { actor: A });
     expect(seen).toMatchObject({ code: 'OK', view: { actorId: A } });
     expect(await call('c', 'observe', { actor: A })).toEqual({ code: 'NOT_AVAILABLE', retryable: false });
-    const home = seen['view'].position as { x: string; y: string };
-    const to = passableNeighbour(seen['view'], home.x, home.y);
+    const { to, home } = stepTo(seen);
     // pB walks pA's body one step, and (40 ticks later) back
-    const tick = Number(seen['tick']);
     const walk = {
       schema: 'command-v1',
       key: 'walk-a',
       actor: A,
-      expiresTick: String(tick + 100),
+      expiresTick: String(Number(seen['tick']) + 100),
       plan: [
         { after: '0', ops: [{ kind: 'MOVE', toX: to.x, toY: to.y }] },
         { after: '40', ops: [{ kind: 'MOVE', toX: home.x, toY: home.y }] },
@@ -185,23 +231,77 @@ describe('contracts through the gateway (phase3-rules-m1)', { timeout: SLOW_TEST
     engine.step(4);
     expect((await call('a', 'get_self'))['self'].position).toEqual(to);
 
-    // pA takes it back before the walk home: that stage fails, and pB can give no new order
+    // pA takes it back before the walk home: effective in the acceptance itself, before any tick
     expect(await call('a', 'revoke_grant', { key: 'enough', contract: cid, term: '0' })).toMatchObject({ code: 'ACCEPTED', receipt: { kind: 'revoke', status: 'applied' } });
-    engine.step(2);
-    expect((await call('a', 'get_contract', { contract: cid }))['contract']).toMatchObject({ status: 'completed', termState: ['revoked'] });
+    expect((await call('a', 'get_contract', { contract: cid }))['contract']).toMatchObject({ status: 'active', termState: ['revoked'] });
     expect(await call('b', 'observe', { actor: A })).toEqual({ code: 'NOT_AVAILABLE', retryable: false });
     expect(await call('b', 'act', { command: { ...walk, key: 'walk-b2' } })).toEqual({ code: 'NOT_AVAILABLE', retryable: false });
+    engine.step(1);
+    expect((await call('a', 'get_contract', { contract: cid }))['contract']).toMatchObject({ status: 'completed', termState: ['revoked'] }); // it ends at the next tick
     engine.step(40);
     expect(Number(engine.head().tick)).toBeLessThan(DAY);
     expect((await call('a', 'get_self'))['self'].position).toEqual(to);
     expect((await call('b', 'act', { command: walk }))['receipt']).toMatchObject({ status: 'failed', reason: 'NOT_AVAILABLE', pc: '1' }); // pB's receipt
-    // the order items of pA's body go to pA (without pB's key), none to pB
+    // the order item: to pA's body (no key: not pA's order) and to pB's own body (with pB's key); both name the body moved
     const aItems = await items('a');
-    expect(aItems.filter((i) => i.kind === 'order').map((i) => [i.orderKey, i.status])).toEqual([[null, 'failed']]);
+    expect(aItems.filter((i) => i.kind === 'order')).toMatchObject([{ actor: A, orderKey: null, routine: false, status: 'failed', reason: 'NOT_AVAILABLE' }]);
     expect(events(aItems, cid)).toEqual(['accepted', 'activated', 'granted:0', 'revoked:0', 'completed']);
     const bItems = await items('b');
-    expect(bItems.some((i) => i.kind === 'order')).toBe(false);
+    expect(bItems.filter((i) => i.kind === 'order')).toMatchObject([{ actorId: B, actor: A, orderKey: 'walk-a', status: 'failed', reason: 'NOT_AVAILABLE' }]);
     expect(events(bItems, cid)).toEqual(['offered', 'accepted', 'activated', 'granted:0', 'revoked:0', 'completed']);
     expect((await items('c')).some((i) => i.kind === 'contract' || i.kind === 'order')).toBe(false);
+  });
+
+  it('a work grant: pB may walk and work pA\'s body, never trade or give away with it; and cancel its own orders', async () => {
+    const { engine, call, items, holds } = await threeMuses();
+    const T = Number(engine.head().tick);
+    const terms = [{ kind: 'grant', from: A, to: B, ops: ['cancel', 'work'], after: '0', until: '120' }];
+    const refused = await call('a', 'offer_contract', { key: 'labour', parties: [A, B], acceptBy: String(T + 20), terms });
+    expect(refused).toMatchObject({ reason: 'HANDS_OVER_BODY', detail: expect.stringContaining('make it walk and work (no giving away, selling or buying)') });
+    const cid = (await call('a', 'offer_contract', { key: 'labour', parties: [A, B], acceptBy: String(T + 20), terms, allowGrant: true }))['contract'] as string;
+    expect(await call('b', 'accept_contract', { key: 'hire', contract: cid })).toMatchObject({ code: 'ACCEPTED' });
+    engine.step(2);
+    const seen = await call('b', 'observe', { actor: A });
+    expect(seen).toMatchObject({ code: 'OK', view: { actorId: A } }); // a work grant also shows the body
+    const { to } = stepTo(seen);
+    const expiresTick = String(Number(seen['tick']) + 100);
+    const order = (key: string, ops: object[]): object => ({ command: { schema: 'command-v1', key, actor: A, expiresTick, plan: [{ after: '0', ops }] } });
+    // a labour plan goes; a plan that gives away, sells or buys is not pB's to give
+    expect(await call('b', 'act', order('give', [{ kind: 'TRANSFER', to: B, resource: 'coin', qty: '5' }]))).toEqual({ code: 'NOT_AVAILABLE', retryable: false });
+    expect(await call('b', 'act', order('sell', [{ kind: 'SELL', resource: 'grain', qty: '1' }]))).toEqual({ code: 'NOT_AVAILABLE', retryable: false });
+    expect(await call('b', 'act', order('walk-say', [{ kind: 'MOVE', toX: to.x, toY: to.y }, { kind: 'SAY', textB64: Buffer.from('on my way').toString('base64') }]))).toMatchObject({ code: 'ACCEPTED' });
+    const coin = (await holds('a'))['coin'];
+    engine.step(3);
+    expect((await call('a', 'get_self'))['self'].position).toEqual(to);
+    expect((await holds('a'))['coin']).toBe(coin);
+    // cancel: pB may cancel its own order to the body, whatever its plan
+    const later = { command: { schema: 'command-v1', key: 'later', actor: A, expiresTick, plan: [{ after: '0', ops: [{ kind: 'SAY', textB64: Buffer.from('soon').toString('base64') }] }, { after: '20', ops: [{ kind: 'SAY', textB64: Buffer.from('later').toString('base64') }] }] } };
+    expect(await call('b', 'act', later)).toMatchObject({ code: 'ACCEPTED' });
+    expect(await call('b', 'cancel', { cancel: { schema: 'cancel-v2', key: 'never-mind', targetKey: 'later' } })).toMatchObject({ code: 'ACCEPTED' });
+    engine.step(3);
+    expect(Number(engine.head().tick)).toBeLessThan(DAY);
+    const mine = (await items('b')).filter((i) => i.kind === 'order').map((i) => [i.actor, i.orderKey, i.status]);
+    expect(mine).toEqual([[A, 'walk-say', 'completed'], [A, 'later', 'cancelled']]);
+  });
+
+  it('the grant guard on accepting: a contract that would hand over your body is refused without allowGrant, naming what it gives', async () => {
+    const { engine, call } = await threeMuses();
+    const T = Number(engine.head().tick);
+    // pB asks for command over pA's body, with a little coin for it
+    const terms = [
+      { kind: 'deposit', party: B, resource: 'coin', qty: '5' },
+      { kind: 'pay', to: A, resource: 'coin', qty: '5', after: '0', onDelivery: null, onBreach: null },
+      { kind: 'grant', from: A, to: B, ops: ['command'], after: '10', until: '50' },
+    ];
+    const cid = (await call('b', 'offer_contract', { key: 'ask', parties: [A, B], acceptBy: String(T + 20), terms }))['contract'] as string; // not B's body: no flag
+    const refused = await call('a', 'accept_contract', { key: 'ok', contract: cid });
+    expect(refused).toMatchObject({ code: 'INVALID_DECLARATION', reason: 'HANDS_OVER_BODY', grants: [{ term: '2', to: B, ops: ['command'], after: '10', until: '50' }] });
+    expect(String(refused['detail'])).toContain(`hands over your body ${A}`);
+    engine.step(2);
+    expect((await call('a', 'get_contract', { contract: cid }))['contract']).toMatchObject({ status: 'offered', accepted: [B] });
+    // with the flag, under the same key, it is accepted and takes effect
+    expect(await call('a', 'accept_contract', { key: 'ok', contract: cid, allowGrant: true })).toMatchObject({ code: 'ACCEPTED' });
+    engine.step(2);
+    expect((await call('a', 'get_contract', { contract: cid }))['contract']).toMatchObject({ status: 'active', termState: ['done', 'paid', 'open'] });
   });
 });

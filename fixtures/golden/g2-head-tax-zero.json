@@ -2,11 +2,11 @@
   "name": "g2-head-tax-zero",
   "genesis": {
     "genDigest": "131adc40450dc0c813fee3736cb661cdda088458bd87ff44c8772559d52bafac",
-    "rulesDigest": "8eb8df202907509954ccd1b05b879a698c42d19bc694a8b0c8b115b286ed5a49",
+    "rulesDigest": "76a4afbe14e6652f08c716aa23e9ffc160f71b8cf2414163d1c8747cec6619d4",
     "paramsDigest": "c45ad0708551d348ce1d3f25c6dff92053b403f538d50d5ac1ff3acf4dad2904",
     "stateRoot": "a6c7a79311602daad4c52729e3965999c5a104ca2db588b9a119d2ccf8137980",
-    "controlRoot": "045338f2271cac38b354e3cc15871a827fc532daeecd55544f33bdc2ff77d989",
-    "logHead": "c1eda1843b28392035f02940533a0e6bf98a9c9ad236cbded5cff8ed95141440",
+    "controlRoot": "2cc909dbb35ae7468b2c92b70d3f730e79e78742db370403e09e7152845ecab2",
+    "logHead": "efd623960fdfd6073abdfa4359311a93bcdedae46a00c18bf39d4e1f57e35f90",
     "cells": [
       "ppwwwphppp",
       "pppppphppp",
@@ -36,48 +36,48 @@
       "commitNo": "1",
       "tick": "0",
       "stateRoot": "a6c7a79311602daad4c52729e3965999c5a104ca2db588b9a119d2ccf8137980",
-      "controlRoot": "fc54245544b8408ee42c48526b01cbd12a83e3eb08b1f9dc59637136ca526e30",
-      "logHead": "35b88cd3eaaccfffea9f36e2941209062f80140436ac35828125e741941d443b"
+      "controlRoot": "9d5e0c9c745af47a5f667b163ae092fe1e3cc931ff84e9f365ccd46ac8c8f141",
+      "logHead": "137dc53f8c79d3a05fe8b9023ee0287c9849af806bf5b6b1ee639474ad367830"
     },
     {
       "code": "ACCEPTED",
       "commitNo": "2",
       "tick": "0",
       "stateRoot": "a6c7a79311602daad4c52729e3965999c5a104ca2db588b9a119d2ccf8137980",
-      "controlRoot": "ce7dbd71b862b7ba655754b9fe3725385deed3bd5056664270febe0c33b6fb94",
-      "logHead": "0c59aa5f7e3671c6c7cf4e633f0249ef9bc8f0e6d5e8d2c95b24a1554acd4f17"
+      "controlRoot": "a2e69ed058b0bb590557e186f342eeffeb284e687e3cdd2f061d5bb9cbbac84f",
+      "logHead": "f771fc2d1ccab7490cce0f007e11eedb878281b51ae9939688fb6d83112b0d11"
     },
     {
       "code": "TICKED",
       "commitNo": "3",
       "tick": "1",
       "stateRoot": "550b7165da123642918295ca38c400ad6dc894a59bbef21bfb1493850fa9e362",
-      "controlRoot": "1bbc0458abdfb9c76778fc2d3aceeeb328de09bdb16d30c8e25e80fdad2f4fd6",
-      "logHead": "c2195a7ddc8862afd9bd5cf01b5011caba43dca08593017ba387417071774043"
+      "controlRoot": "3dc7aec8f3cd271d05abe9a52b0ee6733d9cbf29bd4983c7bc066ba9bb906d3b",
+      "logHead": "6600732da5bee4688b3d578e4adbc55fb6ee1e982aaf1b22efef0ec09dd24616"
     },
     {
       "code": "TICKED",
       "commitNo": "4",
       "tick": "2",
       "stateRoot": "2a13802099bda3c156181b490aaed9b619e02f2263f5071929c2fcbfc2b6a062",
-      "controlRoot": "8010e186963aa961e0390ca26c61b8c0140f1af3e087d45b46b2bbbd990d2e7c",
-      "logHead": "eaa7ed00c341f82b9c7d8c0ae0e0fc68288054e7ed9f30082292ac8730fc1cc0"
+      "controlRoot": "6ad246792e42ed603458b391a9772363ef0fa4bf08986f0c10a4bab55a35cfaf",
+      "logHead": "23bdcaf461893ccb2be06ddb6ab442ef0436ad8e470017af2be698ccefd1b5c7"
     },
     {
       "code": "TICKED",
       "commitNo": "5",
       "tick": "3",
       "stateRoot": "2a13802099bda3c156181b490aaed9b619e02f2263f5071929c2fcbfc2b6a062",
-      "controlRoot": "559d7c688edee13309702fe1eed75887d1de92b71eea3a99dbb5d143ce30a535",
-      "logHead": "f8eb8c90fa2cebe302286117d290d37f424f9df9a233862efc8a7cfd0df1206d"
+      "controlRoot": "bdc38d5044a5fb98ab7a01012f12c2f3d4116195f820025159fe2475cff8de27",
+      "logHead": "f8be570efec7ae619f2451f50fab59a9257d176b5638fefc541d408058f6b082"
     },
     {
       "code": "TICKED",
       "commitNo": "6",
       "tick": "4",
       "stateRoot": "3b6a53b4e29b7fdf26fddd1335f2250072a001c459df7b76ad04e106922fdbcf",
-      "controlRoot": "5f8eaf951c5c6ca221d5b989c74b410fa4efb97362954035426369046a383f18",
-      "logHead": "8fcbf850120bbec9d8454141f158ef125a8f3f881a389523ff0841c2e34d8572"
+      "controlRoot": "cb99d140a34ad66592d32cfa24310421d84f9e0c1c67ead0b899c7ca7486c3a2",
+      "logHead": "e48bcaca99ea4f9ebb8efb64c286da70ccd665b0378e2c70cae7d695e4538a76"
     }
   ],
   "final": {
@@ -476,6 +476,7 @@
       "n/0/0": [
         {
           "kind": "order",
+          "actor": "n/0/0",
           "orderKey": "a1",
           "routine": false,
           "status": "completed",
@@ -536,6 +537,7 @@
       "n/1/0": [
         {
           "kind": "order",
+          "actor": "n/1/0",
           "orderKey": "c1",
           "routine": false,
           "status": "completed",

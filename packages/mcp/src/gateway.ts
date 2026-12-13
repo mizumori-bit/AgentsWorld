@@ -94,6 +94,10 @@ const EMPTY_INPUT: JsonSchemaType = { type: 'object', properties: {}, additional
 const NUMBER_ARG: JsonSchemaType = { anyOf: [{ type: 'string' }, { type: 'integer', minimum: 0 }] };
 const KEY_ARG: JsonSchemaType = { type: 'string', description: 'A new key for this intention (an Id). Re-sending the same arguments under the same key is safe.' };
 const CONTRACT_ARG: JsonSchemaType = { type: 'string', description: 'The contract id (c/…), as offer_contract answered or the offered item named it.' };
+const ALLOW_GRANT_ARG: JsonSchemaType = {
+  type: 'boolean',
+  description: 'true only if you mean to hand over your own body: a contract with a grant from your body is refused without it.',
+};
 
 /** The input of a tool that sends one contract envelope for the Muse's own body. */
 const contractInput = (extra: Record<string, JsonSchemaType>, required: readonly string[]): JsonSchemaType => ({
@@ -241,13 +245,15 @@ export const TOOL_SPECS: readonly ToolSpec[] = [
     title: 'Offer a contract',
     description:
       'Offer a contract from your body to the other parties (rules topic "contracts"): parties (actorIds, yours among them), acceptBy (the last tick to accept), and terms — ' +
-      'deposit {party, resource, qty}, deliver {party, resource, qty, within}, pay {to, resource, qty, after, onDelivery}, grant {from, to, ops, after, until}. ' +
-      'It takes effect when every party has accepted and the deposits are there. The answer names the contract id ("contract"): the other parties get it in an "offered" item. Idempotent by key.',
+      'deposit {party, resource, qty}, deliver {party, resource, qty, within}, pay {to, resource, qty, after, onDelivery, onBreach}, grant {from, to, ops (cancel, command, work), after, until}; times count from when it takes effect. ' +
+      'It takes effect when every party has accepted and the deposits are there. The answer names the contract id ("contract"): the other parties get it in an "offered" item. ' +
+      'A grant from your own body hands it over: such an offer is refused unless you add "allowGrant": true. Idempotent by key.',
     input: contractInput(
       {
         parties: { type: 'array', items: { type: 'string' } },
         acceptBy: NUMBER_ARG,
         terms: { type: 'array', items: { type: 'object' } },
+        allowGrant: ALLOW_GRANT_ARG,
       },
       ['parties', 'acceptBy', 'terms'],
     ),
@@ -257,8 +263,10 @@ export const TOOL_SPECS: readonly ToolSpec[] = [
     name: 'accept_contract',
     bucket: 'write',
     title: 'Accept a contract',
-    description: 'Accept a contract offered to your body (by acceptBy). Read it first with get_contract: accepting binds your body to every term. Idempotent by key.',
-    input: contractInput({ contract: CONTRACT_ARG }, ['contract']),
+    description:
+      'Accept a contract offered to your body (by acceptBy). Read it first with get_contract: accepting binds your body to every term. ' +
+      'If it grants someone command over your body, it is refused unless you add "allowGrant": true. Idempotent by key.',
+    input: contractInput({ contract: CONTRACT_ARG, allowGrant: ALLOW_GRANT_ARG }, ['contract']),
     readOnly: false,
   },
   {
@@ -397,6 +405,45 @@ function countOf(v: unknown, fallback: number | null): number | null {
   return null;
 }
 
+/** A grant term that hands over a given body: its number and what it lets the other party do. */
+type GrantOfBody = { readonly term: string; readonly to: string; readonly ops: readonly string[]; readonly after: string; readonly until: string };
+
+/** The grant terms among `terms` (an offer's, or a contract's) whose `from` is `actorId`. Malformed terms are the world's to judge. */
+function grantsOfBody(terms: unknown, actorId: string): GrantOfBody[] {
+  if (!Array.isArray(terms)) return [];
+  const out: GrantOfBody[] = [];
+  terms.forEach((t: unknown, i) => {
+    if (!isRecord(t) || t['kind'] !== 'grant' || t['from'] !== actorId) return;
+    const ops = Array.isArray(t['ops']) ? t['ops'].filter((o): o is string => typeof o === 'string') : [];
+    const text = (v: unknown): string => (typeof v === 'string' ? v : '?');
+    out.push({ term: String(i), to: text(t['to']), ops, after: text(t['after']), until: text(t['until']) });
+  });
+  return out;
+}
+
+const GRANT_OP_TEXT: { readonly [op: string]: string } = {
+  command: 'give it any order (walk, work, and give away, sell or buy what it holds)',
+  work: 'make it walk and work (no giving away, selling or buying)',
+  cancel: 'cancel the orders they gave it',
+};
+
+/** The answer of the grant guard: what would be handed over, to whom and for how long. */
+function grantRefusal(actorId: string, grants: readonly GrantOfBody[]): ToolResult {
+  const each = grants.map((g) => {
+    const can = g.ops.map((o) => GRANT_OP_TEXT[o] ?? o).join(', and ');
+    return `term ${g.term} lets the owner of ${g.to} ${can}, from ${g.after} to ${g.until} ticks after the contract takes effect`;
+  });
+  return {
+    code: 'INVALID_DECLARATION',
+    retryable: false,
+    reason: 'HANDS_OVER_BODY',
+    detail:
+      `This contract hands over your body ${actorId}: ${each.join('; ')}. While a grant is in force they also see what your body sees. ` +
+      'You can revoke a grant at any time. Send the same call again with "allowGrant": true only if you mean it.',
+    grants,
+  };
+}
+
 type Perceived = Extract<PerceptionResponse, { readonly code: 'OK' }>;
 function isPerception(r: PerceptionResponse | LinkFailure): r is Perceived {
   return r.code === 'OK' && 'view' in r;
@@ -493,10 +540,21 @@ export class MuseGateway {
           return await this.#config(principalId, input['key'], 'routine', input['routine']);
         case 'set_attention':
           return await this.#config(principalId, input['key'], 'attention', input['attention']);
-        case 'offer_contract':
-          return await this.#envelope(principalId, 'contract-v1', input['key'], { parties: input['parties'], acceptBy: numberArg(input['acceptBy']), terms: input['terms'] });
-        case 'accept_contract':
-          return await this.#envelope(principalId, 'accept-v1', input['key'], { contract: input['contract'] });
+        case 'offer_contract': {
+          const terms = input['terms'];
+          return await this.#envelope(principalId, 'contract-v1', input['key'], { parties: input['parties'], acceptBy: numberArg(input['acceptBy']), terms }, input['allowGrant'], (actorId) =>
+            Promise.resolve(grantsOfBody(terms, actorId)),
+          );
+        }
+        case 'accept_contract': {
+          const contract = input['contract'];
+          return await this.#envelope(principalId, 'accept-v1', input['key'], { contract }, input['allowGrant'], async (actorId) => {
+            // only a party sees the contract; for anyone else nothing is known here and the world answers as ever
+            if (typeof contract !== 'string') return [];
+            const r = await this.link.contract(principalId, contract);
+            return r.code === 'OK' && 'contract' in r ? grantsOfBody(r.contract.terms, actorId) : [];
+          });
+        }
         case 'fulfil':
           return await this.#envelope(principalId, 'fulfil-v1', input['key'], { contract: input['contract'], term: numberArg(input['term']) });
         case 'revoke_grant':
@@ -673,13 +731,26 @@ export class MuseGateway {
    * world). An offer's answer names the contract id, which is fixed by the principal and the key
    * (§3.1) — the one thing the other parties need to find it.
    */
-  async #envelope(principalId: string, schema: 'contract-v1' | 'accept-v1' | 'fulfil-v1' | 'revoke-v1' | 'withdraw-v1', key: unknown, fields: Record<string, unknown>): Promise<ToolResult> {
+  async #envelope(
+    principalId: string,
+    schema: 'contract-v1' | 'accept-v1' | 'fulfil-v1' | 'revoke-v1' | 'withdraw-v1',
+    key: unknown,
+    fields: Record<string, unknown>,
+    allowGrant?: unknown,
+    grantsOf?: (actorId: string) => Promise<readonly GrantOfBody[]>,
+  ): Promise<ToolResult> {
     if (!isId(key)) return { code: 'INVALID_DECLARATION', retryable: false, detail: 'key must be an Id' };
     for (const [name, value] of Object.entries(fields)) {
       if (value === undefined) return { code: 'INVALID_DECLARATION', retryable: false, detail: `${name} is required` };
     }
+    if (allowGrant !== undefined && typeof allowGrant !== 'boolean') return { code: 'INVALID_DECLARATION', retryable: false, detail: 'allowGrant is true or false' };
     const body = await this.#living(principalId);
     if (!body.ok) return body.refusal;
+    // the grant guard: no one hands over a body by accident (gateway only; the world does not know of it)
+    if (grantsOf !== undefined && allowGrant !== true) {
+      const grants = await grantsOf(body.actorId);
+      if (grants.length > 0) return grantRefusal(body.actorId, grants);
+    }
     let raw: string;
     try {
       raw = canonicalize({ ...fields, actor: body.actorId, key, schema });

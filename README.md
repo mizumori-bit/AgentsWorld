@@ -240,6 +240,7 @@ npm run --silent mw -- muse incarnate --dir tmp/demo/p2 --muse muse-1 --settleme
 - 契約と委任の道具（Phase 3 M1、`docs/design/phase3-rules-m1.md`）：`offer_contract`（`contract-v1`。応答に契約の ID `contract`）、`accept_contract`、`fulfil`、`revoke_grant`、`withdraw_contract`（自分の身体の封筒を入口が正規形で組む）、
   `get_contract`（当事者の持ち主だけ。それ以外と存在しない契約は同じ `NOT_AVAILABLE`）、`list_contracts`。委任された身体は `act` の `actor` に書けば指揮でき、`observe {"actor": …}` で見られます。
   `rules` の話題 `contracts` は Parameters の上限から書きます。`set_attention` は 7 項目（`contract` を加えた）。
+  自分の身体を `from` とする `grant` を含む申込・承諾は、`"allowGrant": true` がなければ入口が `INVALID_DECLARATION`（`reason:"HANDS_OVER_BODY"`、渡す相手・権限・期間つき）で拒否し、世界に何も送りません（入口だけの規則、`phase3-rules-m1b.md` §9）。
 - `gateway.db`（世界のディレクトリ内、世界の履歴とは別）にトークンと登録コードのハッシュ、Muse と principal の対応、既読位置、レート制限の計数、カーソルの鍵を置きます。
   principal ID は入口が割り当てる無作為の ID で、Muse の名前とは無関係です。G2 の創世の身体（`pA` の `n/0/0` など）は `mw muse invite --principal pA` で結び付けられます。
 

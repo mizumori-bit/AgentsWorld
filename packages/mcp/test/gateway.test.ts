@@ -40,7 +40,7 @@ function fakeLink(sent: Sent[]): WorldLink {
     contract: (principalId, contractId) =>
       Promise.resolve(
         principalId === 'pA' && contractId === 'c/known'
-          ? ({ code: 'OK', retryable: false, tick: '3', contract: { contractId: 'c/known', status: 'offered' }, escrow: {} } as never)
+          ? ({ code: 'OK', retryable: false, tick: '3', contract: { contractId: 'c/known', status: 'offered', terms: [{ kind: 'grant', from: 'n/0/0', to: 'm/9', ops: ['cancel', 'command'], after: '0', until: '10' }] }, escrow: {} } as never)
           : { code: 'NOT_AVAILABLE', retryable: false },
       ),
     contracts: (principalId) => Promise.resolve(principalId === 'pA' ? ({ code: 'OK', retryable: false, tick: '3', contracts: [] } as never) : { code: 'NOT_AVAILABLE', retryable: false }),
@@ -221,13 +221,39 @@ describe('bodies and answers', () => {
     expect(await gw.call('offer_contract', t, { key: 'o2', parties: ['n/0/0'], acceptBy: '1.5', terms: [{ qty: 1.5 }] })).toMatchObject({ code: 'INVALID_DECLARATION' });
     expect(sent).toHaveLength(before);
     // reads: one's own contract; any other id is the same NOT_AVAILABLE
-    expect(await gw.call('get_contract', t, { contract: 'c/known' })).toEqual({ code: 'OK', retryable: false, tick: '3', contract: { contractId: 'c/known', status: 'offered' }, escrow: {} });
+    expect(await gw.call('get_contract', t, { contract: 'c/known' })).toEqual({ code: 'OK', retryable: false, tick: '3', contract: { contractId: 'c/known', status: 'offered', terms: [{ kind: 'grant', from: 'n/0/0', to: 'm/9', ops: ['cancel', 'command'], after: '0', until: '10' }] }, escrow: {} });
     expect(await gw.call('get_contract', t, { contract: 'c/other' })).toEqual({ code: 'NOT_AVAILABLE', retryable: false });
     expect(await gw.call('get_contract', t, { contract: 7 })).toMatchObject({ code: 'INVALID_DECLARATION' });
     expect(await gw.call('list_contracts', t, {})).toEqual({ code: 'OK', retryable: false, tick: '3', contracts: [] });
     // observe through a delegated body; any other actor is NOT_AVAILABLE (not NOT_INCARNATE)
     expect(await gw.call('observe', t, { actor: 'm/9' })).toMatchObject({ code: 'OK', view: { actorId: 'm/9', bodies: [] } });
     expect(await gw.call('observe', t, { actor: 'm/8' })).toEqual({ code: 'NOT_AVAILABLE', retryable: false });
+  });
+
+  it('the grant guard: an offer or an acceptance that hands over one\'s own body needs allowGrant: true; nothing is sent without it', async () => {
+    const { gw, store, sent } = setup({ readsPerMinute: 100, writesPerMinute: 100 });
+    const t = await tokenFor(gw, store, 'pA');
+    const mine = { kind: 'grant', from: 'n/0/0', to: 'm/9', ops: ['cancel', 'command'], after: '0', until: '10' };
+    const offer = { key: 'lend', parties: ['n/0/0', 'm/9'], acceptBy: '40', terms: [{ kind: 'deposit', party: 'm/9', resource: 'coin', qty: '5' }, mine] };
+    const refused = await gw.call('offer_contract', t, offer);
+    expect(refused).toMatchObject({ code: 'INVALID_DECLARATION', retryable: false, reason: 'HANDS_OVER_BODY', grants: [{ term: '1', to: 'm/9', ops: ['cancel', 'command'], after: '0', until: '10' }] });
+    expect(refused['detail']).toContain('hands over your body n/0/0');
+    expect(refused['detail']).toContain('give away, sell or buy');
+    expect(refused['detail']).toContain('"allowGrant": true');
+    expect(sent).toHaveLength(0);
+    expect(await gw.call('offer_contract', t, { ...offer, allowGrant: 'yes' })).toMatchObject({ code: 'INVALID_DECLARATION', detail: 'allowGrant is true or false' });
+    // with the flag it goes, and the flag is not part of the envelope (the same key stays the same envelope)
+    expect(await gw.call('offer_contract', t, { ...offer, allowGrant: true })).toMatchObject({ code: 'ACCEPTED' });
+    expect(sent.at(-1)?.raw).not.toContain('allowGrant');
+    // a grant of someone else's body to me needs no flag
+    expect(await gw.call('offer_contract', t, { ...offer, key: 'borrow', terms: [{ ...mine, from: 'm/9', to: 'n/0/0' }] })).toMatchObject({ code: 'ACCEPTED' });
+    // accepting a contract that grants my body: refused, then accepted with the flag; an unknown contract goes to the world as ever
+    const n = sent.length;
+    expect(await gw.call('accept_contract', t, { key: 'a1', contract: 'c/known' })).toMatchObject({ code: 'INVALID_DECLARATION', reason: 'HANDS_OVER_BODY', grants: [{ term: '0', to: 'm/9' }] });
+    expect(sent).toHaveLength(n);
+    await gw.call('accept_contract', t, { key: 'a1', contract: 'c/known', allowGrant: true });
+    await gw.call('accept_contract', t, { key: 'a2', contract: 'c/unknown' });
+    expect(sent.slice(n).map((x) => x.raw)).toEqual(['{"actor":"n/0/0","contract":"c/known","key":"a1","schema":"accept-v1"}', '{"actor":"n/0/0","contract":"c/unknown","key":"a2","schema":"accept-v1"}']);
   });
 
   it('rules: every topic is text from the Parameters; an unknown topic is refused', async () => {
@@ -256,6 +282,10 @@ describe('bodies and answers', () => {
     expect(await text('contracts')).toContain(`with 1 to ${c.maxTerms} terms and an acceptBy tick at most ${c.maxTicks} ticks ahead`);
     expect(await text('contracts')).toContain(`At most ${c.maxLivePerPrincipal} live contracts per Muse`);
     expect(await text('contracts')).toContain('breached');
+    expect(await text('contracts')).toContain('"allowGrant": true');
+    expect(await text('contracts')).toContain('onBreach');
+    expect(await text('contracts')).toContain('(ops "work")');
+    expect(await text('experience')).toContain('An order item names the body it moved (actor)');
     expect(await text('commands')).toContain('granted you command');
     expect(await gw.call('rules', t, { topic: 'gossip' })).toMatchObject({ code: 'INVALID_DECLARATION' });
   });

@@ -80,13 +80,13 @@ describe('AC-14 at the gateway: pA is told the same, whatever pB does', { timeou
       terms: [
         { kind: 'grant', from: 'm/1', to: 'n/1/0', ops: ['cancel', 'command'], after: '0', until: '400' },
         { kind: 'deposit', party: 'n/1/0', resource: 'coin', qty: '5' },
-        { kind: 'pay', to: 'm/1', resource: 'coin', qty: '5', after: '4', onDelivery: null },
+        { kind: 'pay', to: 'm/1', resource: 'coin', qty: '5', after: '4', onDelivery: null, onBreach: null },
       ],
     };
     const offered = answerOf((await rawCall(busy.url, pb, 3, 'offer_contract', deal)).body);
     expect(offered).toMatchObject({ code: 'ACCEPTED', contract: expect.stringMatching(/^c\/[0-9a-f]{24}$/) });
     const cid = offered['contract'] as string;
-    expect(answerOf((await rawCall(busy.url, other, 4, 'accept_contract', { key: 'yes', contract: cid })).body)['code']).toBe('ACCEPTED');
+    expect(answerOf((await rawCall(busy.url, other, 4, 'accept_contract', { key: 'yes', contract: cid, allowGrant: true })).body)['code']).toBe('ACCEPTED');
     // (the offer took one of pB's admissions of this tick: on to the next, in both worlds alike)
     quiet.engine.step(1);
     busy.engine.step(1);

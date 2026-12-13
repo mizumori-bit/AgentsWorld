@@ -163,7 +163,8 @@
             "from": "n/0/0",
             "to": "n/0/1",
             "ops": [
-              "command"
+              "cancel",
+              "work"
             ],
             "after": "1",
             "until": "10"
@@ -360,9 +361,8 @@
             "after": "1",
             "ops": [
               {
-                "kind": "MOVE",
-                "toX": "7",
-                "toY": "4"
+                "kind": "WORK",
+                "site": "8,4"
               }
             ]
           },
@@ -372,7 +372,84 @@
               {
                 "kind": "MOVE",
                 "toX": "7",
-                "toY": "5"
+                "toY": "4"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "command-v1",
+        "key": "b2",
+        "actor": "n/0/0",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "MOVE",
+                "toX": "8",
+                "toY": "4"
+              }
+            ]
+          },
+          {
+            "after": "1",
+            "ops": [
+              {
+                "kind": "TRANSFER",
+                "to": "n/0/1",
+                "resource": "grain",
+                "qty": "1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "command-v1",
+        "key": "b3",
+        "actor": "n/0/0",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "SELL",
+                "resource": "grain",
+                "qty": "1"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "command-v1",
+        "key": "b4",
+        "actor": "n/0/0",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "BUY",
+                "resource": "grain",
+                "qty": "1"
               }
             ]
           }
@@ -397,7 +474,7 @@
             "from": "n/0/0",
             "to": "n/0/1",
             "ops": [
-              "command"
+              "work"
             ],
             "after": "0",
             "until": "5"
@@ -417,16 +494,7 @@
     },
     {
       "op": "tick",
-      "count": "1"
-    },
-    {
-      "op": "accept",
-      "as": "pB",
-      "payload": {
-        "schema": "cancel-v2",
-        "key": "x1",
-        "targetKey": "b1"
-      }
+      "count": "2"
     },
     {
       "op": "accept",
@@ -441,7 +509,7 @@
     },
     {
       "op": "tick",
-      "count": "3"
+      "count": "2"
     }
   ]
 }

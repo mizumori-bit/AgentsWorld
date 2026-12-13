@@ -167,7 +167,8 @@
             "resource": "coin",
             "qty": "2",
             "after": "0",
-            "onDelivery": null
+            "onDelivery": null,
+            "onBreach": null
           }
         ]
       }
@@ -198,7 +199,8 @@
             "resource": "coin",
             "qty": "5",
             "after": "0",
-            "onDelivery": null
+            "onDelivery": null,
+            "onBreach": null
           }
         ]
       }
@@ -229,7 +231,8 @@
             "resource": "grain",
             "qty": "1",
             "after": "1",
-            "onDelivery": "0"
+            "onDelivery": "0",
+            "onBreach": null
           }
         ]
       }
@@ -259,7 +262,8 @@
             "resource": "grain",
             "qty": "1",
             "after": "0",
-            "onDelivery": "0"
+            "onDelivery": "0",
+            "onBreach": null
           }
         ]
       }
@@ -668,6 +672,158 @@
       "as": "pA",
       "payload": {
         "schema": "contract-v1",
+        "key": "e21",
+        "actor": "n/0/0",
+        "parties": [
+          "n/0/0",
+          "n/0/1"
+        ],
+        "acceptBy": "9",
+        "terms": [
+          {
+            "kind": "deliver",
+            "party": "n/0/1",
+            "resource": "grain",
+            "qty": "1",
+            "within": "3"
+          },
+          {
+            "kind": "pay",
+            "to": "n/0/0",
+            "resource": "grain",
+            "qty": "1",
+            "after": "0",
+            "onDelivery": "0",
+            "onBreach": "0"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "contract-v1",
+        "key": "e22",
+        "actor": "n/0/0",
+        "parties": [
+          "n/0/0",
+          "n/0/1"
+        ],
+        "acceptBy": "9",
+        "terms": [
+          {
+            "kind": "deliver",
+            "party": "n/0/1",
+            "resource": "grain",
+            "qty": "1",
+            "within": "3"
+          },
+          {
+            "kind": "pay",
+            "to": "n/0/0",
+            "resource": "grain",
+            "qty": "1",
+            "after": "1",
+            "onDelivery": null,
+            "onBreach": "0"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "contract-v1",
+        "key": "e23",
+        "actor": "n/0/0",
+        "parties": [
+          "n/0/0",
+          "n/0/1"
+        ],
+        "acceptBy": "9",
+        "terms": [
+          {
+            "kind": "deposit",
+            "party": "n/0/1",
+            "resource": "grain",
+            "qty": "1"
+          },
+          {
+            "kind": "pay",
+            "to": "n/0/0",
+            "resource": "grain",
+            "qty": "1",
+            "after": "0",
+            "onDelivery": null,
+            "onBreach": "0"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "contract-v1",
+        "key": "e24",
+        "actor": "n/0/0",
+        "parties": [
+          "n/0/0",
+          "n/0/1"
+        ],
+        "acceptBy": "9",
+        "terms": [
+          {
+            "kind": "grant",
+            "from": "n/0/0",
+            "to": "n/0/1",
+            "ops": [
+              "work",
+              "command"
+            ],
+            "after": "0",
+            "until": "3"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "contract-v1",
+        "key": "e25",
+        "actor": "n/0/0",
+        "parties": [
+          "n/0/0",
+          "n/0/1"
+        ],
+        "acceptBy": "9",
+        "terms": [
+          {
+            "kind": "deposit",
+            "party": "n/0/0",
+            "resource": "grain",
+            "qty": "1"
+          },
+          {
+            "kind": "pay",
+            "to": "n/0/1",
+            "resource": "grain",
+            "qty": "1",
+            "after": "0",
+            "onDelivery": null
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "contract-v1",
         "key": "n1",
         "actor": "n/0/0",
         "parties": [
@@ -732,7 +888,8 @@
             "resource": "grain",
             "qty": "1",
             "after": "0",
-            "onDelivery": null
+            "onDelivery": null,
+            "onBreach": null
           }
         ]
       }
@@ -762,7 +919,8 @@
             "resource": "coin",
             "qty": "1",
             "after": "0",
-            "onDelivery": null
+            "onDelivery": null,
+            "onBreach": null
           }
         ]
       }
@@ -792,7 +950,8 @@
             "resource": "coin",
             "qty": "1",
             "after": "0",
-            "onDelivery": null
+            "onDelivery": null,
+            "onBreach": null
           }
         ]
       }
@@ -897,7 +1056,8 @@
             "resource": "coin",
             "qty": "1",
             "after": "0",
-            "onDelivery": null
+            "onDelivery": null,
+            "onBreach": null
           }
         ]
       }
@@ -938,7 +1098,8 @@
             "resource": "coin",
             "qty": "1",
             "after": "0",
-            "onDelivery": null
+            "onDelivery": null,
+            "onBreach": null
           }
         ]
       }
@@ -968,7 +1129,8 @@
             "resource": "coin",
             "qty": "1",
             "after": "0",
-            "onDelivery": null
+            "onDelivery": null,
+            "onBreach": null
           }
         ]
       }
@@ -1008,7 +1170,8 @@
             "resource": "coin",
             "qty": "1",
             "after": "0",
-            "onDelivery": null
+            "onDelivery": null,
+            "onBreach": null
           }
         ]
       }

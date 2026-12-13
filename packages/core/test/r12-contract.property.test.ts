@@ -8,7 +8,7 @@
 //  - a term reaches its final state once and keeps it.
 import fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
-import { accept, contractIdOf, escrowIdOf, genesis, makeWorldEnv, testRegistry, tick } from '../src/index.ts';
+import { accept, contractIdOf, escrowIdOf, genesis, makeWorldEnv, testRegistry, tick, tickR12Naive } from '../src/index.ts';
 import type { CommitBundle, ContractRow, WorldState } from '../src/index.ts';
 import { G2_SEED, T_PARAMS, g2With } from './g2-helpers.ts';
 import { fcParams } from './history.ts';
@@ -30,28 +30,35 @@ const RESOURCES = ['coin', 'grain', 'tools'] as const;
 type TermSpec =
   | { k: 'deposit'; party: number; r: number; q: number }
   | { k: 'deliver'; party: number; r: number; q: number; within: number }
-  | { k: 'pay'; to: number; r: number; q: number; after: number; on: number | null }
-  | { k: 'grant'; from: number; to: number; cancel: boolean; after: number; span: number };
+  | { k: 'pay'; to: number; r: number; q: number; after: number; on: number | null; brk: boolean }
+  | { k: 'grant'; from: number; to: number; ops: readonly string[]; after: number; span: number };
 type Action =
   | { t: 'offer'; by: number; others: number[]; acceptBy: number; terms: TermSpec[]; key: number }
   | { t: 'accept'; by: number; pick: number }
   | { t: 'fulfil' | 'revoke'; by: number; pick: number; term: number }
   | { t: 'withdraw'; by: number; pick: number }
-  | { t: 'command'; as: number; actor: number }
+  | { t: 'command'; as: number; actor: number; trade: boolean }
   | { t: 'tick'; n: number };
 
 const termArb: fc.Arbitrary<TermSpec> = fc.oneof(
   fc.record({ k: fc.constant('deposit' as const), party: fc.nat(2), r: fc.nat(2), q: fc.integer({ min: 1, max: 6 }) }),
   fc.record({ k: fc.constant('deliver' as const), party: fc.nat(2), r: fc.nat(2), q: fc.integer({ min: 1, max: 4 }), within: fc.integer({ min: 1, max: 5 }) }),
-  fc.record({ k: fc.constant('pay' as const), to: fc.nat(2), r: fc.nat(2), q: fc.integer({ min: 1, max: 5 }), after: fc.nat(4), on: fc.option(fc.nat(5), { nil: null }) }),
-  fc.record({ k: fc.constant('grant' as const), from: fc.nat(2), to: fc.nat(2), cancel: fc.boolean(), after: fc.nat(3), span: fc.integer({ min: 1, max: 5 }) }),
+  fc.record({ k: fc.constant('pay' as const), to: fc.nat(2), r: fc.nat(2), q: fc.integer({ min: 1, max: 5 }), after: fc.nat(4), on: fc.option(fc.nat(5), { nil: null }), brk: fc.boolean() }),
+  fc.record({
+    k: fc.constant('grant' as const),
+    from: fc.nat(2),
+    to: fc.nat(2),
+    ops: fc.constantFrom(['command'], ['cancel', 'command'], ['work'], ['cancel', 'work'], ['command', 'work']),
+    after: fc.nat(3),
+    span: fc.integer({ min: 1, max: 5 }),
+  }),
 );
 const actionArb: fc.Arbitrary<Action> = fc.oneof(
   { weight: 3, arbitrary: fc.record({ t: fc.constant('offer' as const), by: fc.nat(3), others: fc.uniqueArray(fc.nat(3), { minLength: 1, maxLength: 2 }), acceptBy: fc.nat(6), terms: fc.array(termArb, { minLength: 1, maxLength: 5 }), key: fc.nat(30) }) },
   { weight: 4, arbitrary: fc.record({ t: fc.constant('accept' as const), by: fc.nat(3), pick: fc.nat(20) }) },
   { weight: 2, arbitrary: fc.record({ t: fc.constantFrom('fulfil' as const, 'revoke' as const), by: fc.nat(3), pick: fc.nat(20), term: fc.nat(5) }) },
   { weight: 1, arbitrary: fc.record({ t: fc.constant('withdraw' as const), by: fc.nat(3), pick: fc.nat(20) }) },
-  { weight: 1, arbitrary: fc.record({ t: fc.constant('command' as const), as: fc.nat(3), actor: fc.nat(3) }) },
+  { weight: 1, arbitrary: fc.record({ t: fc.constant('command' as const), as: fc.nat(3), actor: fc.nat(3), trade: fc.boolean() }) },
   { weight: 4, arbitrary: fc.record({ t: fc.constant('tick' as const), n: fc.integer({ min: 1, max: 3 }) }) },
 );
 
@@ -66,9 +73,17 @@ function offerBody(a: Extract<Action, { t: 'offer' }>, E: bigint): object {
       case 'deliver':
         return { kind: 'deliver', party: at(t.party), resource: RESOURCES[t.r], qty: String(t.q), within: String(t.within) };
       case 'pay':
-        return { kind: 'pay', to: at(t.to), resource: RESOURCES[t.r], qty: String(t.q), after: t.on === null ? String(t.after) : '0', onDelivery: t.on === null ? null : String(t.on) };
+        return {
+          kind: 'pay',
+          to: at(t.to),
+          resource: RESOURCES[t.r],
+          qty: String(t.q),
+          after: t.on === null ? String(t.after) : '0',
+          onDelivery: t.on === null || t.brk ? null : String(t.on),
+          onBreach: t.on === null || !t.brk ? null : String(t.on),
+        };
       case 'grant':
-        return { kind: 'grant', from: at(t.from), to: at(t.to + 1), ops: t.cancel ? ['cancel', 'command'] : ['command'], after: String(t.after), until: String(t.after + t.span) };
+        return { kind: 'grant', from: at(t.from), to: at(t.to + 1), ops: t.ops, after: String(t.after), until: String(t.after + t.span) };
     }
   });
   return { schema: 'contract-v1', key: `k${String(a.key)}`, actor: BODIES[a.by], parties, acceptBy: String(E + BigInt(a.acceptBy)), terms };
@@ -137,64 +152,83 @@ function check(_before: WorldState, after: WorldState, commit: CommitBundle, fin
   }
 }
 
-describe('phase3-rules-m1 §10: contracts in random histories', () => {
+type Tick = (state: WorldState, env: ReturnType<typeof makeWorldEnv>) => { state: WorldState; commit: CommitBundle };
+
+/** Run a random history; `onCommit` sees every commit. Returns the final state and every log head. */
+function drive(actions: readonly Action[], tickFn: Tick, onCommit: (before: WorldState, after: WorldState, commit: CommitBundle) => void): { state: WorldState; heads: string[] } {
+  const env = makeWorldEnv(G2_SEED, PARAMS, testRegistry());
+  let state = genesis(env).state;
+  const heads: string[] = [];
+  const offered: string[] = [];
+  let keys = 0;
+  const step = (next: { state: WorldState; commit: CommitBundle }): void => {
+    onCommit(state, next.state, next.commit);
+    state = next.state;
+    heads.push(state.logHead);
+  };
+  const send = (as: string, body: object): void => {
+    const r = accept(state, env, as, JSON.stringify(body));
+    if (r.code === 'ACCEPTED') step(r);
+  };
+  for (const a of actions) {
+    const E = BigInt(state.head().tick) + 1n;
+    const pick = (n: number): string | undefined => offered[n % Math.max(1, offered.length)];
+    switch (a.t) {
+      case 'offer': {
+        const body = offerBody(a, E) as { key: string };
+        const r = accept(state, env, OWNERS[a.by]!, JSON.stringify(body));
+        if (r.code === 'ACCEPTED') {
+          offered.push(contractIdOf(OWNERS[a.by]!, body.key));
+          step(r);
+        }
+        break;
+      }
+      case 'accept': {
+        const id = pick(a.pick);
+        if (id !== undefined) send(OWNERS[a.by]!, { schema: 'accept-v1', key: `a${String((keys += 1))}`, actor: BODIES[a.by], contract: id });
+        break;
+      }
+      case 'fulfil':
+      case 'revoke': {
+        const id = pick(a.pick);
+        if (id !== undefined) send(OWNERS[a.by]!, { schema: `${a.t}-v1`, key: `f${String((keys += 1))}`, actor: BODIES[a.by], contract: id, term: String(a.term) });
+        break;
+      }
+      case 'withdraw': {
+        const id = pick(a.pick);
+        if (id !== undefined) send(OWNERS[a.by]!, { schema: 'withdraw-v1', key: `w${String((keys += 1))}`, actor: BODIES[a.by], contract: id });
+        break;
+      }
+      case 'command': {
+        // a labour plan (SAY twice), or one with a TRANSFER (which a "work" grant does not cover)
+        const op = a.trade ? { kind: 'TRANSFER', to: BODIES[(a.actor + 1) % 4], resource: 'coin', qty: '1' } : { kind: 'SAY', textB64: 'aGk=' };
+        const plan = [
+          { after: '0', ops: [{ kind: 'SAY', textB64: 'aGk=' }] },
+          { after: '2', ops: [op] },
+        ];
+        send(OWNERS[a.as]!, { schema: 'command-v1', key: `c${String((keys += 1))}`, actor: BODIES[a.actor], expiresTick: String(E + 20n), plan });
+        break;
+      }
+      case 'tick':
+        for (let i = 0; i < a.n; i++) step(tickFn(state, env));
+        break;
+    }
+  }
+  // run the clock past every deadline: everything ends
+  for (let i = 0; i < 30; i++) step(tickFn(state, env));
+  return { state, heads };
+}
+
+describe('phase3-rules-m1 §10 (r12: phase3-rules-m1b): contracts in random histories', () => {
   it('property: escrow = lots, no resource made or lost, grant rows ↔ granted terms, terms end once', () => {
     let activated = 0;
     let ended = 0;
     fc.assert(
       fc.property(fc.array(actionArb, { minLength: 10, maxLength: 50 }), (actions) => {
-        const env = makeWorldEnv(G2_SEED, PARAMS, testRegistry());
-        let state = genesis(env).state;
         const finals = new Map<string, string>();
-        const offered: string[] = [];
-        let keys = 0;
-        const step = (next: { state: WorldState; commit: CommitBundle }): void => {
-          check(state, next.state, next.commit, finals);
-          state = next.state;
-        };
-        const send = (as: string, body: object): void => {
-          const r = accept(state, env, as, JSON.stringify(body));
-          if (r.code === 'ACCEPTED') step(r);
-        };
-        for (const a of actions) {
-          const E = BigInt(state.head().tick) + 1n;
-          const pick = (n: number): string | undefined => offered[n % Math.max(1, offered.length)];
-          switch (a.t) {
-            case 'offer': {
-              const body = offerBody(a, E) as { key: string };
-              const r = accept(state, env, OWNERS[a.by]!, JSON.stringify(body));
-              if (r.code === 'ACCEPTED') {
-                offered.push(contractIdOf(OWNERS[a.by]!, body.key));
-                step(r);
-              }
-              break;
-            }
-            case 'accept': {
-              const id = pick(a.pick);
-              if (id !== undefined) send(OWNERS[a.by]!, { schema: 'accept-v1', key: `a${String((keys += 1))}`, actor: BODIES[a.by], contract: id });
-              break;
-            }
-            case 'fulfil':
-            case 'revoke': {
-              const id = pick(a.pick);
-              if (id !== undefined) send(OWNERS[a.by]!, { schema: `${a.t}-v1`, key: `f${String((keys += 1))}`, actor: BODIES[a.by], contract: id, term: String(a.term) });
-              break;
-            }
-            case 'withdraw': {
-              const id = pick(a.pick);
-              if (id !== undefined) send(OWNERS[a.by]!, { schema: 'withdraw-v1', key: `w${String((keys += 1))}`, actor: BODIES[a.by], contract: id });
-              break;
-            }
-            case 'command':
-              send(OWNERS[a.as]!, { schema: 'command-v1', key: `c${String((keys += 1))}`, actor: BODIES[a.actor], expiresTick: String(E + 20n), plan: [{ after: '0', ops: [{ kind: 'SAY', textB64: 'aGk=' }] }] });
-              break;
-            case 'tick':
-              for (let i = 0; i < a.n; i++) step(tick(state, env));
-              break;
-          }
-        }
-        // run the clock past every deadline: everything ends
-        for (let i = 0; i < 30; i++) step(tick(state, env));
+        const { state } = drive(actions, tick, (before, after, commit) => {
+          check(before, after, commit, finals);
+        });
         for (const c of state.rows('contract')) {
           if (c.activeTick !== null) activated += 1;
           if (c.status === 'completed' || c.status === 'cancelled') ended += 1;
@@ -207,5 +241,21 @@ describe('phase3-rules-m1 §10: contracts in random histories', () => {
     // the generator reaches activations and ends (a guard on the generator)
     expect(activated).toBeGreaterThan(0);
     expect(ended).toBeGreaterThan(0);
+  });
+
+  it('property (phase3-rules-m1b §7): the scheduled contract phase gives the same history as the letter of §5.3', () => {
+    let changed = 0;
+    fc.assert(
+      fc.property(fc.array(actionArb, { minLength: 10, maxLength: 60 }), (actions) => {
+        const scheduled = drive(actions, tick, (_b, _a, commit) => {
+          changed += commit.deltas.filter((d) => d.cause.jobId.startsWith('sys/contract/')).length;
+        });
+        const naive = drive(actions, tickR12Naive, () => undefined);
+        expect(scheduled.heads).toEqual(naive.heads);
+        scheduled.state.assertIndexesConsistent();
+      }),
+      fcParams(80),
+    );
+    expect(changed).toBeGreaterThan(0);
   });
 });

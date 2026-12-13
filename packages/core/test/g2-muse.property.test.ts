@@ -24,10 +24,19 @@ import { fcParams } from './history.ts';
 
 vi.setConfig({ testTimeout: 600_000 });
 
+
+/** The actorIds of the muse rows a principal owns, in byte order (the model's own reading of the rows). */
+function museIdsOwnedBy(state: WorldState, principalId: string): string[] {
+  return state
+    .rows('muse')
+    .filter((m) => m.owner === principalId)
+    .map((m) => m.actorId)
+    .sort();
+}
 const LEVELS = ['low', 'notify', 'wake'];
 const FIELDS: { readonly [kind: string]: readonly string[] } = {
   born: ['settlementId', 'x', 'y'],
-  order: ['orderKey', 'routine', 'status', 'reason', 'pc'],
+  order: ['actor', 'orderKey', 'routine', 'status', 'reason', 'pc'],
   daily: ['ate', 'hunger', 'fatigue', 'taxPaid'],
   heard: ['speaker', 'x', 'y', 'textB64'],
   routineStopped: ['reason', 'runs'],
@@ -189,8 +198,15 @@ function expectedItems(step: Extract<G2Step, { kind: 'tick' }>, params: G2Params
     const routine = order.issuer[0] === 'sys/routine';
     // §12: the key only of the owner's own orders
     const owner = before.get('muse', order.actorId)?.owner;
-    push(order.actorId, { kind: 'order', orderKey: order.issuer[0] === owner ? order.issuer[1] : null, routine, status: order.status, reason: order.reason, pc: order.pc });
+    push(order.actorId, { kind: 'order', actor: order.actorId, orderKey: order.issuer[0] === owner ? order.issuer[1] : null, routine, status: order.status, reason: order.reason, pc: order.pc });
     if (owner !== undefined && order.issuer[0] !== owner && !routine) seen.add('order-of-another-principal');
+    // phase3-rules-m1b §5.2: the issuer's own bodies hear of an order it gave a body it does not own (pD of these
+    // histories owns no body, so this stays empty here; r12-contract.test.ts and the goldens cover it)
+    if (owner !== undefined && order.issuer[0] !== owner && !order.issuer[0].startsWith('sys/')) {
+      for (const b of museIdsOwnedBy(before, order.issuer[0])) {
+        push(b, { kind: 'order', actor: order.actorId, orderKey: order.issuer[1], routine: false, status: order.status, reason: order.reason, pc: order.pc });
+      }
+    }
   };
   const moveBodies = (d: CommitBundle['deltas'][number]): void => {
     for (const ch of d.changes) {
@@ -366,7 +382,13 @@ function checkSwitch(step: Extract<G2Step, { kind: 'rules' }>, got: Map<string, 
     }
     if (o.issuer[0] === 'sys/routine') seen.add('switch-cancels-routine');
     if (step.before.get('muse', o.actorId) === undefined) continue;
-    want.set(o.actorId, [...(want.get(o.actorId) ?? []), { kind: 'order', orderKey: null, routine: o.issuer[0] === 'sys/routine', status: 'cancelled', reason: 'RULES_SWITCHED', pc: o.pc }]);
+    want.set(o.actorId, [...(want.get(o.actorId) ?? []), { kind: 'order', actor: o.actorId, orderKey: null, routine: o.issuer[0] === 'sys/routine', status: 'cancelled', reason: 'RULES_SWITCHED', pc: o.pc }]);
+    const owner = step.before.get('muse', o.actorId)!.owner;
+    if (o.issuer[0] !== owner && !o.issuer[0].startsWith('sys/')) {
+      for (const b of museIdsOwnedBy(step.before, o.issuer[0])) {
+        want.set(b, [...(want.get(b) ?? []), { kind: 'order', actor: o.actorId, orderKey: o.issuer[1], routine: false, status: 'cancelled', reason: 'RULES_SWITCHED', pc: o.pc }]);
+      }
+    }
   }
   expect([...got.keys()].sort()).toEqual([...want.keys()].sort());
   for (const [a, items] of want) {

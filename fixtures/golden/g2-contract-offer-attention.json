@@ -1,0 +1,853 @@
+{
+  "name": "g2-contract-offer-attention",
+  "genesis": {
+    "genDigest": "131adc40450dc0c813fee3736cb661cdda088458bd87ff44c8772559d52bafac",
+    "rulesDigest": "76a4afbe14e6652f08c716aa23e9ffc160f71b8cf2414163d1c8747cec6619d4",
+    "paramsDigest": "a86ba03008d3b35c463466ee1fb46ccb5c1f49b732bd63528015e434b3cfe6a9",
+    "stateRoot": "7631ea3134e0d2254fa50ceb5c434364620178ccd0efe36b153dfe7b29df1129",
+    "controlRoot": "ac2701f7589dd4f9227d043bcacbef29373ff13595b544666cd266dc2e9a1e08",
+    "logHead": "5bbac64e4e1a46985db8e123bc636d09d4ac175ba998e65e8bb29ead05f50c8b",
+    "cells": [
+      "ffwwfhmhhp",
+      "fffpfhmhpp",
+      "hhppphhfpw",
+      "mmmhhhhfpw",
+      "hhhhhhhfpw",
+      "hhpphhhppw",
+      "ppppphhppp",
+      "ppphhpfppp",
+      "pphmhpfpph",
+      "pphmhpffhm"
+    ],
+    "settlements": [
+      [
+        "8",
+        "5"
+      ],
+      [
+        "2",
+        "5"
+      ]
+    ]
+  },
+  "steps": [
+    {
+      "code": "ACCEPTED",
+      "commitNo": "1",
+      "tick": "0",
+      "stateRoot": "7631ea3134e0d2254fa50ceb5c434364620178ccd0efe36b153dfe7b29df1129",
+      "controlRoot": "fd9ab6e89e30f6d5ac420ee014d234b1f38a3c1f5fd6f2330b944228e8874801",
+      "logHead": "91ad8581dfd090d95fcc05401d0e140d81ec6af8d3acca0559c2575b44ece3f6"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "2",
+      "tick": "0",
+      "stateRoot": "7631ea3134e0d2254fa50ceb5c434364620178ccd0efe36b153dfe7b29df1129",
+      "controlRoot": "64d2e60ad9a4d995a978f553f9886c2d7d07d45a195d18a529f5e047e5a8c845",
+      "logHead": "2a27ebd09a981f646194ad1402d9b0f2a63656131e60e5a24e0cce6e24679911"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "3",
+      "tick": "0",
+      "stateRoot": "7631ea3134e0d2254fa50ceb5c434364620178ccd0efe36b153dfe7b29df1129",
+      "controlRoot": "09ace653c4ed05fb1ff4d4002e09de11310774dfd33ad16ec715a6cb860b9a64",
+      "logHead": "dc76d4a7ee3ec7b00eb984cae85cfe3505bdb64c05a8b3e5dc4bb18f2a241922"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "4",
+      "tick": "0",
+      "stateRoot": "7631ea3134e0d2254fa50ceb5c434364620178ccd0efe36b153dfe7b29df1129",
+      "controlRoot": "d34f544ca6b0bec8ef6f52e5a7a274ba752903b7b35758d06eda422195672d02",
+      "logHead": "3ff72bf0b685f4ee4f62721db8a87d79fa4a7a77bf60bc69ecb8906d2e19a2dd"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "5",
+      "tick": "1",
+      "stateRoot": "7631ea3134e0d2254fa50ceb5c434364620178ccd0efe36b153dfe7b29df1129",
+      "controlRoot": "b9d91fbdd574b8a1c2c95eceac72b71dcea42d719679ebd903c6ca86356d80b9",
+      "logHead": "de994f2df27039d563f3b01d866f2f06e3ef43d10166192a96140fcd62593904"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "6",
+      "tick": "2",
+      "stateRoot": "7631ea3134e0d2254fa50ceb5c434364620178ccd0efe36b153dfe7b29df1129",
+      "controlRoot": "71cb074953fec1a351effc4cbbe9e0434e1db67035132dc14f5951ac5b389a09",
+      "logHead": "455664ba2d996b4d22f9a402f1f874235e85b3f06b661b4660c491c5a82cb3bb"
+    }
+  ],
+  "final": {
+    "balances": {
+      "n/0/0": {
+        "coin": "10",
+        "grain": "5",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/0/1": {
+        "coin": "10",
+        "grain": "5",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/0/2": {
+        "coin": "10",
+        "grain": "5",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/0/3": {
+        "coin": "10",
+        "grain": "5",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/1/0": {
+        "coin": "10",
+        "grain": "5",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/1/1": {
+        "coin": "10",
+        "grain": "5",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/1/2": {
+        "coin": "10",
+        "grain": "5",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/1/3": {
+        "coin": "10",
+        "grain": "5",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "s/0": {
+        "coin": "200",
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      },
+      "s/1": {
+        "coin": "200",
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      }
+    },
+    "bodies": {
+      "n/0/0": [
+        "8",
+        "5"
+      ],
+      "n/0/1": [
+        "8",
+        "5"
+      ],
+      "n/0/2": [
+        "8",
+        "5"
+      ],
+      "n/0/3": [
+        "8",
+        "5"
+      ],
+      "n/1/0": [
+        "2",
+        "5"
+      ],
+      "n/1/1": [
+        "2",
+        "5"
+      ],
+      "n/1/2": [
+        "2",
+        "5"
+      ],
+      "n/1/3": [
+        "2",
+        "5"
+      ]
+    },
+    "orders": {},
+    "receipts": {
+      "pA": {
+        "o1": {
+          "principalId": "pA",
+          "key": "o1",
+          "kind": "contract",
+          "payloadDigest": "c4a67ce36fc066ce0b6da0113ac56c59f271fdf64cfde4d54d017e2b05d9300c",
+          "principalSeq": "1",
+          "eligibleTick": "1",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        }
+      },
+      "pB": {
+        "a1": {
+          "principalId": "pB",
+          "key": "a1",
+          "kind": "accept",
+          "payloadDigest": "750eff1438a30435d044012263dab23af5cc12f89b9e90133f640d7c1c1185f6",
+          "principalSeq": "2",
+          "eligibleTick": "1",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        },
+        "cb": {
+          "principalId": "pB",
+          "key": "cb",
+          "kind": "config",
+          "payloadDigest": "db5c01a100215505f60befe8818ed680a616fbda97841925426302733b6a1a0f",
+          "principalSeq": "1",
+          "eligibleTick": "1",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        }
+      },
+      "pC": {
+        "cc": {
+          "principalId": "pC",
+          "key": "cc",
+          "kind": "config",
+          "payloadDigest": "80e77d8bb598882d8526dd334bdecdf80d3a133d43d3785aac930d6dab125812",
+          "principalSeq": "1",
+          "eligibleTick": "1",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        }
+      }
+    },
+    "ledger": {
+      "coin": {
+        "resource": "coin",
+        "genesis": "480",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "build": "0",
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      },
+      "grain": {
+        "resource": "grain",
+        "genesis": "120",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "build": "0",
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      },
+      "ore": {
+        "resource": "ore",
+        "genesis": "20",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "build": "0",
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      },
+      "tools": {
+        "resource": "tools",
+        "genesis": "16",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "build": "0",
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      },
+      "wood": {
+        "resource": "wood",
+        "genesis": "40",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "build": "0",
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      }
+    },
+    "sites": {},
+    "vital": {
+      "n/0/0": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/0/1": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/0/2": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/0/3": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/1/0": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/1/1": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/1/2": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/1/3": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      }
+    },
+    "npc": {
+      "n/0/0": {
+        "home": "s/0",
+        "controller": "external",
+        "traits": {
+          "caution": "0",
+          "diligence": "3",
+          "thrift": "3"
+        }
+      },
+      "n/0/1": {
+        "home": "s/0",
+        "controller": "external",
+        "traits": {
+          "caution": "1",
+          "diligence": "9",
+          "thrift": "8"
+        }
+      },
+      "n/0/2": {
+        "home": "s/0",
+        "controller": "external",
+        "traits": {
+          "caution": "1",
+          "diligence": "6",
+          "thrift": "0"
+        }
+      },
+      "n/0/3": {
+        "home": "s/0",
+        "controller": "external",
+        "traits": {
+          "caution": "7",
+          "diligence": "8",
+          "thrift": "6"
+        }
+      },
+      "n/1/0": {
+        "home": "s/1",
+        "controller": "external",
+        "traits": {
+          "caution": "9",
+          "diligence": "6",
+          "thrift": "9"
+        }
+      },
+      "n/1/1": {
+        "home": "s/1",
+        "controller": "external",
+        "traits": {
+          "caution": "0",
+          "diligence": "4",
+          "thrift": "6"
+        }
+      },
+      "n/1/2": {
+        "home": "s/1",
+        "controller": "external",
+        "traits": {
+          "caution": "8",
+          "diligence": "3",
+          "thrift": "3"
+        }
+      },
+      "n/1/3": {
+        "home": "s/1",
+        "controller": "external",
+        "traits": {
+          "caution": "4",
+          "diligence": "5",
+          "thrift": "3"
+        }
+      }
+    },
+    "mind": {},
+    "settlements": {
+      "s/0": {
+        "settlementId": "s/0",
+        "x": "8",
+        "y": "5",
+        "radius": "1"
+      },
+      "s/1": {
+        "settlementId": "s/1",
+        "x": "2",
+        "y": "5",
+        "radius": "1"
+      }
+    },
+    "markets": {
+      "s/0": {
+        "prices": {
+          "grain": "2",
+          "ore": "6",
+          "tools": "30",
+          "wood": "4"
+        }
+      },
+      "s/1": {
+        "prices": {
+          "grain": "2",
+          "ore": "6",
+          "tools": "30",
+          "wood": "4"
+        }
+      }
+    },
+    "beliefs": {},
+    "population": {
+      "s/0": {
+        "settlementId": "s/0",
+        "count": "0",
+        "hungerDays": "0",
+        "birthAcc": "0",
+        "toolAcc": "0",
+        "births": "0",
+        "deaths": "0",
+        "migratedIn": "0",
+        "migratedOut": "0",
+        "incarnated": "0"
+      },
+      "s/1": {
+        "settlementId": "s/1",
+        "count": "0",
+        "hungerDays": "0",
+        "birthAcc": "0",
+        "toolAcc": "0",
+        "births": "0",
+        "deaths": "0",
+        "migratedIn": "0",
+        "migratedOut": "0",
+        "incarnated": "0"
+      }
+    },
+    "boards": {},
+    "muses": {
+      "n/0/0": {
+        "actorId": "n/0/0",
+        "owner": "pA",
+        "expSeq": "2",
+        "routine": null,
+        "attention": {
+          "contract": "notify",
+          "daily": "low",
+          "heard": "notify",
+          "hungerWake": "3",
+          "orderDone": "notify",
+          "orderFailed": "wake",
+          "routineStopped": "wake"
+        }
+      },
+      "n/0/1": {
+        "actorId": "n/0/1",
+        "owner": "pB",
+        "expSeq": "3",
+        "routine": null,
+        "attention": {
+          "contract": "low",
+          "daily": "low",
+          "heard": "notify",
+          "hungerWake": "3",
+          "orderDone": "notify",
+          "orderFailed": "wake",
+          "routineStopped": "wake"
+        }
+      },
+      "n/0/2": {
+        "actorId": "n/0/2",
+        "owner": "pC",
+        "expSeq": "3",
+        "routine": null,
+        "attention": {
+          "contract": "wake",
+          "daily": "low",
+          "heard": "notify",
+          "hungerWake": "3",
+          "orderDone": "notify",
+          "orderFailed": "wake",
+          "routineStopped": "wake"
+        }
+      },
+      "n/0/3": {
+        "actorId": "n/0/3",
+        "owner": "pD",
+        "expSeq": "3",
+        "routine": null,
+        "attention": {
+          "contract": "notify",
+          "daily": "low",
+          "heard": "notify",
+          "hungerWake": "3",
+          "orderDone": "notify",
+          "orderFailed": "wake",
+          "routineStopped": "wake"
+        }
+      },
+      "n/1/0": {
+        "actorId": "n/1/0",
+        "owner": "pZ",
+        "expSeq": "0",
+        "routine": null,
+        "attention": {
+          "contract": "notify",
+          "daily": "low",
+          "heard": "notify",
+          "hungerWake": "3",
+          "orderDone": "notify",
+          "orderFailed": "wake",
+          "routineStopped": "wake"
+        }
+      },
+      "n/1/1": {
+        "actorId": "n/1/1",
+        "owner": "pZ",
+        "expSeq": "0",
+        "routine": null,
+        "attention": {
+          "contract": "notify",
+          "daily": "low",
+          "heard": "notify",
+          "hungerWake": "3",
+          "orderDone": "notify",
+          "orderFailed": "wake",
+          "routineStopped": "wake"
+        }
+      },
+      "n/1/2": {
+        "actorId": "n/1/2",
+        "owner": "pZ",
+        "expSeq": "0",
+        "routine": null,
+        "attention": {
+          "contract": "notify",
+          "daily": "low",
+          "heard": "notify",
+          "hungerWake": "3",
+          "orderDone": "notify",
+          "orderFailed": "wake",
+          "routineStopped": "wake"
+        }
+      },
+      "n/1/3": {
+        "actorId": "n/1/3",
+        "owner": "pZ",
+        "expSeq": "0",
+        "routine": null,
+        "attention": {
+          "contract": "notify",
+          "daily": "low",
+          "heard": "notify",
+          "hungerWake": "3",
+          "orderDone": "notify",
+          "orderFailed": "wake",
+          "routineStopped": "wake"
+        }
+      }
+    },
+    "exp": {
+      "n/0/0": [
+        {
+          "kind": "contract",
+          "contract": "c/b3236f4e34e9c51ee4b2008b",
+          "event": "accepted",
+          "term": null,
+          "detail": "n/0/1",
+          "actorId": "n/0/0",
+          "seq": "1",
+          "tick": "0",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/b3236f4e34e9c51ee4b2008b",
+          "event": "expired",
+          "term": null,
+          "detail": null,
+          "actorId": "n/0/0",
+          "seq": "2",
+          "tick": "2",
+          "attention": "notify"
+        }
+      ],
+      "n/0/1": [
+        {
+          "kind": "contract",
+          "contract": "c/b3236f4e34e9c51ee4b2008b",
+          "event": "offered",
+          "term": null,
+          "detail": {
+            "proposer": "n/0/0",
+            "parties": [
+              "n/0/0",
+              "n/0/1",
+              "n/0/2",
+              "n/0/3"
+            ],
+            "acceptBy": "1",
+            "terms": [
+              {
+                "kind": "deposit",
+                "party": "n/0/0",
+                "qty": "1",
+                "resource": "grain"
+              }
+            ]
+          },
+          "actorId": "n/0/1",
+          "seq": "1",
+          "tick": "0",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/b3236f4e34e9c51ee4b2008b",
+          "event": "accepted",
+          "term": null,
+          "detail": "n/0/1",
+          "actorId": "n/0/1",
+          "seq": "2",
+          "tick": "0",
+          "attention": "low"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/b3236f4e34e9c51ee4b2008b",
+          "event": "expired",
+          "term": null,
+          "detail": null,
+          "actorId": "n/0/1",
+          "seq": "3",
+          "tick": "2",
+          "attention": "low"
+        }
+      ],
+      "n/0/2": [
+        {
+          "kind": "contract",
+          "contract": "c/b3236f4e34e9c51ee4b2008b",
+          "event": "offered",
+          "term": null,
+          "detail": {
+            "proposer": "n/0/0",
+            "parties": [
+              "n/0/0",
+              "n/0/1",
+              "n/0/2",
+              "n/0/3"
+            ],
+            "acceptBy": "1",
+            "terms": [
+              {
+                "kind": "deposit",
+                "party": "n/0/0",
+                "qty": "1",
+                "resource": "grain"
+              }
+            ]
+          },
+          "actorId": "n/0/2",
+          "seq": "1",
+          "tick": "0",
+          "attention": "wake"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/b3236f4e34e9c51ee4b2008b",
+          "event": "accepted",
+          "term": null,
+          "detail": "n/0/1",
+          "actorId": "n/0/2",
+          "seq": "2",
+          "tick": "0",
+          "attention": "wake"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/b3236f4e34e9c51ee4b2008b",
+          "event": "expired",
+          "term": null,
+          "detail": null,
+          "actorId": "n/0/2",
+          "seq": "3",
+          "tick": "2",
+          "attention": "wake"
+        }
+      ],
+      "n/0/3": [
+        {
+          "kind": "contract",
+          "contract": "c/b3236f4e34e9c51ee4b2008b",
+          "event": "offered",
+          "term": null,
+          "detail": {
+            "proposer": "n/0/0",
+            "parties": [
+              "n/0/0",
+              "n/0/1",
+              "n/0/2",
+              "n/0/3"
+            ],
+            "acceptBy": "1",
+            "terms": [
+              {
+                "kind": "deposit",
+                "party": "n/0/0",
+                "qty": "1",
+                "resource": "grain"
+              }
+            ]
+          },
+          "actorId": "n/0/3",
+          "seq": "1",
+          "tick": "0",
+          "attention": "wake"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/b3236f4e34e9c51ee4b2008b",
+          "event": "accepted",
+          "term": null,
+          "detail": "n/0/1",
+          "actorId": "n/0/3",
+          "seq": "2",
+          "tick": "0",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/b3236f4e34e9c51ee4b2008b",
+          "event": "expired",
+          "term": null,
+          "detail": null,
+          "actorId": "n/0/3",
+          "seq": "3",
+          "tick": "2",
+          "attention": "notify"
+        }
+      ]
+    },
+    "contracts": {
+      "c/b3236f4e34e9c51ee4b2008b": {
+        "contractId": "c/b3236f4e34e9c51ee4b2008b",
+        "proposer": "n/0/0",
+        "parties": [
+          "n/0/0",
+          "n/0/1",
+          "n/0/2",
+          "n/0/3"
+        ],
+        "terms": [
+          {
+            "kind": "deposit",
+            "party": "n/0/0",
+            "qty": "1",
+            "resource": "grain"
+          }
+        ],
+        "acceptBy": "1",
+        "status": "expired",
+        "reason": null,
+        "accepted": [
+          "n/0/0",
+          "n/0/1"
+        ],
+        "activeTick": null,
+        "endTick": "2",
+        "termState": [
+          "open"
+        ],
+        "lots": [],
+        "fulfil": [],
+        "withdraw": []
+      }
+    }
+  }
+}

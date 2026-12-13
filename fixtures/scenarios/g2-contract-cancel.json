@@ -184,7 +184,8 @@
             "resource": "grain",
             "qty": "3",
             "after": "0",
-            "onDelivery": null
+            "onDelivery": null,
+            "onBreach": null
           },
           {
             "kind": "pay",
@@ -192,7 +193,8 @@
             "resource": "grain",
             "qty": "4",
             "after": "0",
-            "onDelivery": "1"
+            "onDelivery": "1",
+            "onBreach": null
           },
           {
             "kind": "deposit",
@@ -212,7 +214,8 @@
             "resource": "coin",
             "qty": "4",
             "after": "0",
-            "onDelivery": null
+            "onDelivery": null,
+            "onBreach": null
           }
         ]
       }

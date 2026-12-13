@@ -59,6 +59,8 @@ export function attentionFor(attention: Attention, item: ExpItem): AttentionLeve
     case 'routineStopped':
       return attention.routineStopped;
     case 'contract':
+      // phase3-rules-m1b §6: an offer is raised one level (low → notify, notify → wake, wake → wake)
+      if (item.event === 'offered') return attention.contract === 'low' ? 'notify' : 'wake';
       return attention.contract;
   }
 }
@@ -84,14 +86,31 @@ export function appendExp(draft: StateDraft, actorId: string, item: ExpItem, tic
  */
 export function orderExpItem(order: OrderRow, owner: string): ExpItem {
   const routine = isRoutineOrder(order);
-  return { kind: 'order', orderKey: order.issuer[0] === owner ? order.issuer[1] : null, routine, status: order.status, reason: order.reason, pc: order.pc };
+  return {
+    kind: 'order',
+    actor: order.actorId,
+    orderKey: order.issuer[0] === owner ? order.issuer[1] : null,
+    routine,
+    status: order.status,
+    reason: order.reason,
+    pc: order.pc,
+  };
 }
 
-/** The order of a body ended at tick T: its "order" item (phase2-rules-m1 §4.3); nothing for an actor without a muse row. */
+/**
+ * The order of a body ended at tick T: its "order" item (phase2-rules-m1 §4.3, with "actor", phase3-rules-m1b
+ * §5); nothing for an actor without a muse row. An order a principal q issued for a body it does not own (a
+ * delegation) also gives every body q owns, in actorId order, an item with q's own key (phase3-rules-m1b §5.2).
+ */
 export function orderEndedExp(draft: StateDraft, order: OrderRow, T: bigint): void {
   const muse = draft.get('muse', order.actorId);
   if (muse === undefined) return;
-  appendExp(draft, order.actorId, orderExpItem(order, muse.owner), toIntString(T));
+  const tick = toIntString(T);
+  appendExp(draft, order.actorId, orderExpItem(order, muse.owner), tick);
+  const q = order.issuer[0];
+  if (q.startsWith('sys/') || q === muse.owner) return;
+  const item: ExpItem = { kind: 'order', actor: order.actorId, orderKey: order.issuer[1], routine: false, status: order.status, reason: order.reason, pc: order.pc };
+  for (const b of draft.museIdsOf(q)) appendExp(draft, b, item, tick);
 }
 
 /**

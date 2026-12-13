@@ -1,10 +1,10 @@
 import { canonicalize, compareUtf8, divNonNeg, draw64, toIntString } from '@mw/canon';
 import { CANON_VERSION, RNG_VERSION } from '../params.ts';
-import { GEN_G2_DIGEST, RULES_R11_DIGEST } from '../digests.ts';
+import { GEN_G2_DIGEST, RULES_R12_DIGEST } from '../digests.ts';
 import { InvalidParamsError } from '../errors.ts';
 import type { G2Params, Key, Row, TableName } from '../types.ts';
-import { newMuseRow } from '../r11/muse.ts';
-import { marketDepth } from '../r11/ops.ts';
+import { newMuseRow } from '../r12/muse.ts';
+import { marketDepth } from '../r12/ops.ts';
 import { G2_RESOURCES, TRADED, g2Numbers } from './params.ts';
 
 /** Terrain of a g2 cell (phase1-rules-m1 §3.1). */
@@ -337,7 +337,7 @@ export function g2Rows(seed: string, params: G2Params, paramsDigest: string): G2
     row: {
       id: 'rules',
       gen: GEN_G2_DIGEST,
-      rules: RULES_R11_DIGEST,
+      rules: RULES_R12_DIGEST,
       params: paramsDigest,
       canon: CANON_VERSION,
       rng: RNG_VERSION,

@@ -13,14 +13,16 @@ import type {
   G2Env,
   Lot,
   RowChange,
+  Stage,
   Term,
   TermState,
 } from '../types.ts';
 import { appendExp } from './muse.ts';
 import { qtyOf, setQty } from './ops.ts';
 
-// Contracts and delegation (phase3-rules-m1): the ids, the acceptance of the five envelopes (§4) and the
-// contract phase of a tick (§5), which runs after the jobs and before the routine phase.
+// Contracts and delegation (phase3-rules-m1, as changed by phase3-rules-m1b for r12): the ids, the acceptance
+// of the five envelopes (§4) and the contract phase of a tick (§5), which runs after the jobs and before the
+// routine phase. r12: collateral (onBreach), revocation in the acceptance commit, the "work" grant op.
 
 /** cid = "c/" + the first 24 hex digits of H("contract-id", [p, key]) (phase3-rules-m1 §3.1). */
 export function contractIdOf(principalId: string, key: string): string {
@@ -61,6 +63,29 @@ function isLiveBody(reader: RowReader, actorId: string, before?: bigint): boolea
   if (reader.get('muse', actorId) === undefined) return false;
   const body = reader.get('body', actorId);
   return body !== undefined && (before === undefined || before < BigInt(body.end));
+}
+
+// ---------------------------------------------------------------------------
+// The "work" authority op (phase3-rules-m1b §2)
+// ---------------------------------------------------------------------------
+
+const LABOUR_OPS: readonly string[] = ['MOVE', 'WORK', 'CRAFT', 'SAY'];
+
+/** A plan of labour: every op of every stage is MOVE, WORK, CRAFT or SAY (phase3-rules-m1b §2.1). */
+export function isLabourPlan(plan: readonly Stage[]): boolean {
+  return plan.every((stage) => stage.ops.every((op) => LABOUR_OPS.includes(op.kind)));
+}
+
+/**
+ * Command authority under r12 (phase3-rules-m1b §2.2), for v2 §6.4 step 3 and v2 §7 step 2: the authority row of
+ * [principal, actor] is in force at `atTick` and lists "command", or lists "work" and the plan is labour.
+ */
+export function commandAllowed(reader: RowReader, principalId: string, actorId: string, plan: readonly Stage[], atTick: bigint): boolean {
+  const row = reader.get('authority', [principalId, actorId]);
+  if (row === undefined) return false;
+  if (BigInt(row.fromTick) > atTick) return false;
+  if (row.untilTick !== null && atTick >= BigInt(row.untilTick)) return false;
+  return row.ops.includes('command') || (row.ops.includes('work') && isLabourPlan(plan));
 }
 
 // ---------------------------------------------------------------------------
@@ -111,7 +136,7 @@ export function contractAuthorized(state: WorldState, principalId: string, paylo
     case 'revoke-v1': {
       const t = termAt(c.terms, payload.term);
       const s = stateAt(c, payload.term);
-      return c.status === 'active' && t?.kind === 'grant' && t.from === a && (s === 'open' || s === 'granted') && !c.revoke.includes(payload.term);
+      return c.status === 'active' && t?.kind === 'grant' && t.from === a && (s === 'open' || s === 'granted');
     }
     case 'withdraw-v1':
       return (c.status === 'offered' || c.status === 'active') && c.parties.includes(a) && !c.withdraw.includes(a);
@@ -124,14 +149,27 @@ export function contractAuthorized(state: WorldState, principalId: string, paylo
  * Only the live contracts are enumerated.
  */
 export function liveContractCountOf(state: WorldState, principalId: string): number {
+  const bodies = state.museIdsOf(principalId);
+  const mine = (p: string): boolean => bodies.includes(p);
+  const seen = new Set<string>();
   let n = 0;
-  for (const id of state.liveContractIds()) {
-    const c = state.get('contract', id);
-    if (c === undefined) continue;
-    const mine = (p: string): boolean => ownerOf(state, p) === principalId;
-    if (c.status === 'offered' ? c.accepted.some(mine) : c.parties.some(mine)) n += 1;
+  for (const b of bodies) {
+    for (const id of state.liveContractIdsOfParty(b)) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const c = state.get('contract', id);
+      if (c === undefined) continue;
+      if (c.status === 'offered' ? c.accepted.some(mine) : c.parties.some(mine)) n += 1;
+    }
   }
   return n;
+}
+
+/** The contractIds of every contract one of the principal's bodies is party to, in byte order (reads). */
+export function contractIdsOfPrincipal(reader: WorldState, principalId: string): string[] {
+  const ids = new Set<string>();
+  for (const b of reader.museIdsOf(principalId)) for (const id of reader.contractIdsOfParty(b)) ids.add(id);
+  return [...ids].sort(byteOrder);
 }
 
 /** The state of term i of a contract (an IntString index). */
@@ -179,9 +217,21 @@ export function applyContractEnvelope(draft: StateDraft, principalId: string, pa
     case 'fulfil-v1':
       draft.put('contract', c.contractId, { ...c, fulfil: [...c.fulfil, payload.term].sort(numeric) });
       return;
-    case 'revoke-v1':
-      draft.put('contract', c.contractId, { ...c, revoke: [...c.revoke, payload.term].sort(numeric) });
+    case 'revoke-v1': {
+      // phase3-rules-m1b §4: in the acceptance commit, a granted term's authority row goes; open or granted,
+      // the term is revoked, and every party gets the "revoked" item now
+      const i = indexOf(c.terms, payload.term);
+      const t = c.terms[i];
+      if (t?.kind !== 'grant') throw new InvariantError(`an accepted revoke-v1 names term ${payload.term} that is not a grant`);
+      if (c.termState[i] === 'granted') {
+        const owner = ownerOf(draft, t.to);
+        if (owner !== undefined) draft.delete('authority', [owner, t.from]);
+      }
+      const next = { ...c, termState: c.termState.map((s, j) => (j === i ? 'revoked' : s)) };
+      draft.put('contract', c.contractId, next);
+      itemAll(draft, next, 'revoked', payload.term, null, tick);
       return;
+    }
     case 'withdraw-v1':
       draft.put('contract', c.contractId, { ...c, withdraw: [...c.withdraw, payload.actor].sort(byteOrder) });
       return;
@@ -204,7 +254,6 @@ function newContract(principalId: string, offer: ContractV1): ContractRow {
     termState: offer.terms.map((): TermState => 'open'),
     lots: [],
     fulfil: [],
-    revoke: [],
     withdraw: [],
   };
 }
@@ -223,8 +272,18 @@ export type ContractUnit = { readonly contractId: string; readonly changes: read
  * applied and returned, in order, so that the tick makes one delta of each.
  */
 export function contractPhase(draft: StateDraft, _env: G2Env, T: bigint): ContractUnit[] {
+  // phase3-rules-m1b §7: only the live contracts the phase may change at T; the others would make no change
+  return runContracts(draft, draft.dueContractIds(T), T);
+}
+
+/** The contract phase by the letter of §5.3: every live contract, every tick (the reference for the schedule). */
+export function contractPhaseNaive(draft: StateDraft, _env: G2Env, T: bigint): ContractUnit[] {
+  return runContracts(draft, draft.liveContractIds(), T);
+}
+
+function runContracts(draft: StateDraft, ids: readonly string[], T: bigint): ContractUnit[] {
   const out: ContractUnit[] = [];
-  for (const id of draft.liveContractIds()) {
+  for (const id of ids) {
     const c = draft.get('contract', id);
     if (c === undefined) throw new InvariantError(`live contract ${id} has no row`);
     const changes = processContract(draft, c, T);
@@ -357,13 +416,20 @@ function runActive(run: Run): RowChange[] {
         c.terms.forEach((p, j) => {
           if (p.kind === 'pay' && p.onDelivery === f && run.states[j] === 'open') pay(run, j, say);
         });
+        // phase3-rules-m1b §3.2 c: the collateral of a delivered term is not paid
+        c.terms.forEach((p, j) => {
+          if (p.kind === 'pay' && p.onBreach === f && run.states[j] === 'open') {
+            run.states[j] = 'void';
+            say('void', j);
+          }
+        });
       } else {
         item(draft, t.party, c.contractId, 'fulfilFailed', f, null, tick);
       }
     }
     // d. pays due by date
     c.terms.forEach((p, j) => {
-      if (p.kind === 'pay' && p.onDelivery === null && run.states[j] === 'open' && active + BigInt(p.after) === T) pay(run, j, say);
+      if (p.kind === 'pay' && p.onDelivery === null && p.onBreach === null && run.states[j] === 'open' && active + BigInt(p.after) === T) pay(run, j, say);
     });
     // e. delivery deadlines
     c.terms.forEach((t, i) => {
@@ -377,22 +443,18 @@ function runActive(run: Run): RowChange[] {
           say('void', j);
         }
       });
+      // phase3-rules-m1b §3.2 e: the collateral passes, first in first out (void when the lots hold too little)
+      c.terms.forEach((p, j) => {
+        if (p.kind === 'pay' && p.onBreach === index && run.states[j] === 'open') pay(run, j, say);
+      });
     });
     // f. delegations
     c.terms.forEach((t, i) => {
       if (t.kind !== 'grant') return;
       const index = toIntString(BigInt(i));
       const s = run.states[i];
-      if (c.revoke.includes(index)) {
-        if (s === 'granted') {
-          removeGrant(run, t);
-          run.states[i] = 'revoked';
-          say('revoked', i);
-        } else if (s === 'open') {
-          run.states[i] = 'revoked';
-          say('revoked', i);
-        }
-      } else if (s === 'open' && active + BigInt(t.after) === T) {
+      // r12: a revocation took effect in its acceptance commit (phase3-rules-m1b §4)
+      if (s === 'open' && active + BigInt(t.after) === T) {
         const owner = ownerOf(draft, t.to);
         if (owner === undefined || draft.get('authority', [owner, t.from]) !== undefined) {
           run.states[i] = 'void';
@@ -420,7 +482,7 @@ function runActive(run: Run): RowChange[] {
   }
   // g. the end, once no term is open or granted
   const over = run.states.every((s) => s !== 'open' && s !== 'granted');
-  let next: ContractRow = { ...c, termState: [...run.states], lots: [...run.lots], fulfil: [], revoke: [] };
+  let next: ContractRow = { ...c, termState: [...run.states], lots: [...run.lots], fulfil: [] };
   if (over) {
     refund(run);
     const actor = run.work.get('actor', escrow);

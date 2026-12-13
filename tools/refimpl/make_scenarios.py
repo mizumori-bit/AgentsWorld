@@ -667,7 +667,7 @@ CEILING_SEED = "1d08deb"   # also g2-price-cap (the same traits of n/0/1)
 TAX_SEED = "10d43c11"
 FAIL_SEED = "3fe"
 BASIC_SEED = "5069eee"   # g2-mind-basic, -external, -limits, -limits-span, -limits-rest
-TIE_SEED = "23db0fc"
+TIE_SEED = "219ee7b0"
 ALIAS_SEED = "1ed57d1e"
 PATH_SEED = "ad2b0b2b"
 BELIEF_SEED = "92"        # g2-belief, g2-market-learn (a new world)
@@ -676,8 +676,8 @@ RUMOUR_SEED = "9336"      # a new world (see g2-rumour)
 TRADE_SEED = "50025b"     # g2-mind-trade, g2-market-depth
 MIGRATE_SEED = "3460d"      # the centres of the v5 g2-terrain-c map
 CRAFT_SEED = "f79d554"   # the fields and the used cells of the v5 g2-craft map
-R11 = mwref.RULES11_DIGEST
-R11A = mwref.RULES11_ALIAS_DIGEST
+R12 = mwref.RULES12_DIGEST
+R12A = mwref.RULES12_ALIAS_DIGEST
 A0, A1, A2 = "n/0/0", "n/0/1", "n/0/2"
 C0, D0 = "n/1/0", "n/1/1"
 
@@ -879,15 +879,15 @@ scenario("g2-ledger", [
     tick(1),                                                               # T=9
     acc("pD", cancel("x4", "d4")),                                         # c/17
     tick(3),                                                               # T=10 (day 2), 11, 12
-    switch_to(R11A),                                                        # quiescent: switched
+    switch_to(R12A),                                                        # quiescent: switched
     acc("pB", steps1("b5", A1, MV("4", "7"), MV("5", "7"), WK("5,7"))),    # o/18 T=13..15
     tick(5),                                                               # T=13..17 (day 3)
     acc("pA", steps1("a5", A0, MV("4", "6"), WK("4,6"))),                  # o/19 T=18, 19
-    switch_to(R11),                                                         # o/19 live: NOT_QUIESCENT
+    switch_to(R12),                                                         # o/19 live: NOT_QUIESCENT
     tick(1),                                                               # T=18
-    switch_to(R11),                                                         # o/19 still waiting
+    switch_to(R12),                                                         # o/19 still waiting
     tick(1),                                                               # T=19
-    switch_to(R11),                                                         # back to version 1
+    switch_to(R12),                                                         # back to version 1
     tick(8),                                                               # T=20..27 (days 4, 5)
     acc("pA", one("a6", A0, TRR(C0, "1", "grain"), TRR(D0, "1", "grain"))),   # o/20
     tick(4),                                                               # T=28..31
@@ -957,7 +957,7 @@ scenario("g2-mind-tie", [tick(6)], seed=seed_of(TIE_SEED), params=MIND_TIE_PARAM
 # seed ALIAS_SEED (the replica of v5 ..225), centre (6,5): for n/0/1 chop:5,5 and mine:6,4 tie at 592.  The world switches to the
 # r8 test alias at tick 0, before the first think: the alias's draw picks mine:6,4 (r8 version 1
 # would pick chop:5,5, which is also first in byte order).
-scenario("g2-mind-tie-alias", [switch_to(R11A), tick(6)], seed=seed_of(ALIAS_SEED),
+scenario("g2-mind-tie-alias", [switch_to(R12A), tick(6)], seed=seed_of(ALIAS_SEED),
          params=copy.deepcopy(MIND_TIE_PARAMS))
 
 # ---- g2-mind-fail (M2 S5, S6.1; with P2 S3 the mind pool is what defers mind orders) ----------
@@ -994,11 +994,11 @@ scenario("g2-mind-external", [
     acc("pA", one("e2", A1, MV("3", "2"))),                        # internal body: NOT_AVAILABLE
     tick(2),                                                       # T=1, 2: n/0/1 thinks twice
     acc("pA", cancel("x1", "m/1/n/0/1")),                          # no such key: NOT_AVAILABLE
-    switch_to(R11A),                                                # cancels m/2/n/0/1
+    switch_to(R12A),                                                # cancels m/2/n/0/1
     tick(8),                                                       # T=3..10
     acc("pA", steps1("e3", A0, MV("3", "1"), WK("3,1"))),          # o/2 T=11: the mine is empty
     tick(2),                                                       # T=11, 12
-    switch_to(R11),                                                 # cancels the craft order
+    switch_to(R12),                                                 # cancels the craft order
     tick(4),                                                       # T=13..16
 ], seed=seed_of(BASIC_SEED), params=copy.deepcopy(MIND_BASIC_PARAMS))
 
@@ -1564,7 +1564,7 @@ scenario("g2-routine", [
     acc("pB", one("b1", A0, TRR("s/0", "1", "grain"))),              # o/6 T=9: not the owner's
     acc("pX", config("c9", M1, routine=routine([("0", [SAY(PING)])], "5", "100", "9"))),
     tick(1),                                                         # T=9: r/9/m/1
-    switch_to(R11A),                                                  # cancels r/9/m/1
+    switch_to(R12A),                                                  # cancels r/9/m/1
     tick(2),                                                         # T=10, 11
 ], seed=seed_of(P2_SEED), params=ROUTINE_PARAMS)
 
@@ -1779,7 +1779,7 @@ scenario("g2-routine-maxruns", [
     acc("pV", config("c5", M5, routine=routine([("0", [SAY(PING)]), ("4", [SAY(PING)])], "1", "3", "1"))),
     acc("pU", config("c6", M6, routine=routine(SAY1, "5", "3", "99"))),
     tick(5),                                                                       # T=1..5
-    switch_to(R11A),                                                                # cancels r/1/m/5
+    switch_to(R12A),                                                                # cancels r/1/m/5
     tick(2),                                                                       # T=6, 7
 ], seed=seed_of(P2_SEED), params=RM_PARAMS)
 
@@ -1896,8 +1896,8 @@ def DLV(party, r, q, within):
     return {"kind": "deliver", "party": party, "resource": r, "qty": q, "within": within}
 
 
-def PAY(to, r, q, after="0", on=None):
-    return {"kind": "pay", "to": to, "resource": r, "qty": q, "after": after, "onDelivery": on}
+def PAY(to, r, q, after="0", on=None, breach=None):
+    return {"kind": "pay", "to": to, "resource": r, "qty": q, "after": after, "onDelivery": on, "onBreach": breach}
 
 
 def GRANT(frm, to, ops, after, until):
@@ -1977,19 +1977,21 @@ scenario("g2-contract-delivery", [
     tick(2),                                                                       # T=4, 5
 ], seed=seed_of(P2_SEED), params=c1p())
 
-# ---- g2-contract-grant (C1 S5.3 a.2.2, f; S6) ------------------------------------------------------------
-# g1 (A, B): A lets pB command A from activeTick + 1 to activeTick + 10.  g2 (C, D): C lets pD command and
-# cancel C from activation (after 0) to activeTick + 3.  Accept seqs: t=0 the offers and acceptances 1 .. 4.
-# T=1: both activate; g2's grant authority[pD, C] {fromTick 2, untilTick 4}.  t=1: pB's command for A is
-# NOT_AVAILABLE (no grant yet); pD walks C (d1 = o/5: stage 0 at T=2, stage 1 due T=4 = untilTick:
-# NOT_AVAILABLE) and cancels its own second order (d2 = o/6, cancel c/7: ops has cancel).  T=2: g1's grant
-# authority[pB, A] {ops [command], fromTick 3, untilTick 11}.  t=2: pB cannot configure A (not the owner);
-# pB walks A three steps (b1 = o/8: T=3, 4, 5); g3 (B proposes A -> B again, A accepts) fails
-# NOT_AVAILABLE at T=3 (the authority row exists).  t=3: pB cannot cancel b1 (ops has no cancel); A revokes
-# g1: at T=4 the jobs run first (b1's second step moves A), then the contract phase deletes the row; T=5:
-# b1's third step is NOT_AVAILABLE.  T=4: g2 ends at until (C's d1 stage at T=4 failed before it).
+# ---- g2-contract-grant (C1 S5.3 a.2.2, f; S6; C1b S2, S4, S5) --------------------------------------------
+# g1 (A, B): A lets pB "work" A (and cancel), from activeTick + 1 to activeTick + 10.  g2 (C, D): C lets pD
+# command and cancel C from activation (after 0) to activeTick + 3.  Accept seqs: t=0 the offers and
+# acceptances 1 .. 4.  T=1: both activate; g2's grant authority[pD, C] {fromTick 2, untilTick 4}.  t=1: pB's
+# command for A is NOT_AVAILABLE (no grant yet); pD walks C (d1 = o/5: stage 0 at T=2, stage 1 due T=4 =
+# untilTick: NOT_AVAILABLE) and cancels its own second order (d2 = o/6, cancel c/7: ops has cancel).
+# T=2: g1's grant authority[pB, A] {ops [cancel, work], fromTick 3, untilTick 11}.  t=2: pB cannot configure A
+# (not the owner); a labour plan for A is accepted (b1 = o/8: MOVE (8,4) at T=3, WORK the field at T=4, MOVE
+# (7,4) at T=5); plans with a TRANSFER, a SELL or a BUY are NOT_AVAILABLE ("work" only, C1b S2); g3 (B
+# proposes A -> B again, A accepts) fails NOT_AVAILABLE at T=3 (the authority row exists).  t=4: A revokes g1:
+# the row goes in the acceptance commit (C1b S4), so b1's stage at T=5 is NOT_AVAILABLE; g1 completes at T=5.
+# T=4: g2 ends at until (C's d1 stage at T=4 failed before it).  pB's body B and pD's body D get the order
+# items of their principals' orders on A and C, with actor (C1b S5).
 scenario("g2-contract-grant", [
-    acc("pA", CON("g1", QA, [QA, QB], "9", [GRANT(QA, QB, ["command"], "1", "10")])),
+    acc("pA", CON("g1", QA, [QA, QB], "9", [GRANT(QA, QB, ["cancel", "work"], "1", "10")])),
     acc("pB", ACCP("h1", QB, cid("pA", "g1"))),
     acc("pC", CON("g2", QC, [QC, QD], "9", [GRANT(QC, QD, ["cancel", "command"], "0", "3")])),
     acc("pD", ACCP("h2", QD, cid("pC", "g2"))),
@@ -2000,13 +2002,50 @@ scenario("g2-contract-grant", [
     acc("pD", cancel("x2", "d2")),                                                 # c/7 (ops cancel)
     tick(1),                                                                       # T=2: g1's grant
     acc("pB", config("cb", QA, attention=dict(mwref.DEFAULT_ATTENTION))),          # not the owner: NA
-    acc("pB", cmd("b1", QA, "60", ("0", [MV("8", "4")]), ("1", [MV("7", "4")]), ("1", [MV("7", "5")]))),
-    acc("pB", CON("g3", QB, [QA, QB], "9", [GRANT(QA, QB, ["command"], "0", "5")])),
+    acc("pB", cmd("b1", QA, "60", ("0", [MV("8", "4")]), ("1", [WK("8,4")]), ("1", [MV("7", "4")]))),  # o/8
+    acc("pB", cmd("b2", QA, "60", ("0", [MV("8", "4")]), ("1", [TR(QB, "1")]))),   # TRANSFER: NA
+    acc("pB", one("b3", QA, SELL("grain", "1"))),                                  # SELL: NA
+    acc("pB", one("b4", QA, BUY("grain", "1"))),                                   # BUY: NA
+    acc("pB", CON("g3", QB, [QA, QB], "9", [GRANT(QA, QB, ["work"], "0", "5")])),
     acc("pA", ACCP("h3", QA, cid("pB", "g3"))),
-    tick(1),                                                                       # T=3
-    acc("pB", cancel("x1", "b1")),                                                 # ops [command]: NA
-    acc("pA", REV("r1", QA, cid("pA", "g1"), "0")),
-    tick(3),                                                                       # T=4..6
+    tick(2),                                                                       # T=3, 4
+    acc("pA", REV("r1", QA, cid("pA", "g1"), "0")),                                # takes effect now
+    tick(2),                                                                       # T=5, 6
+], seed=seed_of(P2_SEED), params=c1p())
+
+# ---- g2-contract-collateral (C1b S3) ---------------------------------------------------------------------
+# The C1b S3 example, scaled to the holdings (coin 10, grain 5).  l1: A lends B 6 coin (deposit, pay after 0);
+# B pledges 3 grain (deposit); B owes 7 coin within 4 (paid to A on delivery); the 3 grain go to A on a
+# breach.  l2: the same between C and D.  T=1: both activate (B and D 16 coin, 2 grain).  t=1: B fulfils:
+# T=2 delivered, A paid 7, the pay on breach void, B's 3 grain refunded: completed.  D never delivers: T=5
+# (activeTick 1 + within 4) breached, the pay on delivery void, the pay on breach gives D's 3 grain to C:
+# completed / BREACHED.
+def COLL(key, lender, borrower):
+    return CON(key, lender, [lender, borrower], "9", [
+        DEP(lender, "coin", "6"), PAY(borrower, "coin", "6"), DEP(borrower, "grain", "3"),
+        DLV(borrower, "coin", "7", "4"), PAY(lender, "coin", "7", on="3"), PAY(lender, "grain", "3", breach="3")])
+
+
+scenario("g2-contract-collateral", [
+    acc("pA", COLL("l1", QA, QB)),
+    acc("pB", ACCP("m1", QB, cid("pA", "l1"))),
+    acc("pC", COLL("l2", QC, QD)),
+    acc("pD", ACCP("m2", QD, cid("pC", "l2"))),
+    tick(1),                                                                       # T=1
+    acc("pB", FUL("f1", QB, cid("pA", "l1"), "3")),
+    tick(5),                                                                       # T=2..6
+], seed=seed_of(P2_SEED), params=c1p())
+
+# ---- g2-contract-offer-attention (C1b S6) ----------------------------------------------------------------
+# B sets attention.contract low, C wake; A and D keep notify.  A offers o1 to all four (acceptBy 1); B accepts.
+# offered: B notify (low + 1), C wake (wake stays), D wake (notify + 1); every other item (accepted, then
+# expired at T=2 > acceptBy) at attention.contract itself.
+scenario("g2-contract-offer-attention", [
+    acc("pB", config("cb", QB, attention=dict(mwref.DEFAULT_ATTENTION, contract="low"))),
+    acc("pC", config("cc", QC, attention=dict(mwref.DEFAULT_ATTENTION, contract="wake"))),
+    acc("pA", CON("o1", QA, [QA, QB, QC, QD], "1", [DEP(QA, "grain", "1")])),
+    acc("pB", ACCP("a1", QB, cid("pA", "o1"))),
+    tick(2),                                                                       # T=2: expired
 ], seed=seed_of(P2_SEED), params=c1p())
 
 # ---- g2-contract-cancel (C1 S5.2, S5.3 b, c, g) ---------------------------------------------------------
@@ -2060,6 +2099,12 @@ LIM_BAD = [
     CON("e18", QA, [QA, QB], "9", [DEP(QA, "gold", "1")]),                                # no such resource
     CON("e19", QA, [QA, QB], "9", [DLV(QB, "grain", "1", "0")]),                          # within 0
     CON("e20", QA, [QA, QB], "9", [DLV(QB, "grain", "1", "21")]),                         # within > maxTicks
+    CON("e21", QA, [QA, QB], "9", [DLV(QB, "grain", "1", "3"), PAY(QA, "grain", "1", on="0", breach="0")]),
+    CON("e22", QA, [QA, QB], "9", [DLV(QB, "grain", "1", "3"), PAY(QA, "grain", "1", after="1", breach="0")]),
+    CON("e23", QA, [QA, QB], "9", [DEP(QB, "grain", "1"), PAY(QA, "grain", "1", breach="0")]),   # not a deliver
+    CON("e24", QA, [QA, QB], "9", [GRANT(QA, QB, ["work", "command"], "0", "3")]),          # ops order
+    CON("e25", QA, [QA, QB], "9", [DEP(QA, "grain", "1"), {k: v for k, v in PAY(QB, "grain", "1").items()
+                                                           if k != "onBreach"}]),         # onBreach missing
 ]
 scenario("g2-contract-limits", [acc("pA", b) for b in LIM_BAD] + [
     acc("pA", CON("n1", QA, [QA, QD], "9", [DEP(QA, "grain", "1")])),             # NPC party: NA

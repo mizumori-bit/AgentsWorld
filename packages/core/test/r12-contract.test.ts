@@ -16,13 +16,14 @@ const C = 'n/0/2';
 type TermJson = Record<string, unknown>;
 const deposit = (party: string, resource: string, qty: number): TermJson => ({ kind: 'deposit', party, resource, qty: String(qty) });
 const deliver = (party: string, resource: string, qty: number, within: number): TermJson => ({ kind: 'deliver', party, resource, qty: String(qty), within: String(within) });
-const pay = (to: string, resource: string, qty: number, after = 0, onDelivery: number | null = null): TermJson => ({
+const pay = (to: string, resource: string, qty: number, after = 0, onDelivery: number | null = null, onBreach: number | null = null): TermJson => ({
   kind: 'pay',
   to,
   resource,
   qty: String(qty),
   after: String(after),
   onDelivery: onDelivery === null ? null : String(onDelivery),
+  onBreach: onBreach === null ? null : String(onBreach),
 });
 const grant = (from: string, to: string, ops: string[], after: number, until: number): TermJson => ({ kind: 'grant', from, to, ops, after: String(after), until: String(until) });
 const offer = (key: string, actor: string, parties: string[], acceptBy: number, terms: TermJson[]): object => ({ schema: 'contract-v1', key, actor, parties, acceptBy: String(acceptBy), terms });
@@ -65,7 +66,8 @@ describe('an exchange: two deposits and two pays at activation (§5.2, §5.3 a, 
     expect(contract(offered, id)).toMatchObject({ proposer: A, status: 'offered', accepted: [A], termState: ['open', 'open', 'open', 'open'], lots: [], activeTick: null });
     expect(events(offered, A)).toEqual([]);
     expect(events(offered, B)).toEqual(['offered']);
-    expect(contractItems(offered, B)[0]).toMatchObject({ contract: id, term: null, detail: { proposer: A, parties: [A, B], acceptBy: '5' }, tick: '0', attention: 'notify' });
+    // phase3-rules-m1b §6: an offer is one attention level above attention.contract ("notify" → "wake")
+    expect(contractItems(offered, B)[0]).toMatchObject({ contract: id, term: null, detail: { proposer: A, parties: [A, B], acceptBy: '5' }, tick: '0', attention: 'wake' });
     expect(contract(accepted, id).accepted).toEqual([A, B]);
     expect(publicReceiptOf(accepted, 'pB', 'y1')).toMatchObject({ kind: 'accept', status: 'applied' });
   });
@@ -195,14 +197,42 @@ describe('delegation (§5.3 f, §6)', () => {
     expect(w.accept('pB', { schema: 'config-v1', key: 'c1', actor: A, routine: null }).code).toBe('NOT_AVAILABLE');
     w.tick(); // T = 3: the first stage runs
     expect(w.outcome('pB', 'b1')).toBe('waiting');
-    // the owner of the delegating body revokes: the row goes, the next stage is NOT_AVAILABLE
+    // the owner of the delegating body revokes (phase3-rules-m1b §4): in the acceptance commit the row goes, the
+    // term is revoked and every party hears of it; the contract ends at the next tick
     w.mustAccept('pA', { schema: 'revoke-v1', key: 'r1', actor: A, contract: id, term: '0' });
-    w.tick(); // T = 4: revoked
     expect(w.state.get('authority', ['pB', A])).toBeUndefined();
-    expect(contract(w.state, id)).toMatchObject({ status: 'completed', termState: ['revoked'], revoke: [] });
+    expect(contract(w.state, id)).toMatchObject({ status: 'active', termState: ['revoked'] });
+    expect(contractItems(w.state, B).at(-1)).toMatchObject({ event: 'revoked', term: '0', tick: '3' });
+    expect(w.accept('pA', { schema: 'revoke-v1', key: 'r2', actor: A, contract: id, term: '0' }).code).toBe('NOT_AVAILABLE');
+    w.tick(); // T = 4: completed
+    expect(contract(w.state, id)).toMatchObject({ status: 'completed', termState: ['revoked'], endTick: '4' });
     w.tick(5);
     expect(w.outcome('pB', 'b1')).toBe('failed:NOT_AVAILABLE');
     expect(events(w.state, B)).toEqual(['offered', 'accepted', 'activated', 'granted', 'revoked', 'completed']);
+    // phase3-rules-m1b §5: A's item names the body and hides pB's key; pB's own body B gets one with the key
+    const orderItem = (a: string): unknown => w.state.rows('exp').filter((r) => r.actorId === a && r.kind === 'order').at(-1);
+    expect(orderItem(A)).toMatchObject({ kind: 'order', actor: A, orderKey: null, routine: false, status: 'failed', reason: 'NOT_AVAILABLE', pc: '1' });
+    expect(orderItem(B)).toMatchObject({ kind: 'order', actor: A, orderKey: 'b1', routine: false, status: 'failed', reason: 'NOT_AVAILABLE', pc: '1', attention: 'wake' });
+  });
+
+  it('"work" (phase3-rules-m1b §2): plans of MOVE / WORK / CRAFT / SAY only, at acceptance and at every stage', () => {
+    const w = new G2World(PARAMS);
+    const id = contractIdOf('pA', 'gw');
+    w.mustAccept('pA', offer('gw', A, [A, B], 5, [grant(A, B, ['cancel', 'work'], 0, 20)]));
+    w.mustAccept('pB', acceptOf('hw', B, id));
+    w.tick(); // T = 1: granted, in force from 2
+    expect(w.state.get('authority', ['pB', A])).toMatchObject({ ops: ['cancel', 'work'], fromTick: '2' });
+    const say = { kind: 'SAY', textB64: 'aGk=' } as never;
+    const give = { kind: 'TRANSFER', to: B, resource: 'coin', qty: '1' } as never;
+    const sell = { kind: 'SELL', resource: 'grain', qty: '1' } as never;
+    // a plan with TRANSFER or SELL is not available, wherever the op is; a labour plan is accepted
+    expect(w.accept('pB', g2Command('t1', A, 60, g2Stage(0, say), g2Stage(1, give))).code).toBe('NOT_AVAILABLE');
+    expect(w.accept('pB', g2Command('t2', A, 60, g2Stage(0, sell))).code).toBe('NOT_AVAILABLE');
+    w.mustAccept('pB', g2Command('t3', A, 60, g2Stage(0, say), g2Stage(1, say)));
+    w.tick(2);
+    expect(w.outcome('pB', 't3')).toBe('completed');
+    // the owner still commands anything
+    expect(w.accept('pA', g2Command('a1', A, 60, g2Stage(0, give))).code).toBe('ACCEPTED');
   });
 
   it('until: the row ends at activeTick + until; an authority row the owner of "to" already had makes the activation fail', () => {
@@ -323,5 +353,79 @@ describe('the escrow (§3.2, §12)', () => {
     w.tick(4); // the grant ends at activeTick + 4: the contract completes and the escrow closes, its rows kept
     expect(w.state.get('actor', escrow)?.status).toBe('closed');
     expect(w.state.rows('balance').filter((b) => b.actorId === escrow)).toHaveLength(5);
+  });
+});
+
+describe('collateral (phase3-rules-m1b §3)', () => {
+  // the example of §3.2, scaled to the start: A lends B 6 coin against 3 grain; B owes 7 coin within 3 ticks
+  const terms = [deposit(A, 'coin', 6), pay(B, 'coin', 6), deposit(B, 'grain', 3), deliver(B, 'coin', 7, 3), pay(A, 'coin', 7, 0, 3), pay(A, 'grain', 3, 0, null, 3)];
+
+  it('delivered: the collateral pay is void and the grain goes back to B at the end', () => {
+    const w = new G2World(PARAMS);
+    const id = contractIdOf('pA', 'cl1');
+    w.mustAccept('pA', offer('cl1', A, [A, B], 5, terms));
+    w.mustAccept('pB', acceptOf('cm1', B, id));
+    w.tick(); // T = 1: active; B holds 16 coin and 1 grain
+    expect([w.qty(B, 'coin'), w.qty(B, 'grain')]).toEqual(['16', '1']);
+    w.mustAccept('pB', { schema: 'fulfil-v1', key: 'cf1', actor: B, contract: id, term: '3' });
+    w.tick(); // T = 2
+    expect(contract(w.state, id)).toMatchObject({ status: 'completed', reason: null, termState: ['done', 'paid', 'done', 'delivered', 'paid', 'void'] });
+    expect([w.qty(A, 'coin'), w.qty(B, 'coin'), w.qty(B, 'grain'), w.qty(A, 'grain')]).toEqual(['11', '9', '4', '4']);
+    // items: delivered, its pay, the collateral void, the refund of the grain, completed
+    expect(events(w.state, B).slice(-5)).toEqual(['delivered', 'paid', 'void', 'refunded', 'completed']);
+  });
+
+  it('breached: the delivery pay is void, and the collateral passes to A', () => {
+    const w = new G2World(PARAMS);
+    const id = contractIdOf('pA', 'cl2');
+    w.mustAccept('pA', offer('cl2', A, [A, B], 5, terms));
+    w.mustAccept('pB', acceptOf('cm2', B, id));
+    w.tick(4); // T = 4 = activeTick + within
+    expect(contract(w.state, id)).toMatchObject({ status: 'completed', reason: 'BREACHED', termState: ['done', 'paid', 'done', 'breached', 'void', 'paid'], endTick: '4' });
+    // (each ate 1 grain at the day start, T = 4, before the contract phase)
+    expect([w.qty(A, 'coin'), w.qty(A, 'grain'), w.qty(B, 'coin'), w.qty(B, 'grain')]).toEqual(['4', '6', '16', '0']);
+    expect(events(w.state, A).slice(-4)).toEqual(['breached', 'void', 'paid', 'completed']);
+  });
+
+  it('structure: onBreach names a deliver term, never with onDelivery, after "0"; collateral pays count with deliveries', () => {
+    const w = new G2World(PARAMS);
+    const code = (ts: TermJson[]): string => w.accept('pA', offer('cs', A, [A, B], 5, ts)).code;
+    expect(code([deposit(B, 'grain', 1), deliver(B, 'coin', 1, 3), pay(A, 'grain', 1, 0, null, 0)])).toBe('INVALID_DECLARATION'); // names a deposit
+    expect(code([deposit(B, 'grain', 1), deliver(B, 'coin', 1, 3), pay(A, 'grain', 1, 1, null, 1)])).toBe('INVALID_DECLARATION'); // after 1
+    expect(code([deposit(B, 'grain', 1), deliver(B, 'coin', 1, 3), pay(A, 'coin', 1, 0, 1, 1)])).toBe('INVALID_DECLARATION'); // both
+    // a collateral pay need not be covered by deposits alone (only the first conservation rule)
+    expect(code([deliver(B, 'coin', 2, 3), pay(A, 'coin', 2, 0, null, 0)])).toBe('ACCEPTED');
+    // onBreach is required (phase3-rules-m1b §9)
+    expect(w.accept('pA', offer('cs2', A, [A, B], 5, [deposit(A, 'coin', 1), { kind: 'pay', to: B, resource: 'coin', qty: '1', after: '0', onDelivery: null }])).code).toBe('INVALID_DECLARATION');
+  });
+});
+
+describe('refusal details name the term and the rule (phase3-rules-m1b §7)', () => {
+  it('within beyond maxTicks, and conservation with the sums', () => {
+    const w = new G2World(PARAMS);
+    const detail = (ts: TermJson[]): string | undefined => {
+      const r = w.accept('pA', offer('d', A, [A, B], 5, ts)) as { code: string; detail?: string };
+      return r.detail;
+    };
+    expect(detail([deposit(A, 'coin', 1), deliver(B, 'coin', 1, 99999), pay(A, 'coin', 1)])).toContain('terms[1]: within 99999 exceeds maxTicks');
+    expect(detail([deposit(A, 'coin', 100), deliver(B, 'coin', 100, 3), pay(B, 'coin', 210)])).toContain('conservation: coin pays 210 > deposits 100 + delivers 100');
+    expect(detail([deposit(A, 'coin', 1), pay(B, 'coin', 1, 0, 0)])).toContain('terms[1]: onDelivery names terms[0], a deposit term, not a deliver term');
+  });
+});
+
+describe('offered attention (phase3-rules-m1b §6)', () => {
+  it('low → notify, wake → wake; the other contract items keep attention.contract', () => {
+    const w = new G2World(PARAMS);
+    const base = { daily: 'low', heard: 'notify', hungerWake: '3', orderDone: 'notify', orderFailed: 'wake', routineStopped: 'wake' };
+    w.mustAccept('pB', { schema: 'config-v1', key: 'cb', actor: B, attention: { ...base, contract: 'low' } });
+    w.mustAccept('pC', { schema: 'config-v1', key: 'cc', actor: C, attention: { ...base, contract: 'wake' } });
+    const id = contractIdOf('pA', 'oa');
+    w.mustAccept('pA', offer('oa', A, [A, B, C], 5, [deposit(A, 'coin', 1), pay(B, 'coin', 1)]));
+    w.mustAccept('pB', acceptOf('ob', B, id));
+    expect(contractItems(w.state, B).map((r) => [(r as unknown as { event: string }).event, r.attention])).toEqual([
+      ['offered', 'notify'],
+      ['accepted', 'low'],
+    ]);
+    expect(contractItems(w.state, C).map((r) => r.attention)).toEqual(['wake', 'wake']);
   });
 });

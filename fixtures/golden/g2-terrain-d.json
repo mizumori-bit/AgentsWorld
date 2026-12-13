@@ -2,11 +2,11 @@
   "name": "g2-terrain-d",
   "genesis": {
     "genDigest": "131adc40450dc0c813fee3736cb661cdda088458bd87ff44c8772559d52bafac",
-    "rulesDigest": "8eb8df202907509954ccd1b05b879a698c42d19bc694a8b0c8b115b286ed5a49",
+    "rulesDigest": "76a4afbe14e6652f08c716aa23e9ffc160f71b8cf2414163d1c8747cec6619d4",
     "paramsDigest": "7058b60f842d5a84c0b3c26d1e1ba20583b7a065e245ba685f03f76797e08b99",
     "stateRoot": "7f97088861f3b3e69121d5e052140f2073ce4578d584120892cea6a9c4d10bae",
-    "controlRoot": "c69434ffeebcbce960b8f90aacaac0efd09b15a73df7ad3dde8049fd3f80ad59",
-    "logHead": "3e330a5a3c848cf833db8ae0f455456594301329ad2bfc118810f43d5402b57f",
+    "controlRoot": "a3f8a8710ffeaf9de914058058868c01fd33c7e4cb6b4d192cf0f4992da1c3bb",
+    "logHead": "dad3c8a7ae3245e19e62d5a1e7d2b01c482b3122bc231d2021c8a09e2f1d92d8",
     "cells": [
       "ffhmhhffpwp",
       "pphmhfffppp",

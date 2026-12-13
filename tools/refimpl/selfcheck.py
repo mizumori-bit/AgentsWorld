@@ -2156,6 +2156,8 @@ def adhoc_checks():
 # ===========================================================================
 
 GEN2 = sha(b'["gen-v1",{"id":"g2","version":"9"}]')
+RULES12 = sha(b'["rules-v1",{"id":"r12","version":"1"}]')
+ALIAS12 = sha(b'["rules-v1",{"id":"r12","version":"2"}]')
 RULES11 = sha(b'["rules-v1",{"id":"r11","version":"1"}]')
 ALIAS11 = sha(b'["rules-v1",{"id":"r11","version":"2"}]')
 GEN2_V8 = sha(b'["gen-v1",{"id":"g2","version":"8"}]')
@@ -2974,7 +2976,7 @@ def g2_genesis_rows(name, scn, world, im):
        name + ": no experience row; counters with incarnations 0 (P2 S5)")
     pdig = sha(b'["params-v1",' + jcs(p) + b']')
     eq(world.control.get("rules", "rules"),
-       {"id": "rules", "gen": GEN2, "rules": RULES11, "params": pdig, "canon": "c1", "rng": "r1",
+       {"id": "rules", "gen": GEN2, "rules": RULES12, "params": pdig, "canon": "c1", "rng": "r1",
         "effectiveTick": "0"}, name + ": rules row")
     auth = {(pid, a): {"principalId": pid, "actorId": a, "ops": ["cancel", "command"], "fromTick": "0",
                        "untilTick": None, "revision": "0", "grant": None}               # C1 S3.2
@@ -2984,7 +2986,7 @@ def g2_genesis_rows(name, scn, world, im):
        {pid: {"principalId": pid, "seq": "0"} for pid in p["principals"]}, name + ": principal rows")
     rec = world.commits[0]
     eq((rec["kind"], rec["input"], rec["executed"], rec["deltas"], rec["control"], rec["rules"]),
-       ("genesis", {"seed": scn["seed"], "params": p, "gen": GEN2, "rules": RULES11}, [], [], [], RULES11),
+       ("genesis", {"seed": scn["seed"], "params": p, "gen": GEN2, "rules": RULES12}, [], [], [], RULES12),
        name + ": genesis commit (v2 S4.3 form; mind and belief rows are genesis rows, not listed)")
     return totals
 
@@ -3030,7 +3032,7 @@ def g2_commit_hook(name, scn, world, log):
     mk = p["market"]
     pmin, pmax = int(mk["priceMin"]), int(mk["priceMax"])
     state_names, control_names = tuple(world.state.t), tuple(world.control.t)
-    rules_box = [RULES11]
+    rules_box = [RULES12]
     orgs = ["s/%d" % k for k in range(int(p["settlements"]["count"]))]
     w0 = m.World(scn["seed"], p)
     prev = {"prices": {s: {r: int(mk["price"][r]) for r in TRADE4} for s in orgs},
@@ -3156,7 +3158,8 @@ def g2_commit_hook(name, scn, world, log):
         if k == "daily":
             return "wake" if int(item["hunger"]) >= int(att["hungerWake"]) else att["daily"]
         if k == "contract":
-            return att["contract"]                                                # C1 S7
+            lv = att["contract"]                                                  # C1 S7
+            return {"low": "notify", "notify": "wake", "wake": "wake"}[lv] if item["event"] == "offered" else lv
         return att["heard"] if k == "heard" else att["routineStopped"]
 
     def stop_reason(a, r, T, st):
@@ -3234,7 +3237,7 @@ def g2_commit_hook(name, scn, world, log):
             row = {"contractId": cid, "proposer": a, "parties": list(body["parties"]), "terms": body["terms"],
                    "acceptBy": body["acceptBy"], "status": "offered", "reason": None, "accepted": [a],
                    "activeTick": None, "endTick": None, "termState": ["open"] * len(body["terms"]), "lots": [],
-                   "fulfil": [], "revoke": [], "withdraw": []}
+                   "fulfil": [], "withdraw": []}
             text = {"proposer": a, "parties": body["parties"], "acceptBy": body["acceptBy"], "terms": body["terms"]}
             out += [(x, citem(cid, "offered", None, text)) for x in body["parties"] if x != a]
         else:
@@ -3257,9 +3260,20 @@ def g2_commit_hook(name, scn, world, log):
                 i = int(body["term"])
                 tm = row["terms"][i]
                 check(row["status"] == "active" and tm["kind"] == "grant" and tm["from"] == a
-                      and row["termState"][i] in ("open", "granted") and body["term"] not in row["revoke"],
-                      label + ": revoke-v1 conditions (C1 S4.5)")
-                row["revoke"] = sorted(row["revoke"] + [body["term"]], key=int)
+                      and row["termState"][i] in ("open", "granted"), label + ": revoke-v1 conditions (C1b S4)")
+                # C1b S4: in this commit: a granted term's authority row goes; the term is revoked; every party
+                # is told at the acceptance tick
+                key = (muse_before[tm["to"]]["owner"], tm["from"])
+                if row["termState"][i] == "granted":
+                    check(key in grants, label + ": the granted term's row exists")
+                    grants.pop(key, None)
+                gone = [it for it in rec["control"] if it["table"] == "authority"]
+                eq([(tuple(it["key"]), it["after"]) for it in gone],
+                   [(key, None)] if row["termState"][i] == "granted" else [],
+                   label + ": the revocation deletes the grant's authority row in its acceptance commit (C1b S4)")
+                row["termState"] = list(row["termState"])
+                row["termState"][i] = "revoked"
+                out += [(x, citem(cid, "revoked", body["term"], None)) for x in row["parties"]]
             else:
                 check(row["status"] in ("offered", "active") and a in row["parties"] and a not in row["withdraw"],
                       label + ": withdraw-v1 conditions (C1 S4.6)")
@@ -3270,7 +3284,8 @@ def g2_commit_hook(name, scn, world, log):
            {k: int(k == "acceptSeq") for k in cnt["after"] if k != "id"},
            label + ": a contract envelope draws acceptSeq only (C1 S4.1 step 5: no job, no enqueueSeq)")
         tables = sorted({it["table"] for it in rec["control"]})
-        check(set(tables) <= {"contract", "counters", "exp", "inbox", "muse", "principal"},
+        check(set(tables) <= {"authority", "contract", "counters", "exp", "inbox", "muse", "principal"}
+              and ("authority" not in tables or kind == "revoke"),
               label + ": a contract envelope makes no order and no job (C1 S4.1 step 5): " + str(tables))
         return out
 
@@ -3383,7 +3398,7 @@ def g2_commit_hook(name, scn, world, log):
                 A = int(c["activeTick"])
                 mutual = sorted(c["withdraw"]) == sorted(c["parties"])
                 if mutual:                                                                    # b
-                    c["fulfil"], c["revoke"] = [], []                                  # C1 S12
+                    c["fulfil"] = []                                                    # C1 S12
                     for i, tm in enumerate(terms):
                         st_ = c["termState"][i]
                         if tm["kind"] in ("deliver", "pay") and st_ == "open":
@@ -3412,12 +3427,16 @@ def g2_commit_hook(name, scn, world, log):
                             for j, pj in enumerate(terms):
                                 if pj["kind"] == "pay" and pj["onDelivery"] == f and c["termState"][j] == "open":
                                     pay(j)
+                            for j, pj in enumerate(terms):                         # C1b S3.2 c
+                                if pj["kind"] == "pay" and pj["onBreach"] == f and c["termState"][j] == "open":
+                                    c["termState"][j] = "void"
+                                    everyone("void", str(j), None)
                         else:
                             out.append((tm["party"], citem(cid, "fulfilFailed", f, None)))
                     c["fulfil"] = []
                     for j, pj in enumerate(terms):                                            # d
-                        if (pj["kind"] == "pay" and pj["onDelivery"] is None and c["termState"][j] == "open"
-                                and A + int(pj["after"]) == T):
+                        if (pj["kind"] == "pay" and pj["onDelivery"] is None and pj["onBreach"] is None
+                                and c["termState"][j] == "open" and A + int(pj["after"]) == T):
                             pay(j)
                     for i, tm in enumerate(terms):                                            # e
                         if tm["kind"] == "deliver" and c["termState"][i] == "open" and A + int(tm["within"]) == T:
@@ -3427,18 +3446,15 @@ def g2_commit_hook(name, scn, world, log):
                                 if pj["kind"] == "pay" and pj["onDelivery"] == str(i) and c["termState"][j] == "open":
                                     c["termState"][j] = "void"
                                     everyone("void", str(j), None)
+                            for j, pj in enumerate(terms):                         # C1b S3.2 e
+                                if pj["kind"] == "pay" and pj["onBreach"] == str(i) and c["termState"][j] == "open":
+                                    pay(j)
                     for i, tm in enumerate(terms):                                            # f
                         if tm["kind"] != "grant":
                             continue
                         key = (owner[tm["to"]], tm["from"])
                         st_ = c["termState"][i]
-                        if str(i) in c["revoke"] and st_ in ("open", "granted"):
-                            if st_ == "granted":
-                                auth.pop(key, None)
-                                grants.pop(key, None)
-                            c["termState"][i] = "revoked"
-                            everyone("revoked", str(i), None)
-                        elif st_ == "open" and A + int(tm["after"]) == T:
+                        if st_ == "open" and A + int(tm["after"]) == T:
                             if key in auth:
                                 c["termState"][i] = "void"
                                 everyone("void", str(i), None)
@@ -3454,7 +3470,6 @@ def g2_commit_hook(name, scn, world, log):
                             grants.pop(key, None)
                             c["termState"][i] = "ended"
                             everyone("ended", str(i), None)
-                    c["revoke"] = []
                 if all(x not in ("open", "granted") for x in c["termState"]):                # g
                     back = {}
                     for x in c["lots"]:
@@ -3549,6 +3564,20 @@ def g2_commit_hook(name, scn, world, log):
     def muse_owner(ct, a):
         return ct.t["muse"][jcs(a)][1]["owner"]
 
+    def order_items(o, muse_before):
+        """P2 S4.3 with C1b S5, typed out: the item to the body moved (actor; orderKey only for its owner's
+        orders), then, for a principal q (not sys/) other than that owner, one item to each body q owns, in
+        actorId byte order, with q's key and routine false."""
+        a, q = o["actorId"], o["issuer"][0]
+        own = q == muse_before[a]["owner"]
+        res = [(a, {"kind": "order", "actor": a, "orderKey": o["issuer"][1] if own else None,
+                    "routine": q == "sys/routine", "status": o["status"], "reason": o["reason"], "pc": o["pc"]})]
+        if not q.startswith("sys/") and not own:
+            for b in sorted((x for x, r in muse_before.items() if r["owner"] == q), key=lambda x: x.encode()):
+                res.append((b, {"kind": "order", "actor": a, "orderKey": o["issuer"][1], "routine": False,
+                                "status": o["status"], "reason": o["reason"], "pc": o["pc"]}))
+        return res
+
     def p2_checks(label, rec, st, ct):
         ct_box[0] = ct
         T = int(rec["tickAfter"])
@@ -3596,10 +3625,7 @@ def g2_commit_hook(name, scn, world, log):
             for it in rec["control"]:
                 if it["table"] == "order" and it["after"]["actorId"] in muse_before:
                     o = it["after"]
-                    own = o["issuer"][0] == muse_before[o["actorId"]]["owner"]        # P2 S12
-                    want.append((o["actorId"], {"kind": "order", "orderKey": o["issuer"][1] if own else None,
-                                                "routine": o["issuer"][0] == "sys/routine",
-                                                "status": o["status"], "reason": o["reason"], "pc": o["pc"]}))
+                    want += order_items(o, muse_before)
         elif kind == "tick":
             if not by_seq:
                 by_seq.update({d["deltaSeq"]: d for d in world.deltas})
@@ -3646,11 +3672,7 @@ def g2_commit_hook(name, scn, world, log):
                 if ended:
                     check(o["status"] not in LIVE_STATES, label + ": the order has ended")
                     if o["actorId"] in muse_before:
-                        rt = o["issuer"][0] == "sys/routine"
-                        own = o["issuer"][0] == muse_before[o["actorId"]]["owner"]    # P2 S12
-                        want.append((o["actorId"], {"kind": "order", "orderKey": o["issuer"][1] if own else None,
-                                                    "routine": rt, "status": o["status"], "reason": o["reason"],
-                                                    "pc": o["pc"]}))
+                        want += order_items(o, muse_before)
             # C1 S5: the contract phase, after the jobs, before the routine phase
             want += contract_phase_indep(label, rec, st, ct, T, muse_before)
             # the routine phase (P3 S5.2), actorId byte order
@@ -4406,7 +4428,7 @@ def g2_generic_checks(name, scn, golden, world, trace, im):
     totals = g2_genesis_rows(name, scn, m.World(scn["seed"], scn["params"]), im)
     g = golden["genesis"]
     pdig = sha(b'["params-v1",' + jcs(scn["params"]) + b']')
-    eq((g["genDigest"], g["rulesDigest"], g["paramsDigest"]), (GEN2, RULES11, pdig),
+    eq((g["genDigest"], g["rulesDigest"], g["paramsDigest"]), (GEN2, RULES12, pdig),
        name + ": genesis digests from hand-typed bytes")
     eq(set(g), {"genDigest", "rulesDigest", "paramsDigest", "stateRoot", "controlRoot", "logHead",
                 "cells", "settlements"}, name + ": golden genesis fields")
@@ -4429,7 +4451,7 @@ def g2_generic_checks(name, scn, golden, world, trace, im):
             eq(cur["stateRoot"], prev["stateRoot"], "%s[%d] only ticks and incarnations touch state" % (name, i))
         prev = cur
     head = ZERO
-    rules_now = RULES11
+    rules_now = RULES12
     delta_rules = []
     for no, rec in enumerate(world.commits):
         if rec["kind"] == "rules":
@@ -4613,20 +4635,21 @@ def cands_at(log, T, actor="n/0/1"):
 
 def unit_checks_g2():
     # digests (P2 S1) and the registry per generator
-    eq((m.GEN2_DIGEST, m.RULES11_DIGEST, m.RULES11_ALIAS_DIGEST), (GEN2, RULES11, ALIAS11),
-       "g2 v9 / r11 / r11-alias digests from hand-typed bytes (C1 S1)")
-    eq(len({GEN, RULES, ALIAS, GEN2, RULES11, ALIAS11, GEN2_V8, RULES10, ALIAS10, GEN2_V7, RULES9, ALIAS9, GEN2_V6,
-            RULES8, ALIAS8, GEN2_V5, RULES7, ALIAS7, GEN2_V4, RULES6, ALIAS6, GEN2_V3, RULES5, ALIAS5, GEN2_V2,
-            RULES4, ALIAS4, RULES3}), 28, "twenty-eight distinct digests")
-    eq(m.G2_REGISTRY, (RULES11, ALIAS11), "the g2 registry is the r11 family (test alias included)")
+    eq((m.GEN2_DIGEST, m.RULES12_DIGEST, m.RULES12_ALIAS_DIGEST), (GEN2, RULES12, ALIAS12),
+       "g2 v9 / r12 / r12-alias digests from hand-typed bytes (C1b S1)")
+    eq(len({GEN, RULES, ALIAS, GEN2, RULES12, ALIAS12, RULES11, ALIAS11, GEN2_V8, RULES10, ALIAS10, GEN2_V7, RULES9,
+            ALIAS9, GEN2_V6, RULES8, ALIAS8, GEN2_V5, RULES7, ALIAS7, GEN2_V4, RULES6, ALIAS6, GEN2_V3, RULES5, ALIAS5,
+            GEN2_V2, RULES4, ALIAS4, RULES3}), 30, "thirty distinct digests")
+    eq(m.G2_REGISTRY, (RULES12, ALIAS12), "the g2 registry is the r12 family (test alias included)")
     with open(os.path.join(HERE, "mwref.py"), "r", encoding="ascii") as f:
         source = f.read()
     for old in ('"r3"', "RULES3", '"r4"', "RULES4", '"r5"', "RULES5", '"r6"', "RULES6", '"r7"', "RULES7",
-                '"r8"', "RULES8", '"r9"', "RULES9", '"r10"', "RULES10", '"g2-params-v2"', '"g2-params-v3"',
+                '"r8"', "RULES8", '"r9"', "RULES9", '"r10"', "RULES10", '"r11"', "RULES11", '"g2-params-v2"',
+                '"g2-params-v3"',
                 '"g2-params-v4"', '"g2-params-v5"', '"g2-params-v6"', '"g2-params-v7"', '"g2-params-v8"',
                 '"g2", "version": "2"', '"g2", "version": "3"', '"g2", "version": "4"', '"g2", "version": "5"',
                 '"g2", "version": "6"', '"g2", "version": "7"', '"g2", "version": "8"'):
-        check(old not in source, "mwref.py keeps no g2 v8 / r10 code path (C1 preamble): " + old)
+        check(old not in source, "mwref.py keeps no g2 v8 / r11 code path (C1b preamble): " + old)
     # the G2 fixture (read-only) equals P2 S2 G2, typed by hand
     with open(os.path.join(ROOT, "fixtures", "g2", "params.json"), "rb") as f:
         fixture = m.strict_parse(f.read())
@@ -4643,7 +4666,7 @@ def unit_checks_g2():
 
     def struct(ops, family, max_trade=10, max_speech=280):
         try:
-            if family == "r11":
+            if family == "r12":
                 m.check_structure({"schema": "command-v1", "key": "k", "actor": "n/0/0", "expiresTick": "9",
                                    "plan": [{"after": "0", "ops": ops}]}, lim, family, max_trade, max_speech, 1000, 1)
             else:
@@ -4658,9 +4681,9 @@ def unit_checks_g2():
     S1 = {"kind": "SELL", "resource": "grain", "qty": "1"}
     B10 = {"kind": "BUY", "resource": "tools", "qty": "10"}
     SY = {"kind": "SAY", "textB64": "aGk="}
-    eq([struct([op], fam) for fam in ("r11", "r2") for op in (W82, CR, S1, B10, SY)],
+    eq([struct([op], fam) for fam in ("r12", "r2") for op in (W82, CR, S1, B10, SY)],
        [True] * 5 + [False] * 5, "WORK, CRAFT, SELL, BUY and SAY are known to r11 only")
-    eq([struct([dict(S1, qty="3")], "r11", 3), struct([dict(S1, qty="4")], "r11", 3)], [True, False],
+    eq([struct([dict(S1, qty="3")], "r12", 3), struct([dict(S1, qty="4")], "r12", 3)], [True, False],
        "SELL qty is bounded by the world's maxTradeQty")
     for bad, label in (({"kind": "WORK"}, "WORK without site"),
                        ({"kind": "WORK", "site": "8,2", "x": "y"}, "WORK with an extra field"),
@@ -4680,7 +4703,7 @@ def unit_checks_g2():
                        ({"kind": "BUY", "qty": "1"}, "BUY without resource"),
                        (dict(S1, to="s/0"), "SELL with an extra field"),
                        (dict(B10, kind="buy"), "kind buy is case-sensitive")):
-        eq(struct([bad], "r11"), False, "r11 structure rejects: " + label)
+        eq(struct([bad], "r12"), False, "r11 structure rejects: " + label)
     unit_say_config(lim, struct)
     # the calendar (M1 S4): G(a, b) by the year cycle equals enumeration
     base = m.strict_parse(G2_PARAMS_CANON)
@@ -4901,11 +4924,11 @@ def unit_checks_g2():
     eq([trait_of(G2_SEED, "n/2/7", n) for n in ("caution", "diligence", "thrift")], [6, 5, 5],
        "traits of n/2/7 in G2")
     w = m.World(G2_SEED, base)
-    eq(w.mind_draw("n/0/1", 1, "harvest:3,2", RULES11),
-       mind_draw_indep(G2_SEED, RULES11, "n/0/1", 1, "harvest:3,2"), "mind draw (r8)")
+    eq(w.mind_draw("n/0/1", 1, "harvest:3,2", RULES12),
+       mind_draw_indep(G2_SEED, RULES12, "n/0/1", 1, "harvest:3,2"), "mind draw (r8)")
     entity = '["n/0/1","12","trade:wood:s/0:s/1"]'
-    eq(w.mind_draw("n/0/1", 12, "trade:wood:s/0:s/1", ALIAS11),
-       int(sha(('["draw-v1","' + G2_SEED + '","' + ALIAS11 + '","mind","'
+    eq(w.mind_draw("n/0/1", 12, "trade:wood:s/0:s/1", ALIAS12),
+       int(sha(('["draw-v1","' + G2_SEED + '","' + ALIAS12 + '","mind","'
                 + entity.replace('"', '\\"') + '","12","0"]').encode())[:16], 16),
        "mind draw under the alias, entity C1([actorId, T, key]) as text")
     # M3 S4: bid = max(1, ask x 900 div 1000), by hand
@@ -5004,7 +5027,7 @@ def utf8_ok_indep(data):
 
 def unit_say_config(lim, struct):
     """P2 S6 SAY texts and P2 S7 config-v1 structure, by hand."""
-    say = lambda t: struct([{"kind": "SAY", "textB64": t}], "r11")       # noqa: E731
+    say = lambda t: struct([{"kind": "SAY", "textB64": t}], "r12")       # noqa: E731
     # by hand: "hi" = 68 69 -> 011010 000110 1001(00) = a G k =; "AB" = 41 42 -> Q U I =
     eq((b64_indep(b"hi"), b64_indep(b"AB"), b64_indep(b"a"), b64_indep(b"abc"), b64_indep(b"")),
        ("aGk=", "QUI=", "YQ==", "YWJj", ""), "the independent Base64 encoder by hand")
@@ -5027,12 +5050,12 @@ def unit_say_config(lim, struct):
         eq(say(text), ok_, "SAY textB64 %r (%s) by hand" % (text, label))
     eq((say(b64_indep(b"x" * 280)), say(b64_indep(b"x" * 281))), (True, False),
        "SAY: 280 bytes = maxSpeechBytes are allowed, 281 are not")
-    eq(struct([{"kind": "SAY", "textB64": b64_indep(b"x" * 9)}], "r11", max_speech=8), False,
+    eq(struct([{"kind": "SAY", "textB64": b64_indep(b"x" * 9)}], "r12", max_speech=8), False,
        "SAY: maxSpeechBytes is the world's")
     for bad, label in (({"kind": "SAY"}, "no textB64"), ({"kind": "SAY", "textB64": ["aGk="]}, "not a string"),
                        ({"kind": "SAY", "textB64": "aGk=", "lang": "en"}, "extra field"),
                        ({"kind": "say", "textB64": "aGk="}, "kind is case-sensitive")):
-        eq(struct([bad], "r11"), False, "SAY structure rejects: " + label)
+        eq(struct([bad], "r12"), False, "SAY structure rejects: " + label)
     # the engine's decoding against the independent one: every 4-character string over a small
     # alphabet (with =), and every byte string of length 0..3 over a small byte set
     small = "AQgwB/+=Y"
@@ -5073,7 +5096,7 @@ def unit_say_config(lim, struct):
 
     def cfg(payload, limits=lim, step=2):
         try:
-            return m.check_structure(payload, limits, "r11", 10, 280, 5, 1, step)
+            return m.check_structure(payload, limits, "r12", 10, 280, 5, 1, step)
         except m.DeclError:
             return INV
     base_c = {"schema": "config-v1", "key": "c", "actor": "m/1"}
@@ -5839,10 +5862,10 @@ def check_g2_ledger():
     # last day start is T=40.  Population 0 and tax 0 (M4 S10): no other daily change.
     eq(sorted({d["tick"] for d in world.deltas if d["cause"]["jobId"].startswith("sys/day/")}),
        sorted(str(T) for T in range(5, 41, 5)), name + ": a daily delta every 5 ticks")
-    eq([d["deltaSeq"] for d in world.deltas if d["rules"] == ALIAS11], ["26", "27", "28", "29", "30", "31"],
+    eq([d["deltaSeq"] for d in world.deltas if d["rules"] == ALIAS12], ["26", "27", "28", "29", "30", "31"],
        name + ": deltas 26-31 ran under the r9 alias")
     eq(len(world.deltas), 40, name + ": 40 deltas")
-    eq(world.control.get("rules", "rules")["rules"], RULES11, name + ": back on r9 version 1")
+    eq(world.control.get("rules", "rules")["rules"], RULES12, name + ": back on r9 version 1")
 
 
 
@@ -6136,13 +6159,13 @@ def check_g2_mind_path():
     th = {T: d for T, a, d in log.thinks}
     eq((th[1]["path"], th[1]["dist"][2, 3], abs(2 - 4) + abs(3 - 2)),
        ([(4, 3), (4, 4), (3, 4), (2, 4), (2, 3)], 5, 3), name + " T=1: BFS goes round the water: 5 steps, Manhattan 3")
-    mtie = sorted(["mine:6,1", "mine:6,3"], key=lambda k: mind_draw_indep(scn["seed"], RULES11, P, 1, k))
+    mtie = sorted(["mine:6,1", "mine:6,3"], key=lambda k: mind_draw_indep(scn["seed"], RULES12, P, 1, k))
     eq((im.sites["2,2"]["kind"], th[1]["dist"][2, 2]), ("woodlot", 6), name + ": the woodlot (2,2), 6 steps away")
     eq(cands_at(log, 1)[:6], [("chop:2,3", 572), ("mine:6,2", 567), ("chop:2,2", 557)] + [(k, 552) for k in mtie]
        + [("mine:6,0", 537)], name + " T=1: the best six candidates (the two mines at d3 in the draw's order)")
     # the fields (4,3), (5,2) and (4,1), each one step away, tie at 232; the r10 draw orders them
     tie = sorted(["harvest:4,3", "harvest:5,2", "harvest:4,1"],
-                 key=lambda k: mind_draw_indep(scn["seed"], RULES11, P, 1, k))
+                 key=lambda k: mind_draw_indep(scn["seed"], RULES12, P, 1, k))
     eq(cands_at(log, 1)[6:9], [(k, 232) for k in tie], name + " T=1: then the three fields at d1, in the draw's order")
     eq([k for k, u in cands_at(log, 7) if k.startswith("mine")], [], name + " T=7: no mine in the window")
     eq((th[7]["mdist"][6, 0], 400 + 167 + 70 - 50 - 15 * 9), (9, 452),
@@ -6158,8 +6181,8 @@ def check_g2_mind_tie():
     # T=1 (3,1), grain 5 (c 0, d 8, t 5): H = 5, W = 475 -> 237, 10d = 80: mine:3,0 d1 = 400+237+80-15 =
     #   702 and chop:2,1 d1 = 702: an exact tie, decided by the draw.
     eq((400 + 475 // 2 + 80 - 15, 400 + 475 // 2 + 80 - 15 - 10 * 0), (702, 702), name + ": the two utilities by hand")
-    dm = mind_draw_indep(scn["seed"], RULES11, P, 1, "mine:3,0")
-    dc = mind_draw_indep(scn["seed"], RULES11, P, 1, "chop:2,1")
+    dm = mind_draw_indep(scn["seed"], RULES12, P, 1, "mine:3,0")
+    dc = mind_draw_indep(scn["seed"], RULES12, P, 1, "chop:2,1")
     check(dm < dc and b"chop:2,1" < b"mine:3,0", name + ": the draw, not the key order, decides (%d < %d)" % (dm, dc))
     # T=3 (3,0), ore 1, fatigue 1: H = 8, W/2 = 230: chop:2,1 d2 = 400+230+80-30 = 680 > rest 275.
     # T=6 (2,1), wood 2, ore 1: craft:3,1 d1 = 885.
@@ -6175,14 +6198,14 @@ def check_g2_mind_tie_alias():
     eq(im.centres, [(6, 5)], name + ": centre (6,5)")
     # T=1 (6,5) (c 0, d 7, t 0): H = 5, W = 275 -> 137: mine:6,4 d1 = 400+137+70-15 = 592 = chop:5,5 d1.
     #   Under r7 version 1 chop:5,5 would win; under the alias mine:6,4 does.
-    v1 = sorted(["chop:5,5", "mine:6,4"], key=lambda k: mind_draw_indep(scn["seed"], RULES11, P, 1, k))
-    al = sorted(["chop:5,5", "mine:6,4"], key=lambda k: mind_draw_indep(scn["seed"], ALIAS11, P, 1, k))
+    v1 = sorted(["chop:5,5", "mine:6,4"], key=lambda k: mind_draw_indep(scn["seed"], RULES12, P, 1, k))
+    al = sorted(["chop:5,5", "mine:6,4"], key=lambda k: mind_draw_indep(scn["seed"], ALIAS12, P, 1, k))
     eq((v1[0], al[0]), ("chop:5,5", "mine:6,4"), name + ": the alias draw decides differently")
     # T=3 (6,4), ore 1, fatigue 1: H = 8, W/2 = 130: chop:5,5 d2 = 400+130+70-30 = 570; T=6: craft 885.
     eq(thinks_of(log), [(1, P, "mine:6,4", 592), (3, P, "chop:5,5", 570), (6, P, "craft:6,5", 885)],
        name + ": every think by hand")
     eq(golden["steps"][0]["code"], "RULES_SWITCHED", name + ": the alias is in effect from tick 0")
-    eq({d["rules"] for d in world.deltas}, {ALIAS11}, name + ": every delta under the alias")
+    eq({d["rules"] for d in world.deltas}, {ALIAS12}, name + ": every delta under the alias")
 
 
 def check_g2_mind_fail():
@@ -6337,7 +6360,7 @@ def check_g2_belief():
     #   window rewrites it with min(40 div 15, 12) = 2: SELL 2: 150 + 30 div 2 + 60 = 225.
     # T=23 hunger 3: F = 1000: buygrain q = min(4, 10, 20, 30 div 2) = 4: 1100.  T=24: the market's coin
     #   14 < bid 15: no sale; rest 175.
-    tie = sorted(["mine:9,2", "mine:9,4"], key=lambda k: mind_draw_indep(scn["seed"], RULES11, P, 9, k))
+    tie = sorted(["mine:9,2", "mine:9,4"], key=lambda k: mind_draw_indep(scn["seed"], RULES12, P, 9, k))
     eq(thinks_of(log), [(1, P, "mine:8,3", 250), (3, P, "rest", 325), (9, P, tie[0], 230),
                         (12, P, "rest", 325), (18, P, "sell:ore:s/0", 178), (22, P, "sell:ore:s/0", 225),
                         (23, P, "buygrain:s/0", 1100), (24, P, "rest", 175)],
@@ -6788,10 +6811,10 @@ def check_g2_year_small():
           "migrants %d; coin of the markets %s; markets known per NPC %s" % (
               name, len(log.thinks), dict(sorted(kinds.items())), len(world.deltas), len(trades), pop, moved,
               {s_: golden["final"]["balances"][s_]["coin"] for s_ in ("s/0", "s/1")}, sorted(known.values())))
-    eq(dict(sorted(kinds.items())), {"buygrain": 8, "buymat": 1, "chop": 20, "craft": 5, "craftsell": 10,
-                                     "harvest": 29, "mine": 8, "rest": 67, "sell": 4, "trade": 1},
-       name + ": the kinds of the 153 thinks (second model, g2 v9 traits and r11 draws): crafting to sell and "
-       "buying materials happen (P4 S4)")
+    eq(dict(sorted(kinds.items())), {"buygrain": 12, "chop": 16, "craft": 4, "harvest": 30, "mine": 5, "rest": 64,
+                                     "sell": 15, "trade": 7},
+       name + ": the kinds of the 153 thinks (second model, g2 v9 traits and r12 draws; with these draws nobody "
+       "crafts to sell or buys materials in the year: g2-craftsell and g2-buymat pin those)")
     eq(world.control.t["inbox"], {}, name + ": no input from outside")
     check(all(int(r["births"]) > 0 for r in golden["final"]["population"].values())
           and int(golden["final"]["ledger"]["wood"]["sinks"]["build"]) > 0
@@ -6807,17 +6830,19 @@ def check_g2_year_small():
 # Phase 2 M1 scenarios (phase2-rules-m1.md S10), by hand
 # ===========================================================================
 
-def X(actor, seq, tick, level, kind, **fields):
+def X(who, seq, tick, level, kind, **fields):
     """One experience item as P2 S4.2 lays it out."""
-    return dict(fields, kind=kind, actorId=actor, seq=str(seq), tick=str(tick), attention=level)
+    return dict(fields, kind=kind, actorId=who, seq=str(seq), tick=str(tick), attention=level)
 
 
 def born(a, seq, tick, s_, x, y):
     return X(a, seq, tick, "notify", "born", settlementId=s_, x=str(x), y=str(y))
 
 
-def order_x(a, seq, tick, level, key, status, reason, pc, routine=False):
-    return X(a, seq, tick, level, "order", orderKey=key, routine=routine, status=status, reason=reason, pc=str(pc))
+def order_x(a, seq, tick, level, key, status, reason, pc, routine=False, actor=None):
+    """An order item (C1b S5.1: with actor, the body the order moved; a by default)."""
+    return X(a, seq, tick, level, "order", actor=a if actor is None else actor, orderKey=key, routine=routine,
+             status=status, reason=reason, pc=str(pc))
 
 
 def daily_x(a, seq, tick, level, ate, hunger, fatigue=0, tax=0):
@@ -7025,7 +7050,7 @@ def check_g2_routine():
     eq((r9["status"], r9["reason"], r9["resultTick"], r9["pc"], world.control.get("job", "r/9/m/1/0")["status"]),
        ("cancelled", "RULES_SWITCHED", "9", "0", "cancelled"),
        name + ": the switch at t=9 cancels the live routine order and its pending job (P2 S12)")
-    eq(world.control.get("rules", "rules")["rules"], ALIAS11, name + ": the alias is in effect from t=9")
+    eq(world.control.get("rules", "rules")["rules"], ALIAS12, name + ": the alias is in effect from t=9")
     eq({k: (r["status"], r["pc"]) for k, r in fin["orders"].items()},
        {"o/1": ("completed", "1"), "o/4": ("completed", "2"), "o/6": ("completed", "1"), "r/1/m/1": ("completed", "1"),
         "r/1/m/2": ("completed", "1"), "r/2/m/2": ("completed", "1"), "r/5/m/1": ("completed", "1"),
@@ -7206,7 +7231,7 @@ def check_g2_pace_structure():
                        {"after": "2", "ops": [{"kind": "MOVE", "toX": "8", "toY": "4"}]},
                        {"after": "1", "ops": [{"kind": "WORK", "site": "8,4"}]}], 2)):
         try:
-            m.check_plan(plan, lim, "r11", 10, 280, "command-v1", step)
+            m.check_plan(plan, lim, "r12", 10, 280, "command-v1", step)
             check(False, name + ": the plan must be refused")
         except m.DeclError as e:
             check("stage %d" % n_ in str(e), name + ": the detail names stage %d (P3 S3.4): %s" % (n_, e))
@@ -7465,7 +7490,7 @@ def check_g2_routine_maxruns():
     eq({a: r["routine"] for a, r in fin["muses"].items()}, {a: None for a in fin["muses"]}, name + ": every routine stopped")
     eq({a: world.state.get("body", a)["end"] for a in ("m/1", "m/6")}, {"m/1": "6", "m/6": "6"},
        name + ": the bodies end at 0 + lifespanTicks 6")
-    eq(world.control.get("rules", "rules")["rules"], ALIAS11, name + ": the alias is in effect from t=5")
+    eq(world.control.get("rules", "rules")["rules"], ALIAS12, name + ": the alias is in effect from t=5")
 
 
 # ==========================================================================================
@@ -7521,7 +7546,7 @@ def check_g2_craftsell():
     #   orders (s/1's centre first).  Q walks (7,4) and crafts at s/1's centre at T=8.
     # T=6 P at (7,2), fatigue 1: rest 275 + 150 = 425 > mine:7,3 = 320 + 95 + 20 - 15 - 60 = 360.
     # T=8 Q at (7,5) (tools 2: 2 - 1 = 1 < 2 still open): craftsell 520 < rest 150 + 450 = 600.
-    tie = sorted(["craftsell:8,2", "craftsell:7,5"], key=lambda k: mind_draw_indep(scn["seed"], RULES11, Q, 5, k))
+    tie = sorted(["craftsell:8,2", "craftsell:7,5"], key=lambda k: mind_draw_indep(scn["seed"], RULES12, Q, 5, k))
     eq(tie[0], "craftsell:7,5", name + " T=5: the draw puts s/1's centre first")
     eq(thinks_of(log), [(1, P, "rest", 275), (1, Q, "chop:7,2", 640), (3, Q, "mine:7,3", 615), (4, P, "chop:7,2", 445),
                         (5, Q, tie[0], 490), (6, P, "rest", 425), (8, Q, "rest", 600), (9, P, "rest", 425),
@@ -7550,30 +7575,31 @@ def check_g2_buymat():
     # Asks 4 (wood), 6 (ore); Ms(s/0) = 27 - 2 x 4 - 6 = 13: buymat U = 200 + min(600, 260) - 15 x travel.
     # K: 1 tool, keep 1: 0 < bidDepth tools 4.  T=1 coin 20 = keep.coin: spendable 0: no buymat.  T=3 coin 24:
     # wood q = min(10, 20, 4 div 4) = 1 = lack - 1, ore q = 4 div 6 = 0: none.  T=5 coin 28: wood q 2 = lack,
-    # ore q 1 = lack: both at 460 at s/0 (400 at s/1, 4 steps): the draw orders the tie.
+    # ore q 1 = lack: both at 460 at s/0 (400 at s/1, 4 steps): the draw orders the tie (r12: wood first).
     eq([(T, terms_at(log, T, B)["spendable"]) for T in (1, 3, 5)], [(1, 0), (3, 4), (5, 8)],
        name + ": spendable = coin - keep.coin (0 at exactly keep.coin)")
     eq([[k for k, u in cands_at(log, T, B) if k.startswith("buymat")] for T in (1, 3)], [[], []],
        name + " T=1 (spendable 0) and T=3 (wood q = lack - 1, ore q 0): no buymat")
-    tie = sorted(["buymat:wood:s/0", "buymat:ore:s/0"], key=lambda k: mind_draw_indep(scn["seed"], RULES11, B, 5, k))
+    tie = sorted(["buymat:wood:s/0", "buymat:ore:s/0"], key=lambda k: mind_draw_indep(scn["seed"], RULES12, B, 5, k))
     eq(cands_at(log, 5, B), [(tie[0], 460), (tie[1], 460)]
        + sorted([("buymat:wood:s/1", 400), ("buymat:ore:s/1", 400)],
-                key=lambda ku: mind_draw_indep(scn["seed"], RULES11, B, 5, ku[0])) + [("rest", 275)],
+                key=lambda ku: mind_draw_indep(scn["seed"], RULES12, B, 5, ku[0])) + [("rest", 275)],
        name + " T=5: both materials lack, both qualify at q = lack (wood 2, ore 1); equal U, the draw decides")
-    eq(tie[0], "buymat:ore:s/0", name + ": the draw puts the ore first")
-    # T=6 BUY ore 1 (6 coin): spendable 2: none; t=6 +8: T=8 spendable 10: wood q 2: buymat:wood:s/0 460;
-    # T=9 BUY wood 2; wood 2, ore 1, M 16: craftsell:8,2 = 520 (s/1's centre, 4 steps, is 60 less); CRAFT at
+    eq(tie[0], "buymat:wood:s/0", name + ": the r12 draw puts the wood first")
+    # T=6 BUY wood 2 (8 coin): spendable 0: rest (ore lacks, q 0); t=6 +8: T=8 spendable 8: ore q = 8 div 6 = 1 =
+    # lack: buymat:ore:s/0 460;
+    # T=9 BUY ore 1; wood 2, ore 1, M 16: craftsell:8,2 = 520 (s/1's centre, 4 steps, is 60 less); CRAFT at
     # T=10; then rest 275 + 150 = 425.
-    eq(thinks_of(log), [(1, B, "rest", 275), (3, B, "rest", 275), (5, B, "buymat:ore:s/0", 460), (6, B, "rest", 275),
-                        (8, B, "buymat:wood:s/0", 460), (9, B, "craftsell:8,2", 520), (10, B, "rest", 425),
+    eq(thinks_of(log), [(1, B, "rest", 275), (3, B, "rest", 275), (5, B, "buymat:wood:s/0", 460), (6, B, "rest", 275),
+                        (8, B, "buymat:ore:s/0", 460), (9, B, "craftsell:8,2", 520), (10, B, "rest", 425),
                         (12, B, "rest", 425), (14, B, "rest", 425)], name + ": every think by hand")
     eq((world.control.get("order", "m/5/n/0/1")["plan"], world.control.get("order", "m/8/n/0/1")["plan"]),
-       ([{"after": "0", "ops": [BUY_("ore", 1)]}], [{"after": "0", "ops": [BUY_("wood", 2)]}]),
-       name + ": BUY q = min(maxTradeQty, askDepth, spendable div ask): 8 div 6 = 1, 10 div 4 = 2")
+       ([{"after": "0", "ops": [BUY_("wood", 2)]}], [{"after": "0", "ops": [BUY_("ore", 1)]}]),
+       name + ": BUY q = min(maxTradeQty, askDepth, spendable div ask): 8 div 4 = 2, then 8 div 6 = 1")
     fin = golden["final"]
     eq(fin["balances"][B], {"coin": "22", "grain": "8", "ore": "0", "tools": "2", "wood": "0"},
        name + ": 20 + 4 + 4 + 8 - 6 - 8 = 22; materials crafted into a second tool")
-    eq(sorted(x[2:] for x in BUYMAT_PAID if x[0].startswith(name)), [(6, 8), (8, 10)],
+    eq(sorted(x[2:] for x in BUYMAT_PAID if x[0].startswith(name)), [(6, 8), (8, 8)],
        name + ": each buymat BUY paid at most the spendable of its dry run (P4 S7)")
 
 
@@ -7638,7 +7664,7 @@ def citems(golden, a):
 def contract_row(cid, proposer, parties, accept_by, terms, **kw):
     row = {"contractId": cid, "proposer": proposer, "parties": parties, "terms": terms, "acceptBy": accept_by,
            "status": "offered", "reason": None, "accepted": [proposer], "activeTick": None, "endTick": None,
-           "termState": ["open"] * len(terms), "lots": [], "fulfil": [], "revoke": [], "withdraw": []}
+           "termState": ["open"] * len(terms), "lots": [], "fulfil": [], "withdraw": []}
     row.update(kw)
     return row
 
@@ -7679,8 +7705,10 @@ def check_g2_contract_exchange():
     k1 = "k/" + x1[2:]
     terms = [{"kind": "deposit", "party": QA_, "resource": "grain", "qty": "3"},
              {"kind": "deposit", "party": QB_, "resource": "coin", "qty": "5"},
-             {"kind": "pay", "to": QB_, "resource": "grain", "qty": "3", "after": "0", "onDelivery": None},
-             {"kind": "pay", "to": QA_, "resource": "coin", "qty": "5", "after": "0", "onDelivery": None}]
+             {"kind": "pay", "to": QB_, "resource": "grain", "qty": "3", "after": "0", "onDelivery": None,
+              "onBreach": None},
+             {"kind": "pay", "to": QA_, "resource": "coin", "qty": "5", "after": "0", "onDelivery": None,
+              "onBreach": None}]
     eq(codes_of(trace), [ACC, ACC, TICKED, TICKED], name + ": codes")
     eq(trace[0]["contracts"], {x1: contract_row(x1, QA_, [QA_, QB_], "6", terms)}, name + ": the offer's row")
     eq(trace[1]["contracts"][x1]["accepted"], [QA_, QB_], name + ": B's acceptance")
@@ -7707,8 +7735,9 @@ def check_g2_contract_exchange():
     eq(citems(golden, QA_), [(0, x1, "accepted", None, QB_)] + tail, name + ": A's contract items")
     eq(citems(golden, QB_), [(0, x1, "offered", None, text), (0, x1, "accepted", None, QB_)] + tail,
        name + ": B's contract items (offered to the other party only)")
-    eq({it["attention"] for a in (QA_, QB_) for it in golden["final"]["exp"][a] if it["kind"] == "contract"},
-       {"notify"}, name + ": attention.contract defaults to notify")
+    eq({(it["event"] == "offered", it["attention"]) for a in (QA_, QB_) for it in golden["final"]["exp"][a]
+        if it["kind"] == "contract"}, {(True, "wake"), (False, "notify")},
+       name + ": attention.contract defaults to notify; offered one level up, wake (C1b S6)")
 
 
 def check_g2_contract_unfunded():
@@ -7795,47 +7824,73 @@ def check_g2_contract_grant():
     g2_generic_checks(name, scn, golden, world, trace, im)
     p2_genesis_check(name, scn)
     g1, g2_, g3 = cid_hand("pA", "g1"), cid_hand("pC", "g2"), cid_hand("pB", "g3")
-    eq(codes_of(trace), [ACC, ACC, ACC, ACC, TICKED, NA, ACC, ACC, ACC, TICKED, NA, ACC, ACC, ACC, TICKED,
-                         NA, ACC, TICKED, TICKED, TICKED], name + ": codes")
+    # steps: 0-3 offers and acceptances, 4 T1, 5 b0, 6 d1, 7 d2, 8 x2, 9 T2, 10 cb, 11 b1, 12 b2 (TRANSFER),
+    # 13 b3 (SELL), 14 b4 (BUY), 15 g3, 16 h3, 17 T3, 18 T4, 19 r1, 20 T5, 21 T6
+    eq(codes_of(trace), [ACC, ACC, ACC, ACC, TICKED, NA, ACC, ACC, ACC, TICKED, NA, ACC, NA, NA, NA, ACC, ACC,
+                         TICKED, TICKED, ACC, TICKED, TICKED], name + ": codes")
+    eq([trace[k]["result"] for k in (12, 13, 14)], [{"code": NA}] * 3,
+       name + ": with work only, a plan holding a TRANSFER, a SELL or a BUY is NOT_AVAILABLE at acceptance (C1b S2)")
+    eq(trace[10]["result"], {"code": NA}, name + ": pB cannot configure A (not the owner, C1 S6)")
     at = ticks_of(trace)
 
-    def grants_at(T):
-        return {k: r for k, r in at[T]["auth"].items() if r["grant"] is not None}
+    def grants_of(tr):
+        return {k: r for k, r in tr["auth"].items() if r["grant"] is not None}
 
     gD = {"principalId": "pD", "actorId": QC_, "ops": ["cancel", "command"], "fromTick": "2", "untilTick": "4",
           "revision": "0", "grant": {"contract": g2_, "term": "0"}}
-    gB = {"principalId": "pB", "actorId": QA_, "ops": ["command"], "fromTick": "3", "untilTick": "11",
+    gB = {"principalId": "pB", "actorId": QA_, "ops": ["cancel", "work"], "fromTick": "3", "untilTick": "11",
           "revision": "0", "grant": {"contract": g1, "term": "0"}}
-    eq(grants_at(1), {("pD", QC_): gD}, name + ": T=1: g2's grant at activation (after 0), from T + 1")
-    eq(grants_at(2), {("pD", QC_): gD, ("pB", QA_): gB}, name + ": T=2: g1's grant at activeTick + 1")
-    eq(grants_at(3), grants_at(2), name + ": T=3: unchanged (g3 fails)")
-    eq(grants_at(4), {}, name + ": T=4: g1 revoked, g2 ended at until")
-    eq(at[4]["auth"], {k: r for k, r in trace[0]["auth"].items()}, name + ": only the genesis rows are left")
+    eq(grants_of(at[1]), {("pD", QC_): gD}, name + ": T=1: g2's grant at activation (after 0), from T + 1")
+    eq(grants_of(at[2]), {("pD", QC_): gD, ("pB", QA_): gB}, name + ": T=2: g1's work grant at activeTick + 1")
+    eq(grants_of(at[3]), grants_of(at[2]), name + ": T=3: unchanged (g3 fails)")
+    eq(grants_of(at[4]), {("pB", QA_): gB}, name + ": T=4: g2 ended at until")
+    eq((grants_of(trace[19]), trace[19]["contracts"][g1]["status"], trace[19]["contracts"][g1]["termState"]),
+       ({}, "active", ["revoked"]), name + ": the revocation takes effect in its acceptance commit (C1b S4)")
+    eq(grants_of(at[5]), {}, name + ": T=5: no grant")
     fin = at[6]["contracts"]
-    eq({c: (r["status"], r["reason"], r["activeTick"], r["endTick"], r["termState"], r["revoke"])
-        for c, r in fin.items()},
-       {g1: ("completed", None, "1", "4", ["revoked"], []), g2_: ("completed", None, "1", "4", ["ended"], []),
-        g3: ("failed", NA, None, "3", ["open"], [])}, name + ": the three contracts")
-    eq({o: at[6]["orders"][o][0::2] for o in ("o/5", "o/6", "o/8")},
-       {"o/5": ("failed", NA), "o/6": ("cancelled", "CANCELLED"), "o/8": ("failed", NA)},
-       name + ": d1 fails at untilTick, d2 is cancelled by its issuer, b1's third stage fails after the revocation")
-    eq((at[6]["orders"]["o/5"][1], at[6]["orders"]["o/8"][1]), ("1", "2"), name + ": the failing stages")
-    eq([at[T]["pos"][QA_] for T in (1, 2, 3, 4, 5, 6)], [(8, 5), (8, 5), (8, 4), (7, 4), (7, 4), (7, 4)],
-       name + ": pB moved A twice (T=3, 4; the jobs come before the revocation)")
+    eq({c: (r["status"], r["reason"], r["activeTick"], r["endTick"], r["termState"]) for c, r in fin.items()},
+       {g1: ("completed", None, "1", "5", ["revoked"]), g2_: ("completed", None, "1", "4", ["ended"]),
+        g3: ("failed", NA, None, "3", ["open"])}, name + ": the three contracts (g1 ends at the next tick, T=5)")
+    check(all("revoke" not in r for r in fin.values()), name + ": the contract row has no revoke column (C1b S4)")
+    eq({o: at[6]["orders"][o] for o in ("o/5", "o/6", "o/8")},
+       {"o/5": ("failed", "1", NA), "o/6": ("cancelled", "1", "CANCELLED"), "o/8": ("failed", "2", NA)},
+       name + ": d1 fails at untilTick; d2 cancelled by its issuer; b1's third stage fails at T=5, the tick after "
+       "the revocation")
+    # b1 under work only: MOVE (8,4) at T=3, WORK the field (8,4) at T=4: y = yieldField 4 + toolBonus 2 = 6 of
+    # the field's 40 (M1 S5): A's grain 5 -> 11
+    eq([(d["tick"], d["cause"]["stage"], [op["kind"] for op in d["ops"]]) for d in world.deltas
+        if d["cause"]["orderId"] == "o/8"], [("3", "0", ["MOVE"]), ("4", "1", ["WORK"])],
+       name + ": the labour plan runs under the work grant until the revocation")
+    eq([at[T]["bal"][QA_]["grain"] for T in (3, 4)], [5, 11], name + ": A harvests 6 grain for pB's plan")
+    eq([at[T]["pos"][QA_] for T in (1, 2, 3, 4, 5, 6)], [(8, 5), (8, 5), (8, 4), (8, 4), (8, 4), (8, 4)],
+       name + ": pB moved A once and worked it once")
     eq([at[T]["pos"][QC_] for T in (1, 2, 3, 4)], [(8, 5), (8, 6), (8, 6), (8, 6)], name + ": pD moved C once")
-    eq(trace[15]["result"], {"code": NA}, name + ": pB cannot cancel with ops [command]")
-    eq(trace[10]["result"], {"code": NA}, name + ": pB cannot configure A (not the owner, C1 S6)")
+    # C1b S5: the order items, with actor; the delegate's own bodies get one with its key
+    ex = golden["final"]["exp"]
+
+    def orders_of(a):
+        return [(int(it["tick"]), it["actor"], it["orderKey"], it["status"], it["reason"], it["pc"], it["attention"])
+                for it in ex.get(a, []) if it["kind"] == "order"]
+    eq(orders_of(QA_), [(5, QA_, None, "failed", NA, "2", "wake")], name + ": A's item for pB's order: orderKey null")
+    eq(orders_of(QB_), [(5, QA_, "b1", "failed", NA, "2", "wake")],
+       name + ": pB's body B is told of b1, with actor A and pB's key (C1b S5.2)")
+    eq(orders_of(QC_), [(2, QC_, None, "cancelled", "CANCELLED", "1", "wake"), (4, QC_, None, "failed", NA, "1", "wake")],
+       name + ": C's items for pD's orders")
+    eq(orders_of(QD_), [(2, QC_, "d2", "cancelled", "CANCELLED", "1", "wake"), (4, QC_, "d1", "failed", NA, "1", "wake")],
+       name + ": pD's body D is told of d2 and d1, with actor C")
+    check(all(not it["routine"] for a in (QB_, QD_) for it in ex[a] if it["kind"] == "order"),
+          name + ": the delegate's items have routine false")
     eq(citems(golden, QA_), [(0, g1, "accepted", None, QB_), (1, g1, "activated", None, None),
                              (2, g1, "granted", "0", None),
                              (2, g3, "offered", None, {"proposer": QB_, "parties": [QA_, QB_], "acceptBy": "9",
                                                        "terms": [{"kind": "grant", "from": QA_, "to": QB_,
-                                                                  "ops": ["command"], "after": "0", "until": "5"}]}),
+                                                                  "ops": ["work"], "after": "0", "until": "5"}]}),
                              (2, g3, "accepted", None, QA_), (3, g3, "failed", None, NA),
-                             (4, g1, "revoked", "0", None), (4, g1, "completed", None, None)], name + ": A's items")
+                             (4, g1, "revoked", "0", None), (5, g1, "completed", None, None)], name + ": A's items")
     eq([i[:4] for i in citems(golden, QB_)],
        [(0, g1, "offered", None), (0, g1, "accepted", None), (1, g1, "activated", None), (2, g1, "granted", "0"),
-        (2, g3, "accepted", None), (3, g3, "failed", None), (4, g1, "revoked", "0"), (4, g1, "completed", None)],
-       name + ": B's items")
+        (2, g3, "accepted", None), (3, g3, "failed", None), (4, g1, "revoked", "0"), (5, g1, "completed", None)],
+       name + ": B's items: revoked at the acceptance tick 4, completed at 5")
     eq([i[:4] for i in citems(golden, QC_)],
        [(0, g2_, "accepted", None), (1, g2_, "activated", None), (1, g2_, "granted", "0"), (4, g2_, "ended", "0"),
         (4, g2_, "completed", None)], name + ": C's items")
@@ -7844,8 +7899,76 @@ def check_g2_contract_grant():
     eq([(d["tick"], d["cause"]["jobId"], sorted((c["table"], c["before"] is None) for c in d["changes"]))
         for d in world.deltas if d["cause"]["jobId"].startswith("sys/contract/")],
        [("1", "sys/contract/" + c, [("actor", True)] + [("balance", True)] * 5) for c in order2]
-       + [("4", "sys/contract/" + c, [("actor", False)]) for c in order2],
-       name + ": grants alone: the escrow is made at activation and closed at the end, nothing else")
+       + [("4", "sys/contract/" + g2_, [("actor", False)]), ("5", "sys/contract/" + g1, [("actor", False)])],
+       name + ": grants alone: the escrow is made at activation and closed at the end; the revocation makes no delta")
+
+
+def check_g2_contract_collateral():
+    name = "g2-contract-collateral"
+    scn, golden, world, trace = run_g2(name)
+    im = IndepMap(scn["seed"], scn["params"])
+    g2_generic_checks(name, scn, golden, world, trace, im)
+    l1, l2 = cid_hand("pA", "l1"), cid_hand("pC", "l2")
+    e1, e2 = "k/" + l1[2:], "k/" + l2[2:]
+    eq(codes_of(trace), [ACC, ACC, ACC, ACC, TICKED, ACC] + [TICKED] * 5, name + ": codes")
+    at = ticks_of(trace)
+    # T=1: deposits (lender coin 6, borrower grain 3), the pay after 0 (coin 6 to the borrower); the pay on
+    # breach waits (onBreach is not a dated pay).  T=2 (B's fulfil): coin 7 delivered, A paid 7 (FIFO: A's lot 0,
+    # then B's 7), the pay on breach void, B's 3 grain refunded.  T=5 = 1 + within 4: D breached, the pay on
+    # delivery void, the pay on breach takes D's 3 grain to C; nothing left to refund.
+    eq(bal_of(at[1], (QA_, QB_, QC_, QD_, e1, e2)),
+       {QA_: (4, 5), QB_: (16, 2), QC_: (4, 5), QD_: (16, 2), e1: (0, 3), e2: (0, 3)}, name + ": T=1, (coin, grain)")
+    eq(bal_of(at[2], (QA_, QB_, e1)), {QA_: (11, 5), QB_: (9, 5), e1: (0, 0)}, name + ": T=2, repaid: the collateral back")
+    eq(bal_of(at[4], (QC_, QD_, e2)), {QC_: (4, 5), QD_: (16, 2), e2: (0, 3)}, name + ": T=4, still within the term")
+    eq(bal_of(at[5], (QC_, QD_, e2)), {QC_: (4, 8), QD_: (16, 2), e2: (0, 0)},
+       name + ": T=5, breached: the collateral is forfeited to the lender")
+    r1, r2 = at[6]["contracts"][l1], at[6]["contracts"][l2]
+    eq((r1["status"], r1["reason"], r1["endTick"], r1["termState"]),
+       ("completed", None, "2", ["done", "paid", "done", "delivered", "paid", "void"]), name + ": l1")
+    eq((r2["status"], r2["reason"], r2["endTick"], r2["termState"]),
+       ("completed", "BREACHED", "5", ["done", "paid", "done", "breached", "void", "paid"]), name + ": l2")
+    eq(at[1]["contracts"][l1]["termState"], ["done", "paid", "done", "open", "open", "open"],
+       name + ": T=1: the pay on breach is not paid at activation")
+    p6 = {"to": QB_, "resource": "coin", "qty": "6"}
+    eq(citems(golden, QA_), [(0, l1, "accepted", None, QB_), (1, l1, "activated", None, None), (1, l1, "paid", "1", p6),
+                             (2, l1, "delivered", "3", None),
+                             (2, l1, "paid", "4", {"to": QA_, "resource": "coin", "qty": "7"}),
+                             (2, l1, "void", "5", None), (2, l1, "completed", None, None)], name + ": A's items")
+    eq(citems(golden, QB_)[5:], [(2, l1, "paid", "4", {"to": QA_, "resource": "coin", "qty": "7"}),
+                                 (2, l1, "void", "5", None),
+                                 (2, l1, "refunded", None, {"resource": "grain", "qty": "3"}),
+                                 (2, l1, "completed", None, None)], name + ": B's items: the collateral refunded")
+    q6 = {"to": QD_, "resource": "coin", "qty": "6"}
+    eq(citems(golden, QC_), [(0, l2, "accepted", None, QD_), (1, l2, "activated", None, None), (1, l2, "paid", "1", q6),
+                             (5, l2, "breached", "3", None), (5, l2, "void", "4", None),
+                             (5, l2, "paid", "5", {"to": QC_, "resource": "grain", "qty": "3"}),
+                             (5, l2, "completed", None, "BREACHED")], name + ": C's items: the collateral paid on breach")
+    eq([i[:4] for i in citems(golden, QD_)],
+       [(0, l2, "offered", None), (0, l2, "accepted", None), (1, l2, "activated", None), (1, l2, "paid", "1"),
+        (5, l2, "breached", "3"), (5, l2, "void", "4"), (5, l2, "paid", "5"), (5, l2, "completed", None)],
+       name + ": D's items: no refund")
+
+
+def check_g2_contract_offer_attention():
+    name = "g2-contract-offer-attention"
+    scn, golden, world, trace = run_g2(name)
+    im = IndepMap(scn["seed"], scn["params"])
+    g2_generic_checks(name, scn, golden, world, trace, im)
+    o1 = cid_hand("pA", "o1")
+    eq(codes_of(trace), [ACC, ACC, ACC, ACC, TICKED, TICKED], name + ": codes")
+    lv = {a: [(it["event"], int(it["tick"]), it["attention"]) for it in golden["final"]["exp"].get(a, [])
+              if it["kind"] == "contract"] for a in (QA_, QB_, QC_, QD_)}
+    # attention.contract: A notify, B low, C wake, D notify.  offered one level up (C1b S6); the rest as set
+    eq(lv, {QA_: [("accepted", 0, "notify"), ("expired", 2, "notify")],
+            QB_: [("offered", 0, "notify"), ("accepted", 0, "low"), ("expired", 2, "low")],
+            QC_: [("offered", 0, "wake"), ("accepted", 0, "wake"), ("expired", 2, "wake")],
+            QD_: [("offered", 0, "wake"), ("accepted", 0, "notify"), ("expired", 2, "notify")]},
+       name + ": offered low -> notify, notify -> wake, wake -> wake; accepted and expired at attention.contract")
+    eq(at_status(trace, o1), "expired", name + ": o1 expires at T=2 > acceptBy 1")
+
+
+def at_status(trace, cid):
+    return trace[-1]["contracts"][cid]["status"]
 
 
 def check_g2_contract_cancel():
@@ -7870,9 +7993,9 @@ def check_g2_contract_cancel():
        name + ": the pay of 4 on that delivery finds 2 and is void; A's withdrawal alone changes nothing")
     r = at[3]["contracts"][k1]
     eq((r["status"], r["reason"], r["endTick"], r["termState"], [x["qty"] for x in r["lots"]], r["withdraw"],
-        r["fulfil"], r["revoke"]),
+        r["fulfil"], "revoke" in r),
        ("cancelled", None, "3", ["done", "delivered", "void", "paid", "void", "done", "done", "paid"],
-        ["0", "0", "0", "0"], [QA_, QB_], [], []),
+        ["0", "0", "0", "0"], [QA_, QB_], [], False),
        name + ": the mutual cancel at T=3: the pending delivery is void, not delivered; fulfil cleared (C1 S12)")
     eq(citems(golden, QA_)[4:], [(2, k1, "delivered", "1", None), (2, k1, "void", "4", None),
                                  (3, k1, "void", "2", None),
@@ -7897,9 +8020,11 @@ def check_g2_contract_limits():
     # C1 S12 live count.  t=0: pA's k1, k2 (accepted by A) make 2: k3 BUSY; pB's acceptance of k1 is allowed
     # (named only: 0).  t=1 (k1 completed): pA k2 + k3 = 2; pB kb1 + kb2 = 2: a4 BUSY; pC is named in k2 and kb1
     # but counts 0: k4 accepted; pA (named in kb2, not counted) is at 2: a5 BUSY.
-    eq(codes_of(trace), [INV] * 20 + [NA, NA, ACC, ACC, BUSY, NA, NA, ACC, DUP, REUSED, NA, NA, TICKED,
+    # 25 structural refusals: e1 .. e20, then C1b: onDelivery and onBreach both set, onBreach with after 1,
+    # onBreach naming a deposit, ops [work, command] out of byte order, a pay without onBreach (C1b S9)
+    eq(codes_of(trace), [INV] * 25 + [NA, NA, ACC, ACC, BUSY, NA, NA, ACC, DUP, REUSED, NA, NA, TICKED,
                                       ACC, NA, ACC, ACC, BUSY, ACC, BUSY, TICKED, TICKED, TICKED], name + ": codes")
-    eq([trace[i]["result"]["retryAfterTick"] for i in (24, 37, 39)], ["1", "2", "2"],
+    eq([trace[i]["result"]["retryAfterTick"] for i in (29, 42, 44)], ["1", "2", "2"],
        name + ": BUSY retries at E (an offer, then two acceptances)")
     fin = trace[-1]["contracts"]
     eq({c: (r["status"], r["endTick"], r["accepted"]) for c, r in fin.items()},
@@ -7929,10 +8054,10 @@ def adhoc_checks_c1():
     eq(ok(con([dep])), "contract", "a deposit alone is a contract")
     eq([ok(con([dep], accept_by=v)) for v in ("4", "5", "15", "16")], [None, "contract", "contract", None],
        "E <= acceptBy <= E + maxTicks")
-    pay = {"kind": "pay", "to": "b", "resource": "coin", "qty": "2", "after": "10", "onDelivery": None}
+    pay = {"kind": "pay", "to": "b", "resource": "coin", "qty": "2", "after": "10", "onDelivery": None, "onBreach": None}
     eq([ok(con([dep, dict(pay, after=v)])) for v in ("0", "10", "11")], ["contract", "contract", None], "0 <= after <= maxTicks")
     dl = {"kind": "deliver", "party": "b", "resource": "ore", "qty": "3", "within": "10"}
-    po = {"kind": "pay", "to": "a", "resource": "ore", "qty": "3", "after": "0", "onDelivery": "0"}
+    po = {"kind": "pay", "to": "a", "resource": "ore", "qty": "3", "after": "0", "onDelivery": "0", "onBreach": None}
     eq(ok(con([dl, po])), "contract", "a pay on delivery uses the delivered resource")
     eq(ok(con([dl, dict(po, qty="4")])), None, "on delivery, no more than deposited + delivered")
     eq(ok(con([dl, dict(po, onDelivery="1")])), None, "onDelivery must name a deliver (not itself)")
@@ -8006,7 +8131,8 @@ def adhoc_checks_c1():
     o1 = {"schema": "contract-v1", "key": "o1", "actor": "n/0/0", "parties": ["n/0/0", "n/0/1"], "acceptBy": "5",
           "terms": [{"kind": "deposit", "party": "n/0/0", "resource": "coin", "qty": "1"},
                     {"kind": "deliver", "party": "n/0/1", "resource": "coin", "qty": "1", "within": "9"},
-                    {"kind": "pay", "to": "n/0/0", "resource": "coin", "qty": "1", "after": "0", "onDelivery": "1"}]}
+                    {"kind": "pay", "to": "n/0/0", "resource": "coin", "qty": "1", "after": "0", "onDelivery": "1",
+                     "onBreach": None}]}
     eq([w.accept("pA", o1)["code"], w.accept("pB", {"schema": "accept-v1", "key": "a", "actor": "n/0/1",
                                                      "contract": cid_hand("pA", "o1")})["code"]], [ACC, ACC],
        "C1 ad hoc: B may accept while named only")
@@ -8019,7 +8145,8 @@ def adhoc_checks_c1():
     eq([w.accept("pB", small("o2", "n/0/1", "n/0/2"))["code"], w.accept("pA", small("o3", "n/0/0", "n/0/2"))["code"],
         w.accept("pC", small("o4", "n/0/2", "n/0/1"))["code"]], [BUSY, BUSY, ACC],
        "C1 ad hoc: o1 active counts for pA and pB (BUSY at 1); pC counts 0")
-    # C1 S12: the mutual cancel clears a pending revoke; the granted grant ends (not revoked), its row goes
+    # C1b S4: the revocation takes effect in its acceptance commit (the row goes, revoked, items at t); the mutual
+    # cancel that follows finds the grant revoked
     w = m.World(exch["seed"], exch["params"])
     g_ = {"schema": "contract-v1", "key": "g", "actor": "n/0/0", "parties": ["n/0/0", "n/0/1"], "acceptBy": "5",
           "terms": [{"kind": "grant", "from": "n/0/0", "to": "n/0/1", "ops": ["command"], "after": "0", "until": "9"}]}
@@ -8032,11 +8159,51 @@ def adhoc_checks_c1():
         w.accept("pA", {"schema": "withdraw-v1", "key": "w", "actor": "n/0/0", "contract": gc})["code"],
         w.accept("pB", {"schema": "withdraw-v1", "key": "w", "actor": "n/0/1", "contract": gc})["code"]],
        [ACC, ACC, ACC], "C1 ad hoc: a revoke and both withdrawals in one tick")
-    eq(w.control.get("contract", gc)["revoke"], ["0"], "C1 ad hoc: the revoke is pending")
+    eq((w.control.get("contract", gc)["termState"], w.control.get("authority", ["pB", "n/0/0"])), (["revoked"], None),
+       "C1b ad hoc: revoked, and the authority row gone, at acceptance")
     w.tick()
     row = w.control.get("contract", gc)
-    eq((row["status"], row["termState"], row["revoke"], w.control.get("authority", ["pB", "n/0/0"])),
-       ("cancelled", ["ended"], [], None), "C1 ad hoc: b ends the grant and clears the pending revoke (C1 S12)")
+    eq((row["status"], row["termState"], "revoke" in row, w.control.get("authority", ["pB", "n/0/0"])),
+       ("cancelled", ["revoked"], False, None), "C1b ad hoc: then the mutual cancel; the grant stays revoked")
+    # C1b S4: an open grant revoked before its after is never granted
+    w = m.World(exch["seed"], exch["params"])
+    go = dict(g_, key="go", terms=[dict(g_["terms"][0], after="3")])
+    gco = cid_hand("pA", "go")
+    eq([w.accept("pA", go)["code"], w.accept("pB", {"schema": "accept-v1", "key": "a", "actor": "n/0/1",
+                                                     "contract": gco})["code"]], [ACC, ACC], "C1b ad hoc: a later grant")
+    w.tick()
+    eq(w.accept("pA", {"schema": "revoke-v1", "key": "r", "actor": "n/0/0", "contract": gco, "term": "0"})["code"],
+       ACC, "C1b ad hoc: revoked while open")
+    eq(w.accept("pA", {"schema": "revoke-v1", "key": "r2", "actor": "n/0/0", "contract": gco, "term": "0"})["code"],
+       NA, "C1b ad hoc: a second revoke finds the term revoked: NOT_AVAILABLE")
+    for _ in range(4):
+        w.tick()
+    row = w.control.get("contract", gco)
+    eq((row["termState"], row["status"], w.control.get("authority", ["pB", "n/0/0"])), (["revoked"], "completed", None),
+       "C1b ad hoc: never granted at activeTick + after; the contract ends at the next tick")
+    # C1b S2: the labour plan and command_ok, typed against the text
+    mv = {"kind": "MOVE", "toX": "1", "toY": "1"}
+    lab = [{"after": "0", "ops": [mv, {"kind": "SAY", "textB64": "aGk="}]}, {"after": "1", "ops": [{"kind": "WORK", "site": "1,1"}]},
+           {"after": "1", "ops": [{"kind": "CRAFT", "recipe": "tools"}]}]
+    eq([m.is_labour_plan(lab)] + [m.is_labour_plan(lab + [{"after": "1", "ops": [op]}]) for op in (
+        {"kind": "TRANSFER", "to": "x", "resource": "coin", "qty": "1"}, {"kind": "SELL", "resource": "ore", "qty": "1"},
+        {"kind": "BUY", "resource": "ore", "qty": "1"})], [True, False, False, False],
+       "C1b S2.1: MOVE, WORK, CRAFT, SAY only")
+    row_ = {"ops": ["work"], "fromTick": "2", "untilTick": "5"}
+    eq([m.command_ok(row_, lab, 1), m.command_ok(row_, lab, 2), m.command_ok(row_, lab, 5),
+        m.command_ok(dict(row_, ops=["command", "work"]), lab + [{"after": "1", "ops": [
+            {"kind": "SELL", "resource": "ore", "qty": "1"}]}], 3),
+        m.command_ok(dict(row_, ops=["cancel"]), lab, 3)], [False, True, False, True, False],
+       "C1b S2.2: work with a labour plan in [fromTick, untilTick); command and work acts as command; cancel alone no")
+    # C1b S3.1 structure on hand-made terms
+    dl_ = {"kind": "deliver", "party": "b", "resource": "ore", "qty": "3", "within": "10"}
+    pb = {"kind": "pay", "to": "a", "resource": "ore", "qty": "3", "after": "0", "onDelivery": None, "onBreach": "0"}
+    eq([ok(con([dl_, pb])), ok(con([dl_, dict(pb, onDelivery="0")])), ok(con([dl_, dict(pb, after="1")])),
+        ok(con([dl_, {k: v for k, v in pb.items() if k != "onBreach"}])),
+        ok(con([dict(dep, resource="ore", qty="3"), dict(pb, onBreach=None, to="b")])),
+        ok(con([dict(dep, resource="ore", qty="2"), dl_, dict(pb, onBreach=None, to="b")]))],
+       ["contract", None, None, None, "contract", None],
+       "C1b S3.1: onBreach names a deliver, alone, with after 0; required; unconditional pays <= deposits")
     # C1 S12: TRANSFER into an escrow, typed against the op itself (an active and a closed escrow)
     work = w.state.copy()
     eq(w._apply_op(work, "n/0/0", {"kind": "TRANSFER", "to": "k/" + gc[2:], "resource": "coin", "qty": "1"}, 3), NA,
@@ -8131,13 +8298,13 @@ def adhoc_checks_g2():
         eq(g1.accept("pA", {"schema": "command-v1", "key": "w" + op["kind"], "actor": "A", "expiresTick": "9",
                             "plan": [{"after": "0", "ops": [op]}]})["code"],
            INV, op["kind"] + " is an unknown op under r2")
-    eq(g1.switch_rules(RULES11)["code"], "UNSUPPORTED_VERSION", "a g1 world does not register r11")
+    eq(g1.switch_rules(RULES12)["code"], "UNSUPPORTED_VERSION", "a g1 world does not register r12")
     w = fresh()
     eq([w.switch_rules(d)["code"] for d in (RULES, RULES3, RULES4, ALIAS4, RULES5, ALIAS5, RULES6, ALIAS6, RULES7,
-                                            ALIAS7, RULES8, ALIAS8, RULES9, ALIAS9, RULES10, ALIAS10, ALIAS11,
-                                            RULES11)],
-       ["UNSUPPORTED_VERSION"] * 16 + ["RULES_SWITCHED"] * 2,
-       "a g2 v9 world registers the r11 family only (r3 .. r10 are gone)")
+                                            ALIAS7, RULES8, ALIAS8, RULES9, ALIAS9, RULES10, ALIAS10, RULES11,
+                                            ALIAS11, ALIAS12, RULES12)],
+       ["UNSUPPORTED_VERSION"] * 18 + ["RULES_SWITCHED"] * 2,
+       "a g2 v9 world registers the r12 family only (r3 .. r11 are gone)")
     w = fresh()
     eq(run1(w, "pA", "n/0/0", [{"kind": "TRANSFER", "to": "s/0", "resource": r, "qty": "1"}
                                for r in ("coin", "grain", "tools")])["outcome"], "ok",
@@ -8234,11 +8401,11 @@ def adhoc_checks_g2():
     # M2 S11: a switch with only mind orders live succeeds and cancels them
     w = m.World(mb["seed"], mb["params"])
     w.tick()
-    eq((w.switch_rules(ALIAS11)["code"], w.control.get("order", "m/1/n/0/1")["status"],
+    eq((w.switch_rules(ALIAS12)["code"], w.control.get("order", "m/1/n/0/1")["status"],
         w.control.get("job", "m/1/n/0/1/0")["status"], w.control.get("mind", "n/0/1")["thinkAt"]),
        ("RULES_SWITCHED", "cancelled", "cancelled", "2"), "switch: mind order and job cancelled, thinkAt 2")
     w.accept("pA", one_cmd("q", "n/0/0", [MV82]))
-    eq(w.switch_rules(RULES11)["code"], "NOT_QUIESCENT", "a principal's live order still blocks the switch")
+    eq(w.switch_rules(RULES12)["code"], "NOT_QUIESCENT", "a principal's live order still blocks the switch")
     # M3 S7.5 with M2 S11: a switch cancels the mind order that carries the cargo plan but leaves
     # the intent alone (only a think changes it)
     arb = load_scenario(scenario_path("g2-arbitrage"))
@@ -8251,7 +8418,7 @@ def adhoc_checks_g2():
     intent = {"resource": "wood", "from": "s/0", "to": "s/1", "untilTick": "25"}
     eq((w.control.get("mind", "n/0/1")["intent"], w.control.get("order", "m/13/n/0/1")["status"]),
        (intent, "pending"), "arbitrage T=13: the trade choice set the intent (13 + 2 + (1 + 1) x (1 + 4))")
-    eq((w.switch_rules(ALIAS11)["code"], w.control.get("order", "m/13/n/0/1")["status"],
+    eq((w.switch_rules(ALIAS12)["code"], w.control.get("order", "m/13/n/0/1")["status"],
         w.control.get("mind", "n/0/1")), ("RULES_SWITCHED", "cancelled",
                                           {"actorId": "n/0/1", "thinkAt": "14", "intent": intent,
                                            "lastOrder": "m/13/n/0/1"}),
@@ -8286,7 +8453,7 @@ def adhoc_checks_g2():
         w_ = m.World(rum["seed"], rum["params"])
         bel = w_.own_beliefs(w_.control, "n/0/1")
         bel.update(own or {})
-        d = w_.think(w_.state, "n/0/1", 1, RULES11, bel, None, None, boards)
+        d = w_.think(w_.state, "n/0/1", 1, RULES12, bel, None, None, boards)
         return {u: (r["prices"]["grain"], r["seenAt"]) for u, r in d["beliefs"].items() if u != "s/0"}
 
     far, near = board("s/1", "s/2", "0", "9"), board("s/0", "s/2", "0", "8")
@@ -8448,7 +8615,7 @@ def adhoc_checks_p2():
         "plan": plan, "maxRuns": "5", "untilTick": "50", "stopIfHungerAtLeast": "9", "everyTicks": "1",
         "stopAfterFailures": "5"}})
     w.tick()
-    eq((w.switch_rules(ALIAS11)["code"], w.control.get("order", "r/1/m/1")["status"],
+    eq((w.switch_rules(ALIAS12)["code"], w.control.get("order", "r/1/m/1")["status"],
         w.control.get("order", "r/1/m/1")["reason"], w.control.get("muse", "m/1")["routine"]["runs"]),
        ("RULES_SWITCHED", "cancelled", "RULES_SWITCHED", "1"),
        "a switch cancels a live routine order and keeps the routine (P2 S12)")
@@ -8551,6 +8718,8 @@ def main():
     check_g2_contract_grant()
     check_g2_contract_cancel()
     check_g2_contract_limits()
+    check_g2_contract_collateral()
+    check_g2_contract_offer_attention()
     adhoc_checks_c1()
     adhoc_checks_p4()
     adhoc_checks_g2()

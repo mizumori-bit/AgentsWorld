@@ -170,7 +170,8 @@
             "resource": "coin",
             "qty": "8",
             "after": "0",
-            "onDelivery": null
+            "onDelivery": null,
+            "onBreach": null
           },
           {
             "kind": "deliver",
@@ -185,7 +186,8 @@
             "resource": "coin",
             "qty": "10",
             "after": "0",
-            "onDelivery": "2"
+            "onDelivery": "2",
+            "onBreach": null
           }
         ]
       }
@@ -225,7 +227,8 @@
             "resource": "coin",
             "qty": "6",
             "after": "0",
-            "onDelivery": null
+            "onDelivery": null,
+            "onBreach": null
           },
           {
             "kind": "deliver",
@@ -240,7 +243,8 @@
             "resource": "coin",
             "qty": "20",
             "after": "0",
-            "onDelivery": "2"
+            "onDelivery": "2",
+            "onBreach": null
           }
         ]
       }

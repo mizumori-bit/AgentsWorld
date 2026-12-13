@@ -7,7 +7,7 @@
 // deltaSeq) or anything about other principals. The perception is core's `perceive`, the same view
 // an NPC thinks with (phase1-rules-m2 §6.2, m3 §7.1, m4 §8.1).
 import { isIntString } from '@mw/canon';
-import { G2_RESOURCES, contractFor, escrowBalancesFor, expRange, g2Numbers, isG2Params, musesOwnedBy, perceive, publicReceiptOf } from '@mw/core';
+import { G2_RESOURCES, contractFor, contractIdsOfPrincipal, escrowBalancesFor, expRange, g2Numbers, isG2Params, musesOwnedBy, perceive, publicReceiptOf } from '@mw/core';
 import type { Attention, ContractRow, ExpRow, G2Env, PerceptionView, PublicReceipt, RoutineState, WorldEnv, WorldState } from '@mw/core';
 import { NOT_AVAILABLE } from './types.ts';
 import type { NotAvailable } from './types.ts';
@@ -223,8 +223,9 @@ export function contractsOf(state: WorldState, env: WorldEnv, principalId: strin
   const tick = state.get('clock', 'clock')?.tick ?? '0';
   const since = bigOf(tick) - g2Numbers(env.params).ticksPerDay;
   const contracts: ContractRow[] = [];
-  for (const row of state.rows('contract')) {
-    const mine = contractFor(state, principalId, row.contractId);
+  // the contracts of the principal's bodies, from the index by party (phase3-rules-m1b §7)
+  for (const id of contractIdsOfPrincipal(state, principalId)) {
+    const mine = contractFor(state, principalId, id);
     if (mine === undefined) continue;
     if (mine.status === 'offered' || mine.status === 'active' || (mine.endTick !== null && bigOf(mine.endTick) >= since)) contracts.push(mine);
   }

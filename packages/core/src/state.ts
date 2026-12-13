@@ -1,4 +1,6 @@
 import { H, canonicalize, compareUtf8, isIntString, sha256Hex } from '@mw/canon';
+import { contractDueOf, dueIds, isLiveContract, listMapToggle, museOwnerOf, partiesOf, scheduleToggle } from './contract-index.ts';
+import type { ScheduleEntry } from './contract-index.ts';
 import { GEN_G2_DIGEST } from './digests.ts';
 import { InvariantError } from './errors.ts';
 import { CONTROL_TABLES, G2_CONTROL_TABLES, G2_STATE_TABLES, STATE_TABLES } from './types.ts';
@@ -108,7 +110,7 @@ type TableData = {
 
 /**
  * Memo of bucket indexes (a pure function of table and key). Every row read
- * needs one, and the think phase of r11 reads the same cells and sites over and
+ * needs one, and the think phase of r12 reads the same cells and sites over and
  * over; the memo is bounded and simply emptied when full.
  */
 const bucketMemo = new Map<string, number>();
@@ -287,6 +289,13 @@ function unorderedEntries(t: TableData): Entry[] {
 //                      "active", in byte order (phase3-rules-m1 §4.1 step 4, §5: the live
 //                      contracts, without enumerating the ended ones). Empty for a table set
 //                      without the contract table.
+//  - contractSchedule: the live contracts ordered by (the first tick the contract phase may
+//                      change them, contractId); a live contract that only a party can move
+//                      is absent (phase3-rules-m1b §7; see contract-index.ts).
+//  - contractsByParty / liveContractsByParty:
+//                      per party actorId, the byte-ordered contractIds of every contract /
+//                      every live contract naming it (admission and reads, phase3-rules-m1b §7).
+//  - musesByOwner:     per principal, the byte-ordered actorIds of the muse rows it owns.
 // ---------------------------------------------------------------------------
 
 /** A pending job as the tick orders it (profile §7). */
@@ -309,6 +318,10 @@ type Indexes = {
   readonly pendingCancelDue: ReadonlyMap<string, ReadonlyMap<string, number>>;
   readonly latestInbox: ReadonlyMap<string, LatestInbox>;
   readonly liveContracts: readonly string[];
+  readonly contractSchedule: readonly ScheduleEntry[];
+  readonly contractsByParty: ReadonlyMap<string, readonly string[]>;
+  readonly liveContractsByParty: ReadonlyMap<string, readonly string[]>;
+  readonly musesByOwner: ReadonlyMap<string, readonly string[]>;
 };
 
 const EMPTY_INDEXES: Indexes = Object.freeze({
@@ -323,12 +336,15 @@ const EMPTY_INDEXES: Indexes = Object.freeze({
   pendingCancelDue: new Map<string, ReadonlyMap<string, number>>(),
   latestInbox: new Map<string, LatestInbox>(),
   liveContracts: Object.freeze([]),
+  contractSchedule: Object.freeze([]),
+  contractsByParty: new Map<string, readonly string[]>(),
+  liveContractsByParty: new Map<string, readonly string[]>(),
+  musesByOwner: new Map<string, readonly string[]>(),
 });
 
 /** For a live contract row (offered or active) with a string key, that key; otherwise undefined. */
 function liveContractOf(key: Key, row: Row): string | undefined {
-  const status = row['status'];
-  return typeof key === 'string' && (status === 'offered' || status === 'active') ? key : undefined;
+  return isLiveContract(key, row) ? key : undefined;
 }
 
 /** Insert or remove `id` in a byte-ordered list of contractIds. */
@@ -517,13 +533,32 @@ function deriveIndexes(tables: ReadonlyMap<TableName, TableData>): Indexes {
     if (issuer !== undefined) bumpIn(liveByIssuer, issuer, 1);
   }
   const liveContracts: string[] = [];
+  const contractSchedule: ScheduleEntry[] = [];
+  const contractsByParty = new Map<string, readonly string[]>();
+  const liveContractsByParty = new Map<string, readonly string[]>();
   const contracts = tables.get('contract');
   if (contracts !== undefined) {
     for (const e of unorderedEntries(contracts)) {
-      const id = liveContractOf(e.key, e.row);
-      if (id !== undefined) liveContracts.push(id);
+      if (typeof e.key !== 'string') continue;
+      const live = isLiveContract(e.key, e.row);
+      for (const p of partiesOf(e.row)) {
+        listMapToggle(contractsByParty, p, e.key, true);
+        if (live) listMapToggle(liveContractsByParty, p, e.key, true);
+      }
+      if (!live) continue;
+      liveContracts.push(e.key);
+      const due = contractDueOf(e.row);
+      if (due !== null) scheduleToggle(contractSchedule, { due, id: e.key }, true);
     }
     liveContracts.sort(compareUtf8);
+  }
+  const musesByOwner = new Map<string, readonly string[]>();
+  const muses = tables.get('muse');
+  if (muses !== undefined) {
+    for (const e of unorderedEntries(muses)) {
+      const owner = museOwnerOf(e.key, e.row);
+      if (owner !== undefined) listMapToggle(musesByOwner, owner, e.key as string, true);
+    }
   }
   return {
     pending,
@@ -537,7 +572,20 @@ function deriveIndexes(tables: ReadonlyMap<TableName, TableData>): Indexes {
     pendingCancelDue,
     latestInbox: latestInboxOf(rowsOf(mustTable(tables, 'inbox'))),
     liveContracts,
+    contractSchedule,
+    contractsByParty,
+    liveContractsByParty,
+    musesByOwner,
   };
+}
+
+function listMapMismatch(name: string, have: ReadonlyMap<string, readonly string[]>, want: ReadonlyMap<string, readonly string[]>): string | null {
+  if (have.size !== want.size) return `${name}: different keys`;
+  for (const [k, list] of want) {
+    const got = have.get(k);
+    if (got === undefined || got.join(' ') !== list.join(' ')) return `${name}[${k}]: [${(got ?? []).join(', ')}], rows give [${list.join(', ')}]`;
+  }
+  return null;
 }
 
 function countMapMismatch(name: string, have: ReadonlyMap<string, number>, want: ReadonlyMap<string, number>): string | null {
@@ -580,6 +628,12 @@ function indexMismatch(have: Indexes, want: Indexes): string | null {
     if (problem !== null) return problem;
   }
   if (have.liveContracts.join(' ') !== want.liveContracts.join(' ')) return `liveContracts: [${have.liveContracts.join(', ')}], rows give [${want.liveContracts.join(', ')}]`;
+  const schedule = (s: readonly ScheduleEntry[]): string => s.map((e) => `${e.due.toString()}:${e.id}`).join(' ');
+  if (schedule(have.contractSchedule) !== schedule(want.contractSchedule)) return `contractSchedule: [${schedule(have.contractSchedule)}], rows give [${schedule(want.contractSchedule)}]`;
+  const lists = listMapMismatch('contractsByParty', have.contractsByParty, want.contractsByParty) ??
+    listMapMismatch('liveContractsByParty', have.liveContractsByParty, want.liveContractsByParty) ??
+    listMapMismatch('musesByOwner', have.musesByOwner, want.musesByOwner);
+  if (lists !== null) return lists;
   if (have.latestInbox.size !== want.latestInbox.size) return 'latestInbox: different principals';
   for (const [p, b] of want.latestInbox) {
     const a = have.latestInbox.get(p);
@@ -635,6 +689,10 @@ class IndexEditor {
   #cancelDue: Map<string, ReadonlyMap<string, number>> | null = null;
   #latest: Map<string, LatestInbox> | null = null;
   #contracts: string[] | null = null;
+  #schedule: ScheduleEntry[] | null = null;
+  #byParty: Map<string, readonly string[]> | null = null;
+  #liveByParty: Map<string, readonly string[]> | null = null;
+  #musesByOwner: Map<string, readonly string[]> | null = null;
   /** Principals whose newest-tick count went to zero; recounted from the rows when next needed. */
   readonly #staleInbox = new Set<string>();
 
@@ -649,15 +707,48 @@ class IndexEditor {
     else if (table === 'order') this.#order(before, after);
     else if (table === 'inbox') this.#inbox(before, after);
     else if (table === 'contract') this.#contract(key, before, after);
+    else if (table === 'muse') this.#muse(key, before, after);
   }
 
   #contract(key: Key, before: Row | undefined, after: Row | undefined): void {
+    if (typeof key !== 'string') return;
     const old = before === undefined ? undefined : liveContractOf(key, before);
     const now = after === undefined ? undefined : liveContractOf(key, after);
+    if (old !== now) {
+      this.#contracts ??= [...this.#base.liveContracts];
+      if (old !== undefined) sortedToggle(this.#contracts, old, false);
+      if (now !== undefined) sortedToggle(this.#contracts, now, true);
+    }
+    // the schedule
+    const oldDue = old === undefined || before === undefined ? null : contractDueOf(before);
+    const nowDue = now === undefined || after === undefined ? null : contractDueOf(after);
+    if (oldDue !== nowDue) {
+      this.#schedule ??= [...this.#base.contractSchedule];
+      if (oldDue !== null) scheduleToggle(this.#schedule, { due: oldDue, id: key }, false);
+      if (nowDue !== null) scheduleToggle(this.#schedule, { due: nowDue, id: key }, true);
+    }
+    // the parties (the parties of a contract never change in rows the rules write; any row is handled)
+    const oldParties = before === undefined ? [] : partiesOf(before);
+    const nowParties = after === undefined ? [] : partiesOf(after);
+    if (oldParties.join(' ') !== nowParties.join(' ')) {
+      this.#byParty ??= new Map(this.#base.contractsByParty);
+      for (const p of oldParties) listMapToggle(this.#byParty, p, key, false);
+      for (const p of nowParties) listMapToggle(this.#byParty, p, key, true);
+    }
+    if (old !== now || oldParties.join(' ') !== nowParties.join(' ')) {
+      this.#liveByParty ??= new Map(this.#base.liveContractsByParty);
+      if (old !== undefined) for (const p of oldParties) listMapToggle(this.#liveByParty, p, key, false);
+      if (now !== undefined) for (const p of nowParties) listMapToggle(this.#liveByParty, p, key, true);
+    }
+  }
+
+  #muse(key: Key, before: Row | undefined, after: Row | undefined): void {
+    const old = before === undefined ? undefined : museOwnerOf(key, before);
+    const now = after === undefined ? undefined : museOwnerOf(key, after);
     if (old === now) return;
-    this.#contracts ??= [...this.#base.liveContracts];
-    if (old !== undefined) sortedToggle(this.#contracts, old, false);
-    if (now !== undefined) sortedToggle(this.#contracts, now, true);
+    this.#musesByOwner ??= new Map(this.#base.musesByOwner);
+    if (old !== undefined) listMapToggle(this.#musesByOwner, old, key as string, false);
+    if (now !== undefined) listMapToggle(this.#musesByOwner, now, key as string, true);
   }
 
   /** The current indexes; arrays and maps may be this editor's working copies. */
@@ -684,6 +775,10 @@ class IndexEditor {
       pendingCancelDue: this.#cancelDue ?? this.#base.pendingCancelDue,
       latestInbox: this.#latest ?? this.#base.latestInbox,
       liveContracts: this.#contracts ?? this.#base.liveContracts,
+      contractSchedule: this.#schedule ?? this.#base.contractSchedule,
+      contractsByParty: this.#byParty ?? this.#base.contractsByParty,
+      liveContractsByParty: this.#liveByParty ?? this.#base.liveContractsByParty,
+      musesByOwner: this.#musesByOwner ?? this.#base.musesByOwner,
     };
   }
 
@@ -701,12 +796,17 @@ class IndexEditor {
       ix.pendingCancelsByOrder === this.#base.pendingCancelsByOrder &&
       ix.pendingCancelDue === this.#base.pendingCancelDue &&
       ix.latestInbox === this.#base.latestInbox &&
-      ix.liveContracts === this.#base.liveContracts
+      ix.liveContracts === this.#base.liveContracts &&
+      ix.contractSchedule === this.#base.contractSchedule &&
+      ix.contractsByParty === this.#base.contractsByParty &&
+      ix.liveContractsByParty === this.#base.liveContractsByParty &&
+      ix.musesByOwner === this.#base.musesByOwner
     ) {
       return this.#base;
     }
     if (this.#pending !== null) Object.freeze(this.#pending);
     if (this.#contracts !== null) Object.freeze(this.#contracts);
+    if (this.#schedule !== null) Object.freeze(this.#schedule);
     return Object.freeze(ix);
   }
 
@@ -1073,6 +1173,26 @@ export class WorldState implements RowReader {
     return this.#indexes.liveContracts;
   }
 
+  /** The live contracts the contract phase may change at T, in byte order (phase3-rules-m1b §7). */
+  dueContractIds(T: bigint): string[] {
+    return dueIds(this.#indexes.contractSchedule, T);
+  }
+
+  /** The contractIds of every contract naming `actorId` as a party, in byte order. */
+  contractIdsOfParty(actorId: string): readonly string[] {
+    return this.#indexes.contractsByParty.get(actorId) ?? [];
+  }
+
+  /** The contractIds of the live contracts naming `actorId` as a party, in byte order. */
+  liveContractIdsOfParty(actorId: string): readonly string[] {
+    return this.#indexes.liveContractsByParty.get(actorId) ?? [];
+  }
+
+  /** The actorIds of the muse rows owned by `principalId`, in byte order. */
+  museIdsOf(principalId: string): readonly string[] {
+    return this.#indexes.musesByOwner.get(principalId) ?? [];
+  }
+
   /** rowHash(table, key, row) of the stored row (profile §5), or undefined when there is no such row. */
   rowHashOf(table: TableName, key: Key): string | undefined {
     return findEntry(mustTable(this.#tables, table), canonicalKey(key))?.rowHash;
@@ -1260,6 +1380,26 @@ export class StateDraft implements RowReader {
   /** `WorldState.liveContractIds` for the rows as edited so far (a copy). */
   liveContractIds(): string[] {
     return [...this.#peekIndexes().liveContracts];
+  }
+
+  /** `WorldState.dueContractIds` for the rows as edited so far. */
+  dueContractIds(T: bigint): string[] {
+    return dueIds(this.#peekIndexes().contractSchedule, T);
+  }
+
+  /** `WorldState.contractIdsOfParty` for the rows as edited so far. */
+  contractIdsOfParty(actorId: string): readonly string[] {
+    return this.#peekIndexes().contractsByParty.get(actorId) ?? [];
+  }
+
+  /** `WorldState.liveContractIdsOfParty` for the rows as edited so far. */
+  liveContractIdsOfParty(actorId: string): readonly string[] {
+    return this.#peekIndexes().liveContractsByParty.get(actorId) ?? [];
+  }
+
+  /** `WorldState.museIdsOf` for the rows as edited so far. */
+  museIdsOf(principalId: string): readonly string[] {
+    return this.#peekIndexes().musesByOwner.get(principalId) ?? [];
   }
 
   /** `WorldState.rowHashOf` for the rows as edited so far. */

@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_ATTENTION,
   ROUTINE_ISSUER,
-  RULES_R11V2_DIGEST,
+  RULES_R12V2_DIGEST,
   expRange,
   incarnate,
   internalReceiptOf,
@@ -244,8 +244,8 @@ describe('incarnation (phase2-rules-m1 §5)', () => {
     w.tick();
     expect(expOf(w.state, 'm/1').map(({ actorId: _a, ...rest }) => rest)).toEqual([
       { kind: 'born', settlementId: 's/0', x: w.state.get('settlement', 's/0')!.x, y: w.state.get('settlement', 's/0')!.y, seq: '1', tick: '0', attention: 'notify' },
-      { kind: 'order', orderKey: ok, routine: false, status: 'completed', reason: null, pc: '1', seq: '2', tick: '1', attention: 'notify' },
-      { kind: 'order', orderKey: bad, routine: false, status: 'failed', reason: 'INSUFFICIENT', pc: '0', seq: '3', tick: '1', attention: 'wake' },
+      { kind: 'order', actor: 'm/1', orderKey: ok, routine: false, status: 'completed', reason: null, pc: '1', seq: '2', tick: '1', attention: 'notify' },
+      { kind: 'order', actor: 'm/1', orderKey: bad, routine: false, status: 'failed', reason: 'INSUFFICIENT', pc: '0', seq: '3', tick: '1', attention: 'wake' },
     ]);
   });
 });
@@ -558,17 +558,17 @@ describe('routines (phase2-rules-m1 §8)', () => {
     w.tick(2); // T = 1: r/1 made; T = 2: its stage 0 runs, stage 1 due at 4
     expect(w.state.get('order', 'r/1/n/0/0')?.status).toBe('waiting');
     const seq = BigInt(museOf(w.state, 'n/0/0')!.expSeq);
-    expect(w.switchRules(RULES_R11V2_DIGEST).code).toBe('RULES_SWITCHED'); // a live routine order does not block it
+    expect(w.switchRules(RULES_R12V2_DIGEST).code).toBe('RULES_SWITCHED'); // a live routine order does not block it
     const c = w.commits.at(-1)!;
     expect(w.state.get('order', 'r/1/n/0/0')).toMatchObject({ status: 'cancelled', reason: 'RULES_SWITCHED', resultTick: '2', pc: '1' });
     expect(w.state.get('job', 'r/1/n/0/0/1')).toMatchObject({ status: 'cancelled', outcome: null });
     expect(added(c)).toEqual([
-      { kind: 'order', orderKey: null, routine: true, status: 'cancelled', reason: 'RULES_SWITCHED', pc: '1', actorId: 'n/0/0', seq: (seq + 1n).toString(), tick: '2', attention: 'notify' }, // orderFailed is wake, but a routine's order only notifies (phase2-rules-m3 §6),
+      { kind: 'order', actor: 'n/0/0', orderKey: null, routine: true, status: 'cancelled', reason: 'RULES_SWITCHED', pc: '1', actorId: 'n/0/0', seq: (seq + 1n).toString(), tick: '2', attention: 'notify' }, // orderFailed is wake, but a routine's order only notifies (phase2-rules-m3 §6),
     ]);
-    // the routine itself stays (runs 1); the routine phase of T = 3 makes the next order, under r11 version 2
+    // the routine itself stays (runs 1); the routine phase of T = 3 makes the next order, under r12 version 2
     expect(museOf(w.state, 'n/0/0')!.routine).toEqual({ ...r, runs: '1', failures: '0', lastRunTick: '1', lastOrder: 'r/1/n/0/0' });
     const [t3] = w.tick();
-    expect(t3!.record.rules).toBe(RULES_R11V2_DIGEST);
+    expect(t3!.record.rules).toBe(RULES_R12V2_DIGEST);
     expect(w.state.get('order', 'r/3/n/0/0')?.status).toBe('pending');
     expect(museOf(w.state, 'n/0/0')!.routine!.runs).toBe('2');
   });

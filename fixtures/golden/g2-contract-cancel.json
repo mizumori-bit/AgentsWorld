@@ -2,11 +2,11 @@
   "name": "g2-contract-cancel",
   "genesis": {
     "genDigest": "131adc40450dc0c813fee3736cb661cdda088458bd87ff44c8772559d52bafac",
-    "rulesDigest": "8eb8df202907509954ccd1b05b879a698c42d19bc694a8b0c8b115b286ed5a49",
+    "rulesDigest": "76a4afbe14e6652f08c716aa23e9ffc160f71b8cf2414163d1c8747cec6619d4",
     "paramsDigest": "a86ba03008d3b35c463466ee1fb46ccb5c1f49b732bd63528015e434b3cfe6a9",
     "stateRoot": "7631ea3134e0d2254fa50ceb5c434364620178ccd0efe36b153dfe7b29df1129",
-    "controlRoot": "81f92f6e36dec1d78b2284955b054f54792a9caefb1df2f2aedebab6639078e5",
-    "logHead": "0f001a0fdf326ac781488460536f2800f6e84172019295e2ad025a994479a67e",
+    "controlRoot": "ac2701f7589dd4f9227d043bcacbef29373ff13595b544666cd266dc2e9a1e08",
+    "logHead": "5bbac64e4e1a46985db8e123bc636d09d4ac175ba998e65e8bb29ead05f50c8b",
     "cells": [
       "ffwwfhmhhp",
       "fffpfhmhpp",
@@ -36,80 +36,80 @@
       "commitNo": "1",
       "tick": "0",
       "stateRoot": "7631ea3134e0d2254fa50ceb5c434364620178ccd0efe36b153dfe7b29df1129",
-      "controlRoot": "1d367a19c919a6e3817ead7490637411748b01b4e8fe1e24ab7dce3831a7ed7d",
-      "logHead": "814abba6e6696bf60eef3d379247d542029a526423b70499924e900c15173256"
+      "controlRoot": "f8aca0abb142d5d535c28c23bbe4b08201ce4467af9b779a75694b715ca23899",
+      "logHead": "e5a579b726a9d930e872235f9b0f6e668fc2318d68eb3bed8785bc937a68b8e8"
     },
     {
       "code": "ACCEPTED",
       "commitNo": "2",
       "tick": "0",
       "stateRoot": "7631ea3134e0d2254fa50ceb5c434364620178ccd0efe36b153dfe7b29df1129",
-      "controlRoot": "1b7581657788a5a826e5485dfcf6591245d4166710d39d840620c4461418a75c",
-      "logHead": "3e025c377329165f6e4df55b241da0f1f964ef37acf2254bbbfbee7a5a4fb0b6"
+      "controlRoot": "96a74292bbb873a0c35ca1ad7259b58e066d24400ea58549d51b6f8295633043",
+      "logHead": "e6d4bcb10c51f3d5c1547bd1c0bd037e613532aeb940b697550f0a41a7b7da5e"
     },
     {
       "code": "TICKED",
       "commitNo": "3",
       "tick": "1",
       "stateRoot": "30c84687fabf192691450b0aa60be029f9322efe9ae13498c1102b7a1a552752",
-      "controlRoot": "a44d9f5627660b8fa3e742f33c862cc53841cefa2fd868de2713318732f0d7a0",
-      "logHead": "0ec1d2a43d730c415aa7258d26bd5c61ab9e57bb9817b5ee4e435063ddebf8ac"
+      "controlRoot": "3438d2011a5468cc2972a4eeccba9a810bbf824f86f0640b69b7961fbadd08bc",
+      "logHead": "ee9d9901fd672e1f56a583cd089a0333de0b7c384820a640205cbd937738f834"
     },
     {
       "code": "ACCEPTED",
       "commitNo": "4",
       "tick": "1",
       "stateRoot": "30c84687fabf192691450b0aa60be029f9322efe9ae13498c1102b7a1a552752",
-      "controlRoot": "ba888687211634621ea3f45c98ceb6da8ab7114ba044d374f7734fdaafb42c16",
-      "logHead": "00e783f6f109f7b886b5444bab637d2b8f95b451deadbb25246888a75bfb689f"
+      "controlRoot": "6a14a3e27a5d0e7b1917234c5dc824cc8b82cca353ec63ca390eaef94c9a108d",
+      "logHead": "b7feabd6b4453178287452676bb5f6ddc4ff200336f3213c0c91583838b7fa49"
     },
     {
       "code": "ACCEPTED",
       "commitNo": "5",
       "tick": "1",
       "stateRoot": "30c84687fabf192691450b0aa60be029f9322efe9ae13498c1102b7a1a552752",
-      "controlRoot": "36c1623678e707cde195ed105a0897a6136492221894e6791c0dd19df3d61de9",
-      "logHead": "7070f48e05a511496945fbe0a9f032a2967f91464f7a11bc1fcb2a4efc43c759"
+      "controlRoot": "b071a378bdf173bd81c620cb5d343c431cf080880aa7bff12172718a8c6ad4a9",
+      "logHead": "b78ab4742af5ec055d71300388e095f5c1f720b9984da6df0a85396bd9c25469"
     },
     {
       "code": "TICKED",
       "commitNo": "6",
       "tick": "2",
       "stateRoot": "57c17d3a6077f6cf42a9bf4941c9f85c12694bddab9d0b87a6b6e9eaff287fb6",
-      "controlRoot": "1b600a70900128324000bbb899a037d61a779d91703f24f613c16569060c3c27",
-      "logHead": "dabd80a43dcf6273a7b4893ee8cd9bde73c48695b1304e80b128b01aff36b8d6"
+      "controlRoot": "2480108ba40e0a68795eef98f35abd07796584d325c0371c0ed953004aceee02",
+      "logHead": "13a8b73387f29d44a2b7afa2aca3399b5bed379ca4019a9c6793ec67a0b3d774"
     },
     {
       "code": "ACCEPTED",
       "commitNo": "7",
       "tick": "2",
       "stateRoot": "57c17d3a6077f6cf42a9bf4941c9f85c12694bddab9d0b87a6b6e9eaff287fb6",
-      "controlRoot": "3776f847cb77d8feeb5c3107774d20e66ef4c8b0492dbb957b4835ccafafaeef",
-      "logHead": "73c30136904ec1e3964f3c797a096ce770c566a918bd2226f3b75ccb48c042d1"
+      "controlRoot": "c1c34d91faf40c855e1d966a06c9daf89b0d38eef40f4a2224110a041fcf4f83",
+      "logHead": "7505e067efb73814ed5894b54195c5b7cb96e404fc1adc6d8e79a9ec4eafc822"
     },
     {
       "code": "ACCEPTED",
       "commitNo": "8",
       "tick": "2",
       "stateRoot": "57c17d3a6077f6cf42a9bf4941c9f85c12694bddab9d0b87a6b6e9eaff287fb6",
-      "controlRoot": "9734645e856841a9bd1387db12853df181160a1f6cf4acd1971d30c6ed464377",
-      "logHead": "aa2259ca3a82dfbbfb9e7d47393c2f300dfc00529b3ba6d9364a21dd402276e4"
+      "controlRoot": "3c5ffedf8a9448c63f2f1d2318e648fa73f2bcc61ce684dfad44f0a1186a3ebc",
+      "logHead": "6e1ebe0668089e23c64bc2a67582667d808fbf36b5672a5a437a38a13474adea"
     },
     {
       "code": "TICKED",
       "commitNo": "9",
       "tick": "3",
       "stateRoot": "e1a368b93621092e46ec90af5051b31ddb8de31f46d12243ac71cef1afd55157",
-      "controlRoot": "52f04acfbb60b7496bf7023679d71bec63be9ae9700a116f6940b5008fd97b9b",
-      "logHead": "b102b8a06cc75430e2dde5bd55742225a120c2c606f3acb62051eaaece65eda5"
+      "controlRoot": "948181945de8febb651ce200aa8b09d6c2773c7ee09ecf4c6f4c6adffee626c7",
+      "logHead": "9d0be406d8e3020e8a5eebcab9e78eef5c2d6ff6fc38130c6e1e7f7b82d0a57d"
     },
     {
       "code": "TICKED",
       "commitNo": "10",
       "tick": "4",
       "stateRoot": "e1a368b93621092e46ec90af5051b31ddb8de31f46d12243ac71cef1afd55157",
-      "controlRoot": "577aef4595fc6a37895807f07ce1af23f6c83c23a57e4b7beed185f59784316d",
-      "logHead": "6f1758e5ef54f883ae814c22cdc104912d4751cc30a016c24291e7ae2439f89a"
+      "controlRoot": "08f41e7aa3095673483c83ba15b59abcd9c92d9f9e72b9eeabd4995bacc90362",
+      "logHead": "12bc94e61c18b9f84322e9a2f41dd6b1e4e252a556e28cd284f5704b8dc2a37e"
     }
   ],
   "final": {
@@ -233,7 +233,7 @@
           "principalId": "pA",
           "key": "k1",
           "kind": "contract",
-          "payloadDigest": "b541a25671a1a547ad719292d51cb4fd57e874d81c76bd7b21cea5e03bb0bebb",
+          "payloadDigest": "4063819c3fda498a970b0d5bbe0dbd7e8b64090f5a5304def9ca56ee1c3f0ac1",
           "principalSeq": "1",
           "eligibleTick": "1",
           "status": "applied",
@@ -851,6 +851,7 @@
               {
                 "after": "0",
                 "kind": "pay",
+                "onBreach": null,
                 "onDelivery": null,
                 "qty": "3",
                 "resource": "grain",
@@ -859,6 +860,7 @@
               {
                 "after": "0",
                 "kind": "pay",
+                "onBreach": null,
                 "onDelivery": "1",
                 "qty": "4",
                 "resource": "grain",
@@ -879,6 +881,7 @@
               {
                 "after": "0",
                 "kind": "pay",
+                "onBreach": null,
                 "onDelivery": null,
                 "qty": "4",
                 "resource": "coin",
@@ -889,7 +892,7 @@
           "actorId": "n/0/1",
           "seq": "1",
           "tick": "0",
-          "attention": "notify"
+          "attention": "wake"
         },
         {
           "kind": "contract",
@@ -1049,6 +1052,7 @@
           {
             "after": "0",
             "kind": "pay",
+            "onBreach": null,
             "onDelivery": null,
             "qty": "3",
             "resource": "grain",
@@ -1057,6 +1061,7 @@
           {
             "after": "0",
             "kind": "pay",
+            "onBreach": null,
             "onDelivery": "1",
             "qty": "4",
             "resource": "grain",
@@ -1077,6 +1082,7 @@
           {
             "after": "0",
             "kind": "pay",
+            "onBreach": null,
             "onDelivery": null,
             "qty": "4",
             "resource": "coin",
@@ -1129,7 +1135,6 @@
           }
         ],
         "fulfil": [],
-        "revoke": [],
         "withdraw": [
           "n/0/0",
           "n/0/1"

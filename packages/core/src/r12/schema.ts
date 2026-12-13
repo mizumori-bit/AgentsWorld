@@ -6,7 +6,7 @@ import type { OpValidator, Validation } from '../r2/schema.ts';
 import type { AcceptV1, Attention, ConfigV1, ContractV1, FulfilV1, Op, Payload, RevokeV1, Routine, Stage, Term, WithdrawV1 } from '../types.ts';
 
 /** The recipes CRAFT knows (phase1-rules-m1 §6). */
-export const R11_RECIPES = ['tools'] as const;
+export const R12_RECIPES = ['tools'] as const;
 
 /**
  * A site reference of WORK: "x,y" with x and y canonical decimal IntStrings
@@ -19,10 +19,10 @@ export function isSiteRef(v: unknown): v is string {
 }
 
 /** The resources SELL and BUY admit (phase1-rules-m3 §5): not coin. */
-export const R11_TRADED: readonly string[] = ['grain', 'ore', 'tools', 'wood'];
+export const R12_TRADED: readonly string[] = ['grain', 'ore', 'tools', 'wood'];
 
-/** The Parameters the r11 acceptance checks need besides the limits. */
-export type R11Checks = {
+/** The Parameters the r12 acceptance checks need besides the limits. */
+export type R12Checks = {
   readonly maxTradeQty: bigint;
   readonly maxSpeechBytes: bigint;
   readonly maxRoutineRuns: bigint;
@@ -70,17 +70,17 @@ export function speechProblem(textB64: unknown, maxSpeechBytes: bigint): string 
 }
 
 /**
- * The ops of rule bundle r11: r2's MOVE and TRANSFER, WORK and CRAFT
+ * The ops of rule bundle r12: r2's MOVE and TRANSFER, WORK and CRAFT
  * (phase1-rules-m1 §6), SELL and BUY with a traded resource and 1 <= qty <=
  * maxTradeQty (phase1-rules-m3 §5), SAY (phase2-rules-m1 §6).
  */
-export function validateOpR11(v: CValue, where: string, checks: Pick<R11Checks, 'maxTradeQty' | 'maxSpeechBytes'>): Validation<Op> {
+export function validateOpR12(v: CValue, where: string, checks: Pick<R12Checks, 'maxTradeQty' | 'maxSpeechBytes'>): Validation<Op> {
   if (!isCObject(v)) return validationFailure(`${where}: op must be an object`);
   const kind = v['kind'];
   if (kind === 'SELL' || kind === 'BUY') {
     if (!hasExactFields(v, ['kind', 'resource', 'qty'])) return validationFailure(`${where}: ${kind} has unknown or missing fields`);
     const resource = v['resource'];
-    if (typeof resource !== 'string' || !R11_TRADED.includes(resource)) return validationFailure(`${where}: resource must be grain, ore, tools or wood`);
+    if (typeof resource !== 'string' || !R12_TRADED.includes(resource)) return validationFailure(`${where}: resource must be grain, ore, tools or wood`);
     const qty = v['qty'];
     if (!isIntString(qty) || BigInt(qty) < 1n || BigInt(qty) > checks.maxTradeQty) return validationFailure(`${where}: qty must be an IntString in 1 .. maxTradeQty`);
     return { ok: true, value: v as unknown as Op };
@@ -92,7 +92,7 @@ export function validateOpR11(v: CValue, where: string, checks: Pick<R11Checks, 
   }
   if (kind === 'CRAFT') {
     if (!hasExactFields(v, ['kind', 'recipe'])) return validationFailure(`${where}: CRAFT has unknown or missing fields`);
-    if (!(R11_RECIPES as readonly CValue[]).includes(v['recipe'] ?? null)) return validationFailure(`${where}: unknown recipe`);
+    if (!(R12_RECIPES as readonly CValue[]).includes(v['recipe'] ?? null)) return validationFailure(`${where}: unknown recipe`);
     return { ok: true, value: v as unknown as Op };
   }
   if (kind === 'SAY') {
@@ -127,7 +127,7 @@ function validateAttention(v: CValue | undefined): Validation<Attention> {
  * (SAY included, and the pace checks of §3.4), 1 <= maxRuns <= maxRoutineRuns, untilTick > E,
  * stopIfHungerAtLeast >= 1, everyTicks >= 1, 1 <= stopAfterFailures <= maxRuns.
  */
-function validateRoutine(v: CValue | undefined, limits: ParsedLimits, opOf: OpValidator, checks: R11Checks, E: bigint): Validation<Routine> {
+function validateRoutine(v: CValue | undefined, limits: ParsedLimits, opOf: OpValidator, checks: R12Checks, E: bigint): Validation<Routine> {
   if (v === undefined || !isCObject(v) || !hasExactFields(v, ROUTINE_FIELDS)) return validationFailure('config-v1: routine has unknown or missing fields');
   const plan = validatePlan(v['plan'], limits, opOf, 'config-v1: routine');
   if (!plan.ok) return plan;
@@ -152,7 +152,7 @@ function validateRoutine(v: CValue | undefined, limits: ParsedLimits, opOf: OpVa
 }
 
 /** `config-v1` (phase2-rules-m1 §7): schema, key, actor and at least one of attention and routine (a Routine or null). */
-function validateConfig(v: { readonly [k: string]: CValue }, limits: ParsedLimits, opOf: OpValidator, checks: R11Checks, E: bigint): Validation<ConfigV1> {
+function validateConfig(v: { readonly [k: string]: CValue }, limits: ParsedLimits, opOf: OpValidator, checks: R12Checks, E: bigint): Validation<ConfigV1> {
   const keys = Object.keys(v);
   if (!keys.every((k) => CONFIG_FIELDS.includes(k)) || !['schema', 'key', 'actor'].every((k) => Object.hasOwn(v, k))) {
     return validationFailure('config-v1: unknown or missing fields');
@@ -174,12 +174,12 @@ function validateConfig(v: { readonly [k: string]: CValue }, limits: ParsedLimit
 }
 
 /**
- * Structural check of a body under r11 (profile v2 §6.4 step 1): `command-v1`
- * and `cancel-v2` with the r11 ops, and `config-v1` (phase2-rules-m1 §7), whose
+ * Structural check of a body under r12 (profile v2 §6.4 step 1): `command-v1`
+ * and `cancel-v2` with the r12 ops, and `config-v1` (phase2-rules-m1 §7), whose
  * routine must end after E, the tick the body would be eligible at.
  */
-export function validatePayloadR11(v: CValue, limits: ParsedLimits, checks: R11Checks, E: bigint): Validation<Payload> {
-  const opOf: OpValidator = (op, where) => validateOpR11(op, where, checks);
+export function validatePayloadR12(v: CValue, limits: ParsedLimits, checks: R12Checks, E: bigint): Validation<Payload> {
+  const opOf: OpValidator = (op, where) => validateOpR12(op, where, checks);
   if (isCObject(v) && v['schema'] === 'config-v1') {
     if (BigInt(canonicalBytes(v).length) > limits.maxCommandBytes) return validationFailure('body exceeds maxCommandBytes');
     return validateConfig(v, limits, opOf, checks, E);
@@ -190,7 +190,7 @@ export function validatePayloadR11(v: CValue, limits: ParsedLimits, checks: R11C
     return validateContractEnvelope(v, checks, E);
   }
   const payload = validatePayloadWith(v, limits, opOf);
-  // r11: the pace checks of a command's plan (phase2-rules-m3 §3.4)
+  // r12: the pace checks of a command's plan (phase2-rules-m3 §3.4)
   if (payload.ok && payload.value.schema === 'command-v1') {
     const pace = paceProblem(payload.value.plan, checks.ticksPerStep);
     if (pace !== null) return validationFailure(`command-v1: ${pace}`);
@@ -206,89 +206,120 @@ export function validatePayloadR11(v: CValue, limits: ParsedLimits, checks: R11C
 export const CONTRACT_SCHEMAS: readonly string[] = ['contract-v1', 'accept-v1', 'fulfil-v1', 'revoke-v1', 'withdraw-v1'];
 /** The resources of a contract term (phase3-rules-m1 §4.1). */
 export const CONTRACT_RESOURCES: readonly string[] = ['coin', 'grain', 'ore', 'tools', 'wood'];
-const GRANT_OPS: readonly string[] = ['cancel', 'command'];
+const GRANT_OPS: readonly string[] = ['cancel', 'command', 'work'];
 const TERM_FIELDS: { readonly [kind: string]: readonly string[] } = {
   deposit: ['kind', 'party', 'resource', 'qty'],
   deliver: ['kind', 'party', 'resource', 'qty', 'within'],
-  pay: ['kind', 'to', 'resource', 'qty', 'after', 'onDelivery'],
+  // r12 (phase3-rules-m1b §3.1, §9): onBreach is required, like onDelivery
+  pay: ['kind', 'to', 'resource', 'qty', 'after', 'onDelivery', 'onBreach'],
   grant: ['kind', 'from', 'to', 'ops', 'after', 'until'],
 };
 
-/** An IntString in lo .. hi (hi absent: no upper bound). */
-function inRange(v: CValue | undefined, lo: bigint, hi?: bigint): boolean {
-  return isIntString(v) && BigInt(v) >= lo && (hi === undefined || BigInt(v) <= hi);
+// The details of a structural refusal name the term and the rule it breaks, from the requester's own input and
+// the world's Parameters only (phase3-rules-m1b §7, v2 §8.3), so that a Muse can mend its offer alone.
+
+/** Why `v` is not an IntString in lo .. hi (hi: the Parameter `hiName`), or null when it is. */
+function rangeProblem(v: CValue | undefined, name: string, lo: bigint, hi?: { readonly name: string; readonly value: bigint }): string | null {
+  if (!isIntString(v)) return `${name} must be an IntString`;
+  if (BigInt(v) < lo) return `${name} must be at least ${lo.toString()}`;
+  if (hi !== undefined && BigInt(v) > hi.value) return `${name} ${v} exceeds ${hi.name} ${hi.value.toString()}`;
+  return null;
 }
 
-/** One term of contract-v1 (phase3-rules-m1 §4.2), its references checked against the parties. */
-function validateTerm(t: CValue, where: string, parties: readonly string[], checks: R11Checks): Validation<Term> {
+/** One term of contract-v1 (phase3-rules-m1 §4.2, phase3-rules-m1b §2.3, §3.1), its references checked against the parties. */
+function validateTerm(t: CValue, where: string, parties: readonly string[], checks: R12Checks): Validation<Term> {
   if (!isCObject(t)) return validationFailure(`${where}: a term must be an object`);
   const kind = t['kind'];
   const fields = typeof kind === 'string' && Object.hasOwn(TERM_FIELDS, kind) ? TERM_FIELDS[kind] : undefined;
   if (fields === undefined) return validationFailure(`${where}: kind must be deposit, deliver, pay or grant`);
-  if (!hasExactFields(t, fields)) return validationFailure(`${where}: ${kind as string} has unknown or missing fields`);
+  if (!hasExactFields(t, fields)) return validationFailure(`${where}: a ${kind as string} term has exactly the fields ${fields.join(', ')}`);
   const isParty = (x: CValue | undefined): boolean => typeof x === 'string' && parties.includes(x);
+  const maxTicks = { name: 'maxTicks', value: checks.maxTicks };
   if (kind === 'grant') {
-    if (!isParty(t['from']) || !isParty(t['to'])) return validationFailure(`${where}: from and to must be parties`);
+    if (!isParty(t['from'])) return validationFailure(`${where}: from must be one of the parties`);
+    if (!isParty(t['to'])) return validationFailure(`${where}: to must be one of the parties`);
     if (t['from'] === t['to']) return validationFailure(`${where}: from and to must differ`);
     const ops = t['ops'];
     if (!Array.isArray(ops) || ops.length < 1 || !ops.every((op) => typeof op === 'string' && GRANT_OPS.includes(op))) {
-      return validationFailure(`${where}: ops must be a non-empty subset of ["cancel","command"]`);
+      return validationFailure(`${where}: ops must be a non-empty subset of ["cancel","command","work"]`);
     }
     for (let i = 1; i < ops.length; i++) if (!((ops[i - 1] as string) < (ops[i] as string))) return validationFailure(`${where}: ops must be in byte order without duplicates`);
-    if (!inRange(t['after'], 0n, checks.maxTicks) || !inRange(t['until'], 0n, checks.maxTicks)) return validationFailure(`${where}: after and until must be IntStrings in 0 .. maxTicks`);
+    const range = rangeProblem(t['after'], 'after', 0n, maxTicks) ?? rangeProblem(t['until'], 'until', 0n, maxTicks);
+    if (range !== null) return validationFailure(`${where}: ${range}`);
     if (!(BigInt(t['after'] as string) < BigInt(t['until'] as string))) return validationFailure(`${where}: after must be less than until`);
     return { ok: true, value: t as unknown as Term };
   }
-  const who = kind === 'pay' ? t['to'] : t['party'];
-  if (!isParty(who)) return validationFailure(`${where}: ${kind === 'pay' ? 'to' : 'party'} must be a party`);
+  const who = kind === 'pay' ? 'to' : 'party';
+  if (!isParty(t[who])) return validationFailure(`${where}: ${who} must be one of the parties`);
   const resource = t['resource'];
   if (typeof resource !== 'string' || !CONTRACT_RESOURCES.includes(resource)) return validationFailure(`${where}: resource must be coin, grain, ore, tools or wood`);
-  if (!inRange(t['qty'], 1n)) return validationFailure(`${where}: qty must be an IntString >= 1`);
-  if (kind === 'deliver' && !inRange(t['within'], 1n, checks.maxTicks)) return validationFailure(`${where}: within must be an IntString in 1 .. maxTicks`);
+  const qty = rangeProblem(t['qty'], 'qty', 1n);
+  if (qty !== null) return validationFailure(`${where}: ${qty}`);
+  if (kind === 'deliver') {
+    const within = rangeProblem(t['within'], 'within', 1n, maxTicks);
+    if (within !== null) return validationFailure(`${where}: ${within}`);
+  }
   if (kind === 'pay') {
-    if (!inRange(t['after'], 0n, checks.maxTicks)) return validationFailure(`${where}: after must be an IntString in 0 .. maxTicks`);
+    const after = rangeProblem(t['after'], 'after', 0n, maxTicks);
+    if (after !== null) return validationFailure(`${where}: ${after}`);
     const onDelivery = t['onDelivery'];
-    if (onDelivery !== null) {
-      if (!isIntString(onDelivery)) return validationFailure(`${where}: onDelivery must be null or the number of a deliver term`);
-      if (t['after'] !== '0') return validationFailure(`${where}: a pay on delivery must have after "0"`);
+    const onBreach = t['onBreach'];
+    if (onDelivery !== null && !isIntString(onDelivery)) return validationFailure(`${where}: onDelivery must be null or the number of a deliver term`);
+    if (onBreach !== null && !isIntString(onBreach)) return validationFailure(`${where}: onBreach must be null or the number of a deliver term`);
+    if (onDelivery !== null && onBreach !== null) return validationFailure(`${where}: onDelivery and onBreach cannot both be set`);
+    if ((onDelivery !== null || onBreach !== null) && t['after'] !== '0') {
+      return validationFailure(`${where}: a pay on ${onDelivery !== null ? 'delivery' : 'breach'} must have after "0"`);
     }
   }
   return { ok: true, value: t as unknown as Term };
 }
 
 /**
- * contract-v1 (phase3-rules-m1 §4.2 structure): 2 <= |parties| <= maxParties without duplicates, actor among
- * them; 1 <= |terms| <= maxTerms; E <= acceptBy <= E + maxTicks; every term well formed; onDelivery names a
- * deliver term; and the conservation of every resource.
+ * contract-v1 (phase3-rules-m1 §4.2 structure, phase3-rules-m1b §3.1): 2 <= |parties| <= maxParties without
+ * duplicates, actor among them; 1 <= |terms| <= maxTerms; E <= acceptBy <= E + maxTicks; every term well formed;
+ * onDelivery and onBreach name a deliver term; and the conservation of every resource.
  */
-function validateContract(v: { readonly [k: string]: CValue }, checks: R11Checks, E: bigint): Validation<ContractV1> {
-  if (!hasExactFields(v, ['schema', 'key', 'actor', 'parties', 'acceptBy', 'terms'])) return validationFailure('contract-v1: unknown or missing fields');
+function validateContract(v: { readonly [k: string]: CValue }, checks: R12Checks, E: bigint): Validation<ContractV1> {
+  if (!hasExactFields(v, ['schema', 'key', 'actor', 'parties', 'acceptBy', 'terms'])) return validationFailure('contract-v1: exactly the fields schema, key, actor, parties, acceptBy, terms');
   if (!isId(v['key'])) return validationFailure('contract-v1: key must be an Id');
   if (!isId(v['actor'])) return validationFailure('contract-v1: actor must be an Id');
   const parties = v['parties'];
   if (!Array.isArray(parties) || !parties.every((p) => isId(p))) return validationFailure('contract-v1: parties must be an array of Ids');
   const names = parties as readonly string[];
-  if (BigInt(names.length) < 2n || BigInt(names.length) > checks.maxParties) return validationFailure('contract-v1: parties must number 2 .. maxParties');
+  if (BigInt(names.length) < 2n || BigInt(names.length) > checks.maxParties) {
+    return validationFailure(`contract-v1: parties: ${String(names.length)} given, 2 .. maxParties ${checks.maxParties.toString()} allowed`);
+  }
   if (new Set(names).size !== names.length) return validationFailure('contract-v1: parties must not repeat');
   if (!names.includes(v['actor'])) return validationFailure('contract-v1: actor must be one of the parties');
-  if (!inRange(v['acceptBy'], E, E + checks.maxTicks)) return validationFailure('contract-v1: acceptBy must be an IntString in E .. E + maxTicks');
+  const acceptBy = v['acceptBy'];
+  if (!isIntString(acceptBy)) return validationFailure('contract-v1: acceptBy must be an IntString');
+  if (BigInt(acceptBy) < E) return validationFailure(`contract-v1: acceptBy ${acceptBy} is before the next tick ${E.toString()}`);
+  if (BigInt(acceptBy) > E + checks.maxTicks) return validationFailure(`contract-v1: acceptBy ${acceptBy} is more than maxTicks ${checks.maxTicks.toString()} after the next tick ${E.toString()}`);
   const terms = v['terms'];
-  if (!Array.isArray(terms) || BigInt(terms.length) < 1n || BigInt(terms.length) > checks.maxTerms) return validationFailure('contract-v1: terms must number 1 .. maxTerms');
+  if (!Array.isArray(terms)) return validationFailure('contract-v1: terms must be an array');
+  if (BigInt(terms.length) < 1n || BigInt(terms.length) > checks.maxTerms) {
+    return validationFailure(`contract-v1: terms: ${String(terms.length)} given, 1 .. maxTerms ${checks.maxTerms.toString()} allowed`);
+  }
   const checked: Term[] = [];
   for (let i = 0; i < terms.length; i++) {
     const term = validateTerm(terms[i] as CValue, `contract-v1: terms[${String(i)}]`, names, checks);
     if (!term.ok) return term;
     checked.push(term.value);
   }
-  // onDelivery names a deliver term (0-based)
+  // onDelivery and onBreach name a deliver term (0-based)
   for (let i = 0; i < checked.length; i++) {
     const t = checked[i];
-    if (t?.kind !== 'pay' || t.onDelivery === null) continue;
-    const index = BigInt(t.onDelivery);
-    const target = checked.find((_, j) => BigInt(j) === index);
-    if (target?.kind !== 'deliver') return validationFailure(`contract-v1: terms[${String(i)}]: onDelivery must name a deliver term`);
+    if (t?.kind !== 'pay') continue;
+    for (const [field, ref] of [['onDelivery', t.onDelivery], ['onBreach', t.onBreach]] as const) {
+      if (ref === null) continue;
+      const index = BigInt(ref);
+      const target = checked.find((_, j) => BigInt(j) === index);
+      if (target === undefined) return validationFailure(`contract-v1: terms[${String(i)}]: ${field} names terms[${ref}], which does not exist`);
+      if (target.kind !== 'deliver') return validationFailure(`contract-v1: terms[${String(i)}]: ${field} names terms[${ref}], a ${target.kind} term, not a deliver term`);
+    }
   }
-  // conservation: Σ pay ≤ Σ deposit + Σ deliver and Σ pay (onDelivery null) ≤ Σ deposit, per resource
+  // conservation (phase3-rules-m1 §4.2, phase3-rules-m1b §3.1): Σ pay ≤ Σ deposit + Σ deliver, and
+  // Σ pay with onDelivery and onBreach both null ≤ Σ deposit, per resource
   for (const r of CONTRACT_RESOURCES) {
     let pay = 0n;
     let payFree = 0n;
@@ -299,17 +330,22 @@ function validateContract(v: { readonly [k: string]: CValue }, checks: R11Checks
       const q = BigInt(t.qty);
       if (t.kind === 'pay') {
         pay += q;
-        if (t.onDelivery === null) payFree += q;
+        if (t.onDelivery === null && t.onBreach === null) payFree += q;
       } else if (t.kind === 'deposit') deposit += q;
       else deliver += q;
     }
-    if (pay > deposit + deliver || payFree > deposit) return validationFailure(`contract-v1: the terms pay more ${r} than is deposited or delivered`);
+    if (pay > deposit + deliver) {
+      return validationFailure(`contract-v1: conservation: ${r} pays ${pay.toString()} > deposits ${deposit.toString()} + delivers ${deliver.toString()}`);
+    }
+    if (payFree > deposit) {
+      return validationFailure(`contract-v1: conservation: ${r} pays without onDelivery or onBreach ${payFree.toString()} > deposits ${deposit.toString()}`);
+    }
   }
   return { ok: true, value: v as unknown as ContractV1 };
 }
 
 /** accept-v1, fulfil-v1, revoke-v1, withdraw-v1, or contract-v1 (phase3-rules-m1 §4). */
-function validateContractEnvelope(v: { readonly [k: string]: CValue }, checks: R11Checks, E: bigint): Validation<Payload> {
+function validateContractEnvelope(v: { readonly [k: string]: CValue }, checks: R12Checks, E: bigint): Validation<Payload> {
   const schema = v['schema'] as string;
   if (schema === 'contract-v1') return validateContract(v, checks, E);
   const withTerm = schema === 'fulfil-v1' || schema === 'revoke-v1';

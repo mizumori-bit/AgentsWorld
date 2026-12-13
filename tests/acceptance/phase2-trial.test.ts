@@ -83,7 +83,7 @@ describe('a trial: two Muses through `mw muse call`', { timeout: SLOW_TEST_TIMEO
     // ana lends ben her body (a grant, phase3-rules-m1): the offer names the contract; ben accepts it
     const offerFile = join(dir, 'offer.json');
     const T = Number((await mw('muse', 'call', '--url', url, '--token-file', ana!.tokenFile, 'get_self')).out['tick']);
-    writeFileSync(offerFile, JSON.stringify({ key: 'lend', parties: ['m/1', 'm/2'], acceptBy: String(T + 1000), terms: [{ kind: 'grant', from: 'm/1', to: 'm/2', ops: ['cancel', 'command'], after: '0', until: '50000' }] }));
+    writeFileSync(offerFile, JSON.stringify({ key: 'lend', parties: ['m/1', 'm/2'], acceptBy: String(T + 1000), allowGrant: true, terms: [{ kind: 'grant', from: 'm/1', to: 'm/2', ops: ['cancel', 'command'], after: '0', until: '50000' }] }));
     const offered = await mw('muse', 'call', '--url', url, '--token-file', ana!.tokenFile, 'offer_contract', '--args-file', offerFile);
     expect(offered).toMatchObject({ exit: 0, out: { code: 'ACCEPTED', contract: expect.stringMatching(/^c\//) } });
     const cid = offered.out['contract'] as string;

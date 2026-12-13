@@ -1,11 +1,11 @@
-# Muse World Phase 0 + Phase 1 (M1–M5a) + Phase 2 M1, M3b, M4 + Phase 3 M1 — reference implementation (Python)
+# Muse World Phase 0 + Phase 1 (M1–M5a) + Phase 2 M1, M3b, M4 + Phase 3 M1, M1b — reference implementation (Python)
 
 An independent implementation of `docs/design/phase0-profile-v2.md` (generator g1 version 2,
 rules r2), of `docs/design/phase1-rules-m1.md` to `-m5.md`, of `docs/design/phase2-rules-m1.md`,
-`-m3.md`, `-m4.md` and of `docs/design/phase3-rules-m1.md` (generator g2 version 9, rules r11), written from the
-text alone. It exists so that its digests can be compared with the production implementation: agreement means
+`-m3.md`, `-m4.md` and of `docs/design/phase3-rules-m1.md` and `-m1b.md` (generator g2 version 9, rules r12), written
+from the text alone. It exists so that its digests can be compared with the production implementation: agreement means
 the documents are unambiguous and both sides follow them. There are no profile v1 code paths (profile §13.3)
-and no code paths for g2 versions 1–8 (r3–r10; Phase 3 M1 preamble); earlier versions are in git history.
+and no code paths for g2 versions 1–8 or rules r3–r11 (Phase 3 M1b preamble); earlier versions are in git history.
 
 Requires Python 3.10 or newer, standard library only. Run everything from the repository root.
 
@@ -132,6 +132,39 @@ In G1 itself (seed `00…00`, g1 v2) the lower row is `0,1` impassable, `1,1` an
 The rule-bundle registry of this implementation holds r2 version 1 and the §11.1 test alias
 r2 version 2 (`H("rules-v1", {"id":"r2","version":"2"})`, identical semantics); `x3-rules-decision`
 switches to the alias and back, so any implementation running the scenarios must register it.
+
+## Phase 3 M1b: rules r12 (generator g2 version 9 unchanged)
+
+`docs/design/phase3-rules-m1b.md` replaces r11 with r12 (`H("rules-v1", {"id":"r12","version":"1"})`, test alias
+version 2); Parameters, maps and genesis stay g2 version 9. In `mwref.py`:
+
+- **`work` authority (§2)**: a command (at acceptance and at every stage) needs `command`, or `work` with a plan
+  whose ops are all MOVE, WORK, CRAFT or SAY (`command_ok`); grant `ops` may hold `work`.
+- **Collateral (§3)**: `pay.onBreach` (required, §9) names a `deliver`; at most one of `onDelivery` / `onBreach`,
+  `after 0` with either; unconditional pays (both null) are bounded by the deposits. Step c voids the delivered
+  term's breach pays after its delivery pays; step e pays them (FIFO) after voiding the delivery pays; step d
+  pays only unconditional pays.
+- **Revocation (§4)** in the acceptance commit: the authority row goes, the term is `revoked`, every party gets
+  `revoked` at the acceptance tick; the `revoke` column is gone; a contract left with no open or granted term ends
+  at the next tick's phase.
+- **Order items (§5)** carry `actor`; a principal's order on a body it does not own also writes an item (its key,
+  `routine:false`) to each body that principal owns, in actorId order.
+- **`offered` (§6)** one attention level above `attention.contract`.
+
+The new draws (the rules digest feeds them) change some Controller ties: `g2-mind-tie` has a new seed; in
+`g2-buymat` the draw now buys the wood first; `g2-year-small`'s NPCs no longer craft to sell within the year.
+New and revised scenarios:
+
+| Scenario | What it pins |
+|---|---|
+| `g2-contract-grant` (revised) | a `["cancel","work"]` grant: the grantee's labour plan (MOVE, WORK) runs; plans with a TRANSFER, a SELL or a BUY are `NOT_AVAILABLE` at acceptance; the revocation removes the row in its acceptance commit, so the next tick's stage fails; the grantees' own bodies get `order` items with `actor` and their key |
+| `g2-contract-collateral` | the §3 example twice: repaid in time (the breach pay void, the collateral refunded) and breached (the delivery pay void, the collateral paid to the lender) |
+| `g2-contract-offer-attention` | `offered` at `notify` for `low`, `wake` for `notify` and for `wake`; the other contract items at `attention.contract` |
+
+`g2-contract-limits` gains five structural refusals (both `onDelivery` and `onBreach`, `onBreach` with `after 1`,
+`onBreach` naming a deposit, unordered `ops` with `work`, a pay without `onBreach`). The selfcheck contract model
+does the revocation in the accept commit and the breach pays in steps c and e; the order-item model writes the
+delegate's items.
 
 ## Phase 3 M1: generator g2 version 9, rules r11 (contracts and delegation)
 

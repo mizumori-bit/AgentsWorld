@@ -391,10 +391,10 @@ export type TransferOp = {
 export type WorkOp = { readonly kind: 'WORK'; readonly site: string };
 /** r3 only (phase1-rules-m1 §6): make one tool at a settlement centre. */
 export type CraftOp = { readonly kind: 'CRAFT'; readonly recipe: 'tools' };
-/** r11 only (phase1-rules-m3 §5): sell to / buy from the market of the settlement the actor stands at. */
+/** r12 only (phase1-rules-m3 §5): sell to / buy from the market of the settlement the actor stands at. */
 export type SellOp = { readonly kind: 'SELL'; readonly resource: string; readonly qty: string };
 export type BuyOp = { readonly kind: 'BUY'; readonly resource: string; readonly qty: string };
-/** r11 only (phase2-rules-m1 §6): speech, UTF-8 bytes in canonical Base64 (RFC 4648 §4, padded). */
+/** r12 only (phase2-rules-m1 §6): speech, UTF-8 bytes in canonical Base64 (RFC 4648 §4, padded). */
 export type SayOp = { readonly kind: 'SAY'; readonly textB64: string };
 /** Ops of every bundle; r2 admits MOVE and TRANSFER only (anything else is INVALID_DECLARATION). */
 export type Op = MoveOp | TransferOp | WorkOp | CraftOp | SellOp | BuyOp | SayOp;
@@ -473,7 +473,16 @@ export type ContractResource = 'coin' | 'grain' | 'ore' | 'tools' | 'wood';
 export type Term =
   | { readonly kind: 'deposit'; readonly party: string; readonly resource: ContractResource; readonly qty: string }
   | { readonly kind: 'deliver'; readonly party: string; readonly resource: ContractResource; readonly qty: string; readonly within: string }
-  | { readonly kind: 'pay'; readonly to: string; readonly resource: ContractResource; readonly qty: string; readonly after: string; readonly onDelivery: string | null }
+  | {
+      readonly kind: 'pay';
+      readonly to: string;
+      readonly resource: ContractResource;
+      readonly qty: string;
+      readonly after: string;
+      readonly onDelivery: string | null;
+      /** r12 (phase3-rules-m1b §3): the deliver term whose breach makes this pay (collateral), or null. */
+      readonly onBreach: string | null;
+    }
   | { readonly kind: 'grant'; readonly from: string; readonly to: string; readonly ops: readonly string[]; readonly after: string; readonly until: string };
 /** `contract-v1` (phase3-rules-m1 §4.2): an offer. */
 export type ContractV1 = {
@@ -514,7 +523,6 @@ export type ContractRow = {
   readonly termState: readonly TermState[];
   readonly lots: readonly Lot[];
   readonly fulfil: readonly string[];
-  readonly revoke: readonly string[];
   readonly withdraw: readonly string[];
 };
 /** The event of a contract experience item (phase3-rules-m1 §7). */
@@ -606,6 +614,8 @@ export type ExpItem =
   | { readonly kind: 'born'; readonly settlementId: string; readonly x: string; readonly y: string }
   | {
       readonly kind: 'order';
+      /** The body the order moved (phase3-rules-m1b §5.1). */
+      readonly actor: string;
       /** issuer[1] of a principal's order; null for a routine order. */
       readonly orderKey: string | null;
       readonly routine: boolean;
