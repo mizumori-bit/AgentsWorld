@@ -1,0 +1,1745 @@
+{
+  "name": "g2-law-genesis",
+  "genesis": {
+    "genDigest": "ac1e8bd36157e83ac90866e6a86ccc20e8e5c8673be9e343a3db5d20410c278a",
+    "rulesDigest": "60dce0e15e72ed7755dfd303f34308c648bbecaec1d3902fd68f29eec2c557b9",
+    "paramsDigest": "82fd7cdc529a137131e89d6f7f5011c7c7e77a533ff17458c6868ca3ce06034b",
+    "stateRoot": "80661eb1d9cf2b1d3b89b411c65e6ce8ebc88bec4b7b71596cebaedf230bf917",
+    "controlRoot": "661eb258d01676c6a36a23c613f4f8133e9d18715521a9f18a92140d304a6039",
+    "logHead": "5cbfdf09c73d4055af17532b297957529441b19b29d6eb4148c963971b79d1bb",
+    "cells": [
+      "wffffffhhhpppppppppppphhmhppfffwwwfffffhhhffffff",
+      "pppppffffppppppppppppphhhhppppfwwwfffffhhhhfffff",
+      "pppppfffffpppppppppppphhhhppppfwwwfffffhhhhfffff",
+      "ppppppfffffpppppppppphhhhpppppwwwwfffffhhhhhhfff",
+      "ppppppfffffpppppppppphhhhpppppwwwwfffffhhhhhhhhh",
+      "ppppppffffffpppphhhhhhhhhpppppwwwwfffffhhhhhhhhh",
+      "ppppppffwffffpphhhhhhhhpppppppwwwwfffffhhhhhhhhh",
+      "ppppppwwwwfffpphmhhhhhppppppppwwwwfffffhhhhhmmmm",
+      "ppppppwwwwffffhhmmhhhhppppppppwwwwfffffhhhhmmmmm",
+      "ppppppwwwwffffhhmmhhhhppppppppwwwwfffffhhhhmmmmm",
+      "pppppppfwfffffhhmhhhhpppppppppwwwwpppppphhhmmmmm",
+      "ppppppppppffffhhmhhhhppppppppppwwwpppppphhhhmmmm",
+      "hppppppppppppfhhhhhhfppppppppppwwppppppphhhhmmmm",
+      "hhpppppppppppfhhhhhhffffffppppppwppppppphhhhhmmm",
+      "hhhpppppppppphhhhhhfffffffffppppwppppppphhhhhhmm",
+      "hhhhhhpppppphhhhhhfffffffffffppppppppppphhhhhhmm",
+      "hhhhhhhhhhhhhhhhhhffffffffffffpppppppppphhhhhhhm",
+      "hhhhhhhppppppfhhhffffffffffffpppppppppppphhhhhhh",
+      "hhhhhpppppppppffffffffffffffpppppppppppppphhhhhh",
+      "hhhhppppppppppfffffffffffffppppppppppppppppphhhh",
+      "hhhhppppppppppffffffffffffppppppppppppppppppphhh",
+      "hhhpppppppppppfffffffffffpppppppwpppppppffffffff",
+      "mhhpppppppppppffffffffppppppppppwppppppfffffffff",
+      "mhhppppppppppppffffffpppppppppppwpppppffffffffff",
+      "mhhpppppwppppppffffppppppppppppwwwpppfffffffffff",
+      "hhppppppppppppffffffpppppppppppppppppfffffffffff",
+      "ffffpppppppppfffffffppppppppppppppppffffffffffff",
+      "ffffffpppppffffffffffpppppppppppppppffffffffffff",
+      "ffffffffffffffffffffffpppppppppppppfffffffffffff",
+      "fffffffffffffffffffffffppppppppphppfffffwwwwwwwf",
+      "ffffffffffffffffffffffffppppphhhhhfffffwwwwwwwww",
+      "wwfffffffffffffffffffffffffhhhhmmhhffffwwwwwwwww"
+    ],
+    "settlements": [
+      [
+        "34",
+        "22"
+      ],
+      [
+        "7",
+        "19"
+      ],
+      [
+        "22",
+        "10"
+      ]
+    ],
+    "laws": {
+      "grind,field": {
+        "method": "grind",
+        "place": "field",
+        "inputs": {
+          "ore": "2"
+        },
+        "outputs": {
+          "wood": "2"
+        },
+        "minGrade": "7"
+      },
+      "grind,woodlot": {
+        "method": "grind",
+        "place": "woodlot",
+        "inputs": {
+          "ore": "1"
+        },
+        "outputs": {
+          "wood": "1"
+        },
+        "minGrade": "5"
+      },
+      "heat,field": {
+        "method": "heat",
+        "place": "field",
+        "inputs": {
+          "ore": "1"
+        },
+        "outputs": {
+          "grain": "2"
+        },
+        "minGrade": "2"
+      },
+      "heat,woodlot": {
+        "method": "heat",
+        "place": "woodlot",
+        "inputs": {
+          "ore": "2",
+          "grain": "1"
+        },
+        "outputs": {
+          "wood": "2"
+        },
+        "minGrade": "2"
+      },
+      "press,centre": {
+        "method": "press",
+        "place": "centre",
+        "inputs": {
+          "grain": "8"
+        },
+        "outputs": {
+          "tools": "1"
+        },
+        "minGrade": "0"
+      },
+      "press,field": {
+        "method": "press",
+        "place": "field",
+        "inputs": {
+          "grain": "2",
+          "ore": "1"
+        },
+        "outputs": {
+          "wood": "1"
+        },
+        "minGrade": "6"
+      },
+      "press,mine": {
+        "method": "press",
+        "place": "mine",
+        "inputs": {
+          "grain": "2",
+          "wood": "1"
+        },
+        "outputs": {
+          "ore": "1"
+        },
+        "minGrade": "3"
+      },
+      "press,woodlot": {
+        "method": "press",
+        "place": "woodlot",
+        "inputs": {
+          "wood": "4"
+        },
+        "outputs": {
+          "ore": "2"
+        },
+        "minGrade": "2"
+      },
+      "soak,field": {
+        "method": "soak",
+        "place": "field",
+        "inputs": {
+          "wood": "2"
+        },
+        "outputs": {
+          "grain": "2"
+        },
+        "minGrade": "5"
+      },
+      "soak,mine": {
+        "method": "soak",
+        "place": "mine",
+        "inputs": {
+          "ore": "2"
+        },
+        "outputs": {
+          "wood": "2"
+        },
+        "minGrade": "7"
+      },
+      "soak,woodlot": {
+        "method": "soak",
+        "place": "woodlot",
+        "inputs": {
+          "ore": "6"
+        },
+        "outputs": {
+          "tools": "2"
+        },
+        "minGrade": "0"
+      }
+    },
+    "grades": {
+      "10,14": "2",
+      "10,15": "7",
+      "10,16": "1",
+      "10,17": "3",
+      "10,18": "1",
+      "10,19": "6",
+      "10,20": "9",
+      "10,21": "9",
+      "10,22": "5",
+      "10,23": "9",
+      "10,24": "1",
+      "11,14": "8",
+      "11,15": "0",
+      "11,16": "2",
+      "11,17": "8",
+      "11,18": "8",
+      "11,19": "0",
+      "11,20": "1",
+      "11,21": "7",
+      "11,22": "8",
+      "11,23": "6",
+      "11,24": "0",
+      "12,14": "2",
+      "12,15": "8",
+      "12,16": "6",
+      "12,17": "4",
+      "12,18": "6",
+      "12,19": "3",
+      "12,20": "7",
+      "12,21": "4",
+      "12,22": "7",
+      "12,23": "7",
+      "12,24": "3",
+      "17,10": "1",
+      "17,11": "7",
+      "17,12": "2",
+      "17,13": "7",
+      "17,14": "9",
+      "17,15": "9",
+      "17,5": "3",
+      "17,6": "9",
+      "17,7": "6",
+      "18,10": "6",
+      "18,11": "5",
+      "18,12": "7",
+      "18,13": "7",
+      "18,14": "5",
+      "18,15": "2",
+      "18,5": "8",
+      "18,6": "2",
+      "18,7": "6",
+      "18,8": "9",
+      "18,9": "2",
+      "19,10": "2",
+      "19,11": "8",
+      "19,12": "2",
+      "19,13": "7",
+      "19,14": "4",
+      "19,15": "5",
+      "19,5": "3",
+      "19,6": "8",
+      "19,7": "0",
+      "19,8": "7",
+      "19,9": "9",
+      "2,14": "4",
+      "2,15": "6",
+      "2,16": "2",
+      "2,17": "5",
+      "2,18": "9",
+      "2,19": "9",
+      "2,20": "4",
+      "2,21": "3",
+      "2,22": "8",
+      "2,23": "4",
+      "2,24": "5",
+      "20,10": "7",
+      "20,11": "2",
+      "20,12": "6",
+      "20,13": "6",
+      "20,14": "4",
+      "20,15": "0",
+      "20,5": "1",
+      "20,6": "4",
+      "20,7": "9",
+      "20,8": "1",
+      "20,9": "0",
+      "21,10": "3",
+      "21,11": "1",
+      "21,12": "0",
+      "21,13": "5",
+      "21,14": "5",
+      "21,15": "1",
+      "21,5": "0",
+      "21,6": "8",
+      "21,7": "5",
+      "21,8": "5",
+      "21,9": "4",
+      "22,11": "1",
+      "22,12": "0",
+      "22,13": "5",
+      "22,14": "7",
+      "22,15": "3",
+      "22,5": "7",
+      "22,6": "8",
+      "22,7": "8",
+      "22,8": "3",
+      "22,9": "7",
+      "23,10": "9",
+      "23,11": "9",
+      "23,12": "7",
+      "23,13": "5",
+      "23,14": "2",
+      "23,15": "4",
+      "23,5": "1",
+      "23,6": "9",
+      "23,7": "9",
+      "23,8": "1",
+      "23,9": "6",
+      "24,10": "1",
+      "24,11": "5",
+      "24,12": "1",
+      "24,13": "0",
+      "24,14": "5",
+      "24,15": "6",
+      "24,5": "2",
+      "24,6": "8",
+      "24,7": "9",
+      "24,8": "5",
+      "24,9": "6",
+      "25,10": "4",
+      "25,11": "5",
+      "25,12": "7",
+      "25,13": "0",
+      "25,14": "0",
+      "25,15": "2",
+      "25,5": "9",
+      "25,6": "0",
+      "25,7": "2",
+      "25,8": "8",
+      "25,9": "2",
+      "26,10": "4",
+      "26,11": "7",
+      "26,12": "2",
+      "26,13": "7",
+      "26,14": "3",
+      "26,15": "8",
+      "26,5": "8",
+      "26,6": "6",
+      "26,7": "3",
+      "26,8": "4",
+      "26,9": "2",
+      "27,10": "3",
+      "27,11": "6",
+      "27,12": "8",
+      "27,13": "6",
+      "27,14": "0",
+      "27,15": "6",
+      "27,5": "6",
+      "27,6": "9",
+      "27,7": "2",
+      "27,8": "8",
+      "27,9": "7",
+      "29,17": "4",
+      "29,18": "7",
+      "29,19": "5",
+      "29,20": "1",
+      "29,21": "2",
+      "29,22": "7",
+      "29,23": "3",
+      "29,24": "6",
+      "29,25": "5",
+      "29,26": "3",
+      "29,27": "8",
+      "3,14": "7",
+      "3,15": "9",
+      "3,16": "8",
+      "3,17": "1",
+      "3,18": "2",
+      "3,19": "0",
+      "3,20": "2",
+      "3,21": "8",
+      "3,22": "6",
+      "3,23": "3",
+      "3,24": "5",
+      "30,17": "8",
+      "30,18": "4",
+      "30,19": "6",
+      "30,20": "3",
+      "30,21": "8",
+      "30,22": "2",
+      "30,23": "2",
+      "30,24": "4",
+      "30,25": "4",
+      "30,26": "3",
+      "30,27": "7",
+      "31,17": "4",
+      "31,18": "6",
+      "31,19": "0",
+      "31,20": "9",
+      "31,21": "5",
+      "31,22": "2",
+      "31,23": "4",
+      "31,25": "0",
+      "31,26": "4",
+      "31,27": "6",
+      "32,17": "0",
+      "32,18": "9",
+      "32,19": "9",
+      "32,20": "5",
+      "32,25": "9",
+      "32,26": "8",
+      "32,27": "0",
+      "33,17": "8",
+      "33,18": "6",
+      "33,19": "7",
+      "33,20": "7",
+      "33,21": "0",
+      "33,22": "0",
+      "33,23": "3",
+      "33,25": "6",
+      "33,26": "2",
+      "33,27": "7",
+      "34,17": "4",
+      "34,18": "5",
+      "34,19": "6",
+      "34,20": "0",
+      "34,21": "9",
+      "34,23": "6",
+      "34,24": "4",
+      "34,25": "0",
+      "34,26": "6",
+      "34,27": "5",
+      "35,17": "8",
+      "35,18": "5",
+      "35,19": "0",
+      "35,20": "0",
+      "35,21": "9",
+      "35,22": "1",
+      "35,23": "9",
+      "35,24": "5",
+      "35,25": "9",
+      "35,26": "8",
+      "35,27": "7",
+      "36,17": "2",
+      "36,18": "4",
+      "36,19": "9",
+      "36,20": "8",
+      "36,21": "4",
+      "36,22": "8",
+      "36,23": "1",
+      "36,24": "4",
+      "36,25": "7",
+      "36,26": "4",
+      "36,27": "8",
+      "37,17": "1",
+      "37,18": "3",
+      "37,19": "6",
+      "37,20": "3",
+      "37,21": "8",
+      "37,22": "6",
+      "37,23": "8",
+      "37,24": "1",
+      "37,25": "0",
+      "37,26": "2",
+      "37,27": "6",
+      "38,17": "4",
+      "38,18": "7",
+      "38,19": "6",
+      "38,20": "2",
+      "38,21": "7",
+      "38,22": "8",
+      "38,23": "7",
+      "38,24": "0",
+      "38,25": "2",
+      "38,26": "0",
+      "38,27": "1",
+      "39,17": "6",
+      "39,18": "2",
+      "39,19": "7",
+      "39,20": "5",
+      "39,21": "4",
+      "39,22": "5",
+      "39,23": "6",
+      "39,24": "4",
+      "39,25": "8",
+      "39,26": "8",
+      "39,27": "8",
+      "4,14": "5",
+      "4,15": "6",
+      "4,16": "8",
+      "4,17": "6",
+      "4,18": "6",
+      "4,19": "8",
+      "4,20": "4",
+      "4,21": "5",
+      "4,22": "4",
+      "4,23": "5",
+      "4,24": "7",
+      "5,14": "3",
+      "5,15": "0",
+      "5,16": "0",
+      "5,17": "1",
+      "5,18": "3",
+      "5,19": "3",
+      "5,20": "3",
+      "5,21": "7",
+      "5,22": "8",
+      "5,23": "5",
+      "5,24": "3",
+      "6,14": "1",
+      "6,15": "2",
+      "6,16": "3",
+      "6,17": "9",
+      "6,18": "9",
+      "6,19": "3",
+      "6,20": "3",
+      "6,21": "1",
+      "6,22": "6",
+      "6,23": "7",
+      "6,24": "3",
+      "7,14": "7",
+      "7,15": "9",
+      "7,16": "9",
+      "7,17": "1",
+      "7,18": "7",
+      "7,20": "3",
+      "7,21": "3",
+      "7,22": "5",
+      "7,23": "7",
+      "7,24": "9",
+      "8,14": "2",
+      "8,15": "4",
+      "8,16": "0",
+      "8,17": "7",
+      "8,18": "0",
+      "8,19": "0",
+      "8,20": "5",
+      "8,21": "2",
+      "8,22": "0",
+      "8,23": "4",
+      "9,14": "7",
+      "9,15": "3",
+      "9,16": "6",
+      "9,17": "8",
+      "9,18": "9",
+      "9,19": "3",
+      "9,20": "3",
+      "9,21": "4",
+      "9,22": "6",
+      "9,23": "0",
+      "9,24": "7"
+    }
+  },
+  "steps": [],
+  "final": {
+    "balances": {
+      "n/0/0": {
+        "coin": "100",
+        "grain": "6",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/0/1": {
+        "coin": "100",
+        "grain": "6",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "n/0/2": {
+        "coin": "100",
+        "grain": "6",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/0/3": {
+        "coin": "100",
+        "grain": "6",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "n/0/4": {
+        "coin": "100",
+        "grain": "6",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/0/5": {
+        "coin": "100",
+        "grain": "6",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "n/0/6": {
+        "coin": "100",
+        "grain": "6",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/0/7": {
+        "coin": "100",
+        "grain": "6",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "n/1/0": {
+        "coin": "100",
+        "grain": "6",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/1/1": {
+        "coin": "100",
+        "grain": "6",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "n/1/2": {
+        "coin": "100",
+        "grain": "6",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/1/3": {
+        "coin": "100",
+        "grain": "6",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "n/1/4": {
+        "coin": "100",
+        "grain": "6",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/1/5": {
+        "coin": "100",
+        "grain": "6",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "n/1/6": {
+        "coin": "100",
+        "grain": "6",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/1/7": {
+        "coin": "100",
+        "grain": "6",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "n/2/0": {
+        "coin": "100",
+        "grain": "6",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/2/1": {
+        "coin": "100",
+        "grain": "6",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "n/2/2": {
+        "coin": "100",
+        "grain": "6",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/2/3": {
+        "coin": "100",
+        "grain": "6",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "n/2/4": {
+        "coin": "100",
+        "grain": "6",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/2/5": {
+        "coin": "100",
+        "grain": "6",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "n/2/6": {
+        "coin": "100",
+        "grain": "6",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/2/7": {
+        "coin": "100",
+        "grain": "6",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "s/0": {
+        "coin": "2000",
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      },
+      "s/1": {
+        "coin": "2000",
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      },
+      "s/2": {
+        "coin": "2000",
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      }
+    },
+    "bodies": {
+      "n/0/0": [
+        "34",
+        "22"
+      ],
+      "n/0/1": [
+        "34",
+        "22"
+      ],
+      "n/0/2": [
+        "34",
+        "22"
+      ],
+      "n/0/3": [
+        "34",
+        "22"
+      ],
+      "n/0/4": [
+        "34",
+        "22"
+      ],
+      "n/0/5": [
+        "34",
+        "22"
+      ],
+      "n/0/6": [
+        "34",
+        "22"
+      ],
+      "n/0/7": [
+        "34",
+        "22"
+      ],
+      "n/1/0": [
+        "7",
+        "19"
+      ],
+      "n/1/1": [
+        "7",
+        "19"
+      ],
+      "n/1/2": [
+        "7",
+        "19"
+      ],
+      "n/1/3": [
+        "7",
+        "19"
+      ],
+      "n/1/4": [
+        "7",
+        "19"
+      ],
+      "n/1/5": [
+        "7",
+        "19"
+      ],
+      "n/1/6": [
+        "7",
+        "19"
+      ],
+      "n/1/7": [
+        "7",
+        "19"
+      ],
+      "n/2/0": [
+        "22",
+        "10"
+      ],
+      "n/2/1": [
+        "22",
+        "10"
+      ],
+      "n/2/2": [
+        "22",
+        "10"
+      ],
+      "n/2/3": [
+        "22",
+        "10"
+      ],
+      "n/2/4": [
+        "22",
+        "10"
+      ],
+      "n/2/5": [
+        "22",
+        "10"
+      ],
+      "n/2/6": [
+        "22",
+        "10"
+      ],
+      "n/2/7": [
+        "22",
+        "10"
+      ]
+    },
+    "orders": {},
+    "receipts": {},
+    "ledger": {
+      "coin": {
+        "resource": "coin",
+        "genesis": "8400",
+        "sources": {
+          "craft": "0",
+          "harvest": "0",
+          "transform": "0"
+        },
+        "sinks": {
+          "build": "0",
+          "craft": "0",
+          "eat": "0",
+          "experiment": "0",
+          "transform": "0",
+          "wear": "0"
+        }
+      },
+      "grain": {
+        "resource": "grain",
+        "genesis": "264",
+        "sources": {
+          "craft": "0",
+          "harvest": "0",
+          "transform": "0"
+        },
+        "sinks": {
+          "build": "0",
+          "craft": "0",
+          "eat": "0",
+          "experiment": "0",
+          "transform": "0",
+          "wear": "0"
+        }
+      },
+      "ore": {
+        "resource": "ore",
+        "genesis": "30",
+        "sources": {
+          "craft": "0",
+          "harvest": "0",
+          "transform": "0"
+        },
+        "sinks": {
+          "build": "0",
+          "craft": "0",
+          "eat": "0",
+          "experiment": "0",
+          "transform": "0",
+          "wear": "0"
+        }
+      },
+      "tools": {
+        "resource": "tools",
+        "genesis": "24",
+        "sources": {
+          "craft": "0",
+          "harvest": "0",
+          "transform": "0"
+        },
+        "sinks": {
+          "build": "0",
+          "craft": "0",
+          "eat": "0",
+          "experiment": "0",
+          "transform": "0",
+          "wear": "0"
+        }
+      },
+      "wood": {
+        "resource": "wood",
+        "genesis": "60",
+        "sources": {
+          "craft": "0",
+          "harvest": "0",
+          "transform": "0"
+        },
+        "sinks": {
+          "build": "0",
+          "craft": "0",
+          "eat": "0",
+          "experiment": "0",
+          "transform": "0",
+          "wear": "0"
+        }
+      }
+    },
+    "sites": {},
+    "vital": {
+      "n/0/0": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/0/1": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/0/2": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/0/3": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/0/4": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/0/5": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/0/6": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/0/7": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/1/0": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/1/1": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/1/2": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/1/3": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/1/4": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/1/5": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/1/6": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/1/7": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/2/0": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/2/1": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/2/2": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/2/3": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/2/4": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/2/5": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/2/6": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/2/7": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      }
+    },
+    "npc": {
+      "n/0/0": {
+        "home": "s/0",
+        "controller": "external",
+        "traits": {
+          "caution": "7",
+          "diligence": "8",
+          "thrift": "6"
+        }
+      },
+      "n/0/1": {
+        "home": "s/0",
+        "controller": "internal",
+        "traits": {
+          "caution": "5",
+          "diligence": "7",
+          "thrift": "2"
+        }
+      },
+      "n/0/2": {
+        "home": "s/0",
+        "controller": "internal",
+        "traits": {
+          "caution": "0",
+          "diligence": "9",
+          "thrift": "0"
+        }
+      },
+      "n/0/3": {
+        "home": "s/0",
+        "controller": "internal",
+        "traits": {
+          "caution": "7",
+          "diligence": "2",
+          "thrift": "1"
+        }
+      },
+      "n/0/4": {
+        "home": "s/0",
+        "controller": "internal",
+        "traits": {
+          "caution": "0",
+          "diligence": "0",
+          "thrift": "0"
+        }
+      },
+      "n/0/5": {
+        "home": "s/0",
+        "controller": "internal",
+        "traits": {
+          "caution": "5",
+          "diligence": "5",
+          "thrift": "3"
+        }
+      },
+      "n/0/6": {
+        "home": "s/0",
+        "controller": "internal",
+        "traits": {
+          "caution": "7",
+          "diligence": "5",
+          "thrift": "9"
+        }
+      },
+      "n/0/7": {
+        "home": "s/0",
+        "controller": "internal",
+        "traits": {
+          "caution": "5",
+          "diligence": "8",
+          "thrift": "0"
+        }
+      },
+      "n/1/0": {
+        "home": "s/1",
+        "controller": "external",
+        "traits": {
+          "caution": "1",
+          "diligence": "5",
+          "thrift": "9"
+        }
+      },
+      "n/1/1": {
+        "home": "s/1",
+        "controller": "internal",
+        "traits": {
+          "caution": "2",
+          "diligence": "0",
+          "thrift": "1"
+        }
+      },
+      "n/1/2": {
+        "home": "s/1",
+        "controller": "internal",
+        "traits": {
+          "caution": "8",
+          "diligence": "6",
+          "thrift": "0"
+        }
+      },
+      "n/1/3": {
+        "home": "s/1",
+        "controller": "internal",
+        "traits": {
+          "caution": "2",
+          "diligence": "7",
+          "thrift": "1"
+        }
+      },
+      "n/1/4": {
+        "home": "s/1",
+        "controller": "internal",
+        "traits": {
+          "caution": "3",
+          "diligence": "6",
+          "thrift": "4"
+        }
+      },
+      "n/1/5": {
+        "home": "s/1",
+        "controller": "internal",
+        "traits": {
+          "caution": "9",
+          "diligence": "4",
+          "thrift": "2"
+        }
+      },
+      "n/1/6": {
+        "home": "s/1",
+        "controller": "internal",
+        "traits": {
+          "caution": "7",
+          "diligence": "6",
+          "thrift": "3"
+        }
+      },
+      "n/1/7": {
+        "home": "s/1",
+        "controller": "internal",
+        "traits": {
+          "caution": "1",
+          "diligence": "6",
+          "thrift": "7"
+        }
+      },
+      "n/2/0": {
+        "home": "s/2",
+        "controller": "internal",
+        "traits": {
+          "caution": "3",
+          "diligence": "1",
+          "thrift": "8"
+        }
+      },
+      "n/2/1": {
+        "home": "s/2",
+        "controller": "internal",
+        "traits": {
+          "caution": "3",
+          "diligence": "1",
+          "thrift": "5"
+        }
+      },
+      "n/2/2": {
+        "home": "s/2",
+        "controller": "internal",
+        "traits": {
+          "caution": "9",
+          "diligence": "1",
+          "thrift": "7"
+        }
+      },
+      "n/2/3": {
+        "home": "s/2",
+        "controller": "internal",
+        "traits": {
+          "caution": "8",
+          "diligence": "2",
+          "thrift": "9"
+        }
+      },
+      "n/2/4": {
+        "home": "s/2",
+        "controller": "internal",
+        "traits": {
+          "caution": "8",
+          "diligence": "2",
+          "thrift": "7"
+        }
+      },
+      "n/2/5": {
+        "home": "s/2",
+        "controller": "internal",
+        "traits": {
+          "caution": "4",
+          "diligence": "6",
+          "thrift": "7"
+        }
+      },
+      "n/2/6": {
+        "home": "s/2",
+        "controller": "internal",
+        "traits": {
+          "caution": "4",
+          "diligence": "0",
+          "thrift": "6"
+        }
+      },
+      "n/2/7": {
+        "home": "s/2",
+        "controller": "internal",
+        "traits": {
+          "caution": "0",
+          "diligence": "1",
+          "thrift": "1"
+        }
+      }
+    },
+    "mind": {
+      "n/0/1": {
+        "thinkAt": "1"
+      },
+      "n/0/2": {
+        "thinkAt": "1"
+      },
+      "n/0/3": {
+        "thinkAt": "1"
+      },
+      "n/0/4": {
+        "thinkAt": "1"
+      },
+      "n/0/5": {
+        "thinkAt": "1"
+      },
+      "n/0/6": {
+        "thinkAt": "1"
+      },
+      "n/0/7": {
+        "thinkAt": "1"
+      },
+      "n/1/1": {
+        "thinkAt": "1"
+      },
+      "n/1/2": {
+        "thinkAt": "1"
+      },
+      "n/1/3": {
+        "thinkAt": "1"
+      },
+      "n/1/4": {
+        "thinkAt": "1"
+      },
+      "n/1/5": {
+        "thinkAt": "1"
+      },
+      "n/1/6": {
+        "thinkAt": "1"
+      },
+      "n/1/7": {
+        "thinkAt": "1"
+      },
+      "n/2/0": {
+        "thinkAt": "1"
+      },
+      "n/2/1": {
+        "thinkAt": "1"
+      },
+      "n/2/2": {
+        "thinkAt": "1"
+      },
+      "n/2/3": {
+        "thinkAt": "1"
+      },
+      "n/2/4": {
+        "thinkAt": "1"
+      },
+      "n/2/5": {
+        "thinkAt": "1"
+      },
+      "n/2/6": {
+        "thinkAt": "1"
+      },
+      "n/2/7": {
+        "thinkAt": "1"
+      }
+    },
+    "settlements": {
+      "s/0": {
+        "settlementId": "s/0",
+        "x": "34",
+        "y": "22",
+        "radius": "5"
+      },
+      "s/1": {
+        "settlementId": "s/1",
+        "x": "7",
+        "y": "19",
+        "radius": "5"
+      },
+      "s/2": {
+        "settlementId": "s/2",
+        "x": "22",
+        "y": "10",
+        "radius": "5"
+      }
+    },
+    "markets": {
+      "s/0": {
+        "prices": {
+          "grain": "2",
+          "ore": "6",
+          "tools": "30",
+          "wood": "4"
+        }
+      },
+      "s/1": {
+        "prices": {
+          "grain": "2",
+          "ore": "6",
+          "tools": "30",
+          "wood": "4"
+        }
+      },
+      "s/2": {
+        "prices": {
+          "grain": "2",
+          "ore": "6",
+          "tools": "30",
+          "wood": "4"
+        }
+      }
+    },
+    "beliefs": {
+      "n/0/1": {
+        "s/0": {
+          "prices": {
+            "grain": "2",
+            "ore": "6",
+            "tools": "30",
+            "wood": "4"
+          },
+          "seenAt": "0",
+          "x": "34",
+          "y": "22"
+        }
+      },
+      "n/0/2": {
+        "s/0": {
+          "prices": {
+            "grain": "2",
+            "ore": "6",
+            "tools": "30",
+            "wood": "4"
+          },
+          "seenAt": "0",
+          "x": "34",
+          "y": "22"
+        }
+      },
+      "n/0/3": {
+        "s/0": {
+          "prices": {
+            "grain": "2",
+            "ore": "6",
+            "tools": "30",
+            "wood": "4"
+          },
+          "seenAt": "0",
+          "x": "34",
+          "y": "22"
+        }
+      },
+      "n/0/4": {
+        "s/0": {
+          "prices": {
+            "grain": "2",
+            "ore": "6",
+            "tools": "30",
+            "wood": "4"
+          },
+          "seenAt": "0",
+          "x": "34",
+          "y": "22"
+        }
+      },
+      "n/0/5": {
+        "s/0": {
+          "prices": {
+            "grain": "2",
+            "ore": "6",
+            "tools": "30",
+            "wood": "4"
+          },
+          "seenAt": "0",
+          "x": "34",
+          "y": "22"
+        }
+      },
+      "n/0/6": {
+        "s/0": {
+          "prices": {
+            "grain": "2",
+            "ore": "6",
+            "tools": "30",
+            "wood": "4"
+          },
+          "seenAt": "0",
+          "x": "34",
+          "y": "22"
+        }
+      },
+      "n/0/7": {
+        "s/0": {
+          "prices": {
+            "grain": "2",
+            "ore": "6",
+            "tools": "30",
+            "wood": "4"
+          },
+          "seenAt": "0",
+          "x": "34",
+          "y": "22"
+        }
+      },
+      "n/1/1": {
+        "s/1": {
+          "prices": {
+            "grain": "2",
+            "ore": "6",
+            "tools": "30",
+            "wood": "4"
+          },
+          "seenAt": "0",
+          "x": "7",
+          "y": "19"
+        }
+      },
+      "n/1/2": {
+        "s/1": {
+          "prices": {
+            "grain": "2",
+            "ore": "6",
+            "tools": "30",
+            "wood": "4"
+          },
+          "seenAt": "0",
+          "x": "7",
+          "y": "19"
+        }
+      },
+      "n/1/3": {
+        "s/1": {
+          "prices": {
+            "grain": "2",
+            "ore": "6",
+            "tools": "30",
+            "wood": "4"
+          },
+          "seenAt": "0",
+          "x": "7",
+          "y": "19"
+        }
+      },
+      "n/1/4": {
+        "s/1": {
+          "prices": {
+            "grain": "2",
+            "ore": "6",
+            "tools": "30",
+            "wood": "4"
+          },
+          "seenAt": "0",
+          "x": "7",
+          "y": "19"
+        }
+      },
+      "n/1/5": {
+        "s/1": {
+          "prices": {
+            "grain": "2",
+            "ore": "6",
+            "tools": "30",
+            "wood": "4"
+          },
+          "seenAt": "0",
+          "x": "7",
+          "y": "19"
+        }
+      },
+      "n/1/6": {
+        "s/1": {
+          "prices": {
+            "grain": "2",
+            "ore": "6",
+            "tools": "30",
+            "wood": "4"
+          },
+          "seenAt": "0",
+          "x": "7",
+          "y": "19"
+        }
+      },
+      "n/1/7": {
+        "s/1": {
+          "prices": {
+            "grain": "2",
+            "ore": "6",
+            "tools": "30",
+            "wood": "4"
+          },
+          "seenAt": "0",
+          "x": "7",
+          "y": "19"
+        }
+      },
+      "n/2/0": {
+        "s/2": {
+          "prices": {
+            "grain": "2",
+            "ore": "6",
+            "tools": "30",
+            "wood": "4"
+          },
+          "seenAt": "0",
+          "x": "22",
+          "y": "10"
+        }
+      },
+      "n/2/1": {
+        "s/2": {
+          "prices": {
+            "grain": "2",
+            "ore": "6",
+            "tools": "30",
+            "wood": "4"
+          },
+          "seenAt": "0",
+          "x": "22",
+          "y": "10"
+        }
+      },
+      "n/2/2": {
+        "s/2": {
+          "prices": {
+            "grain": "2",
+            "ore": "6",
+            "tools": "30",
+            "wood": "4"
+          },
+          "seenAt": "0",
+          "x": "22",
+          "y": "10"
+        }
+      },
+      "n/2/3": {
+        "s/2": {
+          "prices": {
+            "grain": "2",
+            "ore": "6",
+            "tools": "30",
+            "wood": "4"
+          },
+          "seenAt": "0",
+          "x": "22",
+          "y": "10"
+        }
+      },
+      "n/2/4": {
+        "s/2": {
+          "prices": {
+            "grain": "2",
+            "ore": "6",
+            "tools": "30",
+            "wood": "4"
+          },
+          "seenAt": "0",
+          "x": "22",
+          "y": "10"
+        }
+      },
+      "n/2/5": {
+        "s/2": {
+          "prices": {
+            "grain": "2",
+            "ore": "6",
+            "tools": "30",
+            "wood": "4"
+          },
+          "seenAt": "0",
+          "x": "22",
+          "y": "10"
+        }
+      },
+      "n/2/6": {
+        "s/2": {
+          "prices": {
+            "grain": "2",
+            "ore": "6",
+            "tools": "30",
+            "wood": "4"
+          },
+          "seenAt": "0",
+          "x": "22",
+          "y": "10"
+        }
+      },
+      "n/2/7": {
+        "s/2": {
+          "prices": {
+            "grain": "2",
+            "ore": "6",
+            "tools": "30",
+            "wood": "4"
+          },
+          "seenAt": "0",
+          "x": "22",
+          "y": "10"
+        }
+      }
+    },
+    "population": {
+      "s/0": {
+        "settlementId": "s/0",
+        "count": "100",
+        "hungerDays": "0",
+        "birthAcc": "0",
+        "toolAcc": "0",
+        "births": "0",
+        "deaths": "0",
+        "migratedIn": "0",
+        "migratedOut": "0",
+        "incarnated": "0"
+      },
+      "s/1": {
+        "settlementId": "s/1",
+        "count": "100",
+        "hungerDays": "0",
+        "birthAcc": "0",
+        "toolAcc": "0",
+        "births": "0",
+        "deaths": "0",
+        "migratedIn": "0",
+        "migratedOut": "0",
+        "incarnated": "0"
+      },
+      "s/2": {
+        "settlementId": "s/2",
+        "count": "100",
+        "hungerDays": "0",
+        "birthAcc": "0",
+        "toolAcc": "0",
+        "births": "0",
+        "deaths": "0",
+        "migratedIn": "0",
+        "migratedOut": "0",
+        "incarnated": "0"
+      }
+    },
+    "boards": {},
+    "muses": {
+      "n/0/0": {
+        "actorId": "n/0/0",
+        "owner": "pA",
+        "expSeq": "0",
+        "routine": null,
+        "attention": {
+          "contract": "notify",
+          "daily": "low",
+          "heard": "notify",
+          "hungerWake": "3",
+          "orderDone": "notify",
+          "orderFailed": "wake",
+          "org": "notify",
+          "research": "notify",
+          "routineStopped": "wake"
+        }
+      },
+      "n/1/0": {
+        "actorId": "n/1/0",
+        "owner": "pB",
+        "expSeq": "0",
+        "routine": null,
+        "attention": {
+          "contract": "notify",
+          "daily": "low",
+          "heard": "notify",
+          "hungerWake": "3",
+          "orderDone": "notify",
+          "orderFailed": "wake",
+          "org": "notify",
+          "research": "notify",
+          "routineStopped": "wake"
+        }
+      }
+    },
+    "exp": {},
+    "contracts": {},
+    "orgs": {},
+    "proposals": {},
+    "findings": {},
+    "inventions": {},
+    "defs": {},
+    "knows": {}
+  }
+}

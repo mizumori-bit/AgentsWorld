@@ -43,8 +43,8 @@ describe('a g2 world in storage, engine and CLI', slow, () => {
     const dump = (await ok('inspect', '--dir', W)) as unknown as Dump & { manifest: Record<string, any>; head: Record<string, any> };
     expect(dump.manifest.params.schema).toMatch(/^g2-params-v\d+$/);
     // the g2 table set, empty tables included
-    expect(Object.keys(dump.state).sort()).toEqual(['actor', 'balance', 'body', 'cell', 'ledger', 'market', 'npc', 'population', 'settlement', 'site', 'vital']);
-    expect(Object.keys(dump.control).sort()).toEqual(['authority', 'belief', 'board', 'clock', 'contract', 'counters', 'decision', 'exp', 'inbox', 'job', 'mind', 'muse', 'order', 'org', 'principal', 'proposal', 'rules']);
+    expect(Object.keys(dump.state).sort()).toEqual(['actor', 'balance', 'body', 'cell', 'law', 'ledger', 'market', 'npc', 'population', 'settlement', 'site', 'vital']);
+    expect(Object.keys(dump.control).sort()).toEqual(['authority', 'belief', 'board', 'clock', 'contract', 'counters', 'decision', 'def', 'exp', 'finding', 'inbox', 'invention', 'job', 'know', 'mind', 'muse', 'order', 'org', 'principal', 'proposal', 'rules']);
     expect(rows(dump, 'settlement').length).toBe(3);
     expect(rows(dump, 'npc').length).toBe(24);
     // the NPCs thought and acted on their own: mind orders exist, and the day-1 job ran (grain was eaten)
@@ -149,7 +149,7 @@ describe('what a principal observes in a g2 world (profile v2 §8.3)', slow, () 
     expect(actor.actorId).toBe('n/0/0');
     expect(actor.balances.map((b: { resource: string }) => b.resource)).toEqual(['coin', 'grain', 'ore', 'tools', 'wood']);
     const text = JSON.stringify(seen);
-    for (const hidden of ['n/0/1', 'n/1/0', 's/0', 's/1', 'pB', 'prices', 'market', 'belief', 'board', 'population', 'hunger', 'fatigue', 'traits', 'commitNo', 'lastAccept', 'logHead', 'stateRoot', 'm/']) {
+    for (const hidden of ['n/0/1', 'n/1/0', 's/0', 's/1', 'pB', 'prices', 'market', 'belief', 'board', 'population', 'hunger', 'fatigue', 'traits', 'commitNo', 'lastAccept', 'logHead', 'stateRoot', 'm/', 'grade', 'law', 'finding', 'invention']) {
       expect(text, hidden).not.toContain(hidden);
     }
     // another principal's NPC, an internal NPC, a settlement, an unknown actor: one and the same refusal

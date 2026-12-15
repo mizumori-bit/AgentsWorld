@@ -1,10 +1,11 @@
 import { canonicalize, compareUtf8, divNonNeg, draw64, toIntString } from '@mw/canon';
 import { CANON_VERSION, RNG_VERSION } from '../params.ts';
-import { GEN_G2_DIGEST, RULES_R13_DIGEST } from '../digests.ts';
+import { GEN_G2_DIGEST, RULES_R14_DIGEST } from '../digests.ts';
 import { InvalidParamsError } from '../errors.ts';
 import type { G2Params, Key, Row, TableName } from '../types.ts';
-import { newMuseRow } from '../r13/muse.ts';
-import { marketDepth } from '../r13/ops.ts';
+import { newMuseRow } from '../r14/muse.ts';
+import { marketDepth } from '../r14/ops.ts';
+import { g2Laws, gradeOf } from './laws.ts';
 import { G2_RESOURCES, TRADED, g2Numbers } from './params.ts';
 
 /** Terrain of a g2 cell (phase1-rules-m1 §3.1). */
@@ -185,10 +186,10 @@ export function externalActors(params: G2Params): Set<string> {
 }
 
 /**
- * Every genesis row of generator g2 version 9 (phase1-rules-m1 §3 with
+ * Every genesis row of generator g2 version 10 (phase1-rules-m1 §3 with
  * phase1-rules-m2 §3, phase1-rules-m3 §3, phase1-rules-m4 §3, phase2-rules-m1
- * §4.1, §5): cells, sites, settlements, markets, populations, actors, bodies,
- * npc rows, balances, vital, ledger, the control rows of profile v2 §4.2, the
+ * §4.1, §5, phase3-rules-m3 §4): cells, sites (with their grade), settlements, markets, populations, actors,
+ * bodies, npc rows, balances, vital, ledger, the laws, the control rows of profile v2 §4.2, the
  * mind and belief rows (no board rows: they appear with the first rumour) and a
  * muse row for every external person (no experience rows).
  */
@@ -239,7 +240,8 @@ export function g2Rows(seed: string, params: G2Params, paramsDigest: string): G2
         rows.push({
           table: 'site',
           key,
-          row: { x: x.toString(), y: y.toString(), kind: site.kind, settlement, stock: toIntString(site.stock), asOfDay: '0' },
+          // phase3-rules-m3 §4.1: the grade of the place, fixed from now on
+          row: { x: x.toString(), y: y.toString(), kind: site.kind, settlement, stock: toIntString(site.stock), asOfDay: '0', grade: toIntString(gradeOf(seed, key)) },
         });
       }
     }
@@ -311,11 +313,15 @@ export function g2Rows(seed: string, params: G2Params, paramsDigest: string): G2
       row: {
         resource,
         genesis: toIntString(totals.get(resource) ?? 0n),
-        sources: { craft: '0', harvest: '0' },
-        sinks: { craft: '0', eat: '0', wear: '0', build: '0' },
+        // phase3-rules-m3 §4.4: transform and experiment
+        sources: { craft: '0', harvest: '0', transform: '0' },
+        sinks: { craft: '0', eat: '0', wear: '0', build: '0', experiment: '0', transform: '0' },
       },
     });
   }
+
+  // the laws (phase3-rules-m3 §4.2): one row per (method, kind of place) with a reaction, key [method, place]
+  for (const law of g2Laws(seed, params)) rows.push({ table: 'law', key: [law.method, law.place], row: law });
 
   // control domain (§3.7, profile v2 §4.2)
   for (const principalId of Object.keys(params.principals)) {
@@ -337,7 +343,7 @@ export function g2Rows(seed: string, params: G2Params, paramsDigest: string): G2
     row: {
       id: 'rules',
       gen: GEN_G2_DIGEST,
-      rules: RULES_R13_DIGEST,
+      rules: RULES_R14_DIGEST,
       params: paramsDigest,
       canon: CANON_VERSION,
       rng: RNG_VERSION,

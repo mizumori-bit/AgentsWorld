@@ -1,6 +1,7 @@
-import { H, toIntString } from '@mw/canon';
+import { H, canonicalize, toIntString } from '@mw/canon';
 import type { CValue } from '@mw/canon';
 import { InvariantError } from '../errors.ts';
+import { MAX_KNOWN } from '../g2/constants.ts';
 import { G2_RESOURCES } from '../g2/params.ts';
 import { WorkingCopy } from '../r2/ops.ts';
 import type { RowReader, StateDraft, WorldState } from '../state.ts';
@@ -12,6 +13,7 @@ import type {
   ContractRow,
   ContractV1,
   G2Env,
+  KnowRow,
   Lot,
   RowChange,
   Stage,
@@ -21,9 +23,11 @@ import type {
 import { appendExp } from './muse.ts';
 import { qtyOf, setQty } from './ops.ts';
 
-// Contracts and delegation (phase3-rules-m1, as changed by phase3-rules-m1b for r13): the ids, the acceptance
-// of the five envelopes (§4) and the contract phase of a tick (§5), which runs after the jobs and before the
-// routine phase. r13: collateral (onBreach), revocation in the acceptance commit, the "work" grant op.
+// Contracts and delegation (phase3-rules-m1, as changed by phase3-rules-m1b, phase3-rules-m2 and phase3-rules-m3):
+// the ids, the acceptance of the five envelopes (§4) and the contract phase of a tick (§5), which runs after the
+// jobs and before the organisation phase. Collateral (onBreach), revocation in the acceptance commit, the "work"
+// grant op, organisations as parties, the "teach" term and contract items written once per body (phase3-rules-m3
+// §10, §12).
 
 /** cid = "c/" + the first 24 hex digits of H("contract-id", [p, key]) (phase3-rules-m1 §3.1). */
 export function contractIdOf(principalId: string, key: string): string {
@@ -76,6 +80,29 @@ function bodiesOfParty(reader: RowReader, party: string): readonly string[] {
   return org === undefined ? [party] : org.members.map((m) => m.actor);
 }
 
+/**
+ * The list of bodies an item for every party is written to (phase3-rules-m3 §12): the parties in order, a body as
+ * itself and an organisation as its members at this point in the order of `members`, each body once (where it first
+ * appears).
+ */
+function recipientsOf(reader: RowReader, parties: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const p of parties) for (const b of bodiesOfParty(reader, p)) if (!out.includes(b)) out.push(b);
+  return out;
+}
+
+/**
+ * Who hears of an offer (phase3-rules-m3 §12): the list of the parties but the proposer, then without the proposer
+ * itself when it is a body (a body that offers does not hear of its own offer as a member of a party organisation).
+ */
+function offerRecipientsOf(reader: RowReader, c: ContractRow): string[] {
+  const list = recipientsOf(
+    reader,
+    c.parties.filter((p) => p !== c.proposer),
+  );
+  return reader.get('org', c.proposer) === undefined ? list.filter((b) => b !== c.proposer) : list;
+}
+
 /** A person with a muse row, active, with a body; and, when `before` is given, before < body.end. */
 export function isLiveBody(reader: RowReader, actorId: string, before?: bigint): boolean {
   const actor = reader.get('actor', actorId);
@@ -97,7 +124,7 @@ export function isLabourPlan(plan: readonly Stage[]): boolean {
 }
 
 /**
- * Command authority under r13 (phase3-rules-m1b §2.2), for v2 §6.4 step 3 and v2 §7 step 2: the authority row of
+ * Command authority under r14 (phase3-rules-m1b §2.2), for v2 §6.4 step 3 and v2 §7 step 2: the authority row of
  * [principal, actor] is in force at `atTick` and lists "command", or lists "work" and the plan is labour.
  */
 export function commandAllowed(reader: RowReader, principalId: string, actorId: string, plan: readonly Stage[], atTick: bigint): boolean {
@@ -142,9 +169,10 @@ export function contractAuthorized(state: WorldState, principalId: string, paylo
   if (ownerOf(state, a) !== principalId || !isLiveBody(state, a, E)) return false;
   if (payload.schema === 'contract-v1') {
     if (state.get('contract', contractIdOf(principalId, payload.key)) !== undefined) return false;
-    // phase3-rules-m2 §8: the parties are live bodies or active organisations; a delegation is between bodies
+    // phase3-rules-m2 §8: the parties are live bodies or active organisations; a delegation is between bodies, and so
+    // is a teach term (phase3-rules-m3 §10; whether `from` knows the definition is not looked at)
     if (!payload.parties.every((p) => isLiveParty(state, p))) return false;
-    return payload.terms.every((t) => t.kind !== 'grant' || (isLiveBody(state, t.from) && isLiveBody(state, t.to)));
+    return payload.terms.every((t) => (t.kind !== 'grant' && t.kind !== 'teach') || (isLiveBody(state, t.from) && isLiveBody(state, t.to)));
   }
   const c = state.get('contract', payload.contract);
   if (c === undefined) return false;
@@ -213,15 +241,20 @@ function offerDetail(c: ContractRow): CValue {
 
 /**
  * Append a contract item for one party (phase3-rules-m1 §7): to the body, or to every member of an organisation
- * party (phase3-rules-m2 §8.3).
+ * party (phase3-rules-m2 §8.3). The items of one party (refunded, fulfilFailed).
  */
 function item(draft: StateDraft, party: string, contract: string, event: ContractEvent, term: string | null, detail: CValue, tick: string): void {
   for (const body of bodiesOfParty(draft, party)) appendExp(draft, body, { kind: 'contract', contract, event, term, detail }, tick);
 }
 
-/** The same item for every party, in the order of `parties`. */
+/** Append the same contract item to each of `bodies`, in order. */
+function itemTo(draft: StateDraft, bodies: readonly string[], contract: string, event: ContractEvent, term: string | null, detail: CValue, tick: string): void {
+  for (const body of bodies) appendExp(draft, body, { kind: 'contract', contract, event, term, detail }, tick);
+}
+
+/** The same item for every party: once to each body of the list of the parties (phase3-rules-m3 §12). */
 function itemAll(draft: StateDraft, c: ContractRow, event: ContractEvent, term: string | null, detail: CValue, tick: string): void {
-  for (const p of c.parties) item(draft, p, c.contractId, event, term, detail, tick);
+  itemTo(draft, recipientsOf(draft, c.parties), c.contractId, event, term, detail, tick);
 }
 
 /**
@@ -233,7 +266,7 @@ export function applyContractEnvelope(draft: StateDraft, principalId: string, pa
   if (payload.schema === 'contract-v1') {
     const c = newContract(principalId, payload);
     draft.put('contract', c.contractId, c);
-    for (const p of c.parties) if (p !== c.proposer) item(draft, p, c.contractId, 'offered', null, offerDetail(c), tick);
+    itemTo(draft, offerRecipientsOf(draft, c), c.contractId, 'offered', null, offerDetail(c), tick);
     return;
   }
   const c = draft.get('contract', payload.contract);
@@ -321,7 +354,7 @@ export function orgOffer(draft: StateDraft, orgId: string, proposalId: string, b
   if (T > BigInt(body.acceptBy)) return 'NOT_AVAILABLE';
   if (liveContractCountOfOrg(draft, orgId) >= maxLive) return 'NOT_AVAILABLE';
   if (!body.parties.every((p) => isLiveParty(draft, p))) return 'NOT_AVAILABLE';
-  if (!body.terms.every((t) => t.kind !== 'grant' || (isLiveBody(draft, t.from) && isLiveBody(draft, t.to)))) return 'NOT_AVAILABLE';
+  if (!body.terms.every((t) => (t.kind !== 'grant' && t.kind !== 'teach') || (isLiveBody(draft, t.from) && isLiveBody(draft, t.to)))) return 'NOT_AVAILABLE';
   const c: ContractRow = {
     contractId,
     proposer: orgId,
@@ -339,7 +372,7 @@ export function orgOffer(draft: StateDraft, orgId: string, proposalId: string, b
     withdraw: [],
   };
   draft.put('contract', contractId, c);
-  for (const party of c.parties) if (party !== orgId) item(draft, party, contractId, 'offered', null, offerDetail(c), tick);
+  itemTo(draft, offerRecipientsOf(draft, c), contractId, 'offered', null, offerDetail(c), tick);
   return null;
 }
 
@@ -464,6 +497,13 @@ function activate(draft: StateDraft, c0: ContractRow, T: bigint): RowChange[] {
     const owner = ownerOf(draft, t.to);
     if (owner === undefined || draft.get('authority', [owner, t.from]) !== undefined) return fail(draft, c0, 'NOT_AVAILABLE', tick);
   }
+  // phase3-rules-m3 §10: every teach term's `from` knows the definition, and it is what the spec (if any) says
+  for (const t of c0.terms) {
+    if (t.kind !== 'teach') continue;
+    const def = draft.get('know', [t.from, t.def]) === undefined ? undefined : draft.get('def', t.def);
+    if (def === undefined) return fail(draft, c0, 'NOT_AVAILABLE', tick);
+    if (t.spec !== null && canonicalize({ place: def.place, inputs: def.inputs, outputs: def.outputs }) !== canonicalize(t.spec)) return fail(draft, c0, 'NOT_AVAILABLE', tick);
+  }
   // 3. the escrow and the deposits, on a working copy that is dropped on failure
   const work = new WorkingCopy(draft);
   const escrow = escrowIdOf(c0.contractId);
@@ -502,11 +542,11 @@ function runActive(run: Run): RowChange[] {
   };
   let cancelled = false;
   if (c.withdraw.length > 0 && sameSet(c.withdraw, c.parties)) {
-    // b. cancelled by every party: open delivers and pays void, grants ended or void
+    // b. cancelled by every party: open delivers, pays and teach terms void, grants ended or void
     cancelled = true;
     c.terms.forEach((t, i) => {
       const s = run.states[i];
-      if ((t.kind === 'deliver' || t.kind === 'pay') && s === 'open') {
+      if ((t.kind === 'deliver' || t.kind === 'pay' || t.kind === 'teach') && s === 'open') {
         run.states[i] = 'void';
         say('void', i);
       } else if (t.kind === 'grant' && s === 'granted') {
@@ -546,9 +586,11 @@ function runActive(run: Run): RowChange[] {
         item(draft, t.party, c.contractId, 'fulfilFailed', f, null, tick);
       }
     }
-    // d. pays due by date
+    // d. pays and teach terms due by date, in the order of the terms (phase3-rules-m3 §10)
     c.terms.forEach((p, j) => {
-      if (p.kind === 'pay' && p.onDelivery === null && p.onBreach === null && run.states[j] === 'open' && active + BigInt(p.after) === T) pay(run, j, say);
+      if (run.states[j] !== 'open') return;
+      if (p.kind === 'pay' && p.onDelivery === null && p.onBreach === null && active + BigInt(p.after) === T) pay(run, j, say);
+      else if (p.kind === 'teach' && active + BigInt(p.after) === T) teach(run, j, say);
     });
     // e. delivery deadlines
     c.terms.forEach((t, i) => {
@@ -572,7 +614,7 @@ function runActive(run: Run): RowChange[] {
       if (t.kind !== 'grant') return;
       const index = toIntString(BigInt(i));
       const s = run.states[i];
-      // r13: a revocation took effect in its acceptance commit (phase3-rules-m1b §4)
+      // r14: a revocation took effect in its acceptance commit (phase3-rules-m1b §4)
       if (s === 'open' && active + BigInt(t.after) === T) {
         const owner = ownerOf(draft, t.to);
         if (owner === undefined || draft.get('authority', [owner, t.from]) !== undefined) {
@@ -665,6 +707,33 @@ function pay(run: Run, j: number, say: (event: ContractEvent, term: number | nul
   setQty(run.work, p.to, p.resource, qtyOf(run.work, p.to, p.resource) + q);
   run.states[j] = 'paid';
   say('paid', j, { to: p.to, resource: p.resource, qty: p.qty });
+}
+
+/**
+ * A teach term (phase3-rules-m3 §10): void unless `from` and `to` are both active with a body at T < body.end;
+ * taught without a row when `to` knows the definition already; void when `to` knows maxKnown definitions; else
+ * know[to, def] (via "taught", this contract) and taught. The item "taught" {def, to} to every party.
+ */
+function teach(run: Run, j: number, say: (event: ContractEvent, term: number | null, detail?: CValue) => void): void {
+  const t = run.c.terms[j];
+  if (t?.kind !== 'teach') throw new InvariantError('teach of a term that is not a teach term');
+  const { draft, T } = run;
+  if (!isLiveBody(draft, t.from, T) || !isLiveBody(draft, t.to, T)) {
+    run.states[j] = 'void';
+    say('void', j);
+    return;
+  }
+  if (draft.get('know', [t.to, t.def]) === undefined) {
+    if (BigInt(draft.knownDefIdsOf(t.to).length) >= MAX_KNOWN) {
+      run.states[j] = 'void';
+      say('void', j);
+      return;
+    }
+    const row: KnowRow = { actorId: t.to, defId: t.def, tick: run.tick, via: 'taught', contract: run.c.contractId };
+    draft.put('know', [t.to, t.def], row);
+  }
+  run.states[j] = 'taught';
+  say('taught', j, { def: t.def, to: t.to });
 }
 
 /**

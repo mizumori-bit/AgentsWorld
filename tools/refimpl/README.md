@@ -1,22 +1,22 @@
-# Muse World Phase 0 + Phase 1 (M1–M5a) + Phase 2 M1, M3b, M4 + Phase 3 M1, M1b, M2 — reference implementation (Python)
+# Muse World Phase 0 + Phase 1 (M1–M5a) + Phase 2 M1, M3b, M4 + Phase 3 M1, M1b, M2, M3 — reference implementation (Python)
 
 An independent implementation of `docs/design/phase0-profile-v2.md` (generator g1 version 2,
 rules r2), of `docs/design/phase1-rules-m1.md` to `-m5.md`, of `docs/design/phase2-rules-m1.md`,
-`-m3.md`, `-m4.md` and of `docs/design/phase3-rules-m1.md`, `-m1b.md` and `-m2.md` (generator g2 version 9, rules
-r13), written from the text alone. It exists so that its digests can be compared with the production implementation: agreement means
+`-m3.md`, `-m4.md` and of `docs/design/phase3-rules-m1.md`, `-m1b.md`, `-m2.md` and `-m3.md` (generator g2 version 10,
+rules r14), written from the text alone. It exists so that its digests can be compared with the production implementation: agreement means
 the documents are unambiguous and both sides follow them. There are no profile v1 code paths (profile §13.3)
-and no code paths for g2 versions 1–8 or rules r3–r12 (Phase 3 M2 preamble); earlier versions are in git history.
+and no code paths for g2 versions 1–9 or rules r3–r13 (Phase 3 M3 preamble); earlier versions are in git history.
 
 Requires Python 3.10 or newer, standard library only. Run everything from the repository root.
 
 | File | Purpose |
 |---|---|
-| `mwref.py` | C1 canonical JSON, strict parser, `H`, R1 draws, G1 and G2 genesis, tables and hash tree, change items, accept (commands, cancels, `config-v1`, the five contract envelopes), contract phase (escrow, pays, deliveries, grants), tick (two budget pools; daily system job with meals, head tax, background population, prices and rumour boards; mind and routine orders; routine phase; think phase), WORK/CRAFT/SELL/BUY/SAY, the NPC Controller with beliefs, `incarnate`, experience items, delta and commit records, public receipt |
+| `mwref.py` | C1 canonical JSON, strict parser, `H`, R1 draws, G1 and G2 genesis (laws and site grades included), tables and hash tree, change items, accept (commands, cancels, `config-v1`, the five contract envelopes, the six org envelopes, `invent-v1`, `forget-v1`), contract phase (escrow, pays, deliveries, grants, teaches), org phase, research phase, tick (two budget pools; daily system job with meals, head tax, background population, prices and rumour boards; mind and routine orders; routine phase; think phase), WORK/CRAFT/SELL/BUY/SAY/ASSAY/EXPERIMENT/APPLY, the NPC Controller with beliefs, `incarnate`, experience items, delta and commit records, public receipt |
 | `run_scenario.py` | Runs one scenario file and prints or writes the golden document |
 | `make_scenarios.py` | Writes the scenario inputs `fixtures/scenarios/*.json` |
 | `make_golden.py` | Runs every scenario and writes `fixtures/golden/*.json` (`--check` only compares) |
 | `selfcheck.py` | Known vector, parser and canon checks, hand-derived expectations for every scenario |
-| `expect_g2.py` | Expectations of the g2 Controller / market / population / tax / rumour / budget-pool scenarios from a second whole-world model written from the documents (not from `mwref`); used by `selfcheck.py` next to its hand derivations |
+| `expect_g2.py` | Expectations of the g2 Controller / market / population / tax / rumour / budget-pool scenarios from a second whole-world model written from the documents (not from `mwref`); used by `selfcheck.py` next to its hand derivations. Also `laws_of`, the second derivation of the seeded laws (Phase 3 M3 §4.2) |
 
 ## Running
 
@@ -132,6 +132,89 @@ In G1 itself (seed `00…00`, g1 v2) the lower row is `0,1` impassable, `1,1` an
 The rule-bundle registry of this implementation holds r2 version 1 and the §11.1 test alias
 r2 version 2 (`H("rules-v1", {"id":"r2","version":"2"})`, identical semantics); `x3-rules-decision`
 switches to the alias and back, so any implementation running the scenarios must register it.
+
+## Phase 3 M3: generator g2 version 10, rules r14 (laws and inventions)
+
+`docs/design/phase3-rules-m3.md` (normative) replaces g2 version 9 / r13 with g2 version 10 / r14
+(`H("gen-v1", {"id":"g2","version":"10"})`, `H("rules-v1", {"id":"r14","version":"1"})`, test alias r14 version 2).
+`g2-params-v10` adds `research` {lawPerMille, lawLossPerMille, maxLawQty, reviewTicks, reviewPerStep}; the research
+constants of §3 (worth, methods, places, the limits) are rules constants. In `mwref.py`:
+
+- **Generation (§4)**: `site.grade` = draw64("grade", "x,y") mod 10; the state table `law` from `g2_laws` (§4.2: the
+  output, oq, loss, the inputs, the loop that lowers oq, the reaction lost above maxLawQty, minGrade); the ledger's
+  `sources.transform`, `sinks.experiment`, `sinks.transform` (the invariant gains them); the ninth attention field
+  `research` (default notify); control tables `def`, `finding`, `invention`, `know`.
+- **Ops (§5, §6)**: ASSAY (needs `work`; a field, mine or woodlot), EXPERIMENT (needs `craft`; any place, the centre
+  included; every input consumed into `sinks.experiment`; the outcome none / faint / partial / complete of §6.2 from
+  the `law` row and the site's grade), APPLY (needs `craft` and a know row; the place kind of the definition;
+  INSUFFICIENT before NO_REACTION; inputs taken into `sinks.transform`, then outputs given from `sources.transform`,
+  gross). All three are body ops (one a stage, `readyTick = T + 1`, fatigue + 1, PACE and EXHAUSTED as WORK), not
+  labour ops (a `work` grant cannot carry them). The `assayed` and `observed` items and the finding rows are written
+  only when the stage succeeds in step 5 (the events of the stage, like `heard`).
+- **Envelopes (§8.1, §8.4)**: `invent-v1` (structure, the common conditions, a new invention id, BUSY at
+  maxOpenInventions reviewing proposals of p's living bodies; the invention row with
+  `decideTick = E + reviewTicks + reviewPerStep x (method steps)`, the `submitted` item), `forget-v1` (exactly one of
+  `def` / `finding`; the row must exist; it is deleted). acceptSeq and principalSeq only; receipts as `config-v1`.
+- **The research phase (§8.2, §11)** after the org phase, before the routine phase: reviewing inventions with
+  `decideTick <= T` in (decideTick, inventionId) order: `abandoned` when the body is gone; otherwise the decision
+  table on the body's own findings, know rows and known definitions only (`World.review`): NO_EVIDENCE / UNKNOWN_DEF
+  / PLACE for every step (stop), FLOW_SHORT / FLOW_END (stop), then TOO_COMPLEX, DUPLICATE, LIMIT; accepted makes the
+  def row (methods, flatSteps) and the know row. Items `accepted` / `rejected` one level above `attention.research`.
+- **Teach terms (§10)**: structure (from ≠ to, both parties, the optional spec), bodies only (organisations
+  NOT_AVAILABLE at acceptance, failed at an org offer), the activation check after the grants (know[from, def] and
+  the spec), step d handles unconditional pays and teaches in term order (void unless both alive; `taught` without a
+  row when `to` knows; void at maxKnown; else know[to, def] via taught), the mutual cancel voids an open teach.
+- **Items once per body (§12)**: every all-parties contract item goes to the write list (parties in order, an
+  organisation as its members, a body once); `offered` to the list without the proposer, its body removed.
+- Golden: `genesis.laws` ("m,k" -> law row) and `genesis.grades` ("x,y" -> grade); `final.findings`,
+  `final.inventions`, `final.defs`, `final.knows` after `proposals`.
+
+### The g2 v10 worlds
+
+The new `genDigest` redraws every map, ore stock and trait. Each scenario world got a new seed (`make_scenarios.py`
+comments): a replica search outside the repository (hashlib filters on the centres, the terrain of the cells the
+scenario uses or of its rings, and the traits of the NPCs it pins; then every scenario of the world run by the old
+engine with the v10 / r14 digests must reproduce the old golden's step codes and final view, three P2 scenarios with
+an incidental NPC only their executed lists and the external persons' rows, `g2-price-cap` its balances, prices and
+ledger). The old hand derivations therefore stand, the seeds aside; where a world keeps only the cells of the way
+(`g2-mind-path`: other mines and woodlots in view) or of the used sites (the P2 world's s/1 ring), those pins were
+redone. The g2-craft map is two replicas now: its used cells (`g2-craft`, `g2-ledger`, `g2-pop-basic`,
+`g2-year-small`) and its fields (`g2-pop-work`, `g2-pop-goods`). The `g2-mind-tie-alias` search also asks that r14
+version 1 break the T=1 tie the other way (as the alias's point). `g2-mind-fail`, `g2-rumour` and the P4 world
+(`g2-craftsell`, `g2-buymat`, `g2-trade-spendable`, `g2-head-tax-zero`: s/0 (8,4), s/1 (7,1); Q now mines first
+and crafts at the nearer centre, the `g2-buymat` draw buys the wood first) have new worlds with the same story,
+found with the second model; their hand derivations were redone.
+`g2-genesis` and the terrain scenarios keep their purpose with new pins (`g2-terrain-b`, `-c`, `-fail`, `-params`
+have new seeds).
+
+`expect_g2.py` was regenerated for g2 v10 / r14 by a second whole-world model kept outside the repository: it imports
+nothing from `mwref` (the map, the Controller and the daily job are `selfcheck.py`'s independent derivations
+`IndepMap`, `indep_think`, `daily_indep`; the commands, jobs, ops, pools, orders and the think phase are typed out in
+it), and it reproduces every entry of the earlier model for g2 v9 / r13 exactly before being run on the new worlds.
+
+### New scenarios (§14)
+
+All but the law worlds use the research world `R_SEED` (10 x 10; s/0 (7,4) with fields, mines and a woodlot of
+grades 0 .. 6 in its ring; lawPerMille 750: twelve laws; reviewTicks 2, reviewPerStep 1).
+
+| Scenario | What it pins |
+|---|---|
+| `g2-law-genesis` (and `-a`, `-b`, `-c`) | §4.2 on G2 (seed ..3) and three 8 x 8 worlds: every pair reacting without loss; lawLossPerMille 1000 with maxLawQty 3 (oq lowered for two pairs, two reactions lost, walked through by hand); lawPerMille 0 |
+| `g2-assay` | assayed field / mine / woodlot with their grades; the centre and a cell with no place NOT_AVAILABLE; PACE, EXHAUSTED (fatigueMax 3); a research attention of wake |
+| `g2-experiment` | none (no law; no active input), partial (short and short empty), complete (n 2; a material that takes no part), faint (grade 2 < 3); one finding row per id; sinks.experiment; INSUFFICIENT; a stage whose later op fails leaves neither finding nor item |
+| `g2-invent` | accepted (one step; use steps); NO_EVIDENCE, FLOW_SHORT, FLOW_END, DUPLICATE, UNKNOWN_DEF (another body's definition), PLACE, both step reasons together, TOO_COMPLEX (72 > 64), LIMIT (B's 65th after 64 accepted); evidence found during the review; decideTick; abandoned at body.end; BUSY; the secrecy differential of §15 |
+| `g2-apply` | APPLY with a gross transform ledger (the same material in and out); NOT_AVAILABLE for an unknown id, another place kind, a body that does not know it; NO_REACTION (grade 2 < 3); INSUFFICIENT before the reaction; a `work` grantee's APPLY refused at acceptance |
+| `g2-forget` | forgetting a definition (its APPLY NOT_AVAILABLE, the def row kept) and a finding; the refusals; LIMIT lifted by a forget |
+| `g2-teach` | pay and teach at the activation; failed when from does not know or the spec differs; taught without a row; void by a mutual cancel; after 3 |
+| `g2-contract-items-once` | an organisation's contract with a member that is also a party: every item once; `offered` by and to an organisation; a teach to an organisation NOT_AVAILABLE |
+
+`selfcheck.py` keeps an independent research model in its per-commit hook (§6.2 outcomes from the genesis laws, the
+finding rows, every invent / forget envelope, the research phase re-derived by its own decision table, teach terms
+in the contract model, the §12 write lists) and checks the §15 properties after every commit (law rows and grades
+unchanged, the law properties, worth kept or lost by every definition, flatSteps, a law for every method, uses of
+earlier definitions only, the know and finding limits). The secrecy differential re-runs the engine's research phase
+on copies whose other bodies' rows, unknown definitions, laws and grades differ. `expect_g2.laws_of` is compared with
+the engine's genesis for 8 seeds x 4 research Parameters.
 
 ## Phase 3 M2: rules r13, organisations (generator g2 version 9 unchanged)
 
@@ -606,15 +689,15 @@ the text is still silent:
 | `g2-mind-trade` | one internal NPC with coin, no tool | `buytools`, `buygrain`, then chopping and `sell` of the surplus |
 | `g2-arbitrage` | two settlements 4 apart, sight 3, stepCost 25, market coin 300, a tired NPC (fatigueRecovery 0, restTicks 10) | at T=13 n/0/1 buys 10 wood at s/0 for 400 (U 455 > rest 450; intent: wood to s/1, untilTick 13 + 2 + 2 × 5 = 25); at T=15 rest (450) would beat the sale at s/1 (380), but committed (M4 §8b) the sale is its only candidate: it sells all 10 at s/1 at T=20 (bid 54). The selfcheck shows that under M3 §7.5 it rests at T=15, thinks next at T=25 after the old untilTick 20, and never delivers |
 | `g2-market-ceiling` | one settlement, grain stock 78 (target 40, ceiling 80), coin 200, grain bid 18 | pA's sale of 3 passes the holding and coin checks and fails `MARKET_EMPTY` at the ceiling (room 2; under M4 it was accepted and the stock would be 81); n/0/1 sees bidDepth 2 (the room, not 200 div 18 = 11) and sells 2, then has no sell candidate at room 0; pA's sale of 1 at room 0 fails |
-| `g2-pop-work` | the g2-craft map, population 6 each, want 3 (2.4 rounded up), need 6, migration of everyone on the first hungry day | s/0 takes 2 + 1 from two fields after n/0/0 emptied the first; s/1 (its market grain bought away) eats 3 of 6 and moves to s/0; empty s/1 works nothing; s/0 (12, want 5) spends its last field and, once its grain is gone and s/1 holds 10 given grain, resettles s/1, which takes 1 + 2 + 2 from three fields and then the last 2 |
-| `g2-pop-goods` | the g2-craft map, population 10 each, toolWearPerMille 250, woodPerBirth 5, markets with 78 grain, 4 tools, 7 wood | s/0 (its tools bought away) works half (3 of 5); s/1's granary cap holds it to 3, 1, 2, 2; s/1's tools wear 2, then 2 with 1000 capped to 999 carried on, then the given tool; 2 births need 10 wood, 7 allow 1 (5 into `wood.sinks.build`), then 2 wood allow none |
+| `g2-pop-work` | the fields of the g2-craft map (seed `FIELDS_SEED`), population 6 each, want 3 (2.4 rounded up), need 6, migration of everyone on the first hungry day | s/0 takes 2 + 1 from two fields after n/0/0 emptied the first; s/1 (its market grain bought away) eats 3 of 6 and moves to s/0; empty s/1 works nothing; s/0 (12, want 5) spends its last field and, once its grain is gone and s/1 holds 10 given grain, resettles s/1, which takes 1 + 2 + 2 from three fields and then the last 2 |
+| `g2-pop-goods` | the fields of the g2-craft map (seed `FIELDS_SEED`), population 10 each, toolWearPerMille 250, woodPerBirth 5, markets with 78 grain, 4 tools, 7 wood | s/0 (its tools bought away) works half (3 of 5); s/1's granary cap holds it to 3, 1, 2, 2; s/1's tools wear 2, then 2 with 1000 capped to 999 carried on, then the given tool; 2 births need 10 wood, 7 allow 1 (5 into `wood.sinks.build`), then 2 wood allow none |
 | `g2-tax-wealth` | three external persons, tax head 2, wealthPerMille 100 | coin 0 pays nothing, coin 1 owes 2 and pays 1, coin 299 pays 2 + 29; then 2 + 10% of the rest each day |
 | `g2-price-cap` | one settlement, no wood (target 4) priced 100, market coin 80 | the affordable price 80 div 4 = 20 → 22 replaces the M3 rise to 110 (lowered at T=4, held at 22 after); an internal NPC sells 4 wood into it at T=14 (bidDepth 80 div 19 = 4). Under M3 §6 alone the bid (99, 108, …) exceeds the coin: bidDepth 0, no sale |
 | `g2-pop-basic` | two settlements, population 5 each (max 10), grainPerMille 100, births 150 per mille every 2nd day, deaths from the 2nd hungry day | 5 people need 1 grain a day (rounded up); s/0's grain is bought away: deaths of the minimum 1 a day down to the last 1 of 1 (T=12), then an empty settlement (hungerDays 0, no birth); s/1's births accumulate in `birthAcc` (750 → 0 born, then 1500 → 1, …) up to `max` 10, where a whole birth is lost. The selfcheck shows that the earlier floors (need 0, births 0) froze both at 5 |
 | `g2-pop-migrate` | three settlements, population 10 each, migration 200 per mille from the 2nd hungry day | s/0's grain is bought away: 2 migrate to s/1 on a tie at 80 grain (settlementId order) and do not eat there that day; then 1 a day to s/2 (more grain); from day 10 hungry s/1 and s/2 have no destination |
 | `g2-tax` | tax 1, three persons with 2 coin | a person with no coin pays nothing (no debt), the internal and the external person pay until their coin is gone; coin moves to the home org without a ledger change |
-| `g2-rumour` | three settlements, s/2 unreachable, cellsPerDay 3 (boards every 2nd day) | no board of a pair with s/2; s/0's coin is gone, so n/0/1 learns s/1 from s/0's board at T=8 (its window never held s/1), sets out at T=13 and sells 6 wood at s/1 at T=20, where s/1's board teaches it s/0 (a new world: no g2 v6 replica of the v5 one was found; same story, one tick earlier) |
-| `g2-year-small` | 6 internal NPCs, no principal, 96 ticks, population 75 each, tax head 1 + 20 per mille, boards every day | an autonomous year with markets, population (working its fields with the markets' tools, born with their wood), tax and rumours: 181 thinks (24 sales, 10 trade choices, 18 grain and 1 tool purchases); 16 tools worn and 35 wood built by the populations; s/0 75 → 47 (14 deaths, 17 migrants), s/1 75 → 96 |
+| `g2-rumour` | three settlements, s/2 unreachable, cellsPerDay 3 (boards every 2nd day) | no board of a pair with s/2; s/0's coin is gone, so n/0/1 learns s/1 from s/0's board at T=8 (its window never held s/1), sets out at T=13 and sells 6 wood at s/1 at T=21, where s/1's board teaches it s/0 (g2 v10: a new world with the same story, 7 steps between s/0 and s/1) |
+| `g2-year-small` | 6 internal NPCs, no principal, 96 ticks, population 75 each, tax head 1 + 20 per mille, boards every day | an autonomous year with markets, population (working its fields with the markets' tools, born with their wood), tax and rumours: 174 thinks (21 sales, 9 trade choices, 17 grain and 2 tool purchases) under g2 v10 traits and r14 draws (the second model's) |
 
 The M1 ports (`g2-work` … `g2-ledger`) use an inert market (no coin, no stock, every price
 1 = `priceMin` = `priceMax`), so their histories are those of M2. `g2-market-basic`,

@@ -4,14 +4,14 @@ import type { Key, Op, Row, RowChange, StateTable, TableName, TableRows } from '
 
 /**
  * Terminal reasons an op can fail with: r2's two, DEPLETED (phase1-rules-m1 §6), MARKET_EMPTY
- * (phase1-rules-m3 §5), PACE and EXHAUSTED (phase2-rules-m3 §3.2, §4).
+ * (phase1-rules-m3 §5), PACE and EXHAUSTED (phase2-rules-m3 §3.2, §4), NO_REACTION (phase3-rules-m3 §6.1).
  */
-export type OpFailure = 'NOT_AVAILABLE' | 'INSUFFICIENT' | 'DEPLETED' | 'MARKET_EMPTY' | 'PACE' | 'EXHAUSTED';
+export type OpFailure = 'NOT_AVAILABLE' | 'INSUFFICIENT' | 'DEPLETED' | 'MARKET_EMPTY' | 'PACE' | 'EXHAUSTED' | 'NO_REACTION';
 
 /**
  * The op semantics of a rule bundle: check and apply one op on a working copy; null on success.
  * `dryRun` is true for the stage-0 simulation of every stage (profile v2 §7 step 4), false for the
- * execution of a stage (step 5); r13 checks the pace in step 5 only (phase2-rules-m3 §3.2).
+ * execution of a stage (step 5); r14 checks the pace in step 5 only (phase2-rules-m3 §3.2).
  */
 export type OpApplier = (view: WorkingCopy, actorId: string, op: Op, dryRun: boolean) => OpFailure | null;
 

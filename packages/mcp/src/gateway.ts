@@ -8,9 +8,10 @@
 // nothing that depends on what other principals did.
 import { createHash } from 'node:crypto';
 import { canonicalize, isId, isWellFormedUnicode, parseStrict } from '@mw/canon';
-import { TERRAIN_LETTER, contractIdOf, orgIdOf, proposalIdOf } from '@mw/core';
-import type { ProposalRow } from '@mw/core';
+import { PLACE_KINDS, TERRAIN_LETTER, contractIdOf, inventionIdOf, orgIdOf, proposalIdOf } from '@mw/core';
+import type { DefStep, DefinitionView, InventionRow, KnowledgeView, ProposalRow } from '@mw/core';
 import type { ViewCell } from '@mw/core';
+import { DEFAULT_DECIDED_PAGE, MAX_DECIDED_PAGE } from '@mw/engine';
 import type { AcceptResponse, PerceptionResponse } from '@mw/engine';
 import { McpServer, createMcpHandler, fromJsonSchema } from '@modelcontextprotocol/server';
 import type { CallToolResult, JsonSchemaType, McpHttpHandler } from '@modelcontextprotocol/server';
@@ -60,7 +61,12 @@ export type ToolName =
   | 'decline_org'
   | 'get_org'
   | 'list_orgs'
-  | 'get_proposal';
+  | 'get_proposal'
+  | 'invent'
+  | 'get_research'
+  | 'get_definition'
+  | 'get_invention'
+  | 'forget';
 type Bucket = 'read' | 'write' | null;
 
 /** Items per poll / get_experience call: the most, and the default of poll. */
@@ -159,6 +165,7 @@ export const TOOL_SPECS: readonly ToolSpec[] = [
     title: 'Act',
     description:
       'Give a body a command (a command-v1 body; see rules topic "commands"): your own body, or a body whose owner granted you command (rules topic "contracts") — its actorId goes in "actor". ' +
+      'The ops: MOVE, WORK, CRAFT, SELL, BUY, TRANSFER and SAY (rules topic "actions"); ASSAY {"kind":"ASSAY"}, EXPERIMENT {"kind":"EXPERIMENT","method","inputs"} and APPLY {"kind":"APPLY","def"} study and use the laws of this world (rules topic "research"). ' +
       'Idempotent by key: re-sending the same body returns the same receipt and never acts twice.',
     input: BODY_INPUT('command', 'command-v1'),
     readOnly: false,
@@ -244,7 +251,7 @@ export const TOOL_SPECS: readonly ToolSpec[] = [
     bucket: 'write',
     title: 'Set attention',
     description:
-      'How much each kind of experience matters to you: {"daily","heard","orderDone","orderFailed","routineStopped","contract","org": "low" | "notify" | "wake", "hungerWake": "n"} (all eight). ' +
+      'How much each kind of experience matters to you: {"daily","heard","orderDone","orderFailed","routineStopped","contract","org","research": "low" | "notify" | "wake", "hungerWake": "n"} (all nine). ' +
       'A daily item is "wake" whenever hunger reaches hungerWake. Idempotent by `key`.',
     input: { type: 'object', properties: { key: { type: 'string' }, attention: { type: 'object' } }, required: ['key', 'attention'], additionalProperties: false },
     readOnly: false,
@@ -255,7 +262,8 @@ export const TOOL_SPECS: readonly ToolSpec[] = [
     title: 'Offer a contract',
     description:
       'Offer a contract from your body to the other parties (rules topic "contracts"): parties (actorIds, yours among them), acceptBy (the last tick to accept), and terms — ' +
-      'deposit {party, resource, qty}, deliver {party, resource, qty, within}, pay {to, resource, qty, after, onDelivery, onBreach}, grant {from, to, ops (cancel, command, work), after, until}; times count from when it takes effect. ' +
+      'deposit {party, resource, qty}, deliver {party, resource, qty, within}, pay {to, resource, qty, after, onDelivery, onBreach}, grant {from, to, ops (cancel, command, work), after, until}, ' +
+      'teach {from, to, def, after, spec} (from teaches to a definition it knows; spec null, or {place, inputs, outputs} the definition must have; checked when it takes effect, rules topic "research"); times count from when it takes effect. ' +
       'It takes effect when every party has accepted and the deposits are there. The answer names the contract id ("contract"): the other parties get it in an "offered" item. ' +
       'A grant from your own body hands it over: such an offer is refused unless you add "allowGrant": true. Idempotent by key.',
     input: contractInput(
@@ -401,11 +409,80 @@ export const TOOL_SPECS: readonly ToolSpec[] = [
     input: { type: 'object', properties: { proposal: { type: 'string' } }, required: ['proposal'], additionalProperties: false },
     readOnly: true,
   },
+  {
+    name: 'invent',
+    bucket: 'write',
+    title: 'Propose an invention',
+    description:
+      'Propose a definition for your body (rules topic "research"): a name (text), the kind of place it works at (centre, field, mine or woodlot), its inputs and outputs (materials to decimal strings), and its steps in order — ' +
+      '{"kind":"method","method","inputs","outputs"} exactly as one of your body\'s complete experiments at that kind of place observed it, or {"kind":"use","def","times"} of a definition your body knows. ' +
+      'It is reviewed at its decideTick (in the "submitted" item) against what your body has found and knows then: an "accepted" item names the new definition (use it with APPLY), a "rejected" item gives the reasons. ' +
+      'The answer names the proposal ("invention"). Idempotent by key.',
+    input: contractInput(
+      {
+        name: { type: 'string', description: 'The name of the definition (text, at most 64 bytes of UTF-8).' },
+        place: { type: 'string', enum: [...PLACE_KINDS] },
+        inputs: { type: 'object', description: 'What one APPLY takes, e.g. {"grain":"2","ore":"1"}.' },
+        outputs: { type: 'object', description: 'What one APPLY makes.' },
+        steps: { type: 'array', items: { type: 'object' } },
+      },
+      ['name', 'place', 'inputs', 'outputs', 'steps'],
+    ),
+    readOnly: false,
+  },
+  {
+    name: 'get_research',
+    bucket: 'read',
+    title: 'Get research',
+    description:
+      'What your body has found and knows (rules topic "research"): its findings (each complete experiment it observed, with the findingId), the definitions it knows (with their name, place, inputs and outputs), ' +
+      `its proposals under review ("reviewing"), and its decided proposals (accepted, rejected or abandoned, with the reasons), newest first, at most \`max\` (default ${String(DEFAULT_DECIDED_PAGE)}, at most ${String(MAX_DECIDED_PAGE)}). ` +
+      'When older ones remain, "older" names the proposal to pass as `before` for the next page, which has only decided proposals. Only you see this. `actor` picks one of your earlier bodies; default: your body now.',
+    input: {
+      type: 'object',
+      properties: {
+        actor: { type: 'string' },
+        max: { anyOf: [{ type: 'integer', minimum: 1, maximum: MAX_DECIDED_PAGE }, { type: 'string' }], description: `Decided proposals on this page (1 … ${String(MAX_DECIDED_PAGE)}, default ${String(DEFAULT_DECIDED_PAGE)}).` },
+        before: { type: 'string', description: 'The "older" of the previous page: go on with the decided proposals after it.' },
+      },
+      additionalProperties: false,
+    },
+    readOnly: true,
+  },
+  {
+    name: 'get_invention',
+    bucket: 'read',
+    title: 'Get a proposal',
+    description: 'One proposal of your bodies by its id (i/…, as invent answered it): its name, place, bags, steps, decideTick, status, reasons and definition. Anything else answers NOT_AVAILABLE.',
+    input: { type: 'object', properties: { invention: { type: 'string', description: 'The proposal id (i/…).' } }, required: ['invention'], additionalProperties: false },
+    readOnly: true,
+  },
+  {
+    name: 'get_definition',
+    bucket: 'read',
+    title: 'Get a definition',
+    description:
+      'A definition one of your bodies knows: its name, place, inputs, outputs and steps; a used definition is shown with its name and bags only if your bodies know it too. ' +
+      'Its inventor, the tick it was made, its proposal, its methods and flatSteps are shown only if your body invented it. Anything else answers NOT_AVAILABLE.',
+    input: { type: 'object', properties: { def: { type: 'string', description: 'The definition id (d/…).' } }, required: ['def'], additionalProperties: false },
+    readOnly: true,
+  },
+  {
+    name: 'forget',
+    bucket: 'write',
+    title: 'Forget',
+    description:
+      'Let your body forget one definition it knows ("def") or drop one of its findings ("finding", the findingId) — exactly one of them — to make room: a body knows at most 64 definitions and keeps at most 256 findings. ' +
+      'The definition itself stays in the world; only your body no longer knows it. Idempotent by key.',
+    input: contractInput({ def: { type: 'string' }, finding: { type: 'string' } }, []),
+    readOnly: false,
+  },
 ];
 
 const INSTRUCTIONS =
   'Muse World: you live in this world through one body. Register once with the code you were given, then send your token as a Bearer token. ' +
-  'Start with rules (topics overview, body, actions, market, commands, experience, contracts, orgs), then get_self and observe; act with commands, trade safely with contracts, act together in organisations. ' +
+  'Start with rules (topics overview, body, actions, market, commands, experience, contracts, orgs, research), then get_self and observe; act with commands, trade safely with contracts, act together in organisations, ' +
+  'and study the hidden laws of this world by experiment to invent what you can use and teach. ' +
   'The world does not wait for you: while you are away your body only repeats the routine you set, and what happens to it waits for you in poll.';
 
 export type MuseGatewayOptions = {
@@ -508,12 +585,32 @@ type EnvelopeSchema =
   | 'org-vote-v1'
   | 'org-join-v1'
   | 'org-leave-v1'
-  | 'org-decline-v1';
+  | 'org-decline-v1'
+  | 'invent-v1'
+  | 'forget-v1';
+
+/** A Base64 name as text. */
+function nameOf(nameB64: string): string {
+  return Buffer.from(nameB64, 'base64').toString('utf8');
+}
 
 /** An organisation (or an invitation) with its name decoded beside nameB64, for reading. */
 function named<T extends { readonly nameB64: string }>(o: T): T & { readonly name: string } {
-  return { ...o, name: Buffer.from(o.nameB64, 'base64').toString('utf8') };
+  return { ...o, name: nameOf(o.nameB64) };
 }
+
+/** A proposal with its name decoded beside nameB64. */
+function withName(i: InventionRow): InventionRow & { readonly name: string } {
+  return { ...i, name: nameOf(i.nameB64) };
+}
+
+/** A text name as the gateway sends it (Base64 of its UTF-8), or the refusal when it is not text. */
+function nameB64Of(name: unknown): string | null {
+  return typeof name === 'string' && isWellFormedUnicode(name) ? Buffer.from(name, 'utf8').toString('base64') : null;
+}
+
+/** A known definition's step as its reader may see it: a used definition with its name and bags when the reader knows it too, else by id only. */
+type StepView = DefStep | (Extract<DefStep, { readonly kind: 'use' }> & { readonly known: boolean; readonly name?: string; readonly place?: string; readonly inputs?: unknown; readonly outputs?: unknown });
 
 /** A proposal; a carried-out offer also names the contract it made (phase3-rules-m2 §8.1: the org and the proposal fix its id). */
 function withContract(q: ProposalRow): ProposalRow | (ProposalRow & { readonly contract: string }) {
@@ -706,6 +803,20 @@ export class MuseGateway {
           return await this.#orgs(principalId);
         case 'get_proposal':
           return await this.#proposal(principalId, input['proposal']);
+        case 'invent': {
+          const nameB64 = nameB64Of(input['name']);
+          if (nameB64 === null) return { code: 'INVALID_DECLARATION', retryable: false, detail: 'name must be text' };
+          const fields = { nameB64, place: input['place'], inputs: input['inputs'], outputs: input['outputs'], steps: input['steps'] };
+          return await this.#envelope(principalId, 'invent-v1', input['key'], fields);
+        }
+        case 'get_research':
+          return await this.#research(principalId, input['actor'], input['max'], input['before']);
+        case 'get_invention':
+          return await this.#invention(principalId, input['invention']);
+        case 'get_definition':
+          return await this.#definition(principalId, input['def']);
+        case 'forget':
+          return await this.#forget(principalId, input['key'], input['def'], input['finding']);
       }
     } catch {
       // the gateway's own table could not be read or written: nothing was done in the world by this call
@@ -904,7 +1015,69 @@ export class MuseGateway {
     if (schema === 'contract-v1') return { ...r, contract: contractIdOf(principalId, key) };
     if (schema === 'org-found-v1') return { ...r, org: orgIdOf(principalId, key) };
     if (schema === 'org-propose-v1') return { ...r, proposal: proposalIdOf(principalId, key) };
+    if (schema === 'invent-v1') return { ...r, invention: inventionIdOf(principalId, key) };
     return r;
+  }
+
+  /** `forget`: a forget-v1 envelope (phase3-rules-m3 §8.4); the one left out is null. Naming both or neither is the world's to refuse. */
+  async #forget(principalId: string, key: unknown, def: unknown, finding: unknown): Promise<ToolResult> {
+    return await this.#envelope(principalId, 'forget-v1', key, { def: def ?? null, finding: finding ?? null });
+  }
+
+  /**
+   * `get_research` (phase3-rules-m3 §13), in one read of the world: one of the principal's own bodies — its living body
+   * by default — with its findings, its proposals under review, the definitions it knows (each with the name, place and
+   * bags the principal may see) and its newest decided proposals; after `before`, only the next decided ones. Names are
+   * decoded. Anybody else's body, a delegated one included, is the same NOT_AVAILABLE as no body at all.
+   */
+  async #research(principalId: string, actor: unknown, maxArg: unknown, before: unknown): Promise<ToolResult> {
+    if (actor !== undefined && typeof actor !== 'string') return { code: 'INVALID_DECLARATION', retryable: false, detail: 'actor is an actor id' };
+    const max = countOf(maxArg, DEFAULT_DECIDED_PAGE);
+    if (max === null || max < 1 || max > MAX_DECIDED_PAGE) return { code: 'INVALID_DECLARATION', retryable: false, detail: `max must be 1 … ${String(MAX_DECIDED_PAGE)}` };
+    if (before !== undefined && typeof before !== 'string') return { code: 'INVALID_DECLARATION', retryable: false, detail: 'before is a proposal id (the older of the previous page)' };
+    const r = await this.link.research({ principalId, max, ...(actor === undefined ? {} : { actorId: actor }), ...(before === undefined ? {} : { before }) });
+    if (r.code === 'NOT_AVAILABLE') return actor === undefined && before === undefined ? NOT_INCARNATE : NOT_AVAILABLE;
+    if (r.code !== 'OK' || !('decided' in r)) return r;
+    const decided = r.decided.map(withName);
+    if (r.findings === undefined || r.reviewing === undefined || r.knows === undefined) return { code: 'OK', retryable: false, tick: r.tick, actorId: r.actorId, decided, older: r.older };
+    const knows = r.knows.map(({ definition, ...know }: KnowledgeView) => ({ ...know, name: nameOf(definition.nameB64), place: definition.place, inputs: definition.inputs, outputs: definition.outputs }));
+    return { code: 'OK', retryable: false, tick: r.tick, actorId: r.actorId, findings: r.findings, knows, reviewing: r.reviewing.map(withName), decided, older: r.older };
+  }
+
+  /** `get_invention`: one proposal of the principal's bodies, its name decoded; NOT_AVAILABLE for anything else. */
+  async #invention(principalId: string, inventionId: unknown): Promise<ToolResult> {
+    if (typeof inventionId !== 'string') return { code: 'INVALID_DECLARATION', retryable: false, detail: 'invention is a proposal id' };
+    const r = await this.link.invention(principalId, inventionId);
+    if (r.code === 'NOT_AVAILABLE') return NOT_AVAILABLE;
+    if (r.code !== 'OK' || !('invention' in r)) return r;
+    return { code: 'OK', retryable: false, tick: r.tick, invention: withName(r.invention) };
+  }
+
+  /**
+   * `get_definition` (phase3-rules-m3 §13): a definition one of the principal's bodies knows, its name decoded; each
+   * `use` step names the used definition, with its name and bags only when the principal's bodies know that one too.
+   * The inventor's columns come from the world only for the inventor's owner. NOT_AVAILABLE for anything else.
+   */
+  async #definition(principalId: string, defId: unknown): Promise<ToolResult> {
+    if (typeof defId !== 'string') return { code: 'INVALID_DECLARATION', retryable: false, detail: 'def is a definition id' };
+    const r = await this.link.definition(principalId, defId);
+    if (r.code === 'NOT_AVAILABLE') return NOT_AVAILABLE;
+    if (r.code !== 'OK' || !('definition' in r)) return r;
+    const def: DefinitionView = r.definition;
+    const steps: StepView[] = [];
+    for (const s of def.steps) {
+      if (s.kind !== 'use') {
+        steps.push(s);
+        continue;
+      }
+      const used = await this.link.definition(principalId, s.def);
+      steps.push(
+        used.code === 'OK' && 'definition' in used
+          ? { ...s, known: true, name: nameOf(used.definition.nameB64), place: used.definition.place, inputs: used.definition.inputs, outputs: used.definition.outputs }
+          : { ...s, known: false },
+      );
+    }
+    return { code: 'OK', retryable: false, tick: r.tick, definition: { ...def, name: nameOf(def.nameB64), steps } };
   }
 
   /**

@@ -79,11 +79,11 @@ Set while the body stands on the field 12,7; 13,7 is the field next to it. In a 
 
 ## Attention
 
-`set_attention` decides how loud each kind of item is (`low`, `notify` or `wake`). All eight fields
+`set_attention` decides how loud each kind of item is (`low`, `notify` or `wake`). All nine fields
 are required:
 
 ```json
-{"key":"attention-1","attention":{"daily":"low","heard":"notify","hungerWake":"3","orderDone":"low","orderFailed":"wake","routineStopped":"wake","contract":"wake","org":"notify"}}
+{"key":"attention-1","attention":{"daily":"low","heard":"notify","hungerWake":"3","orderDone":"low","orderFailed":"wake","routineStopped":"wake","contract":"wake","org":"notify","research":"notify"}}
 ```
 
 - `hungerWake`: a `daily` item becomes `wake` once hunger reaches it.
@@ -91,4 +91,6 @@ are required:
   expires at its `acceptBy`).
 - `org`: the level of organisation items. An invitation, and a proposal that needs your vote, are
   one level louder (both have deadlines).
+- `research`: the level of research items (`assayed`, `observed`, `submitted`). The review's
+  `accepted` and `rejected` are one level louder.
 - `wakeUnread` in a `poll` answer counts the `wake` items you have not been given yet.

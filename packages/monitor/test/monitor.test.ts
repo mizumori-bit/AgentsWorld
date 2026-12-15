@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { genesis, makeWorldEnv } from '@mw/core';
 import type { G2Params, OrderRow, StateDraft, WorldState } from '@mw/core';
-import { WorldMonitor, distribution } from '../src/index.ts';
+import { WorldMonitor, distribution, worldLawsOf } from '../src/index.ts';
 
 const PARAMS = JSON.parse(readFileSync(new URL('../../../fixtures/g2/params.json', import.meta.url), 'utf8')) as G2Params;
 const SEED = readFileSync(new URL('../../../fixtures/g2/seed.txt', import.meta.url), 'utf8').trim();
@@ -210,5 +210,92 @@ describe('order kinds', () => {
     });
     expect(r.activity.mindOutcomes.completed).toBe('1');
     expect(r.activity.deliveries).toEqual([]);
+  });
+});
+
+describe('research (phase3-rules-m3), the operator’s view', () => {
+  it('counts the laws, findings, proposals by status with their reasons, definitions, knowledge by how it came, and teach terms by state', () => {
+    const monitor = new WorldMonitor(PARAMS, START);
+    const empty = monitor.observeDay(nextDay(START));
+    expect(empty.research).toEqual({
+      laws: String(START.size('law')),
+      findings: '0',
+      findingBodies: '0',
+      inventions: { reviewing: '0', accepted: '0', rejected: '0', abandoned: '0' },
+      reasons: {},
+      definitions: '0',
+      knows: { invented: '0', taught: '0' },
+      teach: {},
+      today: { submitted: '0', definitions: '0' },
+    });
+    const bag = { grain: '9' };
+    const out = { ore: '2' };
+    const step = { kind: 'method' as const, method: 'grind', inputs: bag, outputs: out };
+    const inv = (n: number, status: 'reviewing' | 'accepted' | 'rejected' | 'abandoned', openedTick: string, reasons: { code: string; step: string | null; detail: null }[] = []) => ({
+      inventionId: `i/${String(n).repeat(24)}`,
+      actor: 'n/0/0',
+      nameB64: 'eA==',
+      place: 'centre',
+      inputs: bag,
+      outputs: out,
+      steps: [step],
+      openedTick,
+      decideTick: '400',
+      status,
+      reasons,
+      def: status === 'accepted' ? `d/${String(n).repeat(24)}` : null,
+    });
+    const day2 = nextDay(nextDay(START), (d) => {
+      for (const [actorId, id] of [['n/0/0', 'a'], ['n/0/0', 'b'], ['n/1/0', 'a']] as const) {
+        d.put('finding', [actorId, id.repeat(24)], { actorId, findingId: id.repeat(24), method: 'grind', place: 'centre', inputs: bag, outputs: out, x: '1', y: '1', tick: '150' });
+      }
+      d.put('invention', `i/${'1'.repeat(24)}`, inv(1, 'accepted', '150'));
+      d.put('invention', `i/${'2'.repeat(24)}`, inv(2, 'rejected', '20', [{ code: 'NO_EVIDENCE', step: '0', detail: null }, { code: 'NO_EVIDENCE', step: '1', detail: null }]));
+      d.put('invention', `i/${'3'.repeat(24)}`, inv(3, 'rejected', '20', [{ code: 'FLOW_END', step: null, detail: null }]));
+      d.put('invention', `i/${'4'.repeat(24)}`, inv(4, 'reviewing', '290'));
+      const def = { defId: `d/${'1'.repeat(24)}`, inventor: 'n/0/0', nameB64: 'eA==', place: 'centre', inputs: bag, outputs: out, steps: [step], methods: ['grind'], flatSteps: '1', createdTick: '200', invention: `i/${'1'.repeat(24)}` };
+      d.put('def', def.defId, def);
+      d.put('know', ['n/0/0', def.defId], { actorId: 'n/0/0', defId: def.defId, tick: '200', via: 'invented', contract: null });
+      d.put('know', ['n/1/0', def.defId], { actorId: 'n/1/0', defId: def.defId, tick: '210', via: 'taught', contract: 'c/x' });
+      const teach = { kind: 'teach' as const, from: 'n/0/0', to: 'n/1/0', def: def.defId, after: '0', spec: null };
+      const contract = (id: string, termState: ('open' | 'taught' | 'void' | 'paid')[]) => ({
+        contractId: id,
+        proposer: 'n/0/0',
+        parties: ['n/0/0', 'n/1/0'],
+        terms: [teach, { kind: 'pay' as const, to: 'n/0/0', resource: 'coin' as const, qty: '1', after: '0', onDelivery: null, onBreach: null }, teach],
+        acceptBy: '500',
+        status: 'active' as const,
+        reason: null,
+        accepted: ['n/0/0', 'n/1/0'],
+        activeTick: '200',
+        endTick: null,
+        termState,
+        lots: [],
+        fulfil: [],
+        withdraw: [],
+      });
+      d.put('contract', 'c/x', contract('c/x', ['taught', 'paid', 'void']));
+      d.put('contract', 'c/y', contract('c/y', ['open', 'open', 'taught']));
+    });
+    const r = monitor.observeDay(day2);
+    expect(r.research).toEqual({
+      laws: String(START.size('law')),
+      findings: '3',
+      findingBodies: '2',
+      inventions: { reviewing: '1', accepted: '1', rejected: '2', abandoned: '0' },
+      reasons: { FLOW_END: '1', NO_EVIDENCE: '2' },
+      definitions: '1',
+      knows: { invented: '1', taught: '1' },
+      teach: { open: '1', taught: '2', void: '1' },
+      today: { submitted: '1', definitions: '1' },
+    });
+  });
+
+  it('the laws and the grades of the world, for the operator', () => {
+    const { laws, grades } = worldLawsOf(START);
+    expect(laws).toEqual(START.rows('law'));
+    expect(laws.length).toBeGreaterThan(0);
+    expect(Object.keys(grades)).toHaveLength(START.size('site'));
+    expect(Object.values(grades).every((g) => /^[0-9]$/.test(g))).toBe(true);
   });
 });

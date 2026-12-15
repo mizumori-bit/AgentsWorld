@@ -32,7 +32,8 @@ export function isLiveContract(key: unknown, row: Row): key is string {
  *  - offered: a withdrawal or every acceptance acts at once; otherwise it expires at acceptBy + 1;
  *  - active: a pending fulfil, a withdrawal of every party, or no term open or granted acts at once; otherwise
  *    the earliest date of an open dated pay (activeTick + after), an open delivery's deadline (activeTick +
- *    within), an open grant (activeTick + after) or a granted one's end (activeTick + until).
+ *    within), an open grant or teach term (activeTick + after, phase3-rules-m3 §10) or a granted one's end
+ *    (activeTick + until).
  * null when nothing can change it until a party acts (its open pays wait on deliveries without a deadline, which
  * the rules never make). A row the rules could not have written is looked at at once (0n).
  */
@@ -58,7 +59,7 @@ export function contractDueOf(row: Row): bigint | null {
       const s = states[i];
       if (s === 'open') {
         if (t['kind'] === 'deliver') at(t['within']);
-        else if (t['kind'] === 'grant') at(t['after']);
+        else if (t['kind'] === 'grant' || t['kind'] === 'teach') at(t['after']);
         else if (t['kind'] === 'pay' && t['onDelivery'] === null && (t['onBreach'] ?? null) === null) at(t['after']);
       } else if (s === 'granted' && t['kind'] === 'grant') at(t['until']);
     });

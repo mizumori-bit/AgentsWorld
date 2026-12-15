@@ -1,5 +1,5 @@
 // Calibration bench for the g2 economy (docs/design/phase2-economy.md, phase2-rules-m4 §7). Not a rule, not a
-// world: it drives g2 worlds in memory through the registered rules (r13), samples them once a day and
+// world: it drives g2 worlds in memory through the registered rules (r14), samples them once a day and
 // computes the goals E1–E6 of phase2-economy §2 (E1 relative to the money supply, plus the old absolute E1
 // and E2 relative to the start coin). Variants change the Parameters only. With --muse, a scripted Muse (one
 // body incarnated at s/0) plays a simple policy through the pure transitions (accept / config-v1), without
@@ -17,7 +17,7 @@ import { join } from 'node:path';
 import process from 'node:process';
 import { accept, availableStock, defaultRegistry, g2Numbers, genesis, incarnate, makeWorldEnv, perceive, tick } from '../src/index.ts';
 import type { CommitBundle, G2Env, G2Params, Op, Stage, WorldState } from '../src/index.ts';
-import { marketDepth } from '../src/r13/ops.ts';
+import { marketDepth } from '../src/r14/ops.ts';
 import { TradeDiag } from './economy-diag.ts';
 
 const G2_FIXTURE: unknown = JSON.parse(readFileSync(new URL('../../../fixtures/g2/params.json', import.meta.url), 'utf8'));
@@ -419,7 +419,8 @@ function ledgerBalanced(state: WorldState): boolean {
     let sum = 0n;
     for (const b of state.rows('balance')) if (b.resource === l.resource) sum += BigInt(b.qty);
     const sinks = Object.values(l.sinks as unknown as Record<string, string>).reduce((a, v) => a + BigInt(v), 0n);
-    return sum === BigInt(l.genesis) + BigInt(l.sources.craft) + BigInt(l.sources.harvest) - sinks;
+    const sources = Object.values(l.sources as unknown as Record<string, string>).reduce((a, v) => a + BigInt(v), 0n);
+    return sum === BigInt(l.genesis) + sources - sinks;
   });
 }
 

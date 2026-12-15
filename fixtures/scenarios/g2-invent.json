@@ -1,0 +1,2742 @@
+{
+  "name": "g2-invent",
+  "seed": "0000000000000000000000000000000000000000000000000000000000000070",
+  "params": {
+    "schema": "g2-params-v10",
+    "map": {
+      "width": "10",
+      "height": "10",
+      "lattice": "3"
+    },
+    "calendar": {
+      "ticksPerDay": "50",
+      "daysPerYear": "4",
+      "daysPerSeason": "1"
+    },
+    "settlements": {
+      "count": "2",
+      "radius": "1",
+      "minSpacing": "3"
+    },
+    "npcsPerSettlement": "4",
+    "start": {
+      "grain": "60",
+      "coin": "200",
+      "toolsEvery": "1"
+    },
+    "laws": {
+      "fieldCap": "40",
+      "fieldGrowth": "2",
+      "timberCap": "60",
+      "timberGrowth": "1",
+      "oreMin": "100",
+      "oreSpan": "201",
+      "yieldField": "4",
+      "yieldWood": "3",
+      "yieldOre": "2",
+      "toolBonus": "2",
+      "toolLife": "10",
+      "growingSeasons": [
+        "0"
+      ],
+      "hungerMax": "255",
+      "sightRadius": "6",
+      "ticksPerStep": "1",
+      "restTicks": "36",
+      "fatigueRecovery": "6",
+      "stepCost": "15",
+      "fatigueMax": "12"
+    },
+    "principals": {
+      "pA": [
+        "n/0/0"
+      ],
+      "pB": [
+        "n/0/1"
+      ],
+      "pC": [
+        "n/0/2"
+      ],
+      "pD": [
+        "n/0/3"
+      ],
+      "pZ": [
+        "n/1/0",
+        "n/1/1",
+        "n/1/2",
+        "n/1/3"
+      ]
+    },
+    "limits": {
+      "maxStages": "8",
+      "maxOpsPerStage": "8",
+      "maxSpanTicks": "64",
+      "maxCommandBytes": "8192",
+      "rootBudget": "128",
+      "tickBudget": "128",
+      "maxLiveOrdersPerPrincipal": "16",
+      "maxAdmissionsPerPrincipalPerTick": "4",
+      "mindBudget": "128"
+    },
+    "market": {
+      "coin": "200",
+      "stock": {
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      },
+      "target": {
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      },
+      "price": {
+        "grain": "2",
+        "ore": "6",
+        "tools": "30",
+        "wood": "4"
+      },
+      "priceMin": "1",
+      "priceMax": "1000",
+      "bidPerMille": "900",
+      "maxTradeQty": "10"
+    },
+    "keep": {
+      "grain": "8",
+      "ore": "1",
+      "tools": "1",
+      "wood": "2",
+      "coin": "0"
+    },
+    "population": {
+      "start": "1",
+      "max": "100000",
+      "grainPerMille": "0",
+      "workPerMille": "0",
+      "toolWearPerMille": "0",
+      "woodPerBirth": "0",
+      "birthPerMille": "0",
+      "birthEveryDays": "30",
+      "starveDays": "3",
+      "deathPerMille": "50",
+      "migrateDays": "5",
+      "migratePerMille": "100"
+    },
+    "tax": {
+      "head": "0",
+      "wealthPerMille": "0"
+    },
+    "rumour": {
+      "cellsPerDay": "10"
+    },
+    "muse": {
+      "lifespanTicks": "6",
+      "hearRadius": "3",
+      "maxSpeechBytes": "280",
+      "maxRoutineRuns": "1000"
+    },
+    "contract": {
+      "maxParties": "4",
+      "maxTerms": "16",
+      "maxTicks": "51840",
+      "maxLivePerPrincipal": "8"
+    },
+    "research": {
+      "lawPerMille": "750",
+      "lawLossPerMille": "500",
+      "maxLawQty": "12",
+      "reviewTicks": "2",
+      "reviewPerStep": "1"
+    }
+  },
+  "steps": [
+    {
+      "op": "incarnate",
+      "principal": "pX",
+      "settlement": "s/0"
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "x1",
+        "actor": "n/0/0",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "BUY",
+                "resource": "wood",
+                "qty": "2"
+              },
+              {
+                "kind": "EXPERIMENT",
+                "method": "heat",
+                "inputs": {
+                  "grain": "7"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "command-v1",
+        "key": "y1",
+        "actor": "n/0/1",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "EXPERIMENT",
+                "method": "heat",
+                "inputs": {
+                  "grain": "7"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pC",
+      "payload": {
+        "schema": "command-v1",
+        "key": "z1",
+        "actor": "n/0/2",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "EXPERIMENT",
+                "method": "heat",
+                "inputs": {
+                  "grain": "7"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pX",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "m1",
+        "actor": "m/1",
+        "nameB64": "Zm91cg==",
+        "place": "centre",
+        "inputs": {
+          "grain": "28"
+        },
+        "outputs": {
+          "ore": "8"
+        },
+        "steps": [
+          {
+            "kind": "method",
+            "method": "heat",
+            "inputs": {
+              "grain": "7"
+            },
+            "outputs": {
+              "ore": "2"
+            }
+          },
+          {
+            "kind": "method",
+            "method": "heat",
+            "inputs": {
+              "grain": "7"
+            },
+            "outputs": {
+              "ore": "2"
+            }
+          },
+          {
+            "kind": "method",
+            "method": "heat",
+            "inputs": {
+              "grain": "7"
+            },
+            "outputs": {
+              "ore": "2"
+            }
+          },
+          {
+            "kind": "method",
+            "method": "heat",
+            "inputs": {
+              "grain": "7"
+            },
+            "outputs": {
+              "ore": "2"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "ix1",
+        "actor": "n/0/0",
+        "nameB64": "",
+        "place": "centre",
+        "inputs": {
+          "grain": "7"
+        },
+        "outputs": {
+          "ore": "2"
+        },
+        "steps": [
+          {
+            "kind": "method",
+            "method": "heat",
+            "inputs": {
+              "grain": "7"
+            },
+            "outputs": {
+              "ore": "2"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "ix2",
+        "actor": "n/0/0",
+        "nameB64": "bg==",
+        "place": "centre",
+        "inputs": {
+          "grain": "7"
+        },
+        "outputs": {
+          "ore": "2"
+        },
+        "steps": []
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "ix3",
+        "actor": "n/0/0",
+        "nameB64": "bg==",
+        "place": "centre",
+        "inputs": {
+          "grain": "7"
+        },
+        "outputs": {
+          "ore": "2"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/b1fdb048ccee5dc3765ea277",
+            "times": "10"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "ix4",
+        "actor": "n/0/0",
+        "nameB64": "bg==",
+        "place": "home",
+        "inputs": {
+          "grain": "7"
+        },
+        "outputs": {
+          "ore": "2"
+        },
+        "steps": [
+          {
+            "kind": "method",
+            "method": "heat",
+            "inputs": {
+              "grain": "7"
+            },
+            "outputs": {
+              "ore": "2"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "1"
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "i1",
+        "actor": "n/0/0",
+        "nameB64": "aGVhdDc=",
+        "place": "centre",
+        "inputs": {
+          "grain": "7"
+        },
+        "outputs": {
+          "ore": "2"
+        },
+        "steps": [
+          {
+            "kind": "method",
+            "method": "heat",
+            "inputs": {
+              "grain": "7"
+            },
+            "outputs": {
+              "ore": "2"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "i2",
+        "actor": "n/0/0",
+        "nameB64": "aDE0",
+        "place": "centre",
+        "inputs": {
+          "grain": "14"
+        },
+        "outputs": {
+          "ore": "4"
+        },
+        "steps": [
+          {
+            "kind": "method",
+            "method": "heat",
+            "inputs": {
+              "grain": "14"
+            },
+            "outputs": {
+              "ore": "4"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "i3",
+        "actor": "n/0/0",
+        "nameB64": "c2hvcnQ=",
+        "place": "centre",
+        "inputs": {
+          "grain": "5"
+        },
+        "outputs": {
+          "ore": "2"
+        },
+        "steps": [
+          {
+            "kind": "method",
+            "method": "heat",
+            "inputs": {
+              "grain": "7"
+            },
+            "outputs": {
+              "ore": "2"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "i4",
+        "actor": "n/0/0",
+        "nameB64": "bGVmdA==",
+        "place": "centre",
+        "inputs": {
+          "grain": "8"
+        },
+        "outputs": {
+          "ore": "2"
+        },
+        "steps": [
+          {
+            "kind": "method",
+            "method": "heat",
+            "inputs": {
+              "grain": "7"
+            },
+            "outputs": {
+              "ore": "2"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "b0",
+        "actor": "n/0/1",
+        "nameB64": "aGVhdDc=",
+        "place": "centre",
+        "inputs": {
+          "grain": "7"
+        },
+        "outputs": {
+          "ore": "2"
+        },
+        "steps": [
+          {
+            "kind": "method",
+            "method": "heat",
+            "inputs": {
+              "grain": "7"
+            },
+            "outputs": {
+              "ore": "2"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pC",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "c1",
+        "actor": "n/0/2",
+        "nameB64": "aGVhdDc=",
+        "place": "centre",
+        "inputs": {
+          "grain": "7"
+        },
+        "outputs": {
+          "ore": "2"
+        },
+        "steps": [
+          {
+            "kind": "method",
+            "method": "heat",
+            "inputs": {
+              "grain": "7"
+            },
+            "outputs": {
+              "ore": "2"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "1"
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "i5",
+        "actor": "n/0/0",
+        "nameB64": "Zml2ZQ==",
+        "place": "centre",
+        "inputs": {
+          "grain": "7"
+        },
+        "outputs": {
+          "ore": "2"
+        },
+        "steps": [
+          {
+            "kind": "method",
+            "method": "heat",
+            "inputs": {
+              "grain": "7"
+            },
+            "outputs": {
+              "ore": "2"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "3"
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "i6",
+        "actor": "n/0/0",
+        "nameB64": "YWdhaW4=",
+        "place": "centre",
+        "inputs": {
+          "grain": "7"
+        },
+        "outputs": {
+          "ore": "2"
+        },
+        "steps": [
+          {
+            "kind": "method",
+            "method": "heat",
+            "inputs": {
+              "grain": "7"
+            },
+            "outputs": {
+              "ore": "2"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "i7",
+        "actor": "n/0/0",
+        "nameB64": "dHdpY2U=",
+        "place": "centre",
+        "inputs": {
+          "grain": "14"
+        },
+        "outputs": {
+          "ore": "4"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/b1fdb048ccee5dc3765ea277",
+            "times": "2"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "i8",
+        "actor": "n/0/0",
+        "nameB64": "c29haw==",
+        "place": "centre",
+        "inputs": {
+          "grain": "2",
+          "wood": "1"
+        },
+        "outputs": {
+          "ore": "1"
+        },
+        "steps": [
+          {
+            "kind": "method",
+            "method": "soak",
+            "inputs": {
+              "grain": "2",
+              "wood": "1"
+            },
+            "outputs": {
+              "ore": "1"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "i9",
+        "actor": "n/0/0",
+        "nameB64": "bmluZQ==",
+        "place": "centre",
+        "inputs": {
+          "grain": "63"
+        },
+        "outputs": {
+          "ore": "18"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/b1fdb048ccee5dc3765ea277",
+            "times": "9"
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "1"
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "command-v1",
+        "key": "x2",
+        "actor": "n/0/0",
+        "expiresTick": "60",
+        "plan": [
+          {
+            "after": "0",
+            "ops": [
+              {
+                "kind": "EXPERIMENT",
+                "method": "soak",
+                "inputs": {
+                  "grain": "2",
+                  "wood": "1"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "3"
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "i10",
+        "actor": "n/0/0",
+        "nameB64": "dGhlaXJz",
+        "place": "centre",
+        "inputs": {
+          "grain": "7"
+        },
+        "outputs": {
+          "ore": "2"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/24a4c6ef5523d4c2e201f102",
+            "times": "1"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "i11",
+        "actor": "n/0/0",
+        "nameB64": "ZmllbGQ=",
+        "place": "field",
+        "inputs": {
+          "grain": "7"
+        },
+        "outputs": {
+          "ore": "2"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/b1fdb048ccee5dc3765ea277",
+            "times": "1"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "i12",
+        "actor": "n/0/0",
+        "nameB64": "bWl4ZWQ=",
+        "place": "centre",
+        "inputs": {
+          "grain": "21"
+        },
+        "outputs": {
+          "ore": "6"
+        },
+        "steps": [
+          {
+            "kind": "method",
+            "method": "heat",
+            "inputs": {
+              "grain": "14"
+            },
+            "outputs": {
+              "ore": "4"
+            }
+          },
+          {
+            "kind": "use",
+            "def": "d/24a4c6ef5523d4c2e201f102",
+            "times": "1"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pA",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "i13",
+        "actor": "n/0/0",
+        "nameB64": "ZGVlcA==",
+        "place": "centre",
+        "inputs": {
+          "grain": "504"
+        },
+        "outputs": {
+          "ore": "144"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/fc3650ef3263d20afc81c588",
+            "times": "8"
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "4"
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u0",
+        "actor": "n/0/1",
+        "nameB64": "dTA=",
+        "place": "centre",
+        "inputs": {
+          "grain": "7"
+        },
+        "outputs": {
+          "ore": "2"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "1"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u1",
+        "actor": "n/0/1",
+        "nameB64": "dTE=",
+        "place": "centre",
+        "inputs": {
+          "grain": "14"
+        },
+        "outputs": {
+          "ore": "4"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "2"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u2",
+        "actor": "n/0/1",
+        "nameB64": "dTI=",
+        "place": "centre",
+        "inputs": {
+          "grain": "21"
+        },
+        "outputs": {
+          "ore": "6"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "3"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u3",
+        "actor": "n/0/1",
+        "nameB64": "dTM=",
+        "place": "centre",
+        "inputs": {
+          "grain": "28"
+        },
+        "outputs": {
+          "ore": "8"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "4"
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "3"
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u4",
+        "actor": "n/0/1",
+        "nameB64": "dTQ=",
+        "place": "centre",
+        "inputs": {
+          "grain": "35"
+        },
+        "outputs": {
+          "ore": "10"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "5"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u5",
+        "actor": "n/0/1",
+        "nameB64": "dTU=",
+        "place": "centre",
+        "inputs": {
+          "grain": "42"
+        },
+        "outputs": {
+          "ore": "12"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "6"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u6",
+        "actor": "n/0/1",
+        "nameB64": "dTY=",
+        "place": "centre",
+        "inputs": {
+          "grain": "49"
+        },
+        "outputs": {
+          "ore": "14"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "7"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u7",
+        "actor": "n/0/1",
+        "nameB64": "dTc=",
+        "place": "centre",
+        "inputs": {
+          "grain": "56"
+        },
+        "outputs": {
+          "ore": "16"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "8"
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "3"
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u8",
+        "actor": "n/0/1",
+        "nameB64": "dTg=",
+        "place": "centre",
+        "inputs": {
+          "grain": "63"
+        },
+        "outputs": {
+          "ore": "18"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "9"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u9",
+        "actor": "n/0/1",
+        "nameB64": "dTk=",
+        "place": "centre",
+        "inputs": {
+          "grain": "14"
+        },
+        "outputs": {
+          "ore": "4"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "1"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "1"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u10",
+        "actor": "n/0/1",
+        "nameB64": "dTEw",
+        "place": "centre",
+        "inputs": {
+          "grain": "21"
+        },
+        "outputs": {
+          "ore": "6"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "1"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "2"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u11",
+        "actor": "n/0/1",
+        "nameB64": "dTEx",
+        "place": "centre",
+        "inputs": {
+          "grain": "28"
+        },
+        "outputs": {
+          "ore": "8"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "1"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "3"
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "3"
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u12",
+        "actor": "n/0/1",
+        "nameB64": "dTEy",
+        "place": "centre",
+        "inputs": {
+          "grain": "35"
+        },
+        "outputs": {
+          "ore": "10"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "1"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "4"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u13",
+        "actor": "n/0/1",
+        "nameB64": "dTEz",
+        "place": "centre",
+        "inputs": {
+          "grain": "42"
+        },
+        "outputs": {
+          "ore": "12"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "1"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "5"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u14",
+        "actor": "n/0/1",
+        "nameB64": "dTE0",
+        "place": "centre",
+        "inputs": {
+          "grain": "49"
+        },
+        "outputs": {
+          "ore": "14"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "1"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "6"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u15",
+        "actor": "n/0/1",
+        "nameB64": "dTE1",
+        "place": "centre",
+        "inputs": {
+          "grain": "56"
+        },
+        "outputs": {
+          "ore": "16"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "1"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "7"
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "3"
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u16",
+        "actor": "n/0/1",
+        "nameB64": "dTE2",
+        "place": "centre",
+        "inputs": {
+          "grain": "63"
+        },
+        "outputs": {
+          "ore": "18"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "1"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "8"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u17",
+        "actor": "n/0/1",
+        "nameB64": "dTE3",
+        "place": "centre",
+        "inputs": {
+          "grain": "70"
+        },
+        "outputs": {
+          "ore": "20"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "1"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "9"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u18",
+        "actor": "n/0/1",
+        "nameB64": "dTE4",
+        "place": "centre",
+        "inputs": {
+          "grain": "21"
+        },
+        "outputs": {
+          "ore": "6"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "2"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "1"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u19",
+        "actor": "n/0/1",
+        "nameB64": "dTE5",
+        "place": "centre",
+        "inputs": {
+          "grain": "28"
+        },
+        "outputs": {
+          "ore": "8"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "2"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "2"
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "3"
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u20",
+        "actor": "n/0/1",
+        "nameB64": "dTIw",
+        "place": "centre",
+        "inputs": {
+          "grain": "35"
+        },
+        "outputs": {
+          "ore": "10"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "2"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "3"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u21",
+        "actor": "n/0/1",
+        "nameB64": "dTIx",
+        "place": "centre",
+        "inputs": {
+          "grain": "42"
+        },
+        "outputs": {
+          "ore": "12"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "2"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "4"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u22",
+        "actor": "n/0/1",
+        "nameB64": "dTIy",
+        "place": "centre",
+        "inputs": {
+          "grain": "49"
+        },
+        "outputs": {
+          "ore": "14"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "2"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "5"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u23",
+        "actor": "n/0/1",
+        "nameB64": "dTIz",
+        "place": "centre",
+        "inputs": {
+          "grain": "56"
+        },
+        "outputs": {
+          "ore": "16"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "2"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "6"
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "3"
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u24",
+        "actor": "n/0/1",
+        "nameB64": "dTI0",
+        "place": "centre",
+        "inputs": {
+          "grain": "63"
+        },
+        "outputs": {
+          "ore": "18"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "2"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "7"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u25",
+        "actor": "n/0/1",
+        "nameB64": "dTI1",
+        "place": "centre",
+        "inputs": {
+          "grain": "70"
+        },
+        "outputs": {
+          "ore": "20"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "2"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "8"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u26",
+        "actor": "n/0/1",
+        "nameB64": "dTI2",
+        "place": "centre",
+        "inputs": {
+          "grain": "77"
+        },
+        "outputs": {
+          "ore": "22"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "2"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "9"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u27",
+        "actor": "n/0/1",
+        "nameB64": "dTI3",
+        "place": "centre",
+        "inputs": {
+          "grain": "28"
+        },
+        "outputs": {
+          "ore": "8"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "3"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "1"
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "3"
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u28",
+        "actor": "n/0/1",
+        "nameB64": "dTI4",
+        "place": "centre",
+        "inputs": {
+          "grain": "35"
+        },
+        "outputs": {
+          "ore": "10"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "3"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "2"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u29",
+        "actor": "n/0/1",
+        "nameB64": "dTI5",
+        "place": "centre",
+        "inputs": {
+          "grain": "42"
+        },
+        "outputs": {
+          "ore": "12"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "3"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "3"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u30",
+        "actor": "n/0/1",
+        "nameB64": "dTMw",
+        "place": "centre",
+        "inputs": {
+          "grain": "49"
+        },
+        "outputs": {
+          "ore": "14"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "3"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "4"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u31",
+        "actor": "n/0/1",
+        "nameB64": "dTMx",
+        "place": "centre",
+        "inputs": {
+          "grain": "56"
+        },
+        "outputs": {
+          "ore": "16"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "3"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "5"
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "3"
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u32",
+        "actor": "n/0/1",
+        "nameB64": "dTMy",
+        "place": "centre",
+        "inputs": {
+          "grain": "63"
+        },
+        "outputs": {
+          "ore": "18"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "3"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "6"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u33",
+        "actor": "n/0/1",
+        "nameB64": "dTMz",
+        "place": "centre",
+        "inputs": {
+          "grain": "70"
+        },
+        "outputs": {
+          "ore": "20"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "3"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "7"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u34",
+        "actor": "n/0/1",
+        "nameB64": "dTM0",
+        "place": "centre",
+        "inputs": {
+          "grain": "77"
+        },
+        "outputs": {
+          "ore": "22"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "3"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "8"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u35",
+        "actor": "n/0/1",
+        "nameB64": "dTM1",
+        "place": "centre",
+        "inputs": {
+          "grain": "84"
+        },
+        "outputs": {
+          "ore": "24"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "3"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "9"
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "3"
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u36",
+        "actor": "n/0/1",
+        "nameB64": "dTM2",
+        "place": "centre",
+        "inputs": {
+          "grain": "35"
+        },
+        "outputs": {
+          "ore": "10"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "4"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "1"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u37",
+        "actor": "n/0/1",
+        "nameB64": "dTM3",
+        "place": "centre",
+        "inputs": {
+          "grain": "42"
+        },
+        "outputs": {
+          "ore": "12"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "4"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "2"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u38",
+        "actor": "n/0/1",
+        "nameB64": "dTM4",
+        "place": "centre",
+        "inputs": {
+          "grain": "49"
+        },
+        "outputs": {
+          "ore": "14"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "4"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "3"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u39",
+        "actor": "n/0/1",
+        "nameB64": "dTM5",
+        "place": "centre",
+        "inputs": {
+          "grain": "56"
+        },
+        "outputs": {
+          "ore": "16"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "4"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "4"
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "3"
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u40",
+        "actor": "n/0/1",
+        "nameB64": "dTQw",
+        "place": "centre",
+        "inputs": {
+          "grain": "63"
+        },
+        "outputs": {
+          "ore": "18"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "4"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "5"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u41",
+        "actor": "n/0/1",
+        "nameB64": "dTQx",
+        "place": "centre",
+        "inputs": {
+          "grain": "70"
+        },
+        "outputs": {
+          "ore": "20"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "4"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "6"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u42",
+        "actor": "n/0/1",
+        "nameB64": "dTQy",
+        "place": "centre",
+        "inputs": {
+          "grain": "77"
+        },
+        "outputs": {
+          "ore": "22"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "4"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "7"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u43",
+        "actor": "n/0/1",
+        "nameB64": "dTQz",
+        "place": "centre",
+        "inputs": {
+          "grain": "84"
+        },
+        "outputs": {
+          "ore": "24"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "4"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "8"
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "3"
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u44",
+        "actor": "n/0/1",
+        "nameB64": "dTQ0",
+        "place": "centre",
+        "inputs": {
+          "grain": "91"
+        },
+        "outputs": {
+          "ore": "26"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "4"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "9"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u45",
+        "actor": "n/0/1",
+        "nameB64": "dTQ1",
+        "place": "centre",
+        "inputs": {
+          "grain": "42"
+        },
+        "outputs": {
+          "ore": "12"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "5"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "1"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u46",
+        "actor": "n/0/1",
+        "nameB64": "dTQ2",
+        "place": "centre",
+        "inputs": {
+          "grain": "49"
+        },
+        "outputs": {
+          "ore": "14"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "5"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "2"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u47",
+        "actor": "n/0/1",
+        "nameB64": "dTQ3",
+        "place": "centre",
+        "inputs": {
+          "grain": "56"
+        },
+        "outputs": {
+          "ore": "16"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "5"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "3"
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "3"
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u48",
+        "actor": "n/0/1",
+        "nameB64": "dTQ4",
+        "place": "centre",
+        "inputs": {
+          "grain": "63"
+        },
+        "outputs": {
+          "ore": "18"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "5"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "4"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u49",
+        "actor": "n/0/1",
+        "nameB64": "dTQ5",
+        "place": "centre",
+        "inputs": {
+          "grain": "70"
+        },
+        "outputs": {
+          "ore": "20"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "5"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "5"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u50",
+        "actor": "n/0/1",
+        "nameB64": "dTUw",
+        "place": "centre",
+        "inputs": {
+          "grain": "77"
+        },
+        "outputs": {
+          "ore": "22"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "5"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "6"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u51",
+        "actor": "n/0/1",
+        "nameB64": "dTUx",
+        "place": "centre",
+        "inputs": {
+          "grain": "84"
+        },
+        "outputs": {
+          "ore": "24"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "5"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "7"
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "3"
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u52",
+        "actor": "n/0/1",
+        "nameB64": "dTUy",
+        "place": "centre",
+        "inputs": {
+          "grain": "91"
+        },
+        "outputs": {
+          "ore": "26"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "5"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "8"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u53",
+        "actor": "n/0/1",
+        "nameB64": "dTUz",
+        "place": "centre",
+        "inputs": {
+          "grain": "98"
+        },
+        "outputs": {
+          "ore": "28"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "5"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "9"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u54",
+        "actor": "n/0/1",
+        "nameB64": "dTU0",
+        "place": "centre",
+        "inputs": {
+          "grain": "49"
+        },
+        "outputs": {
+          "ore": "14"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "6"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "1"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u55",
+        "actor": "n/0/1",
+        "nameB64": "dTU1",
+        "place": "centre",
+        "inputs": {
+          "grain": "56"
+        },
+        "outputs": {
+          "ore": "16"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "6"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "2"
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "3"
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u56",
+        "actor": "n/0/1",
+        "nameB64": "dTU2",
+        "place": "centre",
+        "inputs": {
+          "grain": "63"
+        },
+        "outputs": {
+          "ore": "18"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "6"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "3"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u57",
+        "actor": "n/0/1",
+        "nameB64": "dTU3",
+        "place": "centre",
+        "inputs": {
+          "grain": "70"
+        },
+        "outputs": {
+          "ore": "20"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "6"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "4"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u58",
+        "actor": "n/0/1",
+        "nameB64": "dTU4",
+        "place": "centre",
+        "inputs": {
+          "grain": "77"
+        },
+        "outputs": {
+          "ore": "22"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "6"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "5"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u59",
+        "actor": "n/0/1",
+        "nameB64": "dTU5",
+        "place": "centre",
+        "inputs": {
+          "grain": "84"
+        },
+        "outputs": {
+          "ore": "24"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "6"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "6"
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "3"
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u60",
+        "actor": "n/0/1",
+        "nameB64": "dTYw",
+        "place": "centre",
+        "inputs": {
+          "grain": "91"
+        },
+        "outputs": {
+          "ore": "26"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "6"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "7"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u61",
+        "actor": "n/0/1",
+        "nameB64": "dTYx",
+        "place": "centre",
+        "inputs": {
+          "grain": "98"
+        },
+        "outputs": {
+          "ore": "28"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "6"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "8"
+          }
+        ]
+      }
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u62",
+        "actor": "n/0/1",
+        "nameB64": "dTYy",
+        "place": "centre",
+        "inputs": {
+          "grain": "105"
+        },
+        "outputs": {
+          "ore": "30"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "6"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "9"
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "3"
+    },
+    {
+      "op": "accept",
+      "as": "pB",
+      "payload": {
+        "schema": "invent-v1",
+        "key": "u-last",
+        "actor": "n/0/1",
+        "nameB64": "bGFzdA==",
+        "place": "centre",
+        "inputs": {
+          "grain": "70"
+        },
+        "outputs": {
+          "ore": "20"
+        },
+        "steps": [
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "9"
+          },
+          {
+            "kind": "use",
+            "def": "d/172540e7a32a1f25028fe53d",
+            "times": "1"
+          }
+        ]
+      }
+    },
+    {
+      "op": "tick",
+      "count": "3"
+    }
+  ]
+}

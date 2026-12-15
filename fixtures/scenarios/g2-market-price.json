@@ -1,8 +1,8 @@
 {
   "name": "g2-market-price",
-  "seed": "0000000000000000000000000000000000000000000000000000000000003d1f",
+  "seed": "0000000000000000000000000000000000000000000000000000000000002031",
   "params": {
-    "schema": "g2-params-v9",
+    "schema": "g2-params-v10",
     "map": {
       "width": "10",
       "height": "10",
@@ -130,6 +130,13 @@
       "maxTerms": "16",
       "maxTicks": "51840",
       "maxLivePerPrincipal": "8"
+    },
+    "research": {
+      "lawPerMille": "500",
+      "lawLossPerMille": "500",
+      "maxLawQty": "12",
+      "reviewTicks": "6",
+      "reviewPerStep": "12"
     }
   },
   "steps": [

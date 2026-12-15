@@ -3,6 +3,7 @@ import { contractDueOf, dueIds, isLiveContract, listMapToggle, museOwnerOf, part
 import type { ScheduleEntry } from './contract-index.ts';
 import { GEN_G2_DIGEST } from './digests.ts';
 import { isLiveOrg, isLiveProposal, membersOf, orgDueOf } from './org-index.ts';
+import { dueInOrder, inventionActorOf, pairOf, reviewDueOf } from './research-index.ts';
 import { InvariantError } from './errors.ts';
 import { CONTROL_TABLES, G2_CONTROL_TABLES, G2_STATE_TABLES, STATE_TABLES } from './types.ts';
 import type { Domain, Head, Key, Row, RowChange, TableName, TableRows, TableSet } from './types.ts';
@@ -111,7 +112,7 @@ type TableData = {
 
 /**
  * Memo of bucket indexes (a pure function of table and key). Every row read
- * needs one, and the think phase of r13 reads the same cells and sites over and
+ * needs one, and the think phase of r14 reads the same cells and sites over and
  * over; the memo is bounded and simply emptied when full.
  */
 const bucketMemo = new Map<string, number>();
@@ -308,6 +309,14 @@ function unorderedEntries(t: TableData): Entry[] {
 //                      change them, orgId) (org-index.ts); unlike the contract schedule it reads the
 //                      organisation's proposals and its members' actor and body rows, so a change to any
 //                      of them marks the organisation for recomputation.
+//  - reviewSchedule:   the invention rows under review ordered by (decideTick, inventionId) (phase3-rules-m3 §8.2:
+//                      the order the research phase decides them in).
+//  - reviewingByActor / inventionsByActor:
+//                      per proposing body, the byte-ordered inventionIds of its proposals under review / of all
+//                      its proposals (phase3-rules-m3 §8.1 maxOpenInventions, reads).
+//  - findingsByActor / knowsByActor:
+//                      per body, the byte-ordered findingIds of its finding rows / defIds of its know rows
+//                      (phase3-rules-m3 §7.1 maxFindings, §7.4 maxKnown, §8.2 DUPLICATE, reads).
 // ---------------------------------------------------------------------------
 
 /** A pending job as the tick orders it (profile §7). */
@@ -341,6 +350,11 @@ type Indexes = {
   readonly liveProposalsByOrg: ReadonlyMap<string, readonly string[]>;
   readonly orgDue: ReadonlyMap<string, bigint>;
   readonly orgSchedule: readonly ScheduleEntry[];
+  readonly reviewSchedule: readonly ScheduleEntry[];
+  readonly reviewingByActor: ReadonlyMap<string, readonly string[]>;
+  readonly inventionsByActor: ReadonlyMap<string, readonly string[]>;
+  readonly findingsByActor: ReadonlyMap<string, readonly string[]>;
+  readonly knowsByActor: ReadonlyMap<string, readonly string[]>;
 };
 
 const EMPTY_INDEXES: Indexes = Object.freeze({
@@ -366,6 +380,11 @@ const EMPTY_INDEXES: Indexes = Object.freeze({
   liveProposalsByOrg: new Map<string, readonly string[]>(),
   orgDue: new Map<string, bigint>(),
   orgSchedule: Object.freeze([]),
+  reviewSchedule: Object.freeze([]),
+  reviewingByActor: new Map<string, readonly string[]>(),
+  inventionsByActor: new Map<string, readonly string[]>(),
+  findingsByActor: new Map<string, readonly string[]>(),
+  knowsByActor: new Map<string, readonly string[]>(),
 });
 
 /** How the organisation schedule reads the rows it depends on. */
@@ -655,6 +674,31 @@ function deriveIndexes(tables: ReadonlyMap<TableName, TableData>): Indexes {
       if (owner !== undefined) listMapToggle(musesByOwner, owner, e.key as string, true);
     }
   }
+  const reviewSchedule: ScheduleEntry[] = [];
+  const reviewingByActor = new Map<string, readonly string[]>();
+  const inventionsByActor = new Map<string, readonly string[]>();
+  const inventions = tables.get('invention');
+  if (inventions !== undefined) {
+    for (const e of unorderedEntries(inventions)) {
+      const actor = inventionActorOf(e.key, e.row);
+      const due = reviewDueOf(e.key, e.row);
+      if (actor !== undefined) {
+        listMapToggle(inventionsByActor, actor, e.key as string, true);
+        if (due !== null) listMapToggle(reviewingByActor, actor, e.key as string, true);
+      }
+      if (due !== null) scheduleToggle(reviewSchedule, { due, id: e.key as string }, true);
+    }
+  }
+  const findingsByActor = new Map<string, readonly string[]>();
+  const knowsByActor = new Map<string, readonly string[]>();
+  for (const [name, map] of [['finding', findingsByActor], ['know', knowsByActor]] as const) {
+    const t = tables.get(name);
+    if (t === undefined) continue;
+    for (const e of unorderedEntries(t)) {
+      const pair = pairOf(e.key);
+      if (pair !== undefined) listMapToggle(map, pair[0], pair[1], true);
+    }
+  }
   return {
     pending,
     malformedPending,
@@ -678,6 +722,11 @@ function deriveIndexes(tables: ReadonlyMap<TableName, TableData>): Indexes {
     liveProposalsByOrg,
     orgDue,
     orgSchedule,
+    reviewSchedule,
+    reviewingByActor,
+    inventionsByActor,
+    findingsByActor,
+    knowsByActor,
   };
 }
 
@@ -738,8 +787,13 @@ function indexMismatch(have: Indexes, want: Indexes): string | null {
     listMapMismatch('orgsByMember', have.orgsByMember, want.orgsByMember) ??
     listMapMismatch('orgsByInvited', have.orgsByInvited, want.orgsByInvited) ??
     listMapMismatch('proposalsByOrg', have.proposalsByOrg, want.proposalsByOrg) ??
-    listMapMismatch('liveProposalsByOrg', have.liveProposalsByOrg, want.liveProposalsByOrg);
+    listMapMismatch('liveProposalsByOrg', have.liveProposalsByOrg, want.liveProposalsByOrg) ??
+    listMapMismatch('reviewingByActor', have.reviewingByActor, want.reviewingByActor) ??
+    listMapMismatch('inventionsByActor', have.inventionsByActor, want.inventionsByActor) ??
+    listMapMismatch('findingsByActor', have.findingsByActor, want.findingsByActor) ??
+    listMapMismatch('knowsByActor', have.knowsByActor, want.knowsByActor);
   if (lists !== null) return lists;
+  if (schedule(have.reviewSchedule) !== schedule(want.reviewSchedule)) return `reviewSchedule: [${schedule(have.reviewSchedule)}], rows give [${schedule(want.reviewSchedule)}]`;
   if (have.liveOrgs.join(' ') !== want.liveOrgs.join(' ')) return `liveOrgs: [${have.liveOrgs.join(', ')}], rows give [${want.liveOrgs.join(', ')}]`;
   if (schedule(have.orgSchedule) !== schedule(want.orgSchedule)) return `orgSchedule: [${schedule(have.orgSchedule)}], rows give [${schedule(want.orgSchedule)}]`;
   if (have.latestInbox.size !== want.latestInbox.size) return 'latestInbox: different principals';
@@ -808,6 +862,11 @@ class IndexEditor {
   #liveProposalsByOrg: Map<string, readonly string[]> | null = null;
   #orgDue: Map<string, bigint> | null = null;
   #orgSchedule: ScheduleEntry[] | null = null;
+  #reviewSchedule: ScheduleEntry[] | null = null;
+  #reviewingByActor: Map<string, readonly string[]> | null = null;
+  #inventionsByActor: Map<string, readonly string[]> | null = null;
+  #findingsByActor: Map<string, readonly string[]> | null = null;
+  #knowsByActor: Map<string, readonly string[]> | null = null;
   /** Organisations whose schedule entry must be recomputed (from `#lookup`) before the indexes are read. */
   readonly #dirtyOrgs = new Set<string>();
   readonly #lookup: RowLookup;
@@ -829,10 +888,45 @@ class IndexEditor {
     else if (table === 'muse') this.#muse(key, before, after);
     else if (table === 'org') this.#org(key, before, after);
     else if (table === 'proposal') this.#proposal(key, before, after);
+    else if (table === 'invention') this.#invention(key, before, after);
+    else if (table === 'finding') this.#pair('finding', key, before, after);
+    else if (table === 'know') this.#pair('know', key, before, after);
     else if (table === 'actor' || table === 'body') {
       // a member's actor or body row: its organisations' schedule may change (§6.2)
       if (typeof key === 'string') for (const org of (this.#orgsByMember ?? this.#base.orgsByMember).get(key) ?? []) this.#dirtyOrgs.add(org);
     }
+  }
+
+  #invention(key: Key, before: Row | undefined, after: Row | undefined): void {
+    const oldActor = before === undefined ? undefined : inventionActorOf(key, before);
+    const nowActor = after === undefined ? undefined : inventionActorOf(key, after);
+    const oldDue = before === undefined ? null : reviewDueOf(key, before);
+    const nowDue = after === undefined ? null : reviewDueOf(key, after);
+    const id = key as string;
+    if (oldActor !== nowActor) {
+      this.#inventionsByActor ??= new Map(this.#base.inventionsByActor);
+      if (oldActor !== undefined) listMapToggle(this.#inventionsByActor, oldActor, id, false);
+      if (nowActor !== undefined) listMapToggle(this.#inventionsByActor, nowActor, id, true);
+    }
+    const oldReviewing = oldDue === null ? undefined : oldActor;
+    const nowReviewing = nowDue === null ? undefined : nowActor;
+    if (oldReviewing !== nowReviewing) {
+      this.#reviewingByActor ??= new Map(this.#base.reviewingByActor);
+      if (oldReviewing !== undefined) listMapToggle(this.#reviewingByActor, oldReviewing, id, false);
+      if (nowReviewing !== undefined) listMapToggle(this.#reviewingByActor, nowReviewing, id, true);
+    }
+    if (oldDue !== nowDue) {
+      this.#reviewSchedule ??= [...this.#base.reviewSchedule];
+      if (oldDue !== null) scheduleToggle(this.#reviewSchedule, { due: oldDue, id }, false);
+      if (nowDue !== null) scheduleToggle(this.#reviewSchedule, { due: nowDue, id }, true);
+    }
+  }
+
+  #pair(table: 'finding' | 'know', key: Key, before: Row | undefined, after: Row | undefined): void {
+    const pair = pairOf(key);
+    if (pair === undefined || (before === undefined) === (after === undefined)) return;
+    const map = table === 'finding' ? (this.#findingsByActor ??= new Map(this.#base.findingsByActor)) : (this.#knowsByActor ??= new Map(this.#base.knowsByActor));
+    listMapToggle(map, pair[0], pair[1], after !== undefined);
   }
 
   #org(key: Key, before: Row | undefined, after: Row | undefined): void {
@@ -979,6 +1073,11 @@ class IndexEditor {
       liveProposalsByOrg: this.#liveProposalsByOrg ?? this.#base.liveProposalsByOrg,
       orgDue: this.#orgDue ?? this.#base.orgDue,
       orgSchedule: this.#orgSchedule ?? this.#base.orgSchedule,
+      reviewSchedule: this.#reviewSchedule ?? this.#base.reviewSchedule,
+      reviewingByActor: this.#reviewingByActor ?? this.#base.reviewingByActor,
+      inventionsByActor: this.#inventionsByActor ?? this.#base.inventionsByActor,
+      findingsByActor: this.#findingsByActor ?? this.#base.findingsByActor,
+      knowsByActor: this.#knowsByActor ?? this.#base.knowsByActor,
     };
   }
 
@@ -1007,7 +1106,12 @@ class IndexEditor {
       ix.proposalsByOrg === this.#base.proposalsByOrg &&
       ix.liveProposalsByOrg === this.#base.liveProposalsByOrg &&
       ix.orgDue === this.#base.orgDue &&
-      ix.orgSchedule === this.#base.orgSchedule
+      ix.orgSchedule === this.#base.orgSchedule &&
+      ix.reviewSchedule === this.#base.reviewSchedule &&
+      ix.reviewingByActor === this.#base.reviewingByActor &&
+      ix.inventionsByActor === this.#base.inventionsByActor &&
+      ix.findingsByActor === this.#base.findingsByActor &&
+      ix.knowsByActor === this.#base.knowsByActor
     ) {
       return this.#base;
     }
@@ -1016,6 +1120,7 @@ class IndexEditor {
     if (this.#schedule !== null) Object.freeze(this.#schedule);
     if (this.#liveOrgs !== null) Object.freeze(this.#liveOrgs);
     if (this.#orgSchedule !== null) Object.freeze(this.#orgSchedule);
+    if (this.#reviewSchedule !== null) Object.freeze(this.#reviewSchedule);
     return Object.freeze(ix);
   }
 
@@ -1427,6 +1532,26 @@ export class WorldState implements RowReader {
     return (liveOnly ? this.#indexes.liveProposalsByOrg : this.#indexes.proposalsByOrg).get(orgId) ?? [];
   }
 
+  /** The inventionIds under review whose decideTick is at or before T, in (decideTick, inventionId) order (phase3-rules-m3 §8.2). */
+  dueInventionIds(T: bigint): string[] {
+    return dueInOrder(this.#indexes.reviewSchedule, T);
+  }
+
+  /** The inventionIds of a body's proposals (all / under review only), in byte order. */
+  inventionIdsOf(actorId: string, reviewingOnly = false): readonly string[] {
+    return (reviewingOnly ? this.#indexes.reviewingByActor : this.#indexes.inventionsByActor).get(actorId) ?? [];
+  }
+
+  /** The findingIds of a body's finding rows, in byte order. */
+  findingIdsOf(actorId: string): readonly string[] {
+    return this.#indexes.findingsByActor.get(actorId) ?? [];
+  }
+
+  /** The defIds of a body's know rows, in byte order. */
+  knownDefIdsOf(actorId: string): readonly string[] {
+    return this.#indexes.knowsByActor.get(actorId) ?? [];
+  }
+
   /** rowHash(table, key, row) of the stored row (profile §5), or undefined when there is no such row. */
   rowHashOf(table: TableName, key: Key): string | undefined {
     return findEntry(mustTable(this.#tables, table), canonicalKey(key))?.rowHash;
@@ -1660,6 +1785,27 @@ export class StateDraft implements RowReader {
   proposalIdsOf(orgId: string, liveOnly = false): string[] {
     const ix = this.#peekIndexes();
     return [...((liveOnly ? ix.liveProposalsByOrg : ix.proposalsByOrg).get(orgId) ?? [])];
+  }
+
+  /** `WorldState.dueInventionIds` for the rows as edited so far. */
+  dueInventionIds(T: bigint): string[] {
+    return dueInOrder(this.#peekIndexes().reviewSchedule, T);
+  }
+
+  /** `WorldState.inventionIdsOf` for the rows as edited so far (a copy). */
+  inventionIdsOf(actorId: string, reviewingOnly = false): string[] {
+    const ix = this.#peekIndexes();
+    return [...((reviewingOnly ? ix.reviewingByActor : ix.inventionsByActor).get(actorId) ?? [])];
+  }
+
+  /** `WorldState.findingIdsOf` for the rows as edited so far (a copy). */
+  findingIdsOf(actorId: string): string[] {
+    return [...(this.#peekIndexes().findingsByActor.get(actorId) ?? [])];
+  }
+
+  /** `WorldState.knownDefIdsOf` for the rows as edited so far (a copy). */
+  knownDefIdsOf(actorId: string): string[] {
+    return [...(this.#peekIndexes().knowsByActor.get(actorId) ?? [])];
   }
 
   /** `WorldState.rowHashOf` for the rows as edited so far. */

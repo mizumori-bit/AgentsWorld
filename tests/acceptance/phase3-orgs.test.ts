@@ -1,4 +1,4 @@
-// Organisations through the gateway (phase3-rules-m2, rules r13): pA (body n/0/0) founds a workshop
+// Organisations through the gateway (phase3-rules-m2, rules r14): pA (body n/0/0) founds a workshop
 // under a majority charter, admits pB (n/1/0), who joins; both fund the treasury; votes pass, are
 // voted down and expire; a wage is paid to C (m/1, not a member); the workshop offers C a contract,
 // which C accepts and fulfils; pB leaves; pA dissolves it and gets the treasury. C never sees the

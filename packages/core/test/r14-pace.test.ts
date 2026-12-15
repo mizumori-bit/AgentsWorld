@@ -2,12 +2,12 @@
 // routines (§5), on small hand-checked worlds. Expected values are worked out from the rules in the
 // comments next to them, never copied from a run.
 import { describe, expect, it } from 'vitest';
-import { RULES_R13V2_DIGEST, internalReceiptOf, museOf, publicReceiptOf } from '../src/index.ts';
+import { RULES_R14V2_DIGEST, internalReceiptOf, museOf, publicReceiptOf } from '../src/index.ts';
 import type { G2Env } from '../src/index.ts';
 import { WorkingCopy } from '../src/r2/ops.ts';
-import { r13OpsAt } from '../src/r13/ops.ts';
+import { r14OpsAt } from '../src/r14/ops.ts';
 import type { ExpRow, WorldState } from '../src/index.ts';
-import { G2World, G2_CENTRES, G2_PARAMS, T_PARAMS, craft, g2Command, g2Stage, g2With, nearestSite, say, sell, work } from './g2-helpers.ts';
+import { G2World, G2_CENTRES, G2_PARAMS, T_PARAMS, applyOp, assayOp, craft, experimentOp, g2Command, g2Stage, g2With, nearestSite, say, sell, work } from './g2-helpers.ts';
 import type { G2OpJson, RoutineJson } from './g2-helpers.ts';
 import { transfer } from './helpers.ts';
 
@@ -44,10 +44,16 @@ describe('the pace checks at acceptance (phase2-rules-m3 §3.4)', () => {
     return 'detail' in r ? r.detail : r.code;
   };
 
-  it('a stage holds at most one MOVE, WORK or CRAFT; SELL, BUY, TRANSFER and SAY do not count', () => {
-    expect(detail([g2Stage(0, move(FX, FY), move(CX, CY))], 'a1')).toBe('command-v1: plan[0]: at most one MOVE, WORK or CRAFT per stage');
+  it('a stage holds at most one MOVE, WORK, CRAFT, ASSAY, EXPERIMENT or APPLY; SELL, BUY, TRANSFER and SAY do not count', () => {
+    const one = 'at most one body op (MOVE, WORK, CRAFT, ASSAY, EXPERIMENT, APPLY) per stage';
+    expect(detail([g2Stage(0, move(FX, FY), move(CX, CY))], 'a1')).toBe(`command-v1: plan[0]: ${one}`);
     expect(code([g2Stage(0, work(FIELD.key), craft())], 'a2')).toBe('INVALID_DECLARATION');
-    expect(detail([g2Stage(0, say('hi')), g2Stage(1, move(FX, FY), work(FIELD.key))], 'a3')).toBe('command-v1: plan[1]: at most one MOVE, WORK or CRAFT per stage');
+    expect(detail([g2Stage(0, say('hi')), g2Stage(1, move(FX, FY), work(FIELD.key))], 'a3')).toBe(`command-v1: plan[1]: ${one}`);
+    // phase3-rules-m3 §6: the research ops are body ops
+    expect(detail([g2Stage(0, assayOp(), experimentOp('grind', { grain: 9 }))], 'a4')).toBe(`command-v1: plan[0]: ${one}`);
+    expect(code([g2Stage(0, applyOp(`d/${'0'.repeat(24)}`), craft())], 'a5')).toBe('INVALID_DECLARATION');
+    const other = new G2World();
+    expect(other.accept('pA', g2Command('a6', 'n/0/0', 50, g2Stage(0, assayOp(), say('hi')), g2Stage(1, experimentOp('grind', { grain: 9 })), g2Stage(1, applyOp(`d/${'0'.repeat(24)}`)))).code).toBe('ACCEPTED');
     expect(code([g2Stage(0, move(FX, FY), sell('grain', 1), say('hi'), transfer('n/0/1', 1, 'coin'))], 'ok1')).toBe('ACCEPTED');
   });
 
@@ -317,7 +323,7 @@ describe('routines with everyTicks and stopAfterFailures (phase2-rules-m3 §5)',
     const w = new G2World();
     cfg(w, 'g1', 'n/0/0', routine([g2Stage(0, say('hi')), g2Stage(2, say('hi'))], { stopAfterFailures: '2' }));
     w.tick(2); // r/1 waits for its stage 1
-    expect(w.switchRules(RULES_R13V2_DIGEST).code).toBe('RULES_SWITCHED');
+    expect(w.switchRules(RULES_R14V2_DIGEST).code).toBe('RULES_SWITCHED');
     w.tick(); // T = 3
     expect(museOf(w.state, 'n/0/0')!.routine).toMatchObject({ failures: '1', runs: '2', lastOrder: 'r/3/n/0/0' });
   });
@@ -333,7 +339,7 @@ describe('the "order" item of a routine never wakes the Muse (phase2-rules-m3 §
     expect(expOf(w.state, 'n/0/1').filter((x) => x.kind === 'order').map((x) => [(x as { orderKey: string }).orderKey, x.attention])).toEqual([[own, 'wake']]);
     // attention "low" stays low
     const v = new G2World();
-    v.mustAccept('pA', { schema: 'config-v1', key: 'g1', actor: 'n/0/0', attention: { contract: 'low', daily: 'low', heard: 'low', hungerWake: '3', org: 'low', orderDone: 'low', orderFailed: 'low', routineStopped: 'low' }, routine: routine([g2Stage(0, work('0,0'))], { maxRuns: '1', stopAfterFailures: '1' }) });
+    v.mustAccept('pA', { schema: 'config-v1', key: 'g1', actor: 'n/0/0', attention: { contract: 'low', daily: 'low', heard: 'low', hungerWake: '3', org: 'low', orderDone: 'low', orderFailed: 'low', research: 'low', routineStopped: 'low' }, routine: routine([g2Stage(0, work('0,0'))], { maxRuns: '1', stopAfterFailures: '1' }) });
     v.tick(2);
     expect(expOf(v.state, 'n/0/0').map((x) => x.attention)).toEqual(['low', 'low']);
   });
@@ -358,7 +364,7 @@ describe('edge rulings of phase2-rules-m3 §10', () => {
 
   // the op itself, executed as in step 5 (dryRun false) on a working copy: the order of its checks
   const opAt = (w: G2World, T: bigint, actorId: string, op: G2OpJson): string =>
-    r13OpsAt(w.env as G2Env, T, w.state)(new WorkingCopy(w.state), actorId, op as never, false) ?? 'ok';
+    r14OpsAt(w.env as G2Env, T, w.state)(new WorkingCopy(w.state), actorId, op as never, false) ?? 'ok';
 
   it('WORK: the range check (NOT_AVAILABLE) comes after PACE, EXHAUSTED and DEPLETED', () => {
     // n/0/1 stands on the field holding 2^63 − 1 grain: any harvest would leave the range
@@ -399,7 +405,7 @@ describe('edge rulings of phase2-rules-m3 §10', () => {
     expect(opAt(world('2', '0', '0'), 1n, 'n/0/0', craft())).toBe('NOT_AVAILABLE');
     // and nothing is checked for the pace in the dry run
     const early = world('1', '0', '5');
-    expect(r13OpsAt(early.env as G2Env, 1n, early.state)(new WorkingCopy(early.state), 'n/0/0', craft() as never, true)).toBe('INSUFFICIENT');
+    expect(r14OpsAt(early.env as G2Env, 1n, early.state)(new WorkingCopy(early.state), 'n/0/0', craft() as never, true)).toBe('INSUFFICIENT');
   });
 
   it('readyTick is min(T + ticksPerStep, 2^63 − 1): a step at the very end of time', () => {
@@ -417,7 +423,7 @@ describe('edge rulings of phase2-rules-m3 §10', () => {
       put('body', 'n/0/1', { ...x.state.get('body', 'n/0/1')!, x: FX, y: FY, end: MAX.toString() });
     });
     const view = new WorkingCopy(v.state);
-    expect(r13OpsAt(v.env as G2Env, MAX, v.state)(view, 'n/0/1', work(FIELD.key) as never, false)).toBeNull();
+    expect(r14OpsAt(v.env as G2Env, MAX, v.state)(view, 'n/0/1', work(FIELD.key) as never, false)).toBeNull();
     expect(view.get('body', 'n/0/1')!.readyTick).toBe(MAX.toString());
   });
 

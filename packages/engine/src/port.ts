@@ -94,6 +94,10 @@ export type PortRequest =
   | { readonly op: 'org'; readonly worldId: string; readonly principalId: string; readonly orgId: string }
   | { readonly op: 'orgs'; readonly worldId: string; readonly principalId: string }
   | { readonly op: 'proposal'; readonly worldId: string; readonly principalId: string; readonly proposalId: string }
+  /** phase3-rules-m3 §13: a page of the research of one of the principal's bodies (its owner only), a definition its bodies know, one proposal. */
+  | { readonly op: 'research'; readonly worldId: string; readonly principalId: string; readonly actorId?: string; readonly max?: number; readonly before?: string }
+  | { readonly op: 'definition'; readonly worldId: string; readonly principalId: string; readonly defId: string }
+  | { readonly op: 'invention'; readonly worldId: string; readonly principalId: string; readonly inventionId: string }
   /** The operator's incarnation (phase2-rules-m1 §5): the port is the trusted local entrance of a running world. */
   | { readonly op: 'incarnate'; readonly worldId: string; readonly principalId: string; readonly settlementId: string };
 
@@ -151,6 +155,23 @@ function decodeRequest(message: Record<string, unknown>): PortRequest | null {
     const proposalId = message['proposalId'];
     if (typeof proposalId !== 'string') return null;
     return { op, worldId, principalId, proposalId };
+  }
+  if (op === 'research') {
+    const { actorId, max, before } = message;
+    if (actorId !== undefined && typeof actorId !== 'string') return null;
+    if (max !== undefined && (typeof max !== 'number' || !Number.isSafeInteger(max))) return null;
+    if (before !== undefined && typeof before !== 'string') return null;
+    return { op, worldId, principalId, ...(actorId === undefined ? {} : { actorId }), ...(max === undefined ? {} : { max }), ...(before === undefined ? {} : { before }) };
+  }
+  if (op === 'invention') {
+    const inventionId = message['inventionId'];
+    if (typeof inventionId !== 'string') return null;
+    return { op, worldId, principalId, inventionId };
+  }
+  if (op === 'definition') {
+    const defId = message['defId'];
+    if (typeof defId !== 'string') return null;
+    return { op, worldId, principalId, defId };
   }
   if (op === 'observe') {
     const actorId = message['actorId'];

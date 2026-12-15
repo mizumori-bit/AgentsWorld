@@ -34,7 +34,7 @@ describe('a trial: two Muses through `mw muse call`', { timeout: SLOW_TEST_TIMEO
       await trial('stop', '--dir', dir).catch(() => undefined);
     });
     expect(started.exit, started.stderr).toBe(0);
-    expect(started.out).toMatchObject({ code: 'OK', intervalMs: 50, muses: [{ name: 'ana', body: 'm/1' }, { name: 'ben', body: 'm/2' }] });
+    expect(started.out).toMatchObject({ code: 'OK', intervalMs: 50, seed: 'fixture', muses: [{ name: 'ana', body: 'm/1' }, { name: 'ben', body: 'm/2' }] });
     const url = started.out['url'] as string;
     const [ana, ben] = started.out['muses'] as { tokenFile: string }[];
     // the token is only in its file: never printed
@@ -107,7 +107,8 @@ describe('a trial: two Muses through `mw muse call`', { timeout: SLOW_TEST_TIMEO
       return r;
     }, 60_000, 500);
     expect(report.exit, report.stderr).toBe(0);
-    expect(report.out).toMatchObject({ code: 'OK', running: true, verify: { code: 'VERIFIED', ok: true, storedState: 'matches' } });
+    expect(report.out).toMatchObject({ code: 'OK', running: true, seed: 'fixture', verify: { code: 'VERIFIED', ok: true, storedState: 'matches' } });
+    expect(report.out['lawsAndGrades']).toBeUndefined(); // only with --laws
     const [ra, rb] = report.out['muses'] as any[];
     expect(ra).toMatchObject({ name: 'ana', body: 'm/1', experience: { byKind: { born: 1 } }, orders: { theirs: { completed: 1 } }, holds: { coin: '0' }, fatigue: '0', readyTick: expect.stringMatching(/^\d+$/), routine: null });
     expect(rb).toMatchObject({
@@ -123,6 +124,17 @@ describe('a trial: two Muses through `mw muse call`', { timeout: SLOW_TEST_TIMEO
     expect(rb.contracts).toMatchObject([{ contract: cid, status: 'active' }]);
     expect(ra.orgs).toEqual([{ org: founded.out['org'], name: 'Ana & Co', status: 'active', role: 'head', charter: { decision: 'majority', votingTicks: '100' }, members: ['ana'], treasury: {}, wages: [], openProposals: 0 }]);
     expect(rb.orgs).toEqual([]);
+    // research (phase3-rules-m3): nobody studied anything yet
+    expect(ra.research).toEqual({
+      assays: 0,
+      experiments: { total: 0, byOutcome: {}, byMethodAndPlace: {} },
+      findings: 0,
+      proposals: { total: 0, byStatus: {}, rejectedFor: {} },
+      applies: {},
+      made: [],
+      knows: { total: 0, byVia: {}, defs: [] },
+      teach: [],
+    });
     expect(ra.delegations).toEqual({ given: [{ to: 'ben', ops: ['cancel', 'command'], untilTick: expect.stringMatching(/^\d+$/), contract: cid }], received: [] });
     expect(rb.delegations).toEqual({ given: [], received: [{ body: 'ana', ops: ['cancel', 'command'], untilTick: expect.stringMatching(/^\d+$/), contract: cid }] });
 
@@ -132,5 +144,40 @@ describe('a trial: two Muses through `mw muse call`', { timeout: SLOW_TEST_TIMEO
     expect(await mw('muse', 'call', '--url', url, '--token-file', ana!.tokenFile, 'get_self')).toMatchObject({ exit: 3, out: { code: 'UNAVAILABLE' } });
     // the report still works on the stopped world, and it still verifies
     expect((await trial('report', '--dir', dir)).out).toMatchObject({ running: false, verify: { ok: true } });
+  });
+});
+
+describe('a trial in a world of a random seed (phase3-rules-m3 §4.3, §16)', { timeout: SLOW_TEST_TIMEOUT_MS }, () => {
+  it('the seed is printed nowhere and given to no Muse: only the operator\'s record keeps it; the report shows the laws only when asked', async () => {
+    const dir = join(tempDir('mw-trial-'), 'trial');
+    const started = await trial('start', '--dir', dir, '--muses', 'ana@s/0', '--seed', 'random', '--interval-ms', '50');
+    onCleanup(async () => {
+      await trial('stop', '--dir', dir).catch(() => undefined);
+    });
+    expect(started.exit, started.stderr).toBe(0);
+    expect(started.out).toMatchObject({ code: 'OK', seed: 'random', muses: [{ name: 'ana', body: 'm/1' }] });
+    const record = JSON.parse(readFileSync(join(dir, 'trial.json'), 'utf8')) as { seed: { source: string; value: string } };
+    expect(record.seed).toEqual({ source: 'random', value: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    const fixture = readFileSync(new URL('../../fixtures/g2/seed.txt', import.meta.url), 'utf8').trim();
+    expect(record.seed.value).not.toBe(fixture);
+    const seed = record.seed.value;
+    expect(JSON.stringify(started.out) + started.stderr).not.toContain(seed);
+    expect(readFileSync(join(dir, 'serve.log'), 'utf8')).not.toContain(seed);
+    const ana = (started.out['muses'] as { tokenFile: string }[])[0]!;
+    expect(readFileSync(ana.tokenFile, 'utf8')).not.toContain(seed);
+    // what the Muse can ask: nothing names the seed (nor a law, nor a grade)
+    for (const [tool, args] of [['get_self', '{}'], ['observe', '{"map":true}'], ['rules', '{"topic":"research"}'], ['rules', '{"topic":"overview"}'], ['get_research', '{}']] as const) {
+      const r = await mw('muse', 'call', '--url', started.out['url'] as string, '--token-file', ana.tokenFile, tool, args);
+      expect(r.exit, `${tool}: ${r.stdout}`).toBe(0);
+      expect(r.stdout).not.toContain(seed);
+      expect(r.stdout).not.toMatch(/"(grade|minGrade|law|laws)"/);
+    }
+    const report = await trial('report', '--dir', dir);
+    expect(report.out).toMatchObject({ code: 'OK', seed: 'random' });
+    expect(JSON.stringify(report.out)).not.toContain(seed);
+    expect(report.out['lawsAndGrades']).toBeUndefined();
+    const withLaws = await trial('report', '--dir', dir, '--laws');
+    expect(withLaws.out['lawsAndGrades']).toMatchObject({ laws: expect.any(Array), grades: expect.any(Object) });
+    expect((await trial('stop', '--dir', dir)).out).toMatchObject({ code: 'OK', stopped: true });
   });
 });

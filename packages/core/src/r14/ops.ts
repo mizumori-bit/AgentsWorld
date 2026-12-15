@@ -1,16 +1,20 @@
 import { INT64_MAX, divNonNeg, toIntString } from '@mw/canon';
+import type { CValue } from '@mw/canon';
 import { InvariantError } from '../errors.ts';
+import { MATERIALS, MAX_FINDINGS } from '../g2/constants.ts';
 import { g2Numbers } from '../g2/params.ts';
 import type { G2Numbers } from '../g2/params.ts';
 import { applyOp as applyR2Op } from '../r2/ops.ts';
 import type { OpApplier, OpFailure, WorkingCopy } from '../r2/ops.ts';
 import type { RowReader } from '../state.ts';
-import type { BodyRow, G2Env, LedgerRow, MuseRow, SiteRow, VitalRow } from '../types.ts';
+import type { Bag, BodyRow, FindingRow, G2Env, LedgerRow, MuseRow, SiteRow, VitalRow } from '../types.ts';
 import { availableStock, dayOf } from './calendar.ts';
 import { appendExp } from './muse.ts';
+import { experimentOutcome, findingIdOf, placeOf } from './research.ts';
+import type { Place } from './research.ts';
 
-// Ops of rule bundle r13 (phase1-rules-m1 §6, phase1-rules-m2 §4, phase1-rules-m3 §5, phase2-rules-m1 §6,
-// phase2-rules-m3 §3, §4). The body ops MOVE, WORK and CRAFT keep the body's pace: right after their
+// Ops of rule bundle r14 (phase1-rules-m1 §6, phase1-rules-m2 §4, phase1-rules-m3 §5, phase2-rules-m1 §6,
+// phase2-rules-m3 §3, §4, phase3-rules-m3 §6). The body ops MOVE, WORK, CRAFT, ASSAY, EXPERIMENT and APPLY keep the body's pace: right after their
 // NOT_AVAILABLE checks, T < body.readyTick fails PACE (in the execution of a stage only, never in the
 // stage-0 dry run); on success readyTick becomes T + ticksPerStep (MOVE) or T + 1 (WORK, CRAFT). WORK and
 // CRAFT then fail EXHAUSTED at fatigue >= fatigueMax (dry run included).
@@ -345,8 +349,149 @@ function say(n: G2Numbers, bodies: () => readonly string[], view: WorkingCopy, a
 
 type MuseRows = { rows(table: 'muse'): readonly MuseRow[] };
 
-/** The op semantics of r13 during tick T; `reader` is the state of the tick (for the settlement and muse tables). */
-export function r13OpsAt(env: G2Env, T: bigint, reader: RowReader & SettlementRows & MuseRows): OpApplier {
+// ---------------------------------------------------------------------------
+// The research ops (phase3-rules-m3 §6): body ops; on success readyTick = T + 1 and fatigue + 1. PACE is checked in
+// step 5 only, EXHAUSTED in the dry run too. Experience items and finding rows are written only when the stage that
+// ran the op is applied (step 5, a successful stage), like the "heard" items of a SAY.
+// ---------------------------------------------------------------------------
+
+/** fatigue + 1 and readyTick = T + 1 (a body op that succeeded, phase3-rules-m3 §6). */
+function tire(view: WorkingCopy, actorId: string, body: BodyRow, T: bigint): void {
+  const vital = vitalOf(view, actorId);
+  view.put('vital', actorId, { ...vital, fatigue: toIntString(BigInt(vital.fatigue) + 1n) });
+  view.put('body', actorId, { ...body, readyTick: readyAfter(T, 1n) });
+}
+
+/** The kinds of place ASSAY looks at (§6.1). */
+const ASSAYED_KINDS: readonly string[] = ['field', 'mine', 'woodlot'];
+
+/**
+ * ASSAY (§6.1): NOT_AVAILABLE without the "work" capability, without a body, or off a field, mine or woodlot; PACE;
+ * EXHAUSTED. Success: the item "assayed" {x, y, kind, grade}.
+ */
+function assay(n: G2Numbers, T: bigint, place: (body: BodyRow) => Place | null, view: WorkingCopy, actorId: string, dryRun: boolean, tick: string): OpFailure | null {
+  const actor = view.get('actor', actorId);
+  if (actor === undefined || !actor.capabilities.includes('work')) return 'NOT_AVAILABLE';
+  const body = view.get('body', actorId);
+  if (body === undefined) return 'NOT_AVAILABLE';
+  const at = place(body);
+  if (at?.grade === undefined || at.grade === null || !ASSAYED_KINDS.includes(at.kind)) return 'NOT_AVAILABLE';
+  if (paced(body, T, dryRun)) return 'PACE';
+  if (BigInt(vitalOf(view, actorId).fatigue) >= n.fatigueMax) return 'EXHAUSTED';
+  tire(view, actorId, body, T);
+  const detail = { x: body.x, y: body.y, kind: at.kind, grade: toIntString(at.grade) };
+  view.onApply((draft) => {
+    appendExp(draft, actorId, { kind: 'research', event: 'assayed', invention: null, def: null, detail }, tick);
+  });
+  return null;
+}
+
+/**
+ * EXPERIMENT (§6.1, §6.2): NOT_AVAILABLE without the "craft" capability, without a body or off any place; PACE;
+ * EXHAUSTED; INSUFFICIENT when the body holds less than the inputs; NOT_AVAILABLE when a ledger counter would leave
+ * the IntString range. Success: every input is used up (ledger sinks.experiment), nothing is made; the outcome of
+ * §6.2; on a complete outcome, the finding row (§7.1); the item "observed" (§9).
+ */
+function experiment(n: G2Numbers, T: bigint, place: (body: BodyRow) => Place | null, view: WorkingCopy, actorId: string, method: string, inputs: Bag, dryRun: boolean, tick: string): OpFailure | null {
+  const actor = view.get('actor', actorId);
+  if (actor === undefined || !actor.capabilities.includes('craft')) return 'NOT_AVAILABLE';
+  const body = view.get('body', actorId);
+  if (body === undefined) return 'NOT_AVAILABLE';
+  const at = place(body);
+  if (at === null) return 'NOT_AVAILABLE';
+  if (paced(body, T, dryRun)) return 'PACE';
+  if (BigInt(vitalOf(view, actorId).fatigue) >= n.fatigueMax) return 'EXHAUSTED';
+  const used = MATERIALS.filter((r) => Object.hasOwn(inputs, r)).map((r) => ({ r, q: BigInt(inputs[r] ?? '0') }));
+  for (const { r, q } of used) if (qtyOf(view, actorId, r) < q) return 'INSUFFICIENT';
+  for (const { r, q } of used) if (!fits(BigInt(ledgerOf(view, r).sinks.experiment) + q)) return 'NOT_AVAILABLE';
+  for (const { r, q } of used) {
+    setQty(view, actorId, r, qtyOf(view, actorId, r) - q);
+    const ledger = ledgerOf(view, r);
+    view.put('ledger', r, { ...ledger, sinks: { ...ledger.sinks, experiment: toIntString(BigInt(ledger.sinks.experiment) + q) } });
+  }
+  tire(view, actorId, body, T);
+  const law = view.get('law', [method, at.kind]);
+  const result = experimentOutcome(law, at, inputs);
+  const x = body.x;
+  const y = body.y;
+  view.onApply((draft) => {
+    let finding: string | null = null;
+    if (result.outcome === 'complete') {
+      // §7.1: the row of this observation, unless it exists already (then it stays as it is) or the body has maxFindings rows
+      const findingId = findingIdOf(method, at.kind, inputs, result.outputs);
+      if (draft.get('finding', [actorId, findingId]) !== undefined) finding = findingId;
+      else if (BigInt(draft.findingIdsOf(actorId).length) < MAX_FINDINGS) {
+        const row: FindingRow = { actorId, findingId, method, place: at.kind, inputs, outputs: result.outputs, x, y, tick };
+        draft.put('finding', [actorId, findingId], row);
+        finding = findingId;
+      }
+    }
+    const detail: CValue = {
+      method,
+      place: at.kind,
+      x,
+      y,
+      inputs,
+      outcome: result.outcome,
+      took: result.took,
+      short: result.short,
+      times: result.times,
+      outputs: result.outputs,
+      finding,
+    };
+    appendExp(draft, actorId, { kind: 'research', event: 'observed', invention: null, def: null, detail }, tick);
+  });
+  return null;
+}
+
+/**
+ * APPLY (§6.1, §6.3): NOT_AVAILABLE without the "craft" capability, without a body, when the body does not know the
+ * definition, or off a place of the definition's kind; PACE; EXHAUSTED; INSUFFICIENT when the body holds less than
+ * its inputs; NO_REACTION when one of its methods has no law at the place or the place's grade is too low; then
+ * NOT_AVAILABLE when a holding (after the outputs are added) or a ledger counter would leave the IntString range.
+ * Success: the inputs taken (ledger sinks.transform), then the outputs added (sources.transform), in gross.
+ */
+function apply(n: G2Numbers, T: bigint, place: (body: BodyRow) => Place | null, view: WorkingCopy, actorId: string, defId: string, dryRun: boolean): OpFailure | null {
+  const actor = view.get('actor', actorId);
+  if (actor === undefined || !actor.capabilities.includes('craft')) return 'NOT_AVAILABLE';
+  const body = view.get('body', actorId);
+  if (body === undefined) return 'NOT_AVAILABLE';
+  if (view.get('know', [actorId, defId]) === undefined) return 'NOT_AVAILABLE';
+  const def = view.get('def', defId);
+  if (def === undefined) throw new InvariantError(`know row of ${actorId} names a missing definition ${defId}`);
+  const at = place(body);
+  if (at === null || at.kind !== def.place) return 'NOT_AVAILABLE';
+  if (paced(body, T, dryRun)) return 'PACE';
+  if (BigInt(vitalOf(view, actorId).fatigue) >= n.fatigueMax) return 'EXHAUSTED';
+  const need = (r: string): bigint => BigInt(def.inputs[r] ?? '0');
+  const make = (r: string): bigint => BigInt(def.outputs[r] ?? '0');
+  for (const r of MATERIALS) if (qtyOf(view, actorId, r) < need(r)) return 'INSUFFICIENT';
+  // §6.3: every method of the definition reacts at this place
+  for (const m of def.methods) {
+    const law = view.get('law', [m, at.kind]);
+    if (law === undefined || (at.kind !== 'centre' && at.grade !== null && at.grade < BigInt(law.minGrade))) return 'NO_REACTION';
+  }
+  for (const r of MATERIALS) {
+    const ledger = ledgerOf(view, r);
+    if (!fits(qtyOf(view, actorId, r) - need(r) + make(r))) return 'NOT_AVAILABLE';
+    if (!fits(BigInt(ledger.sinks.transform) + need(r)) || !fits(BigInt(ledger.sources.transform) + make(r))) return 'NOT_AVAILABLE';
+  }
+  for (const r of MATERIALS) {
+    if (need(r) === 0n && make(r) === 0n) continue;
+    setQty(view, actorId, r, qtyOf(view, actorId, r) - need(r) + make(r));
+    const ledger = ledgerOf(view, r);
+    view.put('ledger', r, {
+      ...ledger,
+      sources: { ...ledger.sources, transform: toIntString(BigInt(ledger.sources.transform) + make(r)) },
+      sinks: { ...ledger.sinks, transform: toIntString(BigInt(ledger.sinks.transform) + need(r)) },
+    });
+  }
+  tire(view, actorId, body, T);
+  return null;
+}
+
+/** The op semantics of r14 during tick T; `reader` is the state of the tick (for the settlement and muse tables). */
+export function r14OpsAt(env: G2Env, T: bigint, reader: RowReader & SettlementRows & MuseRows): OpApplier {
   const n = g2Numbers(env.params);
   const day = dayOf(n, T);
   const tick = toIntString(T);
@@ -359,6 +504,8 @@ export function r13OpsAt(env: G2Env, T: bigint, reader: RowReader & SettlementRo
   let knownCentres: ReadonlySet<string> | null = null;
   const centres = (): ReadonlySet<string> => (knownCentres ??= new Set(at().keys()));
   return (view, actorId, op, dryRun) => {
+    // phase3-rules-m3 §5: the place of the body, as the working copy has it now
+    const place = (body: BodyRow): Place | null => placeOf(view, centres(), body.x, body.y);
     switch (op.kind) {
       case 'MOVE':
         return move(n, T, view, actorId, op.toX, op.toY, dryRun);
@@ -377,6 +524,12 @@ export function r13OpsAt(env: G2Env, T: bigint, reader: RowReader & SettlementRo
         return trade(n, at, view, actorId, op.kind, op.resource, BigInt(op.qty));
       case 'SAY':
         return say(n, bodies, view, actorId, op.textB64, tick);
+      case 'ASSAY':
+        return assay(n, T, place, view, actorId, dryRun, tick);
+      case 'EXPERIMENT':
+        return experiment(n, T, place, view, actorId, op.method, op.inputs, dryRun, tick);
+      case 'APPLY':
+        return apply(n, T, place, view, actorId, op.def, dryRun);
     }
   };
 }

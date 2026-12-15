@@ -1,8 +1,8 @@
 {
   "name": "g2-rumour",
-  "seed": "0000000000000000000000000000000000000000000000000000000000009336",
+  "seed": "0000000000000000000000000000000000000000000000000000000000008b83",
   "params": {
-    "schema": "g2-params-v9",
+    "schema": "g2-params-v10",
     "map": {
       "width": "14",
       "height": "10",
@@ -135,6 +135,13 @@
       "maxTerms": "16",
       "maxTicks": "51840",
       "maxLivePerPrincipal": "8"
+    },
+    "research": {
+      "lawPerMille": "500",
+      "lawLossPerMille": "500",
+      "maxLawQty": "12",
+      "reviewTicks": "6",
+      "reviewPerStep": "12"
     }
   },
   "steps": [

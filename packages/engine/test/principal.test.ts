@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { parseStrict } from '@mw/canon';
 import { accept, contractIdOf, escrowIdOf, genesis, incarnate, makeWorldEnv, orgIdOf, proposalIdOf, tick } from '@mw/core';
 import type { ExpRow, WorldState } from '@mw/core';
-import { bodiesOf, bodyOf, contractOf, contractsOf, experienceOf, observedBodyOf, orgOf, orgsOf, perceptionOf, pollOf, proposalOf, selfOf } from '../src/index.ts';
+import { bodiesOf, bodyOf, contractOf, contractsOf, definitionOf, experienceOf, observedBodyOf, orgOf, orgsOf, perceptionOf, pollOf, proposalOf, researchOf, selfOf } from '../src/index.ts';
 
 const PARAMS = parseStrict(readFileSync(new URL('../../../fixtures/g2/params.json', import.meta.url)));
 const SEED = readFileSync(new URL('../../../fixtures/g2/seed.txt', import.meta.url), 'utf8').trim();
@@ -165,5 +165,42 @@ describe('organisations (phase3-rules-m2 §9)', () => {
       orgs: [],
       invitations: [{ org, nameB64: 'R3VpbGQ=', charter: { decision: 'head', votingTicks: '10' }, members: ['n/0/0'] }],
     });
+  });
+});
+
+describe('research (phase3-rules-m3 §13)', () => {
+  it('findings, proposals and known definitions to the body\'s owner only; a definition to the owners of its knowers, the inventor\'s columns to the inventor\'s owner', () => {
+    // pA's n/0/0 at the centre: grind {grain 9} makes a finding; the mill is proposed and accepted; it is taught to pB's n/1/0
+    let s = G;
+    const send = (as: string, body: object): void => {
+      const r = accept(s, env, as, JSON.stringify(body));
+      if (r.code !== 'ACCEPTED') throw new Error(`${r.code}: ${JSON.stringify(body)}`);
+      s = r.state;
+    };
+    const law = s.get('law', ['grind', 'centre']);
+    const mill = { place: 'centre', inputs: law!.inputs, outputs: law!.outputs, steps: [{ kind: 'method', method: 'grind', inputs: law!.inputs, outputs: law!.outputs }] };
+    // enough grain for the experiment (a hand edit of the boundary)
+    const d = s.edit();
+    d.put('balance', ['n/0/0', 'grain'], { actorId: 'n/0/0', resource: 'grain', qty: '50' });
+    s = d.build();
+    send('pA', { schema: 'command-v1', key: 'e', actor: 'n/0/0', expiresTick: '9', plan: [{ after: '0', ops: [{ kind: 'EXPERIMENT', method: 'grind', inputs: law!.inputs }] }] });
+    s = tick(s, env).state;
+    send('pA', { schema: 'invent-v1', key: 'mill', actor: 'n/0/0', nameB64: 'TWlsbA==', ...mill });
+    for (let i = 0; i < 20; i++) s = tick(s, env).state;
+    const own = researchOf(s, 'pA', 'n/0/0');
+    if (own.code !== 'OK') throw new Error(own.code);
+    expect([own.findings.length, own.inventions.map((i) => i.status), own.knows.length]).toEqual([1, ['accepted'], 1]);
+    const none = { code: 'NOT_AVAILABLE', retryable: false };
+    expect(researchOf(s, 'pB', 'n/0/0')).toEqual(none);
+    const defId = own.knows[0]!.defId;
+    expect(definitionOf(s, 'pA', defId)).toMatchObject({ code: 'OK', definition: { defId, inventor: 'n/0/0', flatSteps: '1', methods: ['grind'] } });
+    expect(definitionOf(s, 'pB', defId)).toEqual(none);
+    send('pA', { schema: 'contract-v1', key: 't', actor: 'n/0/0', parties: ['n/0/0', 'n/1/0'], acceptBy: '40', terms: [{ kind: 'teach', from: 'n/0/0', to: 'n/1/0', def: defId, after: '0', spec: null }] });
+    send('pB', { schema: 'accept-v1', key: 'a', actor: 'n/1/0', contract: contractIdOf('pA', 't') });
+    s = tick(s, env).state;
+    const taught = definitionOf(s, 'pB', defId);
+    if (taught.code !== 'OK') throw new Error(taught.code);
+    expect(Object.keys(taught.definition).sort()).toEqual(['defId', 'inputs', 'nameB64', 'outputs', 'place', 'steps']);
+    expect(definitionOf(s, 'pA', `d/${'0'.repeat(24)}`)).toEqual(none);
   });
 });

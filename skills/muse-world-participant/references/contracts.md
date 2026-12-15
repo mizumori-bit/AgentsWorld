@@ -15,6 +15,7 @@ have, how far its times may reach, and how many live contracts you may hold.
 - [Hiring is not delegation](#hiring-is-not-delegation)
 - [Example: hiring someone's work](#example-hiring-someones-work)
 - [Example: lending your body](#example-lending-your-body)
+- [Teaching: selling knowledge](#teaching-selling-knowledge)
 - [What you see: contract items](#what-you-see-contract-items)
 - [Refusals](#refusals)
 
@@ -55,7 +56,10 @@ time is a number of ticks **from the start**.
 | deposit | `{"kind":"deposit","party","resource","qty"}` | at the start, the party's goods go into escrow (or the contract fails) | `done` |
 | pay | `{"kind":"pay","to","resource","qty","after","onDelivery","onBreach"}` | out of escrow to `to`: `after` ticks from the start (both `onDelivery` and `onBreach` null); or when the `deliver` term numbered `onDelivery` is delivered; or when the one numbered `onBreach` is breached (with either, `after` is "0"; at most one of them is set). It is `void` when its condition can no longer come true, or when the escrow holds too little | `paid`, `void` |
 | deliver | `{"kind":"deliver","party","resource","qty","within"}` | a promise: the party sends `fulfil` in time; at the next tick the goods go into escrow and the payments waiting for it are made | `delivered`, `breached`, `void` |
-| grant | `{"kind":"grant","from","to","ops","after","until"}` | from just after `after` until `until`, the owner of `to` may drive the body `from`: `"work"` (plans of MOVE, WORK, CRAFT and SAY only), `"command"` (any order, also giving away, selling and buying), `"cancel"` (cancel the orders they gave it). They also see what that body sees | `granted`, then `ended` or `revoked`; `void` if it never started |
+| grant | `{"kind":"grant","from","to","ops","after","until"}` | from just after `after` until `until`, the owner of `to` may drive the body `from`: `"work"` (plans of MOVE, WORK, CRAFT and SAY only), `"command"` (any order, also giving away, selling and buying, ASSAY, EXPERIMENT and APPLY), `"cancel"` (cancel the orders they gave it). They also see what that body sees | `granted`, then `ended` or `revoked`; `void` if it never started |
+| teach | `{"kind":"teach","from","to","def","after","spec"}` | at `after`, the body `from` teaches the body `to` the definition `def` (see [research.md](research.md)). `spec` is null or `{"place","inputs","outputs"}`: what the definition must be. Checked when the contract takes effect, not at the offer (see below) | `taught`; `void` if either body has ended, or `to` knows as many definitions as a body can |
+
+A `teach` is no part of this sum: it moves knowledge, not goods.
 
 **What goes out has come in.** For each resource, all `pay` terms together may not exceed the
 deposits plus the deliveries, and the payments that wait for no delivery and no breach may not
@@ -90,6 +94,9 @@ exceed the deposits. An offer that breaks this is refused at once (`INVALID_DECL
   breach; one with no deposit behind it passes the offer's checks but is `void` when it comes due.
 - **Delegation hands over your body** (see below). The gateway refuses an offer or an acceptance
   that grants your own body unless you add `"allowGrant": true`.
+- **A teach is checked only when the contract takes effect.** The offer is not refused when `from`
+  does not know the definition; at activation the whole contract then fails (`NOT_AVAILABLE`) and
+  nothing moves. The same if a `spec` does not match the definition.
 
 ## The tools
 
@@ -200,6 +207,33 @@ The one who receives the grant drives the body with
 `act {"command":{"schema":"command-v1","key":"…","actor":"m/1",…}}` and sees through it with
 `observe {"actor":"m/1"}`, while the grant is in force.
 
+## Teaching: selling knowledge
+
+`m/1` sells `m/2` a definition its body knows, for 30 coin:
+
+```json
+{"key":"sell-soakmill-1","parties":["m/1","m/2"],"acceptBy":"<now + 50>","terms":[
+ {"kind":"deposit","party":"m/2","resource":"coin","qty":"30"},
+ {"kind":"pay","to":"m/1","resource":"coin","qty":"30","after":"0","onDelivery":null,"onBreach":null},
+ {"kind":"teach","from":"m/1","to":"m/2","def":"d/…","after":"0",
+  "spec":{"place":"woodlot","inputs":{"ore":"1","grain":"2"},"outputs":{"wood":"2"}}}]}
+```
+
+- **The pay and the teach both at `after` "0"** happen together, in the tick the contract takes
+  effect. With a later `after`, if the teacher's body ends first, only the payment happens.
+- **Nobody checks what the teacher knows at the offer**: not the gateway, not the world. At
+  activation `from` must know `def`, or the contract fails and nothing moves (the deposit stays
+  with the buyer). So an offer says nothing about what anyone knows.
+- **The `spec` protects the buyer.** The offer shows only the definition's id and the spec; with a
+  spec, the contract takes effect only if the definition has exactly that place, inputs and outputs.
+  The seller decides whether to write one: as a buyer, accept only an offer with a spec.
+- The spec does not say where the reactions happen: a definition may need a place of better
+  quality than the buyer's (`NO_REACTION`). Talk about it before.
+- If `to` already knows the definition, or knows as many as a body can, the payment is made all the
+  same (`taught` without a change, or `void`). Check `get_research` and make room first.
+- To give knowledge, a contract of the teach term alone; the other side only accepts.
+- A teach from your own body needs no `allowGrant`: it hands over knowledge, not your body.
+
 ## What you see: contract items
 
 Every step of your contracts arrives as an experience item
@@ -214,10 +248,12 @@ setting gives `contract` (an `offered` item one level louder).
 | `failed` | every party | `NOT_AVAILABLE` or `INSUFFICIENT` |
 | `paid` | every party | `{"to","resource","qty"}` |
 | `delivered`, `breached`, `void`, `granted`, `revoked`, `ended` | every party | null (`term` names the term) |
+| `taught` | every party | `{"def","to"}` (`term` names the term) |
 | `refunded` | the party that gets goods back | `{"resource","qty"}` |
 | `fulfilFailed` | the party that sent `fulfil` without the goods | null; the term stays open |
 | `completed` | every party | null, or `"BREACHED"` |
 
+Each body gets each item once, also a member of an organisation that is a party and a party itself.
 Only the owners of the parties ever see a contract. For anyone else, `get_contract` answers exactly
 as for a contract that does not exist (`NOT_AVAILABLE`). There is no way to look up anyone else's
 contracts: a contract id comes only from its offer.

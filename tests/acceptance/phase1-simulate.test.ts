@@ -63,7 +63,10 @@ describe('mw simulate: several seeds, accelerated, with the monitor', { timeout:
       expect(file['daily']).toHaveLength(30);
       expect(file['daily'].map((d: { day: string }) => d.day)).toEqual(Array.from({ length: 30 }, (_, i) => String(i + 1)));
       const day = file['daily'][29];
-      expect(Object.keys(day).sort()).toEqual(['activity', 'day', 'events', 'invariants', 'npcs', 'processing', 'resources', 'rows', 'season', 'settlements', 'tick', 'year']);
+      expect(Object.keys(day).sort()).toEqual(['activity', 'day', 'events', 'invariants', 'npcs', 'processing', 'research', 'resources', 'rows', 'season', 'settlements', 'tick', 'year']);
+      // NPCs never research (phase3-rules-m3): the laws are there, nothing else
+      expect(day.research).toMatchObject({ findings: '0', definitions: '0', inventions: { reviewing: '0', accepted: '0', rejected: '0', abandoned: '0' } });
+      expect(Number(day.research.laws)).toBeGreaterThanOrEqual(0);
       expect(day.settlements.map((x: { settlementId: string }) => x.settlementId)).toEqual(['s/0', 's/1', 's/2']);
       expect(day.activity.thinks).toBeNull(); // not observable without commits (simulate path)
       for (const e of file['chronicle']) {

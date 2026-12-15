@@ -21,10 +21,14 @@ export function firstDueTick(reader: RowReader, actorId: string, d: bigint): big
 /** The issuer principal of every routine order (phase2-rules-m1 §8). */
 export const ROUTINE_ISSUER = 'sys/routine';
 
-/** The attention settings a new muse row starts with (phase2-rules-m1 §4.1; contract: phase3-rules-m1 §7). */
+/**
+ * The attention settings a new muse row starts with (phase2-rules-m1 §4.1; contract: phase3-rules-m1 §7; org:
+ * phase3-rules-m2 §7; research: phase3-rules-m3 §4.4, §9).
+ */
 export const DEFAULT_ATTENTION: Attention = Object.freeze({
   contract: 'notify',
   org: 'notify',
+  research: 'notify',
   daily: 'low',
   heard: 'notify',
   hungerWake: '3',
@@ -67,6 +71,9 @@ export function attentionFor(attention: Attention, item: ExpItem): AttentionLeve
       // phase3-rules-m2 §7: an invitation is raised one level (a proposal awaiting the body's own vote is
       // raised by its writer, which knows whose vote is still needed)
       return item.event === 'invited' ? raised(attention.org) : attention.org;
+    case 'research':
+      // phase3-rules-m3 §9: the decision of a review is raised one level
+      return item.event === 'accepted' || item.event === 'rejected' ? raised(attention.research) : attention.research;
   }
 }
 

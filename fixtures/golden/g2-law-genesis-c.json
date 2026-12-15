@@ -1,0 +1,274 @@
+{
+  "name": "g2-law-genesis-c",
+  "genesis": {
+    "genDigest": "ac1e8bd36157e83ac90866e6a86ccc20e8e5c8673be9e343a3db5d20410c278a",
+    "rulesDigest": "60dce0e15e72ed7755dfd303f34308c648bbecaec1d3902fd68f29eec2c557b9",
+    "paramsDigest": "b9266ad0df24e33d968fdf898545d5b97ba1c7edc71592e0ab9d597f45f29455",
+    "stateRoot": "4f132acd68ddc1a49a3e194ae019447931cc3e98a05822119e1ab7f2f57130f2",
+    "controlRoot": "4bb00c9aa590faf70eb73cc31f50be838b480a0523d08db815b39c5505e93a3a",
+    "logHead": "a375f473940ed833be3baa3bcf26af0a581c27d38646b858a9db75f377f0fae3",
+    "cells": [
+      "hppwffff",
+      "hhpfffff",
+      "hhhhhhhp",
+      "hmmmmmmm",
+      "pphhhmmh",
+      "pppphhhh",
+      "wwpppphh",
+      "wwwppphm"
+    ],
+    "settlements": [
+      [
+        "1",
+        "5"
+      ]
+    ],
+    "laws": {},
+    "grades": {
+      "0,4": "9",
+      "0,5": "1",
+      "1,4": "7",
+      "2,4": "3",
+      "2,5": "5",
+      "2,6": "1"
+    }
+  },
+  "steps": [],
+  "final": {
+    "balances": {
+      "n/0/0": {
+        "coin": "10",
+        "grain": "5",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/0/1": {
+        "coin": "10",
+        "grain": "5",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "s/0": {
+        "coin": "200",
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      }
+    },
+    "bodies": {
+      "n/0/0": [
+        "1",
+        "5"
+      ],
+      "n/0/1": [
+        "1",
+        "5"
+      ]
+    },
+    "orders": {},
+    "receipts": {},
+    "ledger": {
+      "coin": {
+        "resource": "coin",
+        "genesis": "220",
+        "sources": {
+          "craft": "0",
+          "harvest": "0",
+          "transform": "0"
+        },
+        "sinks": {
+          "build": "0",
+          "craft": "0",
+          "eat": "0",
+          "experiment": "0",
+          "transform": "0",
+          "wear": "0"
+        }
+      },
+      "grain": {
+        "resource": "grain",
+        "genesis": "50",
+        "sources": {
+          "craft": "0",
+          "harvest": "0",
+          "transform": "0"
+        },
+        "sinks": {
+          "build": "0",
+          "craft": "0",
+          "eat": "0",
+          "experiment": "0",
+          "transform": "0",
+          "wear": "0"
+        }
+      },
+      "ore": {
+        "resource": "ore",
+        "genesis": "10",
+        "sources": {
+          "craft": "0",
+          "harvest": "0",
+          "transform": "0"
+        },
+        "sinks": {
+          "build": "0",
+          "craft": "0",
+          "eat": "0",
+          "experiment": "0",
+          "transform": "0",
+          "wear": "0"
+        }
+      },
+      "tools": {
+        "resource": "tools",
+        "genesis": "5",
+        "sources": {
+          "craft": "0",
+          "harvest": "0",
+          "transform": "0"
+        },
+        "sinks": {
+          "build": "0",
+          "craft": "0",
+          "eat": "0",
+          "experiment": "0",
+          "transform": "0",
+          "wear": "0"
+        }
+      },
+      "wood": {
+        "resource": "wood",
+        "genesis": "20",
+        "sources": {
+          "craft": "0",
+          "harvest": "0",
+          "transform": "0"
+        },
+        "sinks": {
+          "build": "0",
+          "craft": "0",
+          "eat": "0",
+          "experiment": "0",
+          "transform": "0",
+          "wear": "0"
+        }
+      }
+    },
+    "sites": {},
+    "vital": {
+      "n/0/0": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/0/1": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      }
+    },
+    "npc": {
+      "n/0/0": {
+        "home": "s/0",
+        "controller": "external",
+        "traits": {
+          "caution": "3",
+          "diligence": "6",
+          "thrift": "5"
+        }
+      },
+      "n/0/1": {
+        "home": "s/0",
+        "controller": "internal",
+        "traits": {
+          "caution": "3",
+          "diligence": "5",
+          "thrift": "3"
+        }
+      }
+    },
+    "mind": {
+      "n/0/1": {
+        "thinkAt": "1"
+      }
+    },
+    "settlements": {
+      "s/0": {
+        "settlementId": "s/0",
+        "x": "1",
+        "y": "5",
+        "radius": "1"
+      }
+    },
+    "markets": {
+      "s/0": {
+        "prices": {
+          "grain": "2",
+          "ore": "6",
+          "tools": "30",
+          "wood": "4"
+        }
+      }
+    },
+    "beliefs": {
+      "n/0/1": {
+        "s/0": {
+          "prices": {
+            "grain": "2",
+            "ore": "6",
+            "tools": "30",
+            "wood": "4"
+          },
+          "seenAt": "0",
+          "x": "1",
+          "y": "5"
+        }
+      }
+    },
+    "population": {
+      "s/0": {
+        "settlementId": "s/0",
+        "count": "0",
+        "hungerDays": "0",
+        "birthAcc": "0",
+        "toolAcc": "0",
+        "births": "0",
+        "deaths": "0",
+        "migratedIn": "0",
+        "migratedOut": "0",
+        "incarnated": "0"
+      }
+    },
+    "boards": {},
+    "muses": {
+      "n/0/0": {
+        "actorId": "n/0/0",
+        "owner": "pA",
+        "expSeq": "0",
+        "routine": null,
+        "attention": {
+          "contract": "notify",
+          "daily": "low",
+          "heard": "notify",
+          "hungerWake": "3",
+          "orderDone": "notify",
+          "orderFailed": "wake",
+          "org": "notify",
+          "research": "notify",
+          "routineStopped": "wake"
+        }
+      }
+    },
+    "exp": {},
+    "contracts": {},
+    "orgs": {},
+    "proposals": {},
+    "findings": {},
+    "inventions": {},
+    "defs": {},
+    "knows": {}
+  }
+}

@@ -46,7 +46,8 @@ npm run --silent mw -- muse call --url URL --token-file muse.token TOOL [--args-
 - `TOOL` is one of `get_self`, `observe`, `rules`, `act`, `cancel`, `say`, `set_routine`,
   `set_attention`, `poll`, `get_experience`, `offer_contract`, `accept_contract`, `fulfil`,
   `revoke_grant`, `withdraw_contract`, `get_contract`, `list_contracts`, `found_org`, `propose`, `vote`,
-  `join_org`, `leave_org`, `decline_org`, `get_org`, `list_orgs`, `get_proposal`.
+  `join_org`, `leave_org`, `decline_org`, `get_org`, `list_orgs`, `get_proposal`, `invent`,
+  `get_research`, `get_invention`, `get_definition`, `forget`.
 - The arguments are one JSON object: in a file (`--args-file FILE`), on standard input
   (`--args-file -`), or inline. Prefer the file: Windows PowerShell strips the inner quotes of
   inline JSON. Each tool's arguments, with a complete file each, are in [tools.md](tools.md).

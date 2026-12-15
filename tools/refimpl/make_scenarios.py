@@ -526,13 +526,13 @@ scenario("x6-cancel-at-limit", [
 
 # ==========================================================================================
 # Phase 1 (phase1-rules-m1.md S8, -m2.md S8, -m3.md S9, -m4.md S10, -m5.md S5) and Phase 2 M1
-# (phase2-rules-m1.md S10) and M3b (phase2-rules-m3.md S8): generator g2 version 7, rule bundle r9.
-# The Phase 1 scenarios are rebuilt for g2 version 7 with the same intent: the new genDigest redraws
-# every map, ore stock and trait, so each scenario has a new seed, chosen by a replica search (outside
-# the repository, independent of mwref): the persons the Controller moves keep their traits, the cells
-# the scenario uses keep their terrain, the centres stay where they were, and the whole run keeps its
-# meaning (and its numbers), so the coordinates and comments below are those of g2 version 5 except
-# where a scenario says otherwise (P3: one body op a stage, ticksPerStep 1 in the small worlds).
+# (phase2-rules-m1.md S10) and M3b (phase2-rules-m3.md S8), rebuilt for generator g2 version 10, rule bundle r14
+# (phase3-rules-m3.md S14) with the same intent: the new genDigest redraws every map, ore stock and trait, so each
+# scenario world has a new seed, chosen by a replica search (outside the repository; its filters are hashlib-only,
+# independent of mwref): the persons the Controller moves keep their traits, the cells the scenario uses (or its
+# rings) keep their terrain, the centres stay where they were, and every scenario of the world reproduces the old
+# golden's step codes and final view (C3 S14), so the coordinates and comments below stand, except where a scenario
+# says otherwise (P3: one body op a stage, ticksPerStep 1 in the small worlds).
 # They have no background population and no tax unless they say so (population.start 0, tax
 # {head 0, wealthPerMille 0}).  In the M1 ports every person they command is external (named in
 # principals), so no Controller acts, and the market is inert (no coin, no stock, every price 1 =
@@ -546,6 +546,8 @@ G2_LIMITS = {"maxStages": "8", "maxOpsPerStage": "8", "maxSpanTicks": "64",
              "maxLiveOrdersPerPrincipal": "16", "maxAdmissionsPerPrincipalPerTick": "4",
              "mindBudget": "128"}                                                  # P2 S2
 G2_CONTRACT = {"maxParties": "4", "maxTerms": "16", "maxTicks": "51840", "maxLivePerPrincipal": "8"}   # C1 S2
+G2_RESEARCH = {"lawPerMille": "500", "lawLossPerMille": "500", "maxLawQty": "12", "reviewTicks": "6",
+               "reviewPerStep": "12"}                                                                  # C3 S2
 G2_MUSE = {"lifespanTicks": "5184000", "hearRadius": "3", "maxSpeechBytes": "280", "maxRoutineRuns": "1000"}
 G2_MARKET = {"coin": "2000",
              "stock": {"grain": "40", "ore": "10", "tools": "4", "wood": "20"},     # M3 S11: = target
@@ -558,7 +560,7 @@ G2_POPULATION = {"start": "100", "max": "100000", "grainPerMille": "40", "workPe
                  "birthEveryDays": "30", "starveDays": "3", "deathPerMille": "50", "migrateDays": "5",
                  "migratePerMille": "100"}
 G2_PARAMS = {
-    "schema": "g2-params-v9",
+    "schema": "g2-params-v10",
     "map": {"width": "48", "height": "32", "lattice": "8"},
     "calendar": {"ticksPerDay": "144", "daysPerYear": "360", "daysPerSeason": "90"},
     "settlements": {"count": "3", "radius": "5", "minSpacing": "11"},
@@ -578,7 +580,8 @@ G2_PARAMS = {
     "tax": {"head": "0", "wealthPerMille": "20"},
     "rumour": {"cellsPerDay": "10"},
     "muse": dict(G2_MUSE),
-    "contract": dict(G2_CONTRACT)}
+    "contract": dict(G2_CONTRACT),
+    "research": dict(G2_RESEARCH)}
 
 # The inert market of the M1 ports: nothing to buy, no coin to pay, prices pinned at 1.
 INERT = {"coin": "0",
@@ -589,7 +592,7 @@ INERT = {"coin": "0",
 
 def g2(width, height, lattice, count, radius, spacing, npcs="2", calendar=("4", "4", "2"),
        start=("5", "10", "2"), laws=None, principals=None, limits=None, market=None, keep=None,
-       population=None, tax=("0", "0"), rumour=None, muse=None, contract=None):
+       population=None, tax=("0", "0"), rumour=None, muse=None, contract=None, research=None):
     """Small g2 Parameters.  calendar = (ticksPerDay, daysPerYear, daysPerSeason),
     start = (grain, coin, toolsEvery); laws, limits and keep override field by field; market
     overrides field by field, and its stock / target / price per resource.  Without arguments
@@ -626,6 +629,7 @@ def g2(width, height, lattice, count, radius, spacing, npcs="2", calendar=("4", 
     p["rumour"].update(rumour or {})
     p["muse"].update(muse or {})
     p["contract"].update(contract or {})
+    p["research"].update(research or {})
     return p
 
 
@@ -666,22 +670,23 @@ def steps1(key, actor, *ops, expires="60", after="1"):
     return cmd(key, actor, expires, *[("0" if i == 0 else after, [op]) for i, op in enumerate(ops)])
 
 
-WORK_SEED = "3d1f"        # g2 v9 seeds (chosen by the replica searches, see above)
-CEILING_SEED = "1d08deb"   # also g2-price-cap (the same traits of n/0/1)
-TAX_SEED = "10d43c11"
-FAIL_SEED = "3fe"
-BASIC_SEED = "5069eee"   # g2-mind-basic, -external, -limits, -limits-span, -limits-rest
-TIE_SEED = "219ee7b0"
-ALIAS_SEED = "1ed57d1e"
-PATH_SEED = "ad2b0b2b"
-BELIEF_SEED = "92"        # g2-belief, g2-market-learn (a new world)
-ARB_SEED = "84c467"
-RUMOUR_SEED = "9336"      # a new world (see g2-rumour)
-TRADE_SEED = "50025b"     # g2-mind-trade, g2-market-depth
-MIGRATE_SEED = "3460d"      # the centres of the v5 g2-terrain-c map
-CRAFT_SEED = "f79d554"   # the fields and the used cells of the v5 g2-craft map
-R13 = mwref.RULES13_DIGEST
-R13A = mwref.RULES13_ALIAS_DIGEST
+WORK_SEED = "2031"        # g2 v10 seeds (chosen by the replica searches, see above)
+CEILING_SEED = "76ef1ed"   # also g2-price-cap (the same traits of n/0/1)
+TAX_SEED = "aacbe54"
+FAIL_SEED = "2c"          # a new world with the same story (see g2-mind-fail)
+BASIC_SEED = "6c4677"   # g2-mind-basic, -external, -limits, -limits-span, -limits-rest
+TIE_SEED = "8ef7ad7c"
+ALIAS_SEED = "a1f14ec"    # also: r14 version 1 breaks the T=1 tie the other way
+PATH_SEED = "821b507"
+BELIEF_SEED = "c8b547"    # g2-belief, g2-market-learn
+ARB_SEED = "1636aef"
+RUMOUR_SEED = "8b83"      # a new world (see g2-rumour)
+TRADE_SEED = "19fe895"     # g2-mind-trade, g2-market-depth
+MIGRATE_SEED = "3906e"      # the centres of the v5 g2-terrain-c map
+CRAFT_SEED = "74ba76"   # the used cells of the v5 g2-craft map: g2-craft, g2-ledger, g2-pop-basic, g2-year-small
+FIELDS_SEED = "615a1"     # the fields of the v5 g2-craft map: g2-pop-work, g2-pop-goods
+R14 = mwref.RULES14_DIGEST
+R14A = mwref.RULES14_ALIAS_DIGEST
 A0, A1, A2 = "n/0/0", "n/0/1", "n/0/2"
 C0, D0 = "n/1/0", "n/1/1"
 
@@ -692,13 +697,13 @@ scenario("g2-genesis", [], seed=G2_SEED, params=copy.deepcopy(G2_PARAMS))
 # a: 8 x 8, lattice 2 (divides the width), one settlement, all five terrains
 scenario("g2-terrain-a", [], seed=seed_of("1"), params=g2("8", "8", "2", "1", "1", "3"))
 # b: 12 x 9 (width != height), lattice 4 (does not divide 9), two settlements
-scenario("g2-terrain-b", [], seed=seed_of("2"), params=g2("12", "9", "4", "2", "2", "5"))
+scenario("g2-terrain-b", [], seed=seed_of("1"), params=g2("12", "9", "4", "2", "2", "5"))
 # c: 9 x 12, lattice 3, three settlements: a pick at exactly minSpacing 3, skips at 2 and 1
-scenario("g2-terrain-c", [], seed=seed_of("a"), params=g2("9", "12", "3", "3", "1", "3"))
+scenario("g2-terrain-c", [], seed=seed_of("6"), params=g2("9", "12", "3", "3", "1", "3"))
 # d: 11 x 10, lattice 3, a centre on the edge of the candidate band (x == radius)
 scenario("g2-terrain-d", [], seed=seed_of("2"), params=g2("11", "10", "3", "2", "1", "4"))
-# fail: 12 x 9, lattice 4: 20 plains candidates, but no two are 5 apart -> stage settlements
-scenario("g2-terrain-fail", [], seed=seed_of("4"), params=g2("12", "9", "4", "2", "2", "5"))
+# fail: 12 x 9, lattice 4: 26 plains candidates, but no two are 5 apart -> stage settlements
+scenario("g2-terrain-fail", [], seed=seed_of("2"), params=g2("12", "9", "4", "2", "2", "5"))
 # params: minSpacing == 2 x radius (one below the minimum) -> stage params
 scenario("g2-terrain-params", [], seed=seed_of("1"), params=g2("12", "9", "4", "2", "2", "4"))
 
@@ -883,15 +888,15 @@ scenario("g2-ledger", [
     tick(1),                                                               # T=9
     acc("pD", cancel("x4", "d4")),                                         # c/17
     tick(3),                                                               # T=10 (day 2), 11, 12
-    switch_to(R13A),                                                        # quiescent: switched
+    switch_to(R14A),                                                        # quiescent: switched
     acc("pB", steps1("b5", A1, MV("4", "7"), MV("5", "7"), WK("5,7"))),    # o/18 T=13..15
     tick(5),                                                               # T=13..17 (day 3)
     acc("pA", steps1("a5", A0, MV("4", "6"), WK("4,6"))),                  # o/19 T=18, 19
-    switch_to(R13),                                                         # o/19 live: NOT_QUIESCENT
+    switch_to(R14),                                                         # o/19 live: NOT_QUIESCENT
     tick(1),                                                               # T=18
-    switch_to(R13),                                                         # o/19 still waiting
+    switch_to(R14),                                                         # o/19 still waiting
     tick(1),                                                               # T=19
-    switch_to(R13),                                                         # back to version 1
+    switch_to(R14),                                                         # back to version 1
     tick(8),                                                               # T=20..27 (days 4, 5)
     acc("pA", one("a6", A0, TRR(C0, "1", "grain"), TRR(D0, "1", "grain"))),   # o/20
     tick(4),                                                               # T=28..31
@@ -929,7 +934,8 @@ scenario("g2-mind-basic", [tick(16)], seed=seed_of(BASIC_SEED), params=MIND_BASI
 
 # ---- g2-mind-path (M2 S6.3, S6.7) ---------------------------------------------------------------
 # seed PATH_SEED (the replica of v5 ..4b4), 12 x 10, lattice 3: one settlement, centre (4,2), radius 2; the water at (3,2) and
-# (3,3) lies between the centre and the woodlot (2,3): the way is 5 steps (g2 v9: a second woodlot (2,2) behind it).  sightRadius 2, maxStages 3,
+# (3,3) lies between the centre and the woodlot (2,3): the way is 5 steps (g2 v10: woodlots (2,2) and (2,1) behind it, mines
+# (6,2), (5,3), (5,4) east of the centre; only the cells of the way are replicated).  sightRadius 2, maxStages 3,
 # ticksPerStep 1: a goal 3 or more steps away gets a move-only order of 3 stages and a new think
 # on arrival; the window decides what is seen.  n/0/1 (internal; no tool) thinks; n/0/0 is
 # external and idle.  No day starts.
@@ -961,19 +967,17 @@ scenario("g2-mind-tie", [tick(6)], seed=seed_of(TIE_SEED), params=MIND_TIE_PARAM
 # seed ALIAS_SEED (the replica of v5 ..225), centre (6,5): for n/0/1 chop:5,5 and mine:6,4 tie at 592.  The world switches to the
 # r8 test alias at tick 0, before the first think: the alias's draw picks mine:6,4 (r8 version 1
 # would pick chop:5,5, which is also first in byte order).
-scenario("g2-mind-tie-alias", [switch_to(R13A), tick(6)], seed=seed_of(ALIAS_SEED),
+scenario("g2-mind-tie-alias", [switch_to(R14A), tick(6)], seed=seed_of(ALIAS_SEED),
          params=copy.deepcopy(MIND_TIE_PARAMS))
 
 # ---- g2-mind-fail (M2 S5, S6.1; with P2 S3 the mind pool is what defers mind orders) ----------
-# seed ..3fe (a g2 v9 world with the same story, found by the second model), 8 x 8, lattice 3: one
-# settlement at (1,1), sightRadius 1; the only woodlot in view (1,2) of the centre holds 2 wood
-# (timberCap 2), there is no mine.  n/0/1 and n/0/2 (internal, no tool)
-# both choose it.  ticksPerDay 1 (a day start every tick), mindBudget 8: one stage-0 job of a
-# two-stage mind order (cost 7) per tick.  T=2: n/0/1's MOVE runs, n/0/2's waits; T=3: n/0/2's MOVE
-# runs, n/0/1's WORK (cost 2 > 1 left) waits; T=4: both WORKs expire (expiresTick 1 + 1 + 1 + 1 = 4).
-# Under r7 the principals' hogs did this; under r8 they no longer can (P2 S3: separate pools).
-# Both think again at T=4 on the woodlot: [WORK] (cost 4 each, 8 together) at T=5: the first takes
-# all of it and the second fails DEPLETED and thinks again.
+# seed ..2c (a g2 v10 world with the same story, found by a second model), 8 x 8, lattice 3: one settlement at (1,2),
+# sightRadius 1; the only woodlot in view (1,3) of the centre holds 2 wood (timberCap 2), two fields (0,2), (0,3),
+# the rest of the ring water, no mine.  n/0/1 and n/0/2 (internal, no tool) both choose the woodlot.  ticksPerDay 1
+# (a day start every tick), mindBudget 8: one stage-0 job of a two-stage mind order (cost 7) per tick.  T=2:
+# n/0/1's MOVE runs, n/0/2's waits; T=3: n/0/2's MOVE runs, n/0/1's WORK (cost 2 > 1 left) waits; T=4: both WORKs
+# expire (expiresTick 1 + 1 + 1 + 1 = 4).  Both think again at T=4 on the woodlot: [WORK] (cost 4 each, 8 together)
+# at T=5: the first takes all of it and the second fails DEPLETED and thinks again.
 MIND_FAIL_PARAMS = g2("8", "8", "3", "1", "1", "3", npcs="3", calendar=("1", "4", "1"),
                       start=("8", "0", "3"),
                       laws={"fieldCap": "10", "fieldGrowth": "0", "timberCap": "2", "timberGrowth": "0",
@@ -998,11 +1002,11 @@ scenario("g2-mind-external", [
     acc("pA", one("e2", A1, MV("3", "2"))),                        # internal body: NOT_AVAILABLE
     tick(2),                                                       # T=1, 2: n/0/1 thinks twice
     acc("pA", cancel("x1", "m/1/n/0/1")),                          # no such key: NOT_AVAILABLE
-    switch_to(R13A),                                                # cancels m/2/n/0/1
+    switch_to(R14A),                                                # cancels m/2/n/0/1
     tick(8),                                                       # T=3..10
     acc("pA", steps1("e3", A0, MV("3", "1"), WK("3,1"))),          # o/2 T=11: the mine is empty
     tick(2),                                                       # T=11, 12
-    switch_to(R13),                                                 # cancels the craft order
+    switch_to(R14),                                                 # cancels the craft order
     tick(4),                                                       # T=13..16
 ], seed=seed_of(BASIC_SEED), params=copy.deepcopy(MIND_BASIC_PARAMS))
 
@@ -1240,7 +1244,7 @@ scenario("g2-pop-migrate", [
 ], seed=seed_of(MIGRATE_SEED), params=POP_MIGRATE_PARAMS)
 
 # ---- g2-pop-work (M5 S4a: the background population works its fields) ------------------------
-# The g2-craft map: s/0 (4,7) owns the fields 4,6 < 5,7 < 5,8, s/1 (7,7) the fields 6,8 < 7,8 < 8,6
+# The fields of the g2-craft map (seed FIELDS_SEED: a replica of its two rings' fields): s/0 (4,7) owns the fields 4,6 < 5,7 < 5,8, s/1 (7,7) the fields 6,8 < 7,8 < 8,6
 # < 8,7 < 8,8 (key byte order); every field starts at fieldCap 4 div 2 = 2 and never regrows.
 # Population 6 each: need 6 a day, want (6 x 400 + 999) div 1000 = 3 (2.4 rounded up); hungry
 # settlements move all their people (migratePerMille 1000, migrateDays 1) to one with more grain.
@@ -1267,10 +1271,10 @@ scenario("g2-pop-work", [
     tick(9),                                                       # T=1..9 (days 1-3)
     acc("pB", one("b2", C0, TRR("s/1", "10", "grain"))),           # o/3 T=10: s/1 holds 10 grain
     tick(9),                                                       # T=10..18 (days 4-6)
-], seed=seed_of(CRAFT_SEED), params=POP_WORK_PARAMS)
+], seed=seed_of(FIELDS_SEED), params=POP_WORK_PARAMS)
 
 # ---- g2-pop-goods (M5 S4b: the population's tools and wood) ----------------------------------
-# The g2-craft map; fields hold fieldCap 20 div 2 = 10 and never regrow.  Population 10 each: need
+# The fields of the g2-craft map (seed FIELDS_SEED); fields hold fieldCap 20 div 2 = 10 and never regrow.  Population 10 each: need
 # (10 x 100 + 999) div 1000 = 1, w0 = (10 x 500 + 999) div 1000 = 5; toolWearPerMille 250 (2500 a
 # day for 10 people), woodPerBirth 5, births 200 per mille every 2nd day (2 for 10 people).  Each
 # market holds 78 grain (the granary cap 2 x 40 - 78 + 1 = 3 binds), 4 tools and 7 wood.  T=1: pA's
@@ -1295,7 +1299,7 @@ scenario("g2-pop-goods", [
     tick(4),                                                       # T=1..4 (days 1, 2)
     acc("pB", one("b1", C0, TRR("s/1", "1", "tools"))),            # o/2 T=5: one tool for s/1
     tick(4),                                                       # T=5..8 (days 3, 4)
-], seed=seed_of(CRAFT_SEED), params=POP_GOODS_PARAMS)
+], seed=seed_of(FIELDS_SEED), params=POP_GOODS_PARAMS)
 
 # ---- g2-tax (M4 S5) -----------------------------------------------------------------------------
 # The g2-work map (centre (7,2)), three persons with 2 coin: n/0/0 (pA) gives its 2 coin to n/0/2
@@ -1353,13 +1357,13 @@ scenario("g2-market-ceiling", [
 ], seed=seed_of(CEILING_SEED), params=CEILING_PARAMS)
 
 # ---- g2-rumour (M4 S7, S8) ----------------------------------------------------------------------
-# seed ..9336 (a g2 v9 world with the same story, found by the second model), 14 x 10, lattice 3:
-# s/0 (2,6) and s/1 (8,4) are 8 steps apart; s/2 (12,8) lies behind water: no pair with s/2 gets a
+# seed ..8b83 (a g2 v10 world with the same story, found by a second model), 14 x 10, lattice 3:
+# s/0 (5,8) and s/1 (3,3) are 7 steps apart; s/2 (9,4) lies behind water: no pair with s/2 gets a
 # board.  cellsPerDay 3: board[s/0, s/1] and
-# board[s/1, s/0] are written every 8 div 3 = 2 days (T=8, 16, 24; ticksPerDay 4).  pA's n/0/0 sells
+# board[s/1, s/0] are written every 7 div 3 = 2 days (T=8, 16, 24; ticksPerDay 4).  pA's n/0/0 sells
 # its tool to s/0 at tick 0 (bid 27): s/0's 27 coin are gone, so n/0/1 (internal, sightRadius 1)
 # cannot sell its wood at home.  At T=8, beside s/0's centre, it learns s/1 from the board (bidDepth
-# wood 9) and at T=13 sets out from the woodlot (3,5) to sell its 6 wood there (T=20).
+# wood 9) and at T=13 sets out from the woodlot (4,9) to sell its 6 wood there (T=21).
 RUMOUR_PARAMS = g2("14", "10", "3", "3", "1", "3", npcs="2", calendar=("4", "4", "1"),
                    start=("8", "0", "1"),
                    laws={"fieldCap": "0", "fieldGrowth": "0", "timberCap": "6", "timberGrowth": "0",
@@ -1403,12 +1407,12 @@ scenario("g2-year-small", [tick(96)], seed=seed_of(CRAFT_SEED), params=YEAR_PARA
 # All five (and the P3 scenarios below) use seed P2_SEED, 10 x 10, lattice 3: s/0 at (8,5) and s/1
 # at (2,5).  Around s/0 (the g2 v6 world of seed ..5, kept by a replica search): woodlot (7,4),
 # fields (8,4), (7,5), (7,6), (8,6), (9,6), water (9,4), (9,5); (8,3) and (8,7) are plains.  Around
-# s/1 (g2 v9; the replica search keeps s/0's ring only): mines (1,4), (2,4), (3,4), (1,5), fields (3,5), (1,6),
-# (2,6), (3,6).
+# s/1 (g2 v10; the replica search keeps s/0's ring only): woodlots (1,4), (1,5), (1,6), mines (2,4), (3,4), (3,5),
+# fields (2,6), (3,6).
 # The background population (when there is one) neither eats, works, wears tools nor grows
 # (grainPerMille, workPerMille, toolWearPerMille, woodPerBirth, birthPerMille 0): it only gives
 # bodies.  The genesis persons named in principals are external and have muse rows (P2 S4.1).
-P2_SEED = "4781f82"     # g2 v9
+P2_SEED = "3f18415"     # g2 v10
 P2_POP = {"grainPerMille": "0", "workPerMille": "0", "toolWearPerMille": "0", "woodPerBirth": "0",
           "birthPerMille": "0"}
 
@@ -1568,7 +1572,7 @@ scenario("g2-routine", [
     acc("pB", one("b1", A0, TRR("s/0", "1", "grain"))),              # o/6 T=9: not the owner's
     acc("pX", config("c9", M1, routine=routine([("0", [SAY(PING)])], "5", "100", "9"))),
     tick(1),                                                         # T=9: r/9/m/1
-    switch_to(R13A),                                                  # cancels r/9/m/1
+    switch_to(R14A),                                                  # cancels r/9/m/1
     tick(2),                                                         # T=10, 11
 ], seed=seed_of(P2_SEED), params=ROUTINE_PARAMS)
 
@@ -1581,7 +1585,7 @@ scenario("g2-routine", [
 # (m/1) and with hunger 0 (n/0/0, daily wake), the routine's order low, routineStopped low.
 ATT_PARAMS = p2("1", "2", ("5", "10", "1"), {"pA": [A0], "pB": [C0]}, pop_start="1")
 ATT_NEW = {"contract": "low", "daily": "notify", "heard": "wake", "hungerWake": "2", "orderDone": "low",
-           "orderFailed": "notify", "org": "low", "routineStopped": "low"}
+           "orderFailed": "notify", "org": "low", "research": "low", "routineStopped": "low"}   # C3 S9: nine fields
 scenario("g2-attention", [
     inc("pX", "s/0"),                                                # m/1 born (notify)
     acc("pX", one("x1", M1, MV("8", "4"))),                          # o/1 T=1 completed
@@ -1783,7 +1787,7 @@ scenario("g2-routine-maxruns", [
     acc("pV", config("c5", M5, routine=routine([("0", [SAY(PING)]), ("4", [SAY(PING)])], "1", "3", "1"))),
     acc("pU", config("c6", M6, routine=routine(SAY1, "5", "3", "99"))),
     tick(5),                                                                       # T=1..5
-    switch_to(R13A),                                                                # cancels r/1/m/5
+    switch_to(R14A),                                                                # cancels r/1/m/5
     tick(2),                                                                       # T=6, 7
 ], seed=seed_of(P2_SEED), params=RM_PARAMS)
 
@@ -1791,13 +1795,13 @@ scenario("g2-routine-maxruns", [
 # ==========================================================================================
 # Phase 2 M4 (phase2-rules-m4.md S6): the economy calibration (generator g2 version 8, rules r10).
 # ==========================================================================================
-# World P4_SEED (a g2 v9 map found for these scenarios: the v8 traits of n/0/1 and n/0/2 and the same
-# thinks under the second model), 10 x 10, lattice 3: s/0 at (8,2), s/1 at (7,5), 4 steps apart, Chebyshev 3:
-# with sightRadius 3 an NPC at s/0's centre sees both markets.  Around s/0: woodlot (7,2), mine (7,3)
-# (diagonal), fields (7,1), (8,1), (9,1), (9,2), (8,3), (9,3).  Around s/1: woodlot (6,4), fields (7,4),
-# (8,4), (6,5), (8,5), water (6,6), (7,6), (8,6).
+# World P4_SEED (a g2 v10 map found for these scenarios with the second model: the traits of n/0/1 and n/0/2
+# and the same stories), 10 x 10, lattice 3: s/0 at (8,4), s/1 at (7,1), 4 steps apart, Chebyshev 3:
+# with sightRadius 3 an NPC at s/0's centre sees both markets.  Around s/0: mines (8,5), (9,5), fields (7,3),
+# (8,3), (9,3), (7,4), (9,4), (7,5); no woodlot.  Around s/1: woodlots (6,0), (7,0), (6,1), (6,2), fields
+# (8,0), (8,1), (7,2), (8,2).  From s/0's centre the woodlot (6,2) is 4 steps away (by (7,4), (6,4), (6,3)).
 # No day start (ticksPerDay 50) unless a scenario says so; the persons named in principals are external.
-P4_SEED = "ace596e"
+P4_SEED = "7e417"
 
 
 def p4(npcs, ticks_per_day, start, principals, laws=None, market=None, keep=None, tax=("0", "0")):
@@ -1815,7 +1819,7 @@ def p4(npcs, ticks_per_day, start, principals, laws=None, market=None, keep=None
 #   < 1: K is closed (s/1, bidDepth 2, would have opened it): no S, P rests.  Q (1 tool: 0 < 1): K open,
 #   M = 27 - 2 x 3 - 5 = 16, S = 320: chop and mine get + 320.
 # t=1: n/0/0 buys its tool back (s/0 room 2).  T=4: P's mt s/0 has bidDepth 2: 1 < 2 opens K: P chops.
-# Q gathers wood and ore with the boost and crafts to sell (craftsell) at a centre (the draw picks s/1's).
+# Q mines (8,5) and chops (6,2) with the boost and crafts to sell (craftsell) at s/1's centre, the nearer one.
 CS_PARAMS = p4("3", "50", ("8", "100", "1"), {"pA": [A0], "pC": [C0, D0, "n/1/2"]},
                market={"stock": {"tools": "6"}}, keep={"coin": "100"})
 scenario("g2-craftsell", [
@@ -2382,6 +2386,405 @@ scenario("g2-org-limits", [acc("pA", b) for b in LIM_ORG_BAD] + [
     acc("pA", ORGX("org-join-v1", "ja2", QA, G_B)),
     tick(2),                                                                       # T=5, 6
 ], seed=seed_of(P2_SEED), params=c1p(limits={"maxAdmissionsPerPrincipalPerTick": "20"}))
+
+
+# ==========================================================================================
+# Phase 3 M3 (phase3-rules-m3.md S14): laws and inventions (generator g2 version 10, rules r14)
+# ==========================================================================================
+# ---- g2-law-genesis (C3 S4) ---------------------------------------------------------------------------------
+# The G2 Parameters on seed ..3 (lawPerMille 500: 11 of the 16 method x place pairs react), and three 8 x 8 worlds
+# of seed ..1 (lattice 3, one settlement, radius 1) with other research Parameters: -a every pair reacts without
+# loss (lawPerMille 1000, lawLossPerMille 0, maxLawQty 16); -b lawPerMille 1000, lawLossPerMille 1000, maxLawQty 3:
+# grind,field and soak,centre lower oq from 2 to 1 (S4.2 step 6.4) and grind,centre and press,centre lose their
+# reaction (step 7); -c lawPerMille 0: no law at all.  selfcheck.py derives the rows a second time (expect_g2.py) and
+# walks the lowered and the lost reactions of -b through S4.2 by hand.
+scenario("g2-law-genesis", [], seed=seed_of("3"), params=copy.deepcopy(G2_PARAMS))
+LAW_SMALL = g2("8", "8", "3", "1", "1", "3")
+scenario("g2-law-genesis-a", [], seed=seed_of("1"), params=dict(copy.deepcopy(LAW_SMALL), research=dict(
+    G2_RESEARCH, lawPerMille="1000", lawLossPerMille="0", maxLawQty="16")))
+scenario("g2-law-genesis-b", [], seed=seed_of("1"), params=dict(copy.deepcopy(LAW_SMALL), research=dict(
+    G2_RESEARCH, lawPerMille="1000", lawLossPerMille="1000", maxLawQty="3")))
+scenario("g2-law-genesis-c", [], seed=seed_of("1"), params=dict(copy.deepcopy(LAW_SMALL), research=dict(
+    G2_RESEARCH, lawPerMille="0")))
+
+# ---- The research world (C3 S6 - S12) --------------------------------------------------------------------------
+# Seed R_SEED, 10 x 10, lattice 3: s/0 at (7,4), s/1 at (1,4) (radius 1).  The four persons of s/0, A, B, C, D (n/0/0
+# .. n/0/3), belong to pA .. pD; the four of s/1 to pZ and stay idle.  Grain 60, coin 200, a tool each; the market
+# holds the fixture's stock (ore 10, wood 20; asks ore 6, wood 4); no day start (ticksPerDay 50), ticksPerStep 1.
+# s/0's ring (C3 S4.1 grades): fields (6,3) g2, (7,3) g6, (6,4) g2, (6,5) g0; mines (8,3) g2, (8,4) g5, (8,5) g3;
+# woodlot (7,5) g3.  (7,2) north of (7,3) is plains outside every ring: no place (C3 S5).
+# research: lawPerMille 750 (12 laws; grind,woodlot, press,centre, press,field and soak,mine have none),
+# lawLossPerMille 500, maxLawQty 12, reviewTicks 2, reviewPerStep 1.  The laws the scenarios use (C3 S4.2):
+#   heat,centre    {grain 7} -> {ore 2}                     grind,centre  {grain 1, ore 3} -> {tools 1}
+#   soak,centre    {grain 2, wood 1} -> {ore 1}             grind,field   {ore 1} -> {wood 1}, minGrade 3
+#   heat,field     {ore 1, wood 1} -> {grain 1}, minGrade 8 soak,field    {grain 3, ore 1} -> {wood 2}, minGrade 7
+# Definition ids are "d/" + hex24(H("invention-id", [p, key])), invention ids "i/" + the same (C3 S7.5).
+R_SEED = "70"
+R_RESEARCH = {"lawPerMille": "750", "lawLossPerMille": "500", "maxLawQty": "12", "reviewTicks": "2",
+              "reviewPerStep": "1"}
+RA, RB, RC, RD = "n/0/0", "n/0/1", "n/0/2", "n/0/3"
+
+
+def rp(laws=None, muse=None, pop_start="0", limits=None, principals=None):
+    return g2("10", "10", "3", "2", "1", "3", npcs="4", calendar=("50", "4", "1"), start=("60", "200", "1"),
+              principals=principals or C1_PRINCIPALS, population=dict(P2_POP, start=pop_start), laws=laws,
+              muse=muse, limits=limits, research=dict(R_RESEARCH))
+
+
+def ASSAY():
+    return {"kind": "ASSAY"}
+
+
+def EXP(method, inputs):
+    return {"kind": "EXPERIMENT", "method": method, "inputs": inputs}
+
+
+def APPLY(def_id):
+    return {"kind": "APPLY", "def": def_id}
+
+
+def did(p, key):
+    return "d/" + mwref.World.invention_hex(p, key)
+
+
+def iid(p, key):
+    return "i/" + mwref.World.invention_hex(p, key)
+
+
+def fid(method, place, inputs, outputs):
+    return mwref.World.finding_id(method, place, inputs, outputs)
+
+
+def MSTEP(method, inputs, outputs):
+    return {"kind": "method", "method": method, "inputs": inputs, "outputs": outputs}
+
+
+def USE(def_id, times):
+    return {"kind": "use", "def": def_id, "times": times}
+
+
+def INVENT(key, actor, name, place, inputs, outputs, steps):
+    return {"schema": "invent-v1", "key": key, "actor": actor, "nameB64": b64(name), "place": place, "inputs": inputs,
+            "outputs": outputs, "steps": steps}
+
+
+def FORGET(key, actor, def_id=None, finding=None):
+    return {"schema": "forget-v1", "key": key, "actor": actor, "def": def_id, "finding": finding}
+
+
+def TEACH(frm, to, def_id, after, spec=None):
+    return {"kind": "teach", "from": frm, "to": to, "def": def_id, "after": after, "spec": spec}
+
+
+HEAT7 = MSTEP("heat", {"grain": "7"}, {"ore": "2"})                     # heat,centre: one reaction
+
+
+def heat_def(key, actor, name="heat7"):
+    """The one-step centre definition {grain 7} -> {ore 2} (heat)."""
+    return INVENT(key, actor, name, "centre", {"grain": "7"}, {"ore": "2"}, [HEAT7])
+
+
+def fill_known(principal, actor, base, start_key, count):
+    """count further definitions of actor, each a byte-distinct composition of base ({grain 7} -> {ore 2}): [use base
+    x t] for t = 1 .. 9, then [use base x a, use base x b] for a, b = 1 .. 9 (inputs and outputs n times base's, n the
+    sum of the times); in rounds of four (maxOpenInventions), each round decided reviewTicks (2) after its E."""
+    shapes = [[t] for t in range(1, 10)] + [[a_, b_] for a_ in range(1, 10) for b_ in range(1, 10)]
+    steps, n = [], 0
+    for i, shape in enumerate(shapes[:count]):
+        tot = sum(shape)
+        steps.append(acc(principal, INVENT("%s%d" % (start_key, i), actor, "u%d" % i, "centre", {"grain": str(7 * tot)},
+                                           {"ore": str(2 * tot)}, [USE(base, str(t_)) for t_ in shape])))
+        n += 1
+        if n % 4 == 0:
+            steps.append(tick(3))
+    if n % 4:
+        steps.append(tick(3))
+    return steps
+
+
+# ---- g2-assay (C3 S5, S6.1, S9) --------------------------------------------------------------------------------
+# fatigueMax 3.  t=0: A walks to the field (7,3) and assays it at T=2 (field, grade 6); B the mine (8,4) (grade 5),
+# C the woodlot (7,5) (grade 3); D's ASSAY at the centre is NOT_AVAILABLE (a centre is no field, mine or woodlot).
+# pB's config raises B's research attention to wake.  Refused: ASSAY with a field, ASSAY beside a MOVE in a stage.
+# t=2: D's [MOVE 7,3 / MOVE 7,2 / ASSAY] fails in its dry run: (7,2) has no place; A's a2 assays again at T=3
+# (fatigue 2) and a3 in the same tick fails PACE (a2 set readyTick 4).  T=4: a4 (fatigue 3); T=5: a5 EXHAUSTED.
+ATT_RW = dict(mwref.DEFAULT_ATTENTION, research="wake")
+scenario("g2-assay", [
+    acc("pA", steps1("a1", RA, MV("7", "3"), ASSAY())),                       # o/1 T=1, 2: field (7,3) g6
+    acc("pB", steps1("b1", RB, MV("8", "4"), ASSAY())),                       # o/2 T=1, 2: mine (8,4) g5
+    acc("pC", steps1("c1", RC, MV("7", "5"), ASSAY())),                       # o/3 T=1, 2: woodlot (7,5) g3
+    acc("pD", one("d1", RD, ASSAY())),                                         # o/4 T=1: the centre: NA
+    acc("pB", config("cb", RB, attention=ATT_RW)),                            # B's research items wake
+    acc("pA", one("ax1", RA, {"kind": "ASSAY", "site": "7,3"})),              # unknown field: INVALID
+    acc("pA", one("ax2", RA, MV("7", "3"), ASSAY())),                         # two body ops: INVALID
+    tick(2),                                                                  # T=1, 2
+    acc("pD", steps1("d2", RD, MV("7", "3"), MV("7", "2"), ASSAY())),         # o/5 T=3: dry run NA at (7,2)
+    acc("pA", one("a2", RA, ASSAY())),                                         # o/6 T=3: fatigue 2
+    acc("pA", one("a3", RA, ASSAY())),                                         # o/7 T=3: PACE
+    tick(1),                                                                  # T=3
+    acc("pA", one("a4", RA, ASSAY())),                                         # o/8 T=4: fatigue 3
+    tick(1),                                                                  # T=4
+    acc("pA", one("a5", RA, ASSAY())),                                         # o/9 T=5: EXHAUSTED
+    acc("pB", steps1("b2", RB, MV("8", "3"), ASSAY())),                       # o/10 T=5, 6: mine (8,3) g2
+    tick(2),                                                                  # T=5, 6
+], seed=seed_of(R_SEED), params=rp(laws={"fatigueMax": "3"}))
+
+# ---- g2-experiment (C3 S6.1, S6.2, S7.1, S9) -------------------------------------------------------------------
+# A at the centre (7,4) buys ore 10 and wood 10 (o/1), then one experiment a tick:
+#   T=1 press {grain 1}: no law press,centre: none.          T=2 heat {ore 1}: heat,centre needs grain only: none.
+#   T=3 grind {grain 1, ore 2}: partial, took [grain, ore], short [ore] (3 needed).
+#   T=4 grind {ore 3}: partial, took [ore], short [] (grain was not put in).
+#   T=5 heat {grain 14}: complete, n 2, ore 4 observed (not given): finding F14 (x 7, y 4, tick 5).
+#   T=6 heat {grain 14} again: complete, the same finding F14, not rewritten; B's identical experiment makes B's row.
+#   T=7 heat {grain 7, wood 1}: complete, n 1 (wood takes no part): another finding (its X differs).
+#   T=7 heat {ore 16} (with 4 ore): INSUFFICIENT in its dry run.
+#   T=8 / T=10: x9 [TRANSFER 1 coin] / 2 [heat {grain 7}, TRANSFER 60 coin]: its dry run passes (coin 100), but x10
+#     takes 50 coin at T=8; at T=10 the experiment succeeds in the working copy and the TRANSFER fails INSUFFICIENT:
+#     the stage fails, no finding and no item, the grain stays.
+#   T=11 / 12: to the field (7,3) (grade 6): grind {ore 1}: complete (minGrade 3), a field finding.
+#   T=13 press {ore 1} at (7,3): no law press,field: none.
+#   T=14 / 15: to (6,3) (grade 2): grind {ore 1}: faint (2 < 3).
+scenario("g2-experiment", [
+    acc("pA", one("x1", RA, BUY("ore", "10"), BUY("wood", "10"))),            # o/1 T=1
+    acc("pA", one("x2", RA, EXP("press", {"grain": "1"}))),                   # o/2 T=1: none (no law)
+    tick(1),
+    acc("pA", one("x3", RA, EXP("heat", {"ore": "1"}))),                      # o/3 T=2: none (active empty)
+    acc("pA", one("xx1", RA, EXP("bake", {"ore": "1"}))),                     # no such method: INVALID
+    acc("pA", one("xx2", RA, EXP("heat", {"coin": "1"}))),                    # coin is no material: INVALID
+    acc("pA", one("xx3", RA, EXP("heat", {"ore": "17"}))),                    # 17 > maxExperimentQty: INVALID
+    tick(1),
+    acc("pA", one("x4", RA, EXP("grind", {"grain": "1", "ore": "2"}))),       # o/4 T=3: partial, short [ore]
+    acc("pA", one("xx4", RA, EXP("heat", {}))),                               # an empty bag: INVALID
+    tick(1),
+    acc("pA", one("x5", RA, EXP("grind", {"ore": "3"}))),                     # o/5 T=4: partial, short []
+    tick(1),
+    acc("pA", one("x6", RA, EXP("heat", {"grain": "14"}))),                   # o/6 T=5: complete n 2
+    tick(1),
+    acc("pA", one("x7", RA, EXP("heat", {"grain": "14"}))),                   # o/7 T=6: the same finding
+    acc("pB", one("y1", RB, EXP("heat", {"grain": "14"}))),                   # o/8 T=6: B's own row
+    tick(1),
+    acc("pA", one("x8", RA, EXP("heat", {"grain": "7", "wood": "1"}))),       # o/9 T=7: complete n 1
+    acc("pA", one("x9", RA, EXP("heat", {"ore": "16"}))),                     # o/10 T=7: INSUFFICIENT
+    tick(1),
+    acc("pA", cmd("x10", RA, "60", ("0", [TRR(RB, "1", "coin")]),
+                  ("2", [EXP("heat", {"grain": "7"}), TRR(RB, "60", "coin")]))),   # o/11 T=8, T=10 fails
+    acc("pA", one("x11", RA, TRR(RB, "50", "coin"))),                         # o/12 T=8: coin 99 -> 49
+    tick(3),                                                                  # T=8..10
+    acc("pA", steps1("x12", RA, MV("7", "3"), EXP("grind", {"ore": "1"}))),   # o/13 T=11, 12: complete
+    tick(2),
+    acc("pA", one("x13", RA, EXP("press", {"ore": "1"}))),                    # o/14 T=13: none (no law)
+    tick(1),
+    acc("pA", steps1("x14", RA, MV("6", "3"), EXP("grind", {"ore": "1"}))),   # o/15 T=14, 15: faint
+    tick(2),
+], seed=seed_of(R_SEED), params=rp())
+
+
+# ---- g2-invent (C3 S8.1 - S8.3) --------------------------------------------------------------------------------
+# A, B and C find heat,centre {grain 7} -> {ore 2} at T=1 (each its own finding).  Population 1 at s/0, lifespanTicks
+# 6: pX's m/1 (born at t=0 at the centre, body.end 6) proposes a four-step definition at t=0: decideTick 1 + 2 + 4 = 7
+# >= 6: abandoned at T=7, with no item.
+# t=1 (E 2): A proposes i1 heat7 (accepted at T=5 = 2 + 2 + 1), i2 a step without evidence ({grain 14} -> {ore 4}:
+#   NO_EVIDENCE), i3 inputs {grain 5} (FLOW_SHORT: need 7, have 5), i4 inputs {grain 8} (FLOW_END: left {grain 1,
+#   ore 2}); C proposes c1, the same as i1 (accepted: C's own definition).  t=2 (E 3): A's fifth is BUSY (four
+#   reviewing).
+# t=5 (E 6): A's i6 repeats i1 under another name (DUPLICATE of d(i1)), i7 [use d(i1) x 2] (accepted at T=8: flatSteps
+#   2, methods [heat]), i8 soak {grain 2, wood 1} -> {ore 1} without a finding yet (decideTick 9) and i9 [use d(i1) x
+#   9] (flatSteps 9).  t=6: A finds that soak reaction at T=7, before i8's review: accepted at T=9.
+# t=9 (E 10): i10 [use d(c1)] (C's definition: UNKNOWN_DEF), i11 field [use d(i1)] (PLACE), i12 [heat {grain 14}
+#   (no finding), use d(c1)] (NO_EVIDENCE at 0 and UNKNOWN_DEF at 1), i13 [use d(i9) x 8] (flatSteps 72 > 64:
+#   TOO_COMPLEX).
+# B: its own heat7 (t=1, accepted at T=5), then from t=13 sixty-three compositions of it in rounds of four (64
+#   definitions known at T=61), then at t=61 one more: LIMIT.
+INV_PARAMS = rp(muse={"lifespanTicks": "6"}, pop_start="1")
+FOUR = [HEAT7] * 4
+scenario("g2-invent", [
+    inc("pX", "s/0"),                                                         # m/1, body.end 6
+    acc("pA", one("x1", RA, BUY("wood", "2"), EXP("heat", {"grain": "7"}))),  # o/1 T=1: finding
+    acc("pB", one("y1", RB, EXP("heat", {"grain": "7"}))),                    # o/2 T=1
+    acc("pC", one("z1", RC, EXP("heat", {"grain": "7"}))),                    # o/3 T=1
+    acc("pX", INVENT("m1", "m/1", "four", "centre", {"grain": "28"}, {"ore": "8"}, FOUR)),   # decideTick 7
+    acc("pA", INVENT("ix1", RA, "", "centre", {"grain": "7"}, {"ore": "2"}, [HEAT7])),       # empty name: INVALID
+    acc("pA", INVENT("ix2", RA, "n", "centre", {"grain": "7"}, {"ore": "2"}, [])),           # no step: INVALID
+    acc("pA", INVENT("ix3", RA, "n", "centre", {"grain": "7"}, {"ore": "2"},
+                     [USE(did("pA", "i1"), "10")])),                                         # times 10: INVALID
+    acc("pA", INVENT("ix4", RA, "n", "home", {"grain": "7"}, {"ore": "2"}, [HEAT7])),        # no such place: INVALID
+    tick(1),                                                                  # T=1
+    acc("pA", heat_def("i1", RA)),                                            # decideTick 5: accepted
+    acc("pA", INVENT("i2", RA, "h14", "centre", {"grain": "14"}, {"ore": "4"},
+                     [MSTEP("heat", {"grain": "14"}, {"ore": "4"})])),         # NO_EVIDENCE
+    acc("pA", INVENT("i3", RA, "short", "centre", {"grain": "5"}, {"ore": "2"}, [HEAT7])),   # FLOW_SHORT
+    acc("pA", INVENT("i4", RA, "left", "centre", {"grain": "8"}, {"ore": "2"}, [HEAT7])),    # FLOW_END
+    acc("pB", heat_def("b0", RB)),                                            # B's base
+    acc("pC", heat_def("c1", RC)),                                            # C's own definition
+    tick(1),                                                                  # T=2
+    acc("pA", heat_def("i5", RA, "five")),                                    # BUSY: four reviewing
+    tick(3),                                                                  # T=3..5: i1..i4, b0, c1
+    acc("pA", heat_def("i6", RA, "again")),                                   # DUPLICATE (decideTick 9)
+    acc("pA", INVENT("i7", RA, "twice", "centre", {"grain": "14"}, {"ore": "4"}, [USE(did("pA", "i1"), "2")])),
+    acc("pA", INVENT("i8", RA, "soak", "centre", {"grain": "2", "wood": "1"}, {"ore": "1"},
+                     [MSTEP("soak", {"grain": "2", "wood": "1"}, {"ore": "1"})])),            # decideTick 9
+    acc("pA", INVENT("i9", RA, "nine", "centre", {"grain": "63"}, {"ore": "18"}, [USE(did("pA", "i1"), "9")])),
+    tick(1),                                                                  # T=6
+    acc("pA", one("x2", RA, EXP("soak", {"grain": "2", "wood": "1"}))),       # o/4 T=7: the evidence in review
+    tick(3),                                                                  # T=7..9
+    acc("pA", heat_def("i10", RA, "theirs") | {"steps": [USE(did("pC", "c1"), "1")]}),       # UNKNOWN_DEF
+    acc("pA", INVENT("i11", RA, "field", "field", {"grain": "7"}, {"ore": "2"}, [USE(did("pA", "i1"), "1")])),   # PLACE
+    acc("pA", INVENT("i12", RA, "mixed", "centre", {"grain": "21"}, {"ore": "6"},
+                     [MSTEP("heat", {"grain": "14"}, {"ore": "4"}), USE(did("pC", "c1"), "1")])),
+    acc("pA", INVENT("i13", RA, "deep", "centre", {"grain": "504"}, {"ore": "144"}, [USE(did("pA", "i9"), "8")])),
+    tick(4),                                                                  # T=10..13
+] + fill_known("pB", RB, did("pB", "b0"), "u", 63) + [
+    acc("pB", INVENT("u-last", RB, "last", "centre", {"grain": "70"}, {"ore": "20"},
+                     [USE(did("pB", "b0"), "9"), USE(did("pB", "b0"), "1")])),                # LIMIT
+    tick(3),
+], seed=seed_of(R_SEED), params=INV_PARAMS)
+
+# ---- g2-apply (C3 S6.1, S6.3) ----------------------------------------------------------------------------------
+# A finds heat7 at the centre (T=1) and grind {ore 1} -> {wood 1} on the field (7,3) (grade 6, T=3); it invents dA
+# (heat7), dS ({grain 9} -> {grain 2, ore 2}: the same material on both sides) and dF (field, grind {ore 1} -> {wood
+# 1}).  A grants B ["work"] over A's body (k1, active at T=1, row from T=2): pB's APPLY on A is NOT_AVAILABLE at
+# acceptance (not a labour plan), pB's SAY on A is accepted.
+# T=6: dA at the field (7,3): NOT_AVAILABLE (place); an unknown id: NOT_AVAILABLE.  T=8: dF at (7,3): ore -1, wood +1.
+# T=9 A walks to (6,3) (grade 2); T=10 dF: NO_REACTION (grind,field minGrade 3); T=11 after giving away its ore:
+# INSUFFICIENT (before the reaction).  T=12 - 14 back to the centre and dA; T=15 dS (grain -9 +2, ore +2: gross);
+# dF at the centre NOT_AVAILABLE; C's dA NOT_AVAILABLE (C does not know it).
+DA, DS, DF = did("pA", "dA"), did("pA", "dS"), did("pA", "dF")
+scenario("g2-apply", [
+    acc("pA", one("x1", RA, BUY("ore", "10"), EXP("heat", {"grain": "7"}))),  # o/1 T=1
+    acc("pA", CON("k1", RA, [RA, RB], "5", [GRANT(RA, RB, ["work"], "0", "30")])),
+    acc("pB", ACCP("k1b", RB, cid("pA", "k1"))),
+    tick(1),                                                                  # T=1: k1 active
+    acc("pA", steps1("x2", RA, MV("7", "3"), EXP("grind", {"ore": "1"}))),    # o/2 T=2, 3
+    acc("pA", heat_def("dA", RA)),                                            # decideTick 5
+    acc("pA", INVENT("dS", RA, "keep2", "centre", {"grain": "9"}, {"grain": "2", "ore": "2"}, [HEAT7])),
+    tick(2),                                                                  # T=2, 3
+    acc("pA", INVENT("dF", RA, "chip", "field", {"ore": "1"}, {"wood": "1"},
+                     [MSTEP("grind", {"ore": "1"}, {"wood": "1"})])),          # decideTick 7
+    acc("pB", one("w1", RA, APPLY(DA))),                                      # work only: NOT_AVAILABLE
+    acc("pB", one("w2", RA, SAY(HI))),                                        # o/3 T=4: a labour plan
+    tick(2),                                                                  # T=4, 5: dA, dS
+    acc("pA", one("y1", RA, APPLY(DA))),                                      # o/4 T=6: NA (field)
+    acc("pA", one("y2", RA, APPLY("d/" + "0" * 24))),                         # o/5 T=6: NA (unknown)
+    acc("pA", one("yx", RA, APPLY("d/xyz"))),                                 # not a DefId: INVALID
+    tick(2),                                                                  # T=6, 7: dF
+    acc("pA", one("y3", RA, APPLY(DF))),                                      # o/6 T=8: ok
+    tick(1),
+    acc("pA", one("y4", RA, MV("6", "3"))),                                   # o/7 T=9
+    tick(1),
+    acc("pA", one("y5", RA, APPLY(DF))),                                      # o/8 T=10: NO_REACTION
+    tick(1),
+    acc("pA", one("y6", RA, TRR(RB, "8", "ore"))),                            # o/9 T=11
+    acc("pA", one("y7", RA, APPLY(DF))),                                      # o/10 T=11: INSUFFICIENT
+    tick(1),
+    acc("pA", steps1("y8", RA, MV("7", "3"), MV("7", "4"), APPLY(DA))),       # o/11 T=12..14
+    tick(3),
+    acc("pA", one("y9", RA, APPLY(DS))),                                      # o/12 T=15
+    acc("pA", one("y10", RA, APPLY(DF))),                                     # o/13 T=15: NA (centre)
+    acc("pC", one("z1", RC, APPLY(DA))),                                      # o/14 T=1x: NA (unknown to C)
+    tick(1),
+], seed=seed_of(R_SEED), params=rp())
+
+# ---- g2-forget (C3 S8.4) ---------------------------------------------------------------------------------------
+# A finds heat7 (T=1), invents dA (T=5), applies it (T=6), forgets it at t=6: its APPLY at T=7 is NOT_AVAILABLE and
+# the def row stays; it forgets its finding; forgetting the finding again, an unknown definition or finding is
+# NOT_AVAILABLE; both or neither of def and finding, or a short finding id, is INVALID_DECLARATION.
+# B fills its 64 known definitions (its heat7 and 63 compositions), its 65th invention is rejected LIMIT (T=56); B
+# forgets one composition and proposes the same 65th again under a new key: accepted (T=59).
+HEAT7_FINDING = fid("heat", "centre", {"grain": "7"}, {"ore": "2"})
+FA = did("pA", "dA")
+scenario("g2-forget", [
+    acc("pA", one("x1", RA, EXP("heat", {"grain": "7"}))),                   # o/1 T=1
+    acc("pB", one("y1", RB, EXP("heat", {"grain": "7"}))),                   # o/2 T=1
+    tick(1),
+    acc("pA", heat_def("dA", RA)),                                           # decideTick 5
+    acc("pB", heat_def("b0", RB)),
+    acc("pA", FORGET("f1", RA, def_id=did("pB", "b0"))),                     # not A's: NOT_AVAILABLE
+    acc("pA", FORGET("f2", RA, finding="0" * 24)),                           # no such finding: NOT_AVAILABLE
+    acc("pC", FORGET("fx1", RC, def_id=FA, finding=HEAT7_FINDING)),          # both: INVALID
+    acc("pC", FORGET("fx2", RC)),                                            # neither: INVALID
+    acc("pC", FORGET("fx3", RC, finding="0" * 23)),                          # 23 digits: INVALID
+    tick(4),                                                                 # T=2..5
+    acc("pA", one("x2", RA, APPLY(FA))),                                     # o/3 T=6: ok
+    tick(1),
+    acc("pA", FORGET("f3", RA, def_id=FA)),                                  # the know row goes
+    acc("pA", one("x3", RA, APPLY(FA))),                                     # o/4 T=7: NOT_AVAILABLE
+    acc("pA", FORGET("f4", RA, finding=HEAT7_FINDING)),                      # the finding goes
+    acc("pA", FORGET("f5", RA, finding=HEAT7_FINDING)),                      # gone: NOT_AVAILABLE
+    tick(1),                                                                 # T=7
+] + fill_known("pB", RB, did("pB", "b0"), "u", 63) + [
+    acc("pB", INVENT("x65", RB, "last", "centre", {"grain": "70"}, {"ore": "20"},
+                     [USE(did("pB", "b0"), "9"), USE(did("pB", "b0"), "1")])),               # LIMIT
+    tick(3),
+    acc("pB", FORGET("g1", RB, def_id=did("pB", "u0"))),                     # 63 known
+    acc("pB", INVENT("x65b", RB, "last", "centre", {"grain": "70"}, {"ore": "20"},
+                     [USE(did("pB", "b0"), "9"), USE(did("pB", "b0"), "1")])),               # accepted
+    tick(3),
+], seed=seed_of(R_SEED), params=rp())
+
+# ---- g2-teach (C3 S10) -----------------------------------------------------------------------------------------
+# A invents dA (heat7, T=5).  t=5: k1 (A, B): B's deposit of 5 coin paid to A (after 0) and A teaches dA to B with the
+# matching spec (after 0): at T=6 B knows dA (via taught, contract k1), completed.  k2 (C, D): C does not know dA:
+# failed NOT_AVAILABLE.  k3 (A, C): the spec says grain 8: failed NOT_AVAILABLE.  t=6: k4 (A, B): B already knows:
+# taught at T=7 with no row; k5 (A, D) teaches after 5, both withdraw at t=7: cancelled at T=8, the teach void;
+# k6 (A, C) teaches after 3: taught at T=10.  Refused at acceptance (INVALID_DECLARATION): from == to, from not a
+# party, a malformed def, a spec with an unknown place, a spec bag with coin.  (A teach to an organisation is in
+# g2-contract-items-once.)
+SPEC_A = {"place": "centre", "inputs": {"grain": "7"}, "outputs": {"ore": "2"}}
+TA = did("pA", "dA")
+scenario("g2-teach", [
+    acc("pA", one("x1", RA, EXP("heat", {"grain": "7"}))),                  # o/1 T=1
+    tick(1),
+    acc("pA", heat_def("dA", RA)),                                          # decideTick 5
+    tick(4),                                                                # T=2..5
+    acc("pA", CON("k1", RA, [RA, RB], "8", [DEP(RB, "coin", "5"), PAY(RA, "coin", "5"),
+                                            TEACH(RA, RB, TA, "0", SPEC_A)])),
+    acc("pB", ACCP("k1b", RB, cid("pA", "k1"))),
+    acc("pC", CON("k2", RC, [RC, RD], "8", [TEACH(RC, RD, TA, "0")])),
+    acc("pD", ACCP("k2d", RD, cid("pC", "k2"))),
+    acc("pA", CON("k3", RA, [RA, RC], "8", [TEACH(RA, RC, TA, "0", dict(SPEC_A, inputs={"grain": "8"}))])),
+    acc("pC", ACCP("k3c", RC, cid("pA", "k3"))),
+    acc("pB", CON("kx1", RB, [RA, RB], "8", [TEACH(RB, RB, TA, "0")])),                       # from == to
+    acc("pB", CON("kx2", RB, [RA, RB], "8", [TEACH(RC, RB, TA, "0")])),                       # C no party
+    acc("pB", CON("kx3", RB, [RA, RB], "8", [TEACH(RA, RB, "dA", "0")])),                     # not a DefId
+    acc("pD", CON("kx4", RD, [RA, RD], "8", [TEACH(RA, RD, TA, "0", dict(SPEC_A, place="home"))])),
+    acc("pD", CON("kx5", RD, [RA, RD], "8", [TEACH(RA, RD, TA, "0", dict(SPEC_A, inputs={"coin": "7"}))])),
+    tick(1),                                                                # T=6
+    acc("pA", CON("k4", RA, [RA, RB], "9", [TEACH(RA, RB, TA, "0")])),
+    acc("pB", ACCP("k4b", RB, cid("pA", "k4"))),
+    acc("pA", CON("k5", RA, [RA, RD], "20", [TEACH(RA, RD, TA, "5")])),
+    acc("pD", ACCP("k5d", RD, cid("pA", "k5"))),
+    acc("pA", CON("k6", RA, [RA, RC], "20", [TEACH(RA, RC, TA, "3")])),
+    acc("pC", ACCP("k6c", RC, cid("pA", "k6"))),
+    tick(1),                                                                # T=7
+    acc("pA", WDR("w5a", RA, cid("pA", "k5"))),
+    acc("pD", WDR("w5d", RD, cid("pA", "k5"))),
+    tick(3),                                                                # T=8..10
+], seed=seed_of(R_SEED), params=rp())
+
+# ---- g2-contract-items-once (C3 S12) ---------------------------------------------------------------------------
+# A founds G (head charter) at t=0 (active at T=1); A proposes to admit B (passed at once, executed at T=2), B joins
+# at t=2.  G offers kg to (G, A) through a proposal (executed at T=3): A, a party and a member, receives "offered"
+# once; B (a member only) none.  A accepts kg at t=3; at T=4 kg activates (A deposits 2 coin, paid to G) and
+# completes: A and B each receive every item once.  A offers ka to (A, G) at t=3: "offered" goes to B only (A is
+# the proposer); A proposes that G accepts (executed at T=4); at T=5 ka activates and completes, A and B once each.
+G_ONCE = oid("pA", "g1")
+KG = "c/" + mwref.H("contract-id", [G_ONCE, qid("pA", "p2")])[:24]
+KA = cid("pA", "ka")
+scenario("g2-contract-items-once", [
+    acc("pA", FOUND("g1", RA, "guild")),                                    # active at T=1
+    tick(1),
+    acc("pA", PROP("p1", RA, G_ONCE, A_ADMIT(RB))),                         # passed at once, executed T=2
+    tick(1),
+    acc("pB", ORGX("org-join-v1", "j1", RB, G_ONCE)),
+    acc("pA", PROP("p2", RA, G_ONCE, A_OFFER([G_ONCE, RA], "9", [DEP(RA, "coin", "2"), PAY(G_ONCE, "coin", "2")]))),
+    tick(1),                                                                # T=3: G offers kg
+    acc("pA", ACCP("kga", RA, KG)),
+    acc("pA", CON("ka", RA, [RA, G_ONCE], "9", [DEP(RA, "coin", "1"), PAY(G_ONCE, "coin", "1")])),
+    acc("pA", PROP("p3", RA, G_ONCE, {"kind": "accept", "contract": KA})),
+    acc("pB", CON("kt", RB, [RB, G_ONCE], "9", [TEACH(RB, G_ONCE, "d/" + "0" * 24, "0")])),   # to an org: NA
+    tick(3),                                                                # T=4..6
+], seed=seed_of(R_SEED), params=rp())
+
 
 def main():
     out_dir = os.path.join(ROOT, "fixtures", "scenarios")

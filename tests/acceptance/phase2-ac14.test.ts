@@ -1,12 +1,16 @@
 // AC-14 at the gateway (phase2-gateway §5): two worlds that differ only in what pA may not know —
-// how active another principal is, which gateway rows exist for others — give pA byte-identical
-// HTTP answers to every tool. Both worlds have the same seed, Parameters and world id; both
-// gateways the same cursor key and random source. Ticks are stepped by hand (no wall clock).
+// how active another principal is, which gateway rows exist for others, the hidden laws of the world
+// and another principal's research (phase3-rules-m3 §13) — give pA byte-identical HTTP answers to
+// every tool. Both worlds have the same seed and world id; their Parameters differ only in what the
+// laws are drawn from (research.lawPerMille, lawLossPerMille, maxLawQty), so the map, the qualities
+// of the places and the NPCs are the same and the laws are not. Both gateways have the same cursor
+// key and random source. Ticks are stepped by hand (no wall clock).
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseStrict } from '@mw/canon';
+import { defIdOf, genesis, inventionIdOf, makeWorldEnv } from '@mw/core';
 import { WorldEngine, initWorld } from '@mw/engine';
 import { EngineLink, GatewayStore, MuseGateway, serveGateway } from '@mw/mcp';
 import type { GatewayServer } from '@mw/mcp';
@@ -20,9 +24,15 @@ const KEY = new Uint8Array(32).fill(42);
 
 type World = { engine: WorldEngine; store: GatewayStore; gw: MuseGateway; server: GatewayServer; url: string };
 
-async function world(): Promise<World> {
+/** The Parameters of the busy world: other laws (drawn with other numbers), everything else the same. */
+const OTHER_LAWS = { ...(PARAMS as object), research: { ...(PARAMS as { research: object }).research, lawPerMille: '1000', lawLossPerMille: '0', maxLawQty: '16' } };
+
+/** Keys that would name a law or the quality of a place: no answer to pA carries one (pA never assays here). */
+const HIDDEN_KEYS = ['"grade"', '"grades"', '"minGrade"', '"law"', '"laws"', '"lawPerMille"'];
+
+async function world(params: unknown = PARAMS): Promise<World> {
   const dir = join(tempDir('mw-ac14-'), 'world');
-  initWorld(dir, { seed: SEED, params: PARAMS, worldId: WORLD_ID });
+  initWorld(dir, { seed: SEED, params, worldId: WORLD_ID });
   const engine = WorldEngine.open(dir, { fault: null });
   let n = 0;
   const random = (bytes: number): Uint8Array => new Uint8Array(createHash('sha512').update(`r${String(n++)}`).digest().subarray(0, bytes));
@@ -46,7 +56,7 @@ async function register(w: World, principalId: string): Promise<string> {
 describe('AC-14 at the gateway: pA is told the same, whatever pB does', { timeout: SLOW_TEST_TIMEOUT_MS }, () => {
   it('every tool answer to pA is byte-identical in a quiet world and in one where pB is busy', async () => {
     const quiet = await world();
-    const busy = await world();
+    const busy = await world(OTHER_LAWS);
     const answers: { quiet: string[]; busy: string[] } = { quiet: [], busy: [] };
     let id = 100;
     // pA, the same script in both worlds; the answers are kept as the bytes on the wire
@@ -106,6 +116,20 @@ describe('AC-14 at the gateway: pA is told the same, whatever pB does', { timeou
     const proposed = answerOf((await rawCall(busy.url, pb, 10, 'propose', { key: 'pay', org: orgId, action: { kind: 'pay', to: 'm/1', resource: 'coin', qty: '1' } })).body);
     expect(proposed).toMatchObject({ code: 'ACCEPTED', proposal: expect.stringMatching(/^q\/[0-9a-f]{24}$/) });
     const proposalId = proposed['proposal'] as string;
+    steps(1);
+    // pB researches (phase3-rules-m3): buys grain, observes a reaction at its centre and proposes a definition
+    const T0 = Number(busy.engine.head().tick);
+    const research = { schema: 'command-v1', key: 'pb-exp', actor: 'n/1/0', expiresTick: String(T0 + 50), plan: [{ after: '0', ops: [{ kind: 'BUY', resource: 'grain', qty: '10' }, { kind: 'EXPERIMENT', method: 'grind', inputs: { grain: '9' } }] }] };
+    expect(answerOf((await rawCall(busy.url, pb, 12, 'act', { command: research })).body)['code']).toBe('ACCEPTED');
+    steps(1);
+    const pbObserved = answerOf((await rawCall(busy.url, pb, 13, 'get_research')).body);
+    expect(pbObserved).toMatchObject({ code: 'OK', actorId: 'n/1/0' });
+    const pbFinding = (pbObserved['findings'] as { method: string; inputs: object; outputs: object; findingId: string }[])[0];
+    expect(pbFinding).toBeDefined();
+    const mill = { key: 'mill', name: 'Far Mill', place: 'centre', inputs: pbFinding!.inputs, outputs: pbFinding!.outputs, steps: [{ kind: 'method', method: 'grind', inputs: pbFinding!.inputs, outputs: pbFinding!.outputs }] };
+    expect(answerOf((await rawCall(busy.url, pb, 14, 'invent', mill)).body)).toMatchObject({ code: 'ACCEPTED', invention: inventionIdOf('pB', 'mill') });
+    const pbMill = defIdOf(inventionIdOf('pB', 'mill'));
+    const noDef = `d/${'0'.repeat(24)}`;
     steps(1);
     const noOrg = 'g/000000000000000000000000';
     const noProposal = 'q/000000000000000000000000';
@@ -173,7 +197,21 @@ describe('AC-14 at the gateway: pA is told the same, whatever pB does', { timeou
       expect((await rawCall(busy.url, pa.busy, 9, 'get_proposal', { proposal: proposalId })).body).toBe((await rawCall(busy.url, pa.busy, 9, 'get_proposal', { proposal: noProposal })).body);
       // a non-party's get_contract is byte-identical to one for a contract that does not exist
       expect((await rawCall(busy.url, pa.busy, 9, 'get_contract', { contract: cid })).body).toBe((await rawCall(busy.url, pa.busy, 9, 'get_contract', { contract: nowhere })).body);
-      if (round === 1) await both('set_attention', { key: 'att', attention: { daily: 'notify', heard: 'wake', hungerWake: '2', orderDone: 'low', orderFailed: 'wake', routineStopped: 'wake', contract: 'wake', org: 'wake' } }, pa);
+      // research: pA's own (empty, then its proposals), pB's body and definition (nothing), a forget of what pA does not know
+      await both('get_research', {}, pa);
+      await both('get_research', { actor: 'n/1/0' }, pa);
+      await both('get_definition', { def: pbMill }, pa);
+      await both('get_definition', { def: noDef }, pa);
+      await both('get_invention', { invention: inventionIdOf('pB', 'mill') }, pa);
+      await both('get_research', { before: inventionIdOf('pB', 'mill') }, pa);
+      await both('get_research', { max: 1 }, pa);
+      await both('forget', { key: `fg${String(round)}`, def: pbMill }, pa);
+      if (round < 2) await both('invent', { key: `inv${String(round)}`, name: 'Hope', place: 'centre', inputs: { grain: '9' }, outputs: { ore: '2' }, steps: [{ kind: 'method', method: 'grind', inputs: { grain: '9' }, outputs: { ore: '2' } }] }, pa); // no evidence: rejected
+      if (round === 2) await both('offer_contract', { key: 'teach-what-i-lack', parties: ['n/0/0', 'n/1/0'], acceptBy: '9000', terms: [{ kind: 'teach', from: 'n/0/0', to: 'n/1/0', def: pbMill, after: '0', spec: null }] }, pa); // the offer does not look at what pA knows
+      expect((await rawCall(busy.url, pa.busy, 9, 'get_definition', { def: pbMill })).body).toBe((await rawCall(busy.url, pa.busy, 9, 'get_definition', { def: noDef })).body);
+      expect((await rawCall(busy.url, pa.busy, 9, 'get_research', { actor: 'n/1/0' })).body).toBe((await rawCall(busy.url, pa.busy, 9, 'get_research', { actor: 'n/9/9' })).body);
+      expect((await rawCall(busy.url, pa.busy, 9, 'get_invention', { invention: inventionIdOf('pB', 'mill') })).body).toBe((await rawCall(busy.url, pa.busy, 9, 'get_invention', { invention: `i/${'0'.repeat(24)}` })).body);
+      if (round === 1) await both('set_attention', { key: 'att', attention: { daily: 'notify', heard: 'wake', hungerWake: '2', orderDone: 'low', orderFailed: 'wake', routineStopped: 'wake', contract: 'wake', org: 'wake', research: 'wake' } }, pa);
       if (round === 2) await both('set_routine', { key: 'rt', routine: { plan: [{ after: '0', ops: [{ kind: 'SAY', textB64: b64('mine') }] }], maxRuns: '4', untilTick: '1000', stopIfHungerAtLeast: '9', everyTicks: '2', stopAfterFailures: '2' } }, pa);
       quiet.engine.step(3);
       busy.engine.step(3);
@@ -185,14 +223,22 @@ describe('AC-14 at the gateway: pA is told the same, whatever pB does', { timeou
     expect(answerOf((await rawCall(busy.url, pb, 5, 'get_contract', { contract: cid })).body)).toMatchObject({ code: 'OK', contract: { status: 'active', termState: ['granted', 'done', 'paid'] } });
     expect(answerOf((await rawCall(busy.url, pb, 6, 'observe', { actor: 'm/1' })).body)).toMatchObject({ code: 'OK', view: { actorId: 'm/1' } });
     expect(answerOf((await rawCall(busy.url, pb, 11, 'get_org', { org: orgId })).body)).toMatchObject({ code: 'OK', org: { status: 'active', name: 'Far Guild', members: [{ actor: 'n/1/0' }, { actor: 'm/1' }] } });
+    // the laws differ (and pB's research ran on them); the map and the qualities of the places do not
+    const lawsOf = (params: unknown): string => JSON.stringify(genesis(makeWorldEnv(SEED, params as never)).state.rows('law'));
+    const sitesOf = (params: unknown): string => JSON.stringify(genesis(makeWorldEnv(SEED, params as never)).state.rows('site'));
+    expect(lawsOf(OTHER_LAWS)).not.toBe(lawsOf(PARAMS));
+    expect(sitesOf(OTHER_LAWS)).toBe(sitesOf(PARAMS));
+    expect(answerOf((await rawCall(busy.url, pb, 15, 'get_research')).body)).toMatchObject({ code: 'OK', decided: [{ name: 'Far Mill', status: 'accepted', def: pbMill }] });
     expect(answers.quiet.length).toBeGreaterThan(50);
     for (let i = 0; i < answers.quiet.length; i++) {
       expect(answers.busy[i], `answer ${String(i)}`).toBe(answers.quiet[i]);
       expectPrincipalFacing(answers.quiet[i]!);
+      // observe, get_self, the sites in sight, the rules, the experience: no law, no quality of a place
+      for (const key of HIDDEN_KEYS) expect(answers.quiet[i], `answer ${String(i)}: ${key}`).not.toContain(key);
     }
     // and pA's answers are what they should be
     const codes = answers.quiet.map((b) => answerOf(b)['code']);
-    expect(codes.filter((c) => c === 'ACCEPTED')).toHaveLength(6 + 6 + 2); // moves, says, settings
+    expect(codes.filter((c) => c === 'ACCEPTED')).toHaveLength(6 + 6 + 2 + 2 + 1); // moves, says, settings, inventions, the teach offer
     expect(codes.filter((c) => c === 'DUPLICATE')).toHaveLength(6);
     expect(codes).toContain('KEY_REUSED');
     expect(codes).toContain('NOT_AVAILABLE');

@@ -1,8 +1,8 @@
 {
   "name": "g2-mind-tie-alias",
-  "seed": "000000000000000000000000000000000000000000000000000000001ed57d1e",
+  "seed": "000000000000000000000000000000000000000000000000000000000a1f14ec",
   "params": {
-    "schema": "g2-params-v9",
+    "schema": "g2-params-v10",
     "map": {
       "width": "8",
       "height": "8",
@@ -127,12 +127,19 @@
       "maxTerms": "16",
       "maxTicks": "51840",
       "maxLivePerPrincipal": "8"
+    },
+    "research": {
+      "lawPerMille": "500",
+      "lawLossPerMille": "500",
+      "maxLawQty": "12",
+      "reviewTicks": "6",
+      "reviewPerStep": "12"
     }
   },
   "steps": [
     {
       "op": "switchRules",
-      "rules": "9d235aac04c5f908b62d12e5754053a5a226a4c4e1519c2e322dd65aa32d0372"
+      "rules": "411507e0de65aea7d14ee1452a9d91cbb5384d657a3ca3d7f9ba916da87b5d0f"
     },
     {
       "op": "tick",

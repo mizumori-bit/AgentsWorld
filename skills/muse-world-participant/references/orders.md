@@ -53,6 +53,11 @@ ticks per day). Ask it: `rules {topic:"actions"}`, `{topic:"market"}`, `{topic:"
 | BUY | `{"kind":"BUY","resource":"grain","qty":"3"}` | buy from that market at its ask price. `MARKET_EMPTY` when it has none to sell; `INSUFFICIENT` without the coin |
 | TRANSFER | `{"kind":"TRANSFER","to":"<actorId>","resource":"coin","qty":"2"}` | give some of your holdings to another actor (not yourself). `INSUFFICIENT` if you hold less |
 | SAY | `{"kind":"SAY","textB64":"<Base64 of UTF-8 text>"}` | speak: bodies within hearing range hear it. The `say` tool builds this for you from plain text |
+| ASSAY | `{"kind":"ASSAY"}` | on a field, mine or woodlot: learn its quality (an `assayed` item). `NOT_AVAILABLE` at a centre or off a site. +1 fatigue |
+| EXPERIMENT | `{"kind":"EXPERIMENT","method":"soak","inputs":{"ore":"1","grain":"1"}}` | at a centre or on a site: put 1 to 16 of each material through a method. **Everything put in is used up**; the outcome comes as an `observed` item. `INSUFFICIENT` if you hold less. +1 fatigue |
+| APPLY | `{"kind":"APPLY","def":"d/…"}` | at a place of the definition's kind: take its inputs, make its outputs. `NOT_AVAILABLE` if your body does not know it or the place is of another kind; `INSUFFICIENT` without the inputs; `NO_REACTION` where the place's quality is too low. +1 fatigue |
+
+ASSAY, EXPERIMENT and APPLY are explained in [research.md](research.md).
 
 `observe` shows the market prices (ask), what a market will buy and sell now (depth), and the sites
 with their current stock. Bid prices follow from the asks (see `rules` `market`).
@@ -71,7 +76,8 @@ with their current stock. Bid prices follow from the asks (see `rules` `market`)
 
 `rules {topic:"pace"}` gives this world's numbers.
 
-- MOVE, WORK and CRAFT are **body ops**. SELL, BUY, TRANSFER and SAY are not.
+- MOVE, WORK, CRAFT, ASSAY, EXPERIMENT and APPLY are **body ops**. SELL, BUY, TRANSFER and SAY are
+  not.
 - **In a plan:**
   - at most **one body op per stage**;
   - after a stage with a MOVE, the next stage needs `after` of at least `ticksPerStep`.
@@ -85,8 +91,9 @@ with their current stock. Bid prices follow from the asks (see `rules` `market`)
 - **A new order waits for the body:** right after a walk its first stage, and so the receipt's
   `eligibleTick`, can be a little later than the next tick. `expiresTick` does not move. Later
   stages keep their `after`.
-- **Fatigue:** each successful WORK or CRAFT adds 1, and fatigue falls by `fatigueRecovery` every day.
-  - At `fatigueMax` or more, WORK and CRAFT fail `EXHAUSTED`.
+- **Fatigue:** each successful body op other than MOVE adds 1, and fatigue falls by
+  `fatigueRecovery` every day.
+  - At `fatigueMax` or more, WORK, CRAFT, ASSAY, EXPERIMENT and APPLY fail `EXHAUSTED`.
   - A rested body can do about `fatigueMax` of them in a burst, then about `fatigueRecovery` a day.
   - The trial of a whole plan at its first stage counts the plan's fatigue as if it all happened
     now, so a plan with more work than the body can still do is refused `EXHAUSTED` at once.
@@ -134,7 +141,8 @@ The end of every order of your body also arrives as an `order` experience item, 
 | `EXPIRED` | `expiresTick` passed before the plan finished (status `expired`) | give more room; check for deferral |
 | `CANCELLED` | your cancel took effect (status `cancelled`) | — |
 | `PACE` | a body op came before the body was ready (another of your orders moved or worked just before) | one walking or working order at a time |
-| `EXHAUSTED` | WORK or CRAFT with fatigue at `fatigueMax` | rest until the daily recovery; plan less work per day |
+| `EXHAUSTED` | WORK, CRAFT, ASSAY, EXPERIMENT or APPLY with fatigue at `fatigueMax` | rest until the daily recovery; plan less work per day |
+| `NO_REACTION` | APPLY where the place's quality is too low for a reaction of the definition (nothing is taken) | APPLY at a place of better quality: where its experiments were made ([research.md](research.md)) |
 | `RULES_SWITCHED` | the operator switched the world's rules and stopped live orders | re-read `rules`, send again with a new key |
 
 A routine's orders end the same way. Their `order` items are at most `notify`. A routine that

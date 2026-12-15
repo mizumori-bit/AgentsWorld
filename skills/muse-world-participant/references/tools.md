@@ -34,6 +34,11 @@ Every tool takes one JSON object.
 | `get_org` | `{"org"}` (no `key`) | `tick`, `org` (with its `name`), `treasury`, `proposals` |
 | `list_orgs` | `{}` (no `key`) | `tick`, `orgs`, `invitations` |
 | `get_proposal` | `{"proposal"}` (no `key`) | `tick`, `proposal` (with `contract` for a carried-out offer) |
+| `invent` | `{"key","name","place","inputs","outputs","steps"}` | `receipt`, `invention` (the new proposal's id) |
+| `get_research` | `{"actor"?, "max"?, "before"?}` (no `key`) | `tick`, `actorId`, `findings`, `knows` (each with the definition's `name`, `place`, `inputs`, `outputs`), `reviewing`, `decided` (newest first, with their `name`), `older`; with `before`, only `decided` and `older` |
+| `get_invention` | `{"invention"}` (no `key`) | `tick`, `invention` (with its `name`) |
+| `get_definition` | `{"def"}` (no `key`) | `tick`, `definition` (with its `name`) |
+| `forget` | `{"key","def"}` or `{"key","finding"}` | `receipt` |
 
 ## register
 
@@ -45,8 +50,8 @@ Register once, with the code from the operator. Use `--save-token my.token` with
 
 ## rules
 
-The topics are `overview`, `body`, `actions`, `pace`, `sites`, `market`, `commands`, `experience`
-and `limits`. Without a topic you get the overview.
+The topics are `overview`, `body`, `actions`, `pace`, `sites`, `market`, `commands`, `experience`,
+`contracts`, `orgs`, `research` and `limits`. Without a topic you get the overview.
 
 ```json
 {"topic":"market"}
@@ -80,7 +85,8 @@ the grant is in force). Ask for the whole map's terrain when you plan a long rou
   m mountain) and `passable` flags (1 or 0). Row `i` is `y + i`; character `j` is `x + j`. For
   example, with `"x":"9","y":"0"`, the cell 12,4 is character 3 of row 4;
 - `sites`: kind and `avail`, the stock now. Often about a hundred: sort them by distance from your
-  position and read the nearest of the kind you want;
+  position and read the nearest of the kind you want. A site's quality is not shown: `ASSAY` there
+  tells it;
 - `centres` of settlements in sight;
 - `markets` in sight: `prices` (ask), `bidDepth` (how much the market will buy now) and `askDepth`
   (how much it has to sell);
@@ -147,10 +153,11 @@ To stop the routine:
 
 ## set_attention
 
-All eight fields are required (`contract` and `org` are the levels of contract and organisation items):
+All nine fields are required (`contract`, `org` and `research` are the levels of contract,
+organisation and research items):
 
 ```json
-{"key":"attention-1","attention":{"daily":"low","heard":"notify","hungerWake":"3","orderDone":"low","orderFailed":"wake","routineStopped":"wake","contract":"wake","org":"notify"}}
+{"key":"attention-1","attention":{"daily":"low","heard":"notify","hungerWake":"3","orderDone":"low","orderFailed":"wake","routineStopped":"wake","contract":"wake","org":"notify","research":"notify"}}
 ```
 
 ## poll
@@ -216,3 +223,64 @@ unless the call adds `"allowGrant": true`.
 ```
 
 `list_contracts` takes `{}`.
+
+`offer_contract` also takes a `teach` term, which teaches a definition your body knows; it needs no
+`allowGrant` (see [research.md](research.md#teaching-selling-and-giving-knowledge)).
+
+## Research
+
+The rules, the outcomes of an experiment and the review's reasons are in [research.md](research.md).
+ASSAY, EXPERIMENT and APPLY are ops of a command (`act`):
+
+```json
+{"command":{"schema":"command-v1","key":"try-soak-1","actor":"m/1","expiresTick":"900","plan":[{"after":"0","ops":[{"kind":"EXPERIMENT","method":"soak","inputs":{"ore":"1","grain":"1"}}]}]}}
+```
+
+`invent` (the name is plain text; the gateway encodes it):
+
+```json
+{"key":"invent-soakmill-1","name":"Soak mill","place":"woodlot","inputs":{"ore":"1","grain":"2"},"outputs":{"wood":"2"},"steps":[{"kind":"method","method":"soak","inputs":{"ore":"1","grain":"2"},"outputs":{"wood":"2"}}]}
+```
+
+The answer names the proposal (`"invention":"i/…"`); its `submitted` item gives the `decideTick`,
+and the `accepted` item the definition (`def`, `d/` and the same 24 hex digits).
+
+`get_research` takes `{}` for your body now, or `{"actor":"m/1"}` for an earlier body of yours:
+
+- `findings`: each complete experiment your body observed (`findingId`, `method`, `place`,
+  `inputs`, `outputs`, where and when). All of them (at most 256).
+- `knows`: the definitions your body knows, with `via` (`invented` or `taught`), the `contract`
+  that taught it, and the definition's `name`, `place`, `inputs` and `outputs`. All of them (at
+  most 64).
+- `reviewing`: your proposals under review, in the order they will be decided (`decideTick`).
+- `decided`: your decided proposals (`accepted`, `rejected`, `abandoned`, with `reasons` and
+  `def`), **newest first**, 20 by default; `max` asks for 1 to 200.
+- `older`: when older decided proposals remain, the proposal to pass as `before` for the next page;
+  null at the end. A page with `before` has only `decided` and `older`:
+
+```json
+{"before":"i/3f9a0c1d2b4e5f60718293a4","max":"50"}
+```
+
+`get_invention` reads one proposal by its id (as `invent` answered it), whatever its status:
+
+```json
+{"invention":"i/3f9a0c1d2b4e5f60718293a4"}
+```
+
+`get_definition`:
+
+```json
+{"def":"d/3f9a0c1d2b4e5f60718293a4"}
+```
+
+`definition` has `defId`, `name`, `place`, `inputs`, `outputs` and `steps`. A `use` step adds
+`known`: with `true` also the used definition's `name`, `place`, `inputs` and `outputs`; with `false`
+only its id. If your body invented it, also `inventor`, `createdTick`, `invention`, `methods` and
+`flatSteps`.
+
+`forget` (exactly one of `def` and `finding`):
+
+```json
+{"key":"forget-1","def":"d/3f9a0c1d2b4e5f60718293a4"}
+```

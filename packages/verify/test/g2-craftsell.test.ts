@@ -1,4 +1,4 @@
-// Verify re-runs the think phase (phase1-rules-m2 §5–§7), so the r13 candidates of phase2-rules-m4 §4 are
+// Verify re-runs the think phase (phase1-rules-m2 §5–§7), so the r14 candidates of phase2-rules-m4 §4 are
 // re-derived too: a mind order for crafting to sell where K does not hold, or a materials purchase above the
 // NPC's spendable coin, is refused (replay, which re-derives nothing, accepts both).
 import { describe, expect, it, vi } from 'vitest';
@@ -10,7 +10,8 @@ import type { VerifyResult } from '../src/index.ts';
 import { asRecorded, forgeOn, historyOf, loose } from './forge.ts';
 import type { LooseChange, LooseCommit } from './forge.ts';
 
-// Heavy: a few G2 days re-executed by verify (the root default is 60 s).
+// Heavy: up to twenty G2 days re-executed by verify (the root default is 60 s); on g2 version 10's map crafting to sell
+// stays open for everybody's first two weeks, so the situations come later than on earlier maps.
 vi.setConfig({ testTimeout: 600_000 });
 
 const env = makeWorldEnv(G2_SEED, G2_PARAMS) as G2Env;
@@ -60,7 +61,7 @@ function expectRefused(result: VerifyResult, commitNo: number, orderId: string):
   expect(result.mismatch).toMatchObject({ commitNo: String(commitNo), what: 'control', table: 'order', key: orderId });
 }
 
-describe('forged r13 mind orders (phase2-rules-m4 §4): replay accepts them, verify re-thinks and refuses them', () => {
+describe('forged r14 mind orders (phase2-rules-m4 §4): replay accepts them, verify re-thinks and refuses them', () => {
   it('a craftsell (CRAFT while holding a tool) by an NPC for which crafting to sell is closed or does not pay', () => {
     const { w, states, found } = runUntil((_b, after, commit, order) => {
       const a = order.actorId;
@@ -69,7 +70,7 @@ describe('forged r13 mind orders (phase2-rules-m4 §4): replay accepts them, ver
       if (last.kind === 'CRAFT') return false;
       const sale = saleAt(after, a, commit.record.tickAfter);
       return !(sale.open && sale.M >= 1n);
-    }, 144 * 8);
+    }, 144 * 20);
     const h = forged(w, states, found.index, (c) => {
       const order = orderChange(c, found.orderId).after as { plan: { after: string; ops: Record<string, string>[] }[]; stageCount: string };
       order.plan = [{ after: '1', ops: [{ kind: 'CRAFT', recipe: 'tools' }] }];
@@ -86,7 +87,7 @@ describe('forged r13 mind orders (phase2-rules-m4 §4): replay accepts them, ver
       const was = (before.get('mind', order.actorId) as MindRow).intent;
       const now = (after.get('mind', order.actorId) as MindRow).intent;
       return !(now !== null && JSON.stringify(now) !== JSON.stringify(was)); // not a trade
-    }, 144 * 8);
+    }, 144 * 20);
     const T = w.commits[found.index]!.record.tickAfter;
     const sale = saleAt(states[found.index]!, found.actorId, T);
     const last = found.order.plan!.at(-1)!.ops.at(-1)! as { resource: 'ore' | 'wood'; qty: string };

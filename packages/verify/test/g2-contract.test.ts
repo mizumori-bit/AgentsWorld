@@ -214,7 +214,7 @@ describe('contract forgeries (phase3-rules-m1 §5)', () => {
   });
 });
 
-describe('r13 forgeries (phase3-rules-m1b)', () => {
+describe('r14 forgeries (phase3-rules-m1b)', () => {
   /** pA grants n/0/0 to pB's n/0/1 with `ops` from the next tick on, and pB accepts; then one tick. */
   const delegated = (ops: string[]): Recorded => {
     const r = new Recorded();

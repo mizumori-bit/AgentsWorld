@@ -16,7 +16,7 @@
 //    seen only through the orders it produced.
 import { divNonNeg } from '@mw/canon';
 import { bidOf } from '@mw/core';
-import type { CommitRecord, G2Params, Key, OrderRow, Stage, TableName, TradeIntent, WorldState } from '@mw/core';
+import type { CommitRecord, G2Params, Key, LawRow, OrderRow, Stage, TableName, TradeIntent, WorldState } from '@mw/core';
 import { distribution, int } from './stats.ts';
 import type { Distribution } from './stats.ts';
 
@@ -88,7 +88,7 @@ export type Outcomes = {
   readonly failed: { readonly [reason: string]: string };
 };
 
-/** Ledger flows by name, as the ledger row has them (sources: craft, harvest; sinks: craft, eat, wear, build), keys in byte order. */
+/** Ledger flows by name, as the ledger row has them (sources: craft, harvest, transform; sinks: build, craft, eat, experiment, transform, wear), keys in byte order. */
 export type Flows = { readonly [name: string]: string };
 
 export type ResourceMetrics = {
@@ -117,6 +117,83 @@ function flowsOf(now: Flows | undefined, then: Flows | undefined): { readonly to
     sum += v;
   }
   return { total, today, sum };
+}
+
+/**
+ * Research in the world (phase3-rules-m3), as the operator sees it: how many laws there are, the findings, the
+ * proposals by status (and the reasons of the rejected ones), the definitions, who knows them and how, and the teach
+ * terms of contracts by state. Never shown to a principal.
+ */
+export type ResearchMetrics = {
+  /** The law rows of the world (fixed at Genesis). */
+  readonly laws: string;
+  /** Finding rows, and the bodies that have any. */
+  readonly findings: string;
+  readonly findingBodies: string;
+  readonly inventions: { readonly reviewing: string; readonly accepted: string; readonly rejected: string; readonly abandoned: string };
+  /** The reasons of the rejected proposals, by code (a proposal may have several), keys in byte order. */
+  readonly reasons: { readonly [code: string]: string };
+  readonly definitions: string;
+  /** Know rows by how the body came to know: invented or taught. */
+  readonly knows: { readonly invented: string; readonly taught: string };
+  /** The teach terms of every contract, by their state (open, taught, void), keys in byte order. */
+  readonly teach: { readonly [state: string]: string };
+  /** Proposals submitted today and definitions made today. */
+  readonly today: { readonly submitted: string; readonly definitions: string };
+};
+
+/** The laws of a world and the quality of each of its sites (phase3-rules-m3 §4): the operator's eyes only, never a principal's. */
+export type WorldLaws = { readonly laws: readonly LawRow[]; readonly grades: { readonly [site: string]: string } };
+
+/** The laws and grades of `state` (both fixed at Genesis), laws keyed [method, place] in that order, grades by "x,y". */
+export function worldLawsOf(state: WorldState): WorldLaws {
+  const laws = state.hasTable('law') ? state.rows('law') : [];
+  const grades: { [site: string]: string } = {};
+  for (const site of state.rows('site')) grades[`${site.x},${site.y}`] = site.grade;
+  return { laws, grades };
+}
+
+function sortedCounts(m: Map<string, bigint>): { readonly [key: string]: string } {
+  return Object.fromEntries([...m.entries()].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)).map(([k, v]) => [k, v.toString()]));
+}
+
+/** The research metrics of `state`; `prevTick` < today's ticks <= `tick`. */
+function researchMetricsOf(state: WorldState, prevTick: bigint, tick: bigint): ResearchMetrics {
+  const today = (t: string): boolean => int(t) > prevTick && int(t) <= tick;
+  if (!state.hasTable('finding')) {
+    return { laws: '0', findings: '0', findingBodies: '0', inventions: { reviewing: '0', accepted: '0', rejected: '0', abandoned: '0' }, reasons: {}, definitions: '0', knows: { invented: '0', taught: '0' }, teach: {}, today: { submitted: '0', definitions: '0' } };
+  }
+  const findings = state.rows('finding');
+  const status = { reviewing: 0n, accepted: 0n, rejected: 0n, abandoned: 0n };
+  const reasons = new Map<string, bigint>();
+  let submitted = 0n;
+  for (const inv of state.rows('invention')) {
+    status[inv.status] += 1n;
+    if (today(inv.openedTick)) submitted += 1n;
+    for (const r of inv.reasons) reasons.set(r.code, (reasons.get(r.code) ?? 0n) + 1n);
+  }
+  const defs = state.rows('def');
+  const knows = { invented: 0n, taught: 0n };
+  for (const k of state.rows('know')) knows[k.via] += 1n;
+  const teach = new Map<string, bigint>();
+  for (const c of state.rows('contract')) {
+    c.terms.forEach((t, i) => {
+      if (t.kind !== 'teach') return;
+      const st = c.termState[i] ?? 'open';
+      teach.set(st, (teach.get(st) ?? 0n) + 1n);
+    });
+  }
+  return {
+    laws: String(state.size('law')),
+    findings: String(findings.length),
+    findingBodies: String(new Set(findings.map((f) => f.actorId)).size),
+    inventions: { reviewing: status.reviewing.toString(), accepted: status.accepted.toString(), rejected: status.rejected.toString(), abandoned: status.abandoned.toString() },
+    reasons: sortedCounts(reasons),
+    definitions: String(defs.length),
+    knows: { invented: knows.invented.toString(), taught: knows.taught.toString() },
+    teach: sortedCounts(teach),
+    today: { submitted: submitted.toString(), definitions: String(defs.filter((d) => today(d.createdTick)).length) },
+  };
 }
 
 export type DayReport = {
@@ -155,6 +232,8 @@ export type DayReport = {
     readonly deliveries: readonly Delivery[];
   };
   readonly resources: { readonly [R in (typeof RESOURCES)[number]]: ResourceMetrics };
+  /** Laws, findings, inventions, definitions, knowledge and teaching (phase3-rules-m3); the operator's view. */
+  readonly research: ResearchMetrics;
   /** Rows per table of the world's table set. */
   readonly rows: { readonly [table: string]: string };
   /** Conservation of resources and people, non-negative holdings, prices in range: true when they hold. */
@@ -426,7 +505,11 @@ export class WorldMonitor {
           return 'travel';
         case 'SAY':
           return 'say';
+        // NPC minds never research (phase3-rules-m3, scope): a mind order never ends with ASSAY, EXPERIMENT or APPLY
         case 'TRANSFER':
+        case 'ASSAY':
+        case 'EXPERIMENT':
+        case 'APPLY':
           return 'other';
       }
     };
@@ -599,6 +682,7 @@ export class WorldMonitor {
         deliveries,
       },
       resources,
+      research: researchMetricsOf(state, prevTick, tick),
       rows,
       invariants: { resources: !problems.some((p) => RESOURCES.some((r) => p.startsWith(`${r}:`))), population: populationOk, nonNegative: !negative, prices: pricesOk, problems },
       events,

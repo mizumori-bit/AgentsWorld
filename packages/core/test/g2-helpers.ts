@@ -16,9 +16,9 @@ export const G2_PARAMS = JSON.parse(readFileSync(new URL('../../../fixtures/g2/p
 export const G2_SEED = readFileSync(new URL('../../../fixtures/g2/seed.txt', import.meta.url), 'utf8').trim();
 
 /** Digests derived by hand from phase2-rules-m3 §1. */
-export const GEN_G2 = indepH('gen-v1', { id: 'g2', version: '9' });
-export const RULES_R13 = indepH('rules-v1', { id: 'r13', version: '1' });
-export const RULES_R13V2 = indepH('rules-v1', { id: 'r13', version: '2' });
+export const GEN_G2 = indepH('gen-v1', { id: 'g2', version: '10' });
+export const RULES_R14 = indepH('rules-v1', { id: 'r14', version: '1' });
+export const RULES_R14V2 = indepH('rules-v1', { id: 'r14', version: '2' });
 
 type Writable<T> = { -readonly [K in keyof T]: T[K] };
 export type G2Patch = {
@@ -41,12 +41,13 @@ export type G2Patch = {
   rumour?: Partial<G2Params['rumour']>;
   muse?: Partial<G2Params['muse']>;
   contract?: Partial<G2Params['contract']>;
+  research?: Partial<G2Params['research']>;
 };
 
 /** A derived g2 world: G2 params with some fields replaced. */
 export function g2With(patch: G2Patch, base: G2Params = G2_PARAMS): G2Params {
   return {
-    schema: 'g2-params-v9',
+    schema: 'g2-params-v10',
     map: { ...base.map, ...patch.map },
     calendar: { ...base.calendar, ...patch.calendar },
     settlements: { ...base.settlements, ...patch.settlements },
@@ -68,6 +69,7 @@ export function g2With(patch: G2Patch, base: G2Params = G2_PARAMS): G2Params {
     rumour: { ...base.rumour, ...patch.rumour },
     muse: { ...base.muse, ...patch.muse },
     contract: { ...base.contract, ...patch.contract },
+    research: { ...base.research, ...patch.research },
   };
 }
 
@@ -155,10 +157,13 @@ export type G2OpJson =
   | { kind: 'WORK'; site: string }
   | { kind: 'CRAFT'; recipe: string }
   | { kind: 'SELL' | 'BUY'; resource: string; qty: string }
-  | { kind: 'SAY'; textB64: string };
+  | { kind: 'SAY'; textB64: string }
+  | { kind: 'ASSAY' }
+  | { kind: 'EXPERIMENT'; method: string; inputs: { [material: string]: string } }
+  | { kind: 'APPLY'; def: string };
 export type G2StageJson = { after: string; ops: G2OpJson[] };
 /** phase2-rules-m1 §4.1, §7. */
-export type AttentionJson = { contract: string; daily: string; heard: string; hungerWake: string; org: string; orderDone: string; orderFailed: string; routineStopped: string };
+export type AttentionJson = { contract: string; daily: string; heard: string; hungerWake: string; org: string; orderDone: string; orderFailed: string; research: string; routineStopped: string };
 export type RoutineJson = { plan: G2StageJson[]; maxRuns: string; untilTick: string; stopIfHungerAtLeast: string; everyTicks: string; stopAfterFailures: string };
 export type ConfigJson = { schema: 'config-v1'; key: string; actor: string; attention?: AttentionJson; routine?: RoutineJson | null };
 export type G2CommandJson = { schema: 'command-v1'; key: string; actor: string; expiresTick: string; plan: G2StageJson[] };
@@ -168,11 +173,20 @@ export const craft = (recipe = 'tools'): G2OpJson => ({ kind: 'CRAFT', recipe })
 export const sell = (resource: string, qty: string | number): G2OpJson => ({ kind: 'SELL', resource, qty: String(qty) });
 export const buy = (resource: string, qty: string | number): G2OpJson => ({ kind: 'BUY', resource, qty: String(qty) });
 
-/** The body ops of phase2-rules-m3 §3: MOVE, WORK and CRAFT. */
-export const isBodyOp = (op: G2OpJson): boolean => op.kind === 'MOVE' || op.kind === 'WORK' || op.kind === 'CRAFT';
+/** ASSAY, EXPERIMENT and APPLY (phase3-rules-m3 §6). */
+export const assayOp = (): G2OpJson => ({ kind: 'ASSAY' });
+export const experimentOp = (method: string, inputs: { [material: string]: string | number }): G2OpJson => ({
+  kind: 'EXPERIMENT',
+  method,
+  inputs: Object.fromEntries(Object.entries(inputs).map(([r, q]) => [r, String(q)])),
+});
+export const applyOp = (def: string): G2OpJson => ({ kind: 'APPLY', def });
+
+/** The body ops of phase2-rules-m3 §3 and phase3-rules-m3 §6: MOVE, WORK, CRAFT, ASSAY, EXPERIMENT and APPLY. */
+export const isBodyOp = (op: G2OpJson): boolean => ['MOVE', 'WORK', 'CRAFT', 'ASSAY', 'EXPERIMENT', 'APPLY'].includes(op.kind);
 
 /**
- * Ops as an r13 plan (phase2-rules-m3 §3.4): a new stage for every body op but the first; other ops join the
+ * Ops as an r14 plan (phase2-rules-m3 §3.4): a new stage for every body op but the first; other ops join the
  * current stage; a stage after a stage with a MOVE waits ticksPerStep ticks, any other stage 1.
  */
 export function stagedPlan(ops: readonly G2OpJson[], ticksPerStep: bigint): G2StageJson[] {
@@ -189,7 +203,7 @@ export function stagedPlan(ops: readonly G2OpJson[], ticksPerStep: bigint): G2St
 /** SAY of UTF-8 text (phase2-rules-m1 §6), Base64-encoded here with Node's encoder. */
 export const say = (text: string): G2OpJson => ({ kind: 'SAY', textB64: Buffer.from(text, 'utf8').toString('base64') });
 /** The default attention of phase2-rules-m1 §4.1, written out here. */
-export const DEFAULT_ATTENTION_JSON: AttentionJson = { contract: 'notify', daily: 'low', heard: 'notify', hungerWake: '3', org: 'notify', orderDone: 'notify', orderFailed: 'wake', routineStopped: 'wake' };
+export const DEFAULT_ATTENTION_JSON: AttentionJson = { contract: 'notify', daily: 'low', heard: 'notify', hungerWake: '3', org: 'notify', orderDone: 'notify', orderFailed: 'wake', research: 'notify', routineStopped: 'wake' };
 export const g2Stage = (after: string | number, ...ops: G2OpJson[]): G2StageJson => ({ after: String(after), ops });
 export const g2Command = (key: string, actor: string, expiresTick: string | number, ...plan: G2StageJson[]): G2CommandJson => ({
   schema: 'command-v1',
@@ -237,7 +251,7 @@ export class G2World {
   }
 
   /**
-   * Accept a command of `ops` for `actor` under a fresh key, staged as r13 demands (phase2-rules-m3 §3.4: one
+   * Accept a command of `ops` for `actor` under a fresh key, staged as r14 demands (phase2-rules-m3 §3.4: one
    * body op per stage, after = ticksPerStep after a MOVE, else 1; see `stagedPlan`); returns the key. Its
    * expiresTick leaves room for the plan and for a first job that waits for the body (§3.3).
    */
@@ -462,7 +476,8 @@ export function indepSites(seed: string, params: G2Params, layout: IndepLayout):
       for (let x = cx - r; x <= cx + r; x++) {
         const t = layout.rows[y]![x]!;
         const key = `${String(x)},${String(y)}`;
-        const base = { x: String(x), y: String(y), settlement: `s/${String(k)}`, asOfDay: '0' };
+        // g2 version 10 (phase3-rules-m3 §4.1): grade = draw64("grade", "x,y") mod 10
+        const base = { x: String(x), y: String(y), settlement: `s/${String(k)}`, asOfDay: '0', grade: String(indepDraw64(seed, 'grade', key) % 10n) };
         if (t === 'p' && !(x === cx && y === cy)) out.set(key, { ...base, kind: 'field', stock: String(Math.floor(Number(params.laws.fieldCap) / 2)) });
         else if (t === 'f') out.set(key, { ...base, kind: 'woodlot', stock: params.laws.timberCap });
         else if (t === 'h') {
@@ -476,20 +491,75 @@ export function indepSites(seed: string, params: G2Params, layout: IndepLayout):
 }
 
 /**
+ * The laws of a g2 version 10 world (phase3-rules-m3 §4.2), read independently of src/: for every (method, kind of
+ * place) in byte order, its row, or nothing. Small quantities, so plain numbers for the arithmetic; draws as BigInt.
+ */
+export function indepLaws(seed: string, params: G2Params): Map<string, { method: string; place: string; inputs: Record<string, string>; outputs: Record<string, string>; minGrade: string }> {
+  const worth: Record<string, number> = { grain: 1, ore: 3, tools: 7, wood: 2 };
+  const lawPerMille = Number(params.research.lawPerMille);
+  const lossPerMille = Number(params.research.lawLossPerMille);
+  const maxQty = Number(params.research.maxLawQty);
+  const d = (stream: string, entity: string): bigint => indepDraw64(seed, stream, entity);
+  const ceil = (a: number, b: number): number => Math.floor((a + b - 1) / b);
+  const order = (stream: string, e: string, list: string[]): string[] =>
+    list
+      .map((r) => ({ r, v: d(stream, `${e},${r}`) }))
+      .sort((a, b) => (a.v < b.v ? -1 : a.v > b.v ? 1 : a.r < b.r ? -1 : a.r > b.r ? 1 : 0))
+      .map((x) => x.r);
+  const out = new Map<string, { method: string; place: string; inputs: Record<string, string>; outputs: Record<string, string>; minGrade: string }>();
+  for (const m of ['grind', 'heat', 'press', 'soak']) {
+    for (const k of ['centre', 'field', 'mine', 'woodlot']) {
+      const e = `${m},${k}`;
+      if (Number(d('law', e) % 1000n) >= lawPerMille) continue;
+      const o = order('law-out', e, ['grain', 'ore', 'tools', 'wood'])[0]!;
+      let oq = 1 + Number(d('law-oq', e) % 2n);
+      const loss = Number(d('law-loss', e) % BigInt(lossPerMille + 1));
+      const cand = order('law-in', e, ['grain', 'ore', 'wood'].filter((r) => r !== o));
+      const c = 1 + Number(d('law-n', e) % 2n);
+      const split = 1 + Number(d('law-split', e) % 3n);
+      let inputs: [string, number][];
+      for (;;) {
+        const W = ceil(worth[o]! * oq * (1000 + loss), 1000);
+        if (c === 1) inputs = [[cand[0]!, ceil(W, worth[cand[0]!]!)]];
+        else {
+          const q1 = Math.max(1, ceil(ceil(W * split, 4), worth[cand[0]!]!));
+          const rem = W - q1 * worth[cand[0]!]!;
+          inputs = [
+            [cand[0]!, q1],
+            [cand[1]!, rem <= 0 ? 1 : Math.max(1, ceil(rem, worth[cand[1]!]!))],
+          ];
+        }
+        if (inputs.every(([, q]) => q <= maxQty) || oq === 1) break;
+        oq -= 1;
+      }
+      if (inputs.some(([, q]) => q > maxQty)) continue;
+      out.set(e, {
+        method: m,
+        place: k,
+        inputs: Object.fromEntries(inputs.map(([r, q]) => [r, String(q)])),
+        outputs: { [o]: String(oq) },
+        minGrade: k === 'centre' ? '0' : String(d('law-grade', e) % 10n),
+      });
+    }
+  }
+  return out;
+}
+
+/**
  * The world of the M3 cross-check scenario g2-belief (one settlement on a 10 x 10 map,
  * sight radius 1, n/0/1 internal, n/0/0 pA's), as committed with M3, in g2-params-v4
  * with no background population and no tax: the stale-belief reproduction of
  * phase1-rules-m3 §11.1 runs in it. Kept here so that the tests do not follow
  * later edits of fixtures/scenarios/g2-belief.json. The genDigest enters the map
- * draws, so every g2 version lays out M3's seed 0x8e differently; under g2 v9 (r11 and r13) seed
- * 0x020 is one of the first seeds (found once, by trying) on which the story plays
+ * draws, so every g2 version lays out M3's seed 0x8e differently; under g2 v10 (r14) seed
+ * 0x05b is one of the first seeds (found once, by trying) on which the story plays
  * out again: n/0/1 works two cells from the centre, out of sight, when it plans to
  * sell its ore.
  * Since phase1-rules-m4 §8a a price below its target is held at what the market can
  * pay for its shortfall, so the market here has 30 coin and ore at its target (no
  * cap on ore): a principal's sale can then leave too little for the NPC's ore.
  */
-export const BELIEF_SEED = '0000000000000000000000000000000000000000000000000000000000000020';
+export const BELIEF_SEED = '000000000000000000000000000000000000000000000000000000000000005b';
 export const BELIEF_PARAMS: G2Params = g2With(
   {
     map: { width: '10', height: '10', lattice: '3' },
@@ -533,14 +603,14 @@ export const BELIEF_PARAMS: G2Params = g2With(
       stock: { grain: '20', ore: '10', tools: '2', wood: '10' },
       target: { grain: '40', ore: '10', tools: '4', wood: '20' },
       // tools at 10 (bid 9 < 2 × 3 + 5): crafting to sell never pays here (phase2-rules-m4 §3, M < 1), so the
-      // r13 additions leave this M3 story alone
+      // r14 additions leave this M3 story alone
       price: { grain: '2', ore: '6', tools: '10', wood: '4' },
       priceMin: '1',
       priceMax: '1000',
       bidPerMille: '900',
       maxTradeQty: '10',
     },
-    // no coin reserve (phase2-rules-m4 §2): a trade may spend all of the NPC's coin, as before r13
+    // no coin reserve (phase2-rules-m4 §2): a trade may spend all of the NPC's coin, as before r14
     keep: { grain: '8', ore: '1', tools: '1', wood: '0', coin: '0' },
     ...NO_M4,
   },

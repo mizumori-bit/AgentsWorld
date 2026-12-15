@@ -2,9 +2,10 @@ import { INT64_MAX, divNonNeg, isId, isIntString } from '@mw/canon';
 import { InvalidParamsError } from '../errors.ts';
 import { LIMIT_FIELDS, hasExactKeys, isPlainObject, isSystemPrincipal } from '../params-common.ts';
 import type { G2Params } from '../types.ts';
+import { MAX_EXPERIMENT_QTY } from './constants.ts';
 
-/** Schema name of the g2 Parameters (phase3-rules-m1 §2; g2-params-v1 to -v8 are not accepted any more). */
-export const G2_PARAMS_SCHEMA = 'g2-params-v9';
+/** Schema name of the g2 Parameters (phase3-rules-m3 §2; g2-params-v1 to -v9 are not accepted any more). */
+export const G2_PARAMS_SCHEMA = 'g2-params-v10';
 
 /** The five resources of g2, in ascending byte order (phase1-rules-m1 §3.5). */
 export const G2_RESOURCES = ['coin', 'grain', 'ore', 'tools', 'wood'] as const;
@@ -33,11 +34,13 @@ const FIELDS = [
   'rumour',
   'muse',
   'contract',
+  'research',
 ];
 /** The limits of g2: profile v2 §4.1 plus the mind pool's tick budget (phase2-rules-m1 §2, §3). */
 const G2_LIMIT_FIELDS = [...LIMIT_FIELDS, 'mindBudget'] as const;
 const MUSE_FIELDS = ['lifespanTicks', 'hearRadius', 'maxSpeechBytes', 'maxRoutineRuns'] as const;
 const CONTRACT_FIELDS = ['maxParties', 'maxTerms', 'maxTicks', 'maxLivePerPrincipal'] as const;
+const RESEARCH_FIELDS = ['lawPerMille', 'lawLossPerMille', 'maxLawQty', 'reviewTicks', 'reviewPerStep'] as const;
 /** The largest maxSpeechBytes (phase2-rules-m1 §2). */
 const MAX_SPEECH_BYTES = 4096n;
 const MAP_FIELDS = ['width', 'height', 'lattice'];
@@ -81,8 +84,9 @@ export function parsePersonId(id: string): { readonly k: bigint; readonly i: big
 }
 
 /**
- * Validate a `g2-params-v9` object (phase1-rules-m1 §2, §10; phase1-rules-m2 §2;
- * phase1-rules-m3 §2; phase1-rules-m4 §2; phase1-rules-m5 §2; phase2-rules-m1 §2): every field required,
+ * Validate a `g2-params-v10` object (phase1-rules-m1 §2, §10; phase1-rules-m2 §2;
+ * phase1-rules-m3 §2; phase1-rules-m4 §2; phase1-rules-m5 §2; phase2-rules-m1 §2; phase3-rules-m1 §2;
+ * phase3-rules-m3 §2): every field required,
  * exact field sets at every level, every constraint of §2. Settlement placement
  * (which also depends on the seed) is checked by generation. Throws
  * InvalidParamsError with stage "params".
@@ -268,8 +272,16 @@ export function validateG2Params(v: unknown): G2Params {
   if (maxParties > 16n) return bad('contract.maxParties must be <= 16');
   const maxTerms = int(contract, 'contract', 'maxTerms', 1n);
   if (maxTerms > 64n) return bad('contract.maxTerms must be <= 64');
-  int(contract, 'contract', 'maxTicks', 1n);
+  const maxTicks = int(contract, 'contract', 'maxTicks', 1n);
   int(contract, 'contract', 'maxLivePerPrincipal', 1n);
+  // research (phase3-rules-m3 §2): 0 <= lawPerMille <= 1000, 0 <= lawLossPerMille <= 1000, 1 <= maxLawQty <= maxExperimentQty,
+  // 1 <= reviewTicks <= contract.maxTicks, 0 <= reviewPerStep <= contract.maxTicks
+  const research = section(v, 'research', RESEARCH_FIELDS);
+  if (int(research, 'research', 'lawPerMille') > 1000n) return bad('research.lawPerMille must be <= 1000');
+  if (int(research, 'research', 'lawLossPerMille') > 1000n) return bad('research.lawLossPerMille must be <= 1000');
+  if (int(research, 'research', 'maxLawQty', 1n) > MAX_EXPERIMENT_QTY) return bad(`research.maxLawQty must be <= maxExperimentQty ${MAX_EXPERIMENT_QTY.toString()}`);
+  if (int(research, 'research', 'reviewTicks', 1n) > maxTicks) return bad('research.reviewTicks must be <= contract.maxTicks');
+  if (int(research, 'research', 'reviewPerStep') > maxTicks) return bad('research.reviewPerStep must be <= contract.maxTicks');
   return v as G2Params;
 }
 
@@ -350,6 +362,12 @@ export type G2Numbers = {
   readonly maxTerms: bigint;
   readonly maxTicks: bigint;
   readonly maxLivePerPrincipal: bigint;
+  /** phase3-rules-m3 §2. */
+  readonly lawPerMille: bigint;
+  readonly lawLossPerMille: bigint;
+  readonly maxLawQty: bigint;
+  readonly reviewTicks: bigint;
+  readonly reviewPerStep: bigint;
   /** growingSeasons as integers, ascending. */
   readonly growingSeasons: readonly bigint[];
 };
@@ -432,6 +450,11 @@ export function g2Numbers(params: G2Params): G2Numbers {
       maxTerms: BigInt(params.contract.maxTerms),
       maxTicks: BigInt(params.contract.maxTicks),
       maxLivePerPrincipal: BigInt(params.contract.maxLivePerPrincipal),
+      lawPerMille: BigInt(params.research.lawPerMille),
+      lawLossPerMille: BigInt(params.research.lawLossPerMille),
+      maxLawQty: BigInt(params.research.maxLawQty),
+      reviewTicks: BigInt(params.research.reviewTicks),
+      reviewPerStep: BigInt(params.research.reviewPerStep),
       growingSeasons: laws.growingSeasons.map((s) => BigInt(s)),
     };
     numbersMemo.set(params, n);

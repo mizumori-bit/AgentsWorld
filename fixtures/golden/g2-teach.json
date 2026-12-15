@@ -1,0 +1,2371 @@
+{
+  "name": "g2-teach",
+  "genesis": {
+    "genDigest": "ac1e8bd36157e83ac90866e6a86ccc20e8e5c8673be9e343a3db5d20410c278a",
+    "rulesDigest": "60dce0e15e72ed7755dfd303f34308c648bbecaec1d3902fd68f29eec2c557b9",
+    "paramsDigest": "84a0a22b71d717071f67fe17b9b6e544c3601b91a34056b68c90d2af87fd77bb",
+    "stateRoot": "7fe2ec02fcd7ca3e8de88166e673d6650643008f9db54afe958fea933edeb843",
+    "controlRoot": "d4402876d9be82400bebafc99eb94bda0841ade64da13bd90d5fdbca56103586",
+    "logHead": "062b5da9cd5486f815943a179a51a764baba8544b5d9d0926560fd70efaeb45d",
+    "cells": [
+      "ffffhmmhpp",
+      "fffhhhhhpp",
+      "ppfhppppph",
+      "pphhpppphm",
+      "ppphpppphm",
+      "ppfhffpfhm",
+      "fffhffffhm",
+      "ffffffffhh",
+      "wffpfffffh",
+      "wffpfffffp"
+    ],
+    "settlements": [
+      [
+        "7",
+        "4"
+      ],
+      [
+        "1",
+        "4"
+      ]
+    ],
+    "laws": {
+      "grind,centre": {
+        "method": "grind",
+        "place": "centre",
+        "inputs": {
+          "ore": "3",
+          "grain": "1"
+        },
+        "outputs": {
+          "tools": "1"
+        },
+        "minGrade": "0"
+      },
+      "grind,field": {
+        "method": "grind",
+        "place": "field",
+        "inputs": {
+          "ore": "1"
+        },
+        "outputs": {
+          "wood": "1"
+        },
+        "minGrade": "3"
+      },
+      "grind,mine": {
+        "method": "grind",
+        "place": "mine",
+        "inputs": {
+          "ore": "2",
+          "grain": "1"
+        },
+        "outputs": {
+          "wood": "2"
+        },
+        "minGrade": "4"
+      },
+      "heat,centre": {
+        "method": "heat",
+        "place": "centre",
+        "inputs": {
+          "grain": "7"
+        },
+        "outputs": {
+          "ore": "2"
+        },
+        "minGrade": "0"
+      },
+      "heat,field": {
+        "method": "heat",
+        "place": "field",
+        "inputs": {
+          "ore": "1",
+          "wood": "1"
+        },
+        "outputs": {
+          "grain": "1"
+        },
+        "minGrade": "8"
+      },
+      "heat,mine": {
+        "method": "heat",
+        "place": "mine",
+        "inputs": {
+          "ore": "3"
+        },
+        "outputs": {
+          "tools": "1"
+        },
+        "minGrade": "4"
+      },
+      "heat,woodlot": {
+        "method": "heat",
+        "place": "woodlot",
+        "inputs": {
+          "grain": "9"
+        },
+        "outputs": {
+          "tools": "1"
+        },
+        "minGrade": "6"
+      },
+      "press,mine": {
+        "method": "press",
+        "place": "mine",
+        "inputs": {
+          "ore": "1",
+          "wood": "1"
+        },
+        "outputs": {
+          "grain": "2"
+        },
+        "minGrade": "2"
+      },
+      "press,woodlot": {
+        "method": "press",
+        "place": "woodlot",
+        "inputs": {
+          "grain": "2",
+          "wood": "1"
+        },
+        "outputs": {
+          "ore": "1"
+        },
+        "minGrade": "9"
+      },
+      "soak,centre": {
+        "method": "soak",
+        "place": "centre",
+        "inputs": {
+          "wood": "1",
+          "grain": "2"
+        },
+        "outputs": {
+          "ore": "1"
+        },
+        "minGrade": "0"
+      },
+      "soak,field": {
+        "method": "soak",
+        "place": "field",
+        "inputs": {
+          "ore": "1",
+          "grain": "3"
+        },
+        "outputs": {
+          "wood": "2"
+        },
+        "minGrade": "7"
+      },
+      "soak,woodlot": {
+        "method": "soak",
+        "place": "woodlot",
+        "inputs": {
+          "ore": "2"
+        },
+        "outputs": {
+          "wood": "2"
+        },
+        "minGrade": "1"
+      }
+    },
+    "grades": {
+      "0,3": "4",
+      "0,4": "1",
+      "0,5": "2",
+      "1,3": "0",
+      "1,5": "4",
+      "2,3": "4",
+      "2,4": "2",
+      "2,5": "6",
+      "6,3": "2",
+      "6,4": "2",
+      "6,5": "0",
+      "7,3": "6",
+      "7,5": "3",
+      "8,3": "2",
+      "8,4": "5",
+      "8,5": "3"
+    }
+  },
+  "steps": [
+    {
+      "code": "ACCEPTED",
+      "commitNo": "1",
+      "tick": "0",
+      "stateRoot": "7fe2ec02fcd7ca3e8de88166e673d6650643008f9db54afe958fea933edeb843",
+      "controlRoot": "1c388515a7a97c1ff5017c474f6fe27e87fb94bdbabff14d0a770399e2c24c65",
+      "logHead": "e0797b4289ce302520847b536a19a8c0f12e4a0e815daf75881394fd571bb2cb"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "2",
+      "tick": "1",
+      "stateRoot": "4651076b3bfc5582bd57e047c8005790db6d7794e7c480efad3e927a6afc504a",
+      "controlRoot": "cc236512289bf2dc4278382a3f45bb3058a7c212bf62b8e9aed5f92886dba320",
+      "logHead": "eb046e593d628dd182ba3579aec75d56fe6fc7feacfe2f43e765ab7f7166d502"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "3",
+      "tick": "1",
+      "stateRoot": "4651076b3bfc5582bd57e047c8005790db6d7794e7c480efad3e927a6afc504a",
+      "controlRoot": "38c426acb7afeb8a2a61eba27a87da55fa9bc940e28e4284d01f702741f66bd5",
+      "logHead": "bdd23111578d0eed0bed3a818de912c48f8f35ba1bf48b45021b551989bdfb73"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "4",
+      "tick": "2",
+      "stateRoot": "4651076b3bfc5582bd57e047c8005790db6d7794e7c480efad3e927a6afc504a",
+      "controlRoot": "7469fd154598eb7c1244a648794c4e98853a6c7063e928d2453c3873513bb4d0",
+      "logHead": "507689567dade5d683e3b338b3a0665f71d79a8653017086ed0173fd2d14e7b6"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "5",
+      "tick": "3",
+      "stateRoot": "4651076b3bfc5582bd57e047c8005790db6d7794e7c480efad3e927a6afc504a",
+      "controlRoot": "1a5f4d87e2ad766cba34bbf5895cb9b746147bbc789aa733ee123898cad16884",
+      "logHead": "e8dd5c77e74c5d71ffd372dd5be5c996a4806b1b9313ae658fce0f63e922269c"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "6",
+      "tick": "4",
+      "stateRoot": "4651076b3bfc5582bd57e047c8005790db6d7794e7c480efad3e927a6afc504a",
+      "controlRoot": "ca237c3c363f1a78e7c521fb98aa63c36ad60dcd121cca784af1894e83a58bce",
+      "logHead": "722daf408d1740b79de47ece74fd30bca18e3f28260d3288ecbbb967054258ea"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "7",
+      "tick": "5",
+      "stateRoot": "4651076b3bfc5582bd57e047c8005790db6d7794e7c480efad3e927a6afc504a",
+      "controlRoot": "2de7fa0c32170ac0faf028fab3e286f57883ccc968737a600e578aa10f33b890",
+      "logHead": "dba3472b641776cd64499c3b1c89f61e745676d5136fcaccc21b09b40b897262"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "8",
+      "tick": "5",
+      "stateRoot": "4651076b3bfc5582bd57e047c8005790db6d7794e7c480efad3e927a6afc504a",
+      "controlRoot": "c61174041db1ddfee29ccdd11cdd7d646c1d70a2b91e813ef6928210be0167cc",
+      "logHead": "6b8a9044c3ad1f45edf219bd238e7691425e13f0ac30ce5d58e52dd7a4b81027"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "9",
+      "tick": "5",
+      "stateRoot": "4651076b3bfc5582bd57e047c8005790db6d7794e7c480efad3e927a6afc504a",
+      "controlRoot": "0c4a730353bce4509d83b537818922cdf720e90b68ee8fd64116150c6191508e",
+      "logHead": "4db975cf4b04ffd4202d373d31cc157594c084874b76276df6d8fb570ec1ce0e"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "10",
+      "tick": "5",
+      "stateRoot": "4651076b3bfc5582bd57e047c8005790db6d7794e7c480efad3e927a6afc504a",
+      "controlRoot": "3861f9f3f31e061d36f0b510ded45c147217f4911ffc9f486d54e88ba2235f45",
+      "logHead": "2378acefb44a7938da5bc7b7a97e13bae61fd6ba084b615f02993d8dd1333c0e"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "11",
+      "tick": "5",
+      "stateRoot": "4651076b3bfc5582bd57e047c8005790db6d7794e7c480efad3e927a6afc504a",
+      "controlRoot": "65f863fce5f789dfc395d5e669c1cbc232b6558ae10ec967d15c5aa4c999d350",
+      "logHead": "5a66663c0119f56c368c9afc6b93ff566a8ce875b8ccc315271ef9149ab2d0da"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "12",
+      "tick": "5",
+      "stateRoot": "4651076b3bfc5582bd57e047c8005790db6d7794e7c480efad3e927a6afc504a",
+      "controlRoot": "08744cc27cdde618354c9d242a29ebdd15d35a29f525f981deb854abc423586d",
+      "logHead": "8eaaa1482957b21a59acd48ab0e398aee1de92e3974e2bb9a1a845db8f66a2d4"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "13",
+      "tick": "5",
+      "stateRoot": "4651076b3bfc5582bd57e047c8005790db6d7794e7c480efad3e927a6afc504a",
+      "controlRoot": "b274e8a61c8ed66eef3fcfc1290b022b122949067d2f94820ad8237714fd0ccc",
+      "logHead": "06d873dee7066c7db5b363d561b12a73b645cf4402375779f75016b0baefe01a"
+    },
+    {
+      "code": "INVALID_DECLARATION",
+      "commitNo": "13",
+      "tick": "5",
+      "stateRoot": "4651076b3bfc5582bd57e047c8005790db6d7794e7c480efad3e927a6afc504a",
+      "controlRoot": "b274e8a61c8ed66eef3fcfc1290b022b122949067d2f94820ad8237714fd0ccc",
+      "logHead": "06d873dee7066c7db5b363d561b12a73b645cf4402375779f75016b0baefe01a"
+    },
+    {
+      "code": "INVALID_DECLARATION",
+      "commitNo": "13",
+      "tick": "5",
+      "stateRoot": "4651076b3bfc5582bd57e047c8005790db6d7794e7c480efad3e927a6afc504a",
+      "controlRoot": "b274e8a61c8ed66eef3fcfc1290b022b122949067d2f94820ad8237714fd0ccc",
+      "logHead": "06d873dee7066c7db5b363d561b12a73b645cf4402375779f75016b0baefe01a"
+    },
+    {
+      "code": "INVALID_DECLARATION",
+      "commitNo": "13",
+      "tick": "5",
+      "stateRoot": "4651076b3bfc5582bd57e047c8005790db6d7794e7c480efad3e927a6afc504a",
+      "controlRoot": "b274e8a61c8ed66eef3fcfc1290b022b122949067d2f94820ad8237714fd0ccc",
+      "logHead": "06d873dee7066c7db5b363d561b12a73b645cf4402375779f75016b0baefe01a"
+    },
+    {
+      "code": "INVALID_DECLARATION",
+      "commitNo": "13",
+      "tick": "5",
+      "stateRoot": "4651076b3bfc5582bd57e047c8005790db6d7794e7c480efad3e927a6afc504a",
+      "controlRoot": "b274e8a61c8ed66eef3fcfc1290b022b122949067d2f94820ad8237714fd0ccc",
+      "logHead": "06d873dee7066c7db5b363d561b12a73b645cf4402375779f75016b0baefe01a"
+    },
+    {
+      "code": "INVALID_DECLARATION",
+      "commitNo": "13",
+      "tick": "5",
+      "stateRoot": "4651076b3bfc5582bd57e047c8005790db6d7794e7c480efad3e927a6afc504a",
+      "controlRoot": "b274e8a61c8ed66eef3fcfc1290b022b122949067d2f94820ad8237714fd0ccc",
+      "logHead": "06d873dee7066c7db5b363d561b12a73b645cf4402375779f75016b0baefe01a"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "14",
+      "tick": "6",
+      "stateRoot": "f4ce7937b668d70d44b2ffa7575c017fa884a559d909c02d0e79e7f6182faf67",
+      "controlRoot": "9bdb3ddf9e403dd6720352c185f2b113ffddf133198f8917115e8fd5930e891a",
+      "logHead": "2dfad858267e8ec8389ce4ee12480a60af75da255e2fceaf444fecd13fd82ad7"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "15",
+      "tick": "6",
+      "stateRoot": "f4ce7937b668d70d44b2ffa7575c017fa884a559d909c02d0e79e7f6182faf67",
+      "controlRoot": "f45256f9033b0d4a45e3376f8e70b7860dd29146b30ff74b63c30a432e08c388",
+      "logHead": "78148f2cfc1e314d312e2e06b0c260e277e825573fd459e5032ecea238274700"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "16",
+      "tick": "6",
+      "stateRoot": "f4ce7937b668d70d44b2ffa7575c017fa884a559d909c02d0e79e7f6182faf67",
+      "controlRoot": "1a139dfa159daa4cb6aff90ea64ab47ac664548217c72c05edb319c7fa4668f9",
+      "logHead": "c13a886c8ea8f769711d4472c9391307e139c88d160047cb4d6b8a9c1b6a524a"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "17",
+      "tick": "6",
+      "stateRoot": "f4ce7937b668d70d44b2ffa7575c017fa884a559d909c02d0e79e7f6182faf67",
+      "controlRoot": "2c8e0ef82162ce65ad27887740da6654671e4fa70ad5cdfae5b968347944aa06",
+      "logHead": "4f7cf89af611de54e7a86bec516ab12d0621db570b5bdb6b5b6a5f3bb3eb4ce9"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "18",
+      "tick": "6",
+      "stateRoot": "f4ce7937b668d70d44b2ffa7575c017fa884a559d909c02d0e79e7f6182faf67",
+      "controlRoot": "caba325e9ca97e2907a5bf821d35fbd80c1589a690c464bca6c7aa92239ce1f4",
+      "logHead": "777e92048751dbccfb7a70292dec59b62c12ceb80bfd7c6164d4a3398149b447"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "19",
+      "tick": "6",
+      "stateRoot": "f4ce7937b668d70d44b2ffa7575c017fa884a559d909c02d0e79e7f6182faf67",
+      "controlRoot": "4b64a36bc2800b0246b41749d3de25b543a7b066eaa3dcc56e3e9de4af317b47",
+      "logHead": "894738865229bc97b26e35b3508c64becc6c45d51f6e63d618263b171da62376"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "20",
+      "tick": "6",
+      "stateRoot": "f4ce7937b668d70d44b2ffa7575c017fa884a559d909c02d0e79e7f6182faf67",
+      "controlRoot": "23d131d7ac17b04442a87701819466b5a25e4f16180a338a16cae67d803892d2",
+      "logHead": "22edfac024095ac4d3832cc5893f21ee22a803112c7932f3e90c1f833a33149c"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "21",
+      "tick": "7",
+      "stateRoot": "3e78b04cc51bb9b402f915bce8cc075b98e4c94a05e8881043b7cbbf83e108a7",
+      "controlRoot": "85e1533146813a462a9f2949e62f15a17673e4fea036d2df81a4ac0cd6e7a251",
+      "logHead": "449244d85bc897be709f3d46d5a186da7653dd8b8824cec8b580aba8a3adfb95"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "22",
+      "tick": "7",
+      "stateRoot": "3e78b04cc51bb9b402f915bce8cc075b98e4c94a05e8881043b7cbbf83e108a7",
+      "controlRoot": "37b1b3de723fe39d1403b8e62943e24a491d475afade684be5af9c07d73e6a59",
+      "logHead": "d36d629da0cc7d9751c0ff1cd2abba4825a06f4ee585818861482b9fa64e2712"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "23",
+      "tick": "7",
+      "stateRoot": "3e78b04cc51bb9b402f915bce8cc075b98e4c94a05e8881043b7cbbf83e108a7",
+      "controlRoot": "82267b764ea87c2dea7899977590c3a84b62a2cd77572ae887feed1b12e24b0c",
+      "logHead": "62614fce93459d97b398959e218f72f4ff070e52cac4ff3504a0679c87f652c5"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "24",
+      "tick": "8",
+      "stateRoot": "3c8242f08b1352c49400d99613871ca954938913108b5667f2f2a7a779c11e20",
+      "controlRoot": "f4d4b59a909aea152ee2758636793e50aee154bbc53ccb9dbbaaa20f313d43dd",
+      "logHead": "b59aa63ea65bab3af5e712d1ecae35e24bde3abd29a47077b426a6ccb3c05e96"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "25",
+      "tick": "9",
+      "stateRoot": "3c8242f08b1352c49400d99613871ca954938913108b5667f2f2a7a779c11e20",
+      "controlRoot": "583002d628cddd267effe32885661f103fc4cff6c4d121eb966e676983254ac9",
+      "logHead": "13db1782ddc648fdbd41181a794d4748fda6a8970653a3dcb7b31342a310e9ed"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "26",
+      "tick": "10",
+      "stateRoot": "8771c56dbd0de1e36e6caec930480769e0a153427476cb19d6cb4c4f9d4106e7",
+      "controlRoot": "ebe013d543a16a06781932cb92df180362eae578099c3aabb18afbbce171ce07",
+      "logHead": "05e8331ef7e452bc68438ad08309c3187eaeb3d35d4f00397dd14496acf2053d"
+    }
+  ],
+  "final": {
+    "balances": {
+      "k/16872de40c0123a5971b5c1d": {
+        "coin": "0",
+        "grain": "0",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "k/3fad35202a2dc34272427908": {
+        "coin": "0",
+        "grain": "0",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "k/a7cca12de7239507f54aec0d": {
+        "coin": "0",
+        "grain": "0",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "k/a94a4d76600d245ba090ba8f": {
+        "coin": "0",
+        "grain": "0",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "n/0/0": {
+        "coin": "205",
+        "grain": "53",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/0/1": {
+        "coin": "195",
+        "grain": "60",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/0/2": {
+        "coin": "200",
+        "grain": "60",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/0/3": {
+        "coin": "200",
+        "grain": "60",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/1/0": {
+        "coin": "200",
+        "grain": "60",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/1/1": {
+        "coin": "200",
+        "grain": "60",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/1/2": {
+        "coin": "200",
+        "grain": "60",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/1/3": {
+        "coin": "200",
+        "grain": "60",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "s/0": {
+        "coin": "200",
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      },
+      "s/1": {
+        "coin": "200",
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      }
+    },
+    "bodies": {
+      "n/0/0": [
+        "7",
+        "4"
+      ],
+      "n/0/1": [
+        "7",
+        "4"
+      ],
+      "n/0/2": [
+        "7",
+        "4"
+      ],
+      "n/0/3": [
+        "7",
+        "4"
+      ],
+      "n/1/0": [
+        "1",
+        "4"
+      ],
+      "n/1/1": [
+        "1",
+        "4"
+      ],
+      "n/1/2": [
+        "1",
+        "4"
+      ],
+      "n/1/3": [
+        "1",
+        "4"
+      ]
+    },
+    "orders": {
+      "o/1": {
+        "status": "completed",
+        "pc": "1",
+        "reason": null
+      }
+    },
+    "receipts": {
+      "pA": {
+        "dA": {
+          "principalId": "pA",
+          "key": "dA",
+          "kind": "invent",
+          "payloadDigest": "e6bd1ebaa47388bc273265f7fa5c09bad98ccb5449ddacdbff3c8dae4d1870f5",
+          "principalSeq": "2",
+          "eligibleTick": "2",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        },
+        "k1": {
+          "principalId": "pA",
+          "key": "k1",
+          "kind": "contract",
+          "payloadDigest": "64760669b10fcab6be7107455aa44eff8892737548468e790dc314f4c5f8cb42",
+          "principalSeq": "3",
+          "eligibleTick": "6",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        },
+        "k3": {
+          "principalId": "pA",
+          "key": "k3",
+          "kind": "contract",
+          "payloadDigest": "5b487ebfa071c6e26fd4a261cbd6ec0c9e3dc6c3c832ea9e036745a627585b90",
+          "principalSeq": "4",
+          "eligibleTick": "6",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        },
+        "k4": {
+          "principalId": "pA",
+          "key": "k4",
+          "kind": "contract",
+          "payloadDigest": "8826062aa67ffdefc7d2083ddb0f1dd8d36c14067404a52e27c4203191520d59",
+          "principalSeq": "5",
+          "eligibleTick": "7",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        },
+        "k5": {
+          "principalId": "pA",
+          "key": "k5",
+          "kind": "contract",
+          "payloadDigest": "e5cc820252c385a6f3f48aea6a7b06c053a686668c7b05b929cafe27ff29a97d",
+          "principalSeq": "6",
+          "eligibleTick": "7",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        },
+        "k6": {
+          "principalId": "pA",
+          "key": "k6",
+          "kind": "contract",
+          "payloadDigest": "54f891b2c0f936c11fafcea16d87072f4690a30b6d39e278be888babc1878d85",
+          "principalSeq": "7",
+          "eligibleTick": "7",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        },
+        "w5a": {
+          "principalId": "pA",
+          "key": "w5a",
+          "kind": "withdraw",
+          "payloadDigest": "f860f710d4e5ae9674aaf6cd5d644a1b73e7a737bbccea15bb389214fe6aa170",
+          "principalSeq": "8",
+          "eligibleTick": "8",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        },
+        "x1": {
+          "principalId": "pA",
+          "key": "x1",
+          "kind": "command",
+          "payloadDigest": "2f5c0f9acc4aa221d6bdee1ce9eccd41c46b1ef3ac2c6f5111e4220632bbdcd1",
+          "principalSeq": "1",
+          "eligibleTick": "1",
+          "status": "completed",
+          "reason": null,
+          "resultTick": "1",
+          "pc": "1",
+          "stageCount": "1",
+          "deltaCount": "1",
+          "targetKey": null,
+          "outcome": null
+        }
+      },
+      "pB": {
+        "k1b": {
+          "principalId": "pB",
+          "key": "k1b",
+          "kind": "accept",
+          "payloadDigest": "97d9b3c103b75706717ee9ea4b9e84df165f4b51089f38b486b942eaca737234",
+          "principalSeq": "1",
+          "eligibleTick": "6",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        },
+        "k4b": {
+          "principalId": "pB",
+          "key": "k4b",
+          "kind": "accept",
+          "payloadDigest": "97c0270f8c095065d914dbf90d587939048062cafd9a8f9863f9b948b9b7cace",
+          "principalSeq": "2",
+          "eligibleTick": "7",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        }
+      },
+      "pC": {
+        "k2": {
+          "principalId": "pC",
+          "key": "k2",
+          "kind": "contract",
+          "payloadDigest": "20fb629e88a906ae320adcc9da2d8580a3743b0231c2f3faa7291c1607a59ed6",
+          "principalSeq": "1",
+          "eligibleTick": "6",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        },
+        "k3c": {
+          "principalId": "pC",
+          "key": "k3c",
+          "kind": "accept",
+          "payloadDigest": "0e23fd0ad8b4f1b1cfc334956de5e4960e31c0dc3356f39206726436c8173a01",
+          "principalSeq": "2",
+          "eligibleTick": "6",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        },
+        "k6c": {
+          "principalId": "pC",
+          "key": "k6c",
+          "kind": "accept",
+          "payloadDigest": "7ffaed4f231745e91418268e99e19ca3ce38bf3dae0e25088d26b3a4985a45d8",
+          "principalSeq": "3",
+          "eligibleTick": "7",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        }
+      },
+      "pD": {
+        "k2d": {
+          "principalId": "pD",
+          "key": "k2d",
+          "kind": "accept",
+          "payloadDigest": "6c4e7ca43485744d824c55ebeb89205af9e05d32ba5a68182610fac42aff210e",
+          "principalSeq": "1",
+          "eligibleTick": "6",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        },
+        "k5d": {
+          "principalId": "pD",
+          "key": "k5d",
+          "kind": "accept",
+          "payloadDigest": "11ce17472afc5ab97915a90706f978ec853dc06bfcd8bd9f15176250ab4d6761",
+          "principalSeq": "2",
+          "eligibleTick": "7",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        },
+        "w5d": {
+          "principalId": "pD",
+          "key": "w5d",
+          "kind": "withdraw",
+          "payloadDigest": "d0ce4593c90e8be5daaeda8753c2c5fcd49aaa687d79efee6f5023e3ee5fbd3f",
+          "principalSeq": "3",
+          "eligibleTick": "8",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        }
+      }
+    },
+    "ledger": {
+      "coin": {
+        "resource": "coin",
+        "genesis": "2000",
+        "sources": {
+          "craft": "0",
+          "harvest": "0",
+          "transform": "0"
+        },
+        "sinks": {
+          "build": "0",
+          "craft": "0",
+          "eat": "0",
+          "experiment": "0",
+          "transform": "0",
+          "wear": "0"
+        }
+      },
+      "grain": {
+        "resource": "grain",
+        "genesis": "560",
+        "sources": {
+          "craft": "0",
+          "harvest": "0",
+          "transform": "0"
+        },
+        "sinks": {
+          "build": "0",
+          "craft": "0",
+          "eat": "0",
+          "experiment": "7",
+          "transform": "0",
+          "wear": "0"
+        }
+      },
+      "ore": {
+        "resource": "ore",
+        "genesis": "20",
+        "sources": {
+          "craft": "0",
+          "harvest": "0",
+          "transform": "0"
+        },
+        "sinks": {
+          "build": "0",
+          "craft": "0",
+          "eat": "0",
+          "experiment": "0",
+          "transform": "0",
+          "wear": "0"
+        }
+      },
+      "tools": {
+        "resource": "tools",
+        "genesis": "16",
+        "sources": {
+          "craft": "0",
+          "harvest": "0",
+          "transform": "0"
+        },
+        "sinks": {
+          "build": "0",
+          "craft": "0",
+          "eat": "0",
+          "experiment": "0",
+          "transform": "0",
+          "wear": "0"
+        }
+      },
+      "wood": {
+        "resource": "wood",
+        "genesis": "40",
+        "sources": {
+          "craft": "0",
+          "harvest": "0",
+          "transform": "0"
+        },
+        "sinks": {
+          "build": "0",
+          "craft": "0",
+          "eat": "0",
+          "experiment": "0",
+          "transform": "0",
+          "wear": "0"
+        }
+      }
+    },
+    "sites": {},
+    "vital": {
+      "n/0/0": {
+        "fatigue": "1",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/0/1": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/0/2": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/0/3": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/1/0": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/1/1": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/1/2": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/1/3": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      }
+    },
+    "npc": {
+      "n/0/0": {
+        "home": "s/0",
+        "controller": "external",
+        "traits": {
+          "caution": "6",
+          "diligence": "5",
+          "thrift": "7"
+        }
+      },
+      "n/0/1": {
+        "home": "s/0",
+        "controller": "external",
+        "traits": {
+          "caution": "3",
+          "diligence": "8",
+          "thrift": "1"
+        }
+      },
+      "n/0/2": {
+        "home": "s/0",
+        "controller": "external",
+        "traits": {
+          "caution": "2",
+          "diligence": "8",
+          "thrift": "4"
+        }
+      },
+      "n/0/3": {
+        "home": "s/0",
+        "controller": "external",
+        "traits": {
+          "caution": "8",
+          "diligence": "0",
+          "thrift": "2"
+        }
+      },
+      "n/1/0": {
+        "home": "s/1",
+        "controller": "external",
+        "traits": {
+          "caution": "7",
+          "diligence": "2",
+          "thrift": "7"
+        }
+      },
+      "n/1/1": {
+        "home": "s/1",
+        "controller": "external",
+        "traits": {
+          "caution": "5",
+          "diligence": "7",
+          "thrift": "0"
+        }
+      },
+      "n/1/2": {
+        "home": "s/1",
+        "controller": "external",
+        "traits": {
+          "caution": "0",
+          "diligence": "0",
+          "thrift": "2"
+        }
+      },
+      "n/1/3": {
+        "home": "s/1",
+        "controller": "external",
+        "traits": {
+          "caution": "2",
+          "diligence": "2",
+          "thrift": "2"
+        }
+      }
+    },
+    "mind": {},
+    "settlements": {
+      "s/0": {
+        "settlementId": "s/0",
+        "x": "7",
+        "y": "4",
+        "radius": "1"
+      },
+      "s/1": {
+        "settlementId": "s/1",
+        "x": "1",
+        "y": "4",
+        "radius": "1"
+      }
+    },
+    "markets": {
+      "s/0": {
+        "prices": {
+          "grain": "2",
+          "ore": "6",
+          "tools": "30",
+          "wood": "4"
+        }
+      },
+      "s/1": {
+        "prices": {
+          "grain": "2",
+          "ore": "6",
+          "tools": "30",
+          "wood": "4"
+        }
+      }
+    },
+    "beliefs": {},
+    "population": {
+      "s/0": {
+        "settlementId": "s/0",
+        "count": "0",
+        "hungerDays": "0",
+        "birthAcc": "0",
+        "toolAcc": "0",
+        "births": "0",
+        "deaths": "0",
+        "migratedIn": "0",
+        "migratedOut": "0",
+        "incarnated": "0"
+      },
+      "s/1": {
+        "settlementId": "s/1",
+        "count": "0",
+        "hungerDays": "0",
+        "birthAcc": "0",
+        "toolAcc": "0",
+        "births": "0",
+        "deaths": "0",
+        "migratedIn": "0",
+        "migratedOut": "0",
+        "incarnated": "0"
+      }
+    },
+    "boards": {},
+    "muses": {
+      "n/0/0": {
+        "actorId": "n/0/0",
+        "owner": "pA",
+        "expSeq": "23",
+        "routine": null,
+        "attention": {
+          "contract": "notify",
+          "daily": "low",
+          "heard": "notify",
+          "hungerWake": "3",
+          "orderDone": "notify",
+          "orderFailed": "wake",
+          "org": "notify",
+          "research": "notify",
+          "routineStopped": "wake"
+        }
+      },
+      "n/0/1": {
+        "actorId": "n/0/1",
+        "owner": "pB",
+        "expSeq": "11",
+        "routine": null,
+        "attention": {
+          "contract": "notify",
+          "daily": "low",
+          "heard": "notify",
+          "hungerWake": "3",
+          "orderDone": "notify",
+          "orderFailed": "wake",
+          "org": "notify",
+          "research": "notify",
+          "routineStopped": "wake"
+        }
+      },
+      "n/0/2": {
+        "actorId": "n/0/2",
+        "owner": "pC",
+        "expSeq": "10",
+        "routine": null,
+        "attention": {
+          "contract": "notify",
+          "daily": "low",
+          "heard": "notify",
+          "hungerWake": "3",
+          "orderDone": "notify",
+          "orderFailed": "wake",
+          "org": "notify",
+          "research": "notify",
+          "routineStopped": "wake"
+        }
+      },
+      "n/0/3": {
+        "actorId": "n/0/3",
+        "owner": "pD",
+        "expSeq": "8",
+        "routine": null,
+        "attention": {
+          "contract": "notify",
+          "daily": "low",
+          "heard": "notify",
+          "hungerWake": "3",
+          "orderDone": "notify",
+          "orderFailed": "wake",
+          "org": "notify",
+          "research": "notify",
+          "routineStopped": "wake"
+        }
+      },
+      "n/1/0": {
+        "actorId": "n/1/0",
+        "owner": "pZ",
+        "expSeq": "0",
+        "routine": null,
+        "attention": {
+          "contract": "notify",
+          "daily": "low",
+          "heard": "notify",
+          "hungerWake": "3",
+          "orderDone": "notify",
+          "orderFailed": "wake",
+          "org": "notify",
+          "research": "notify",
+          "routineStopped": "wake"
+        }
+      },
+      "n/1/1": {
+        "actorId": "n/1/1",
+        "owner": "pZ",
+        "expSeq": "0",
+        "routine": null,
+        "attention": {
+          "contract": "notify",
+          "daily": "low",
+          "heard": "notify",
+          "hungerWake": "3",
+          "orderDone": "notify",
+          "orderFailed": "wake",
+          "org": "notify",
+          "research": "notify",
+          "routineStopped": "wake"
+        }
+      },
+      "n/1/2": {
+        "actorId": "n/1/2",
+        "owner": "pZ",
+        "expSeq": "0",
+        "routine": null,
+        "attention": {
+          "contract": "notify",
+          "daily": "low",
+          "heard": "notify",
+          "hungerWake": "3",
+          "orderDone": "notify",
+          "orderFailed": "wake",
+          "org": "notify",
+          "research": "notify",
+          "routineStopped": "wake"
+        }
+      },
+      "n/1/3": {
+        "actorId": "n/1/3",
+        "owner": "pZ",
+        "expSeq": "0",
+        "routine": null,
+        "attention": {
+          "contract": "notify",
+          "daily": "low",
+          "heard": "notify",
+          "hungerWake": "3",
+          "orderDone": "notify",
+          "orderFailed": "wake",
+          "org": "notify",
+          "research": "notify",
+          "routineStopped": "wake"
+        }
+      }
+    },
+    "exp": {
+      "n/0/0": [
+        {
+          "kind": "research",
+          "event": "observed",
+          "invention": null,
+          "def": null,
+          "detail": {
+            "method": "heat",
+            "place": "centre",
+            "x": "7",
+            "y": "4",
+            "inputs": {
+              "grain": "7"
+            },
+            "outcome": "complete",
+            "took": [],
+            "short": [],
+            "times": "1",
+            "outputs": {
+              "ore": "2"
+            },
+            "finding": "d7ff53a98fabba0f660f2bb3"
+          },
+          "actorId": "n/0/0",
+          "seq": "1",
+          "tick": "1",
+          "attention": "notify"
+        },
+        {
+          "kind": "order",
+          "actor": "n/0/0",
+          "orderKey": "x1",
+          "routine": false,
+          "status": "completed",
+          "reason": null,
+          "pc": "1",
+          "actorId": "n/0/0",
+          "seq": "2",
+          "tick": "1",
+          "attention": "notify"
+        },
+        {
+          "kind": "research",
+          "event": "submitted",
+          "invention": "i/349a312a14779b9d033cbbe3",
+          "def": null,
+          "detail": {
+            "decideTick": "5"
+          },
+          "actorId": "n/0/0",
+          "seq": "3",
+          "tick": "1",
+          "attention": "notify"
+        },
+        {
+          "kind": "research",
+          "event": "accepted",
+          "invention": "i/349a312a14779b9d033cbbe3",
+          "def": "d/349a312a14779b9d033cbbe3",
+          "detail": null,
+          "actorId": "n/0/0",
+          "seq": "4",
+          "tick": "5",
+          "attention": "wake"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/3fad35202a2dc34272427908",
+          "event": "accepted",
+          "term": null,
+          "detail": "n/0/1",
+          "actorId": "n/0/0",
+          "seq": "5",
+          "tick": "5",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/c913ef22098a8bfae1f1536e",
+          "event": "accepted",
+          "term": null,
+          "detail": "n/0/2",
+          "actorId": "n/0/0",
+          "seq": "6",
+          "tick": "5",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/3fad35202a2dc34272427908",
+          "event": "activated",
+          "term": null,
+          "detail": null,
+          "actorId": "n/0/0",
+          "seq": "7",
+          "tick": "6",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/3fad35202a2dc34272427908",
+          "event": "paid",
+          "term": "1",
+          "detail": {
+            "to": "n/0/0",
+            "resource": "coin",
+            "qty": "5"
+          },
+          "actorId": "n/0/0",
+          "seq": "8",
+          "tick": "6",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/3fad35202a2dc34272427908",
+          "event": "taught",
+          "term": "2",
+          "detail": {
+            "def": "d/349a312a14779b9d033cbbe3",
+            "to": "n/0/1"
+          },
+          "actorId": "n/0/0",
+          "seq": "9",
+          "tick": "6",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/3fad35202a2dc34272427908",
+          "event": "completed",
+          "term": null,
+          "detail": null,
+          "actorId": "n/0/0",
+          "seq": "10",
+          "tick": "6",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/c913ef22098a8bfae1f1536e",
+          "event": "failed",
+          "term": null,
+          "detail": "NOT_AVAILABLE",
+          "actorId": "n/0/0",
+          "seq": "11",
+          "tick": "6",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/16872de40c0123a5971b5c1d",
+          "event": "accepted",
+          "term": null,
+          "detail": "n/0/1",
+          "actorId": "n/0/0",
+          "seq": "12",
+          "tick": "6",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/a7cca12de7239507f54aec0d",
+          "event": "accepted",
+          "term": null,
+          "detail": "n/0/3",
+          "actorId": "n/0/0",
+          "seq": "13",
+          "tick": "6",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/a94a4d76600d245ba090ba8f",
+          "event": "accepted",
+          "term": null,
+          "detail": "n/0/2",
+          "actorId": "n/0/0",
+          "seq": "14",
+          "tick": "6",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/16872de40c0123a5971b5c1d",
+          "event": "activated",
+          "term": null,
+          "detail": null,
+          "actorId": "n/0/0",
+          "seq": "15",
+          "tick": "7",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/16872de40c0123a5971b5c1d",
+          "event": "taught",
+          "term": "0",
+          "detail": {
+            "def": "d/349a312a14779b9d033cbbe3",
+            "to": "n/0/1"
+          },
+          "actorId": "n/0/0",
+          "seq": "16",
+          "tick": "7",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/16872de40c0123a5971b5c1d",
+          "event": "completed",
+          "term": null,
+          "detail": null,
+          "actorId": "n/0/0",
+          "seq": "17",
+          "tick": "7",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/a7cca12de7239507f54aec0d",
+          "event": "activated",
+          "term": null,
+          "detail": null,
+          "actorId": "n/0/0",
+          "seq": "18",
+          "tick": "7",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/a94a4d76600d245ba090ba8f",
+          "event": "activated",
+          "term": null,
+          "detail": null,
+          "actorId": "n/0/0",
+          "seq": "19",
+          "tick": "7",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/a7cca12de7239507f54aec0d",
+          "event": "void",
+          "term": "0",
+          "detail": null,
+          "actorId": "n/0/0",
+          "seq": "20",
+          "tick": "8",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/a7cca12de7239507f54aec0d",
+          "event": "cancelled",
+          "term": null,
+          "detail": null,
+          "actorId": "n/0/0",
+          "seq": "21",
+          "tick": "8",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/a94a4d76600d245ba090ba8f",
+          "event": "taught",
+          "term": "0",
+          "detail": {
+            "def": "d/349a312a14779b9d033cbbe3",
+            "to": "n/0/2"
+          },
+          "actorId": "n/0/0",
+          "seq": "22",
+          "tick": "10",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/a94a4d76600d245ba090ba8f",
+          "event": "completed",
+          "term": null,
+          "detail": null,
+          "actorId": "n/0/0",
+          "seq": "23",
+          "tick": "10",
+          "attention": "notify"
+        }
+      ],
+      "n/0/1": [
+        {
+          "kind": "contract",
+          "contract": "c/3fad35202a2dc34272427908",
+          "event": "offered",
+          "term": null,
+          "detail": {
+            "proposer": "n/0/0",
+            "parties": [
+              "n/0/0",
+              "n/0/1"
+            ],
+            "acceptBy": "8",
+            "terms": [
+              {
+                "kind": "deposit",
+                "party": "n/0/1",
+                "qty": "5",
+                "resource": "coin"
+              },
+              {
+                "after": "0",
+                "kind": "pay",
+                "onBreach": null,
+                "onDelivery": null,
+                "qty": "5",
+                "resource": "coin",
+                "to": "n/0/0"
+              },
+              {
+                "after": "0",
+                "def": "d/349a312a14779b9d033cbbe3",
+                "from": "n/0/0",
+                "kind": "teach",
+                "spec": {
+                  "inputs": {
+                    "grain": "7"
+                  },
+                  "outputs": {
+                    "ore": "2"
+                  },
+                  "place": "centre"
+                },
+                "to": "n/0/1"
+              }
+            ]
+          },
+          "actorId": "n/0/1",
+          "seq": "1",
+          "tick": "5",
+          "attention": "wake"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/3fad35202a2dc34272427908",
+          "event": "accepted",
+          "term": null,
+          "detail": "n/0/1",
+          "actorId": "n/0/1",
+          "seq": "2",
+          "tick": "5",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/3fad35202a2dc34272427908",
+          "event": "activated",
+          "term": null,
+          "detail": null,
+          "actorId": "n/0/1",
+          "seq": "3",
+          "tick": "6",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/3fad35202a2dc34272427908",
+          "event": "paid",
+          "term": "1",
+          "detail": {
+            "to": "n/0/0",
+            "resource": "coin",
+            "qty": "5"
+          },
+          "actorId": "n/0/1",
+          "seq": "4",
+          "tick": "6",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/3fad35202a2dc34272427908",
+          "event": "taught",
+          "term": "2",
+          "detail": {
+            "def": "d/349a312a14779b9d033cbbe3",
+            "to": "n/0/1"
+          },
+          "actorId": "n/0/1",
+          "seq": "5",
+          "tick": "6",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/3fad35202a2dc34272427908",
+          "event": "completed",
+          "term": null,
+          "detail": null,
+          "actorId": "n/0/1",
+          "seq": "6",
+          "tick": "6",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/16872de40c0123a5971b5c1d",
+          "event": "offered",
+          "term": null,
+          "detail": {
+            "proposer": "n/0/0",
+            "parties": [
+              "n/0/0",
+              "n/0/1"
+            ],
+            "acceptBy": "9",
+            "terms": [
+              {
+                "after": "0",
+                "def": "d/349a312a14779b9d033cbbe3",
+                "from": "n/0/0",
+                "kind": "teach",
+                "spec": null,
+                "to": "n/0/1"
+              }
+            ]
+          },
+          "actorId": "n/0/1",
+          "seq": "7",
+          "tick": "6",
+          "attention": "wake"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/16872de40c0123a5971b5c1d",
+          "event": "accepted",
+          "term": null,
+          "detail": "n/0/1",
+          "actorId": "n/0/1",
+          "seq": "8",
+          "tick": "6",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/16872de40c0123a5971b5c1d",
+          "event": "activated",
+          "term": null,
+          "detail": null,
+          "actorId": "n/0/1",
+          "seq": "9",
+          "tick": "7",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/16872de40c0123a5971b5c1d",
+          "event": "taught",
+          "term": "0",
+          "detail": {
+            "def": "d/349a312a14779b9d033cbbe3",
+            "to": "n/0/1"
+          },
+          "actorId": "n/0/1",
+          "seq": "10",
+          "tick": "7",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/16872de40c0123a5971b5c1d",
+          "event": "completed",
+          "term": null,
+          "detail": null,
+          "actorId": "n/0/1",
+          "seq": "11",
+          "tick": "7",
+          "attention": "notify"
+        }
+      ],
+      "n/0/2": [
+        {
+          "kind": "contract",
+          "contract": "c/6ab25e3487ec5e03a074952f",
+          "event": "accepted",
+          "term": null,
+          "detail": "n/0/3",
+          "actorId": "n/0/2",
+          "seq": "1",
+          "tick": "5",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/c913ef22098a8bfae1f1536e",
+          "event": "offered",
+          "term": null,
+          "detail": {
+            "proposer": "n/0/0",
+            "parties": [
+              "n/0/0",
+              "n/0/2"
+            ],
+            "acceptBy": "8",
+            "terms": [
+              {
+                "after": "0",
+                "def": "d/349a312a14779b9d033cbbe3",
+                "from": "n/0/0",
+                "kind": "teach",
+                "spec": {
+                  "inputs": {
+                    "grain": "8"
+                  },
+                  "outputs": {
+                    "ore": "2"
+                  },
+                  "place": "centre"
+                },
+                "to": "n/0/2"
+              }
+            ]
+          },
+          "actorId": "n/0/2",
+          "seq": "2",
+          "tick": "5",
+          "attention": "wake"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/c913ef22098a8bfae1f1536e",
+          "event": "accepted",
+          "term": null,
+          "detail": "n/0/2",
+          "actorId": "n/0/2",
+          "seq": "3",
+          "tick": "5",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/6ab25e3487ec5e03a074952f",
+          "event": "failed",
+          "term": null,
+          "detail": "NOT_AVAILABLE",
+          "actorId": "n/0/2",
+          "seq": "4",
+          "tick": "6",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/c913ef22098a8bfae1f1536e",
+          "event": "failed",
+          "term": null,
+          "detail": "NOT_AVAILABLE",
+          "actorId": "n/0/2",
+          "seq": "5",
+          "tick": "6",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/a94a4d76600d245ba090ba8f",
+          "event": "offered",
+          "term": null,
+          "detail": {
+            "proposer": "n/0/0",
+            "parties": [
+              "n/0/0",
+              "n/0/2"
+            ],
+            "acceptBy": "20",
+            "terms": [
+              {
+                "after": "3",
+                "def": "d/349a312a14779b9d033cbbe3",
+                "from": "n/0/0",
+                "kind": "teach",
+                "spec": null,
+                "to": "n/0/2"
+              }
+            ]
+          },
+          "actorId": "n/0/2",
+          "seq": "6",
+          "tick": "6",
+          "attention": "wake"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/a94a4d76600d245ba090ba8f",
+          "event": "accepted",
+          "term": null,
+          "detail": "n/0/2",
+          "actorId": "n/0/2",
+          "seq": "7",
+          "tick": "6",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/a94a4d76600d245ba090ba8f",
+          "event": "activated",
+          "term": null,
+          "detail": null,
+          "actorId": "n/0/2",
+          "seq": "8",
+          "tick": "7",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/a94a4d76600d245ba090ba8f",
+          "event": "taught",
+          "term": "0",
+          "detail": {
+            "def": "d/349a312a14779b9d033cbbe3",
+            "to": "n/0/2"
+          },
+          "actorId": "n/0/2",
+          "seq": "9",
+          "tick": "10",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/a94a4d76600d245ba090ba8f",
+          "event": "completed",
+          "term": null,
+          "detail": null,
+          "actorId": "n/0/2",
+          "seq": "10",
+          "tick": "10",
+          "attention": "notify"
+        }
+      ],
+      "n/0/3": [
+        {
+          "kind": "contract",
+          "contract": "c/6ab25e3487ec5e03a074952f",
+          "event": "offered",
+          "term": null,
+          "detail": {
+            "proposer": "n/0/2",
+            "parties": [
+              "n/0/2",
+              "n/0/3"
+            ],
+            "acceptBy": "8",
+            "terms": [
+              {
+                "after": "0",
+                "def": "d/349a312a14779b9d033cbbe3",
+                "from": "n/0/2",
+                "kind": "teach",
+                "spec": null,
+                "to": "n/0/3"
+              }
+            ]
+          },
+          "actorId": "n/0/3",
+          "seq": "1",
+          "tick": "5",
+          "attention": "wake"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/6ab25e3487ec5e03a074952f",
+          "event": "accepted",
+          "term": null,
+          "detail": "n/0/3",
+          "actorId": "n/0/3",
+          "seq": "2",
+          "tick": "5",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/6ab25e3487ec5e03a074952f",
+          "event": "failed",
+          "term": null,
+          "detail": "NOT_AVAILABLE",
+          "actorId": "n/0/3",
+          "seq": "3",
+          "tick": "6",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/a7cca12de7239507f54aec0d",
+          "event": "offered",
+          "term": null,
+          "detail": {
+            "proposer": "n/0/0",
+            "parties": [
+              "n/0/0",
+              "n/0/3"
+            ],
+            "acceptBy": "20",
+            "terms": [
+              {
+                "after": "5",
+                "def": "d/349a312a14779b9d033cbbe3",
+                "from": "n/0/0",
+                "kind": "teach",
+                "spec": null,
+                "to": "n/0/3"
+              }
+            ]
+          },
+          "actorId": "n/0/3",
+          "seq": "4",
+          "tick": "6",
+          "attention": "wake"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/a7cca12de7239507f54aec0d",
+          "event": "accepted",
+          "term": null,
+          "detail": "n/0/3",
+          "actorId": "n/0/3",
+          "seq": "5",
+          "tick": "6",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/a7cca12de7239507f54aec0d",
+          "event": "activated",
+          "term": null,
+          "detail": null,
+          "actorId": "n/0/3",
+          "seq": "6",
+          "tick": "7",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/a7cca12de7239507f54aec0d",
+          "event": "void",
+          "term": "0",
+          "detail": null,
+          "actorId": "n/0/3",
+          "seq": "7",
+          "tick": "8",
+          "attention": "notify"
+        },
+        {
+          "kind": "contract",
+          "contract": "c/a7cca12de7239507f54aec0d",
+          "event": "cancelled",
+          "term": null,
+          "detail": null,
+          "actorId": "n/0/3",
+          "seq": "8",
+          "tick": "8",
+          "attention": "notify"
+        }
+      ]
+    },
+    "contracts": {
+      "c/16872de40c0123a5971b5c1d": {
+        "contractId": "c/16872de40c0123a5971b5c1d",
+        "proposer": "n/0/0",
+        "parties": [
+          "n/0/0",
+          "n/0/1"
+        ],
+        "terms": [
+          {
+            "after": "0",
+            "def": "d/349a312a14779b9d033cbbe3",
+            "from": "n/0/0",
+            "kind": "teach",
+            "spec": null,
+            "to": "n/0/1"
+          }
+        ],
+        "acceptBy": "9",
+        "status": "completed",
+        "reason": null,
+        "accepted": [
+          "n/0/0",
+          "n/0/1"
+        ],
+        "activeTick": "7",
+        "endTick": "7",
+        "termState": [
+          "taught"
+        ],
+        "lots": [],
+        "fulfil": [],
+        "withdraw": []
+      },
+      "c/3fad35202a2dc34272427908": {
+        "contractId": "c/3fad35202a2dc34272427908",
+        "proposer": "n/0/0",
+        "parties": [
+          "n/0/0",
+          "n/0/1"
+        ],
+        "terms": [
+          {
+            "kind": "deposit",
+            "party": "n/0/1",
+            "qty": "5",
+            "resource": "coin"
+          },
+          {
+            "after": "0",
+            "kind": "pay",
+            "onBreach": null,
+            "onDelivery": null,
+            "qty": "5",
+            "resource": "coin",
+            "to": "n/0/0"
+          },
+          {
+            "after": "0",
+            "def": "d/349a312a14779b9d033cbbe3",
+            "from": "n/0/0",
+            "kind": "teach",
+            "spec": {
+              "inputs": {
+                "grain": "7"
+              },
+              "outputs": {
+                "ore": "2"
+              },
+              "place": "centre"
+            },
+            "to": "n/0/1"
+          }
+        ],
+        "acceptBy": "8",
+        "status": "completed",
+        "reason": null,
+        "accepted": [
+          "n/0/0",
+          "n/0/1"
+        ],
+        "activeTick": "6",
+        "endTick": "6",
+        "termState": [
+          "done",
+          "paid",
+          "taught"
+        ],
+        "lots": [
+          {
+            "term": "0",
+            "party": "n/0/1",
+            "resource": "coin",
+            "qty": "0"
+          }
+        ],
+        "fulfil": [],
+        "withdraw": []
+      },
+      "c/6ab25e3487ec5e03a074952f": {
+        "contractId": "c/6ab25e3487ec5e03a074952f",
+        "proposer": "n/0/2",
+        "parties": [
+          "n/0/2",
+          "n/0/3"
+        ],
+        "terms": [
+          {
+            "after": "0",
+            "def": "d/349a312a14779b9d033cbbe3",
+            "from": "n/0/2",
+            "kind": "teach",
+            "spec": null,
+            "to": "n/0/3"
+          }
+        ],
+        "acceptBy": "8",
+        "status": "failed",
+        "reason": "NOT_AVAILABLE",
+        "accepted": [
+          "n/0/2",
+          "n/0/3"
+        ],
+        "activeTick": null,
+        "endTick": "6",
+        "termState": [
+          "open"
+        ],
+        "lots": [],
+        "fulfil": [],
+        "withdraw": []
+      },
+      "c/a7cca12de7239507f54aec0d": {
+        "contractId": "c/a7cca12de7239507f54aec0d",
+        "proposer": "n/0/0",
+        "parties": [
+          "n/0/0",
+          "n/0/3"
+        ],
+        "terms": [
+          {
+            "after": "5",
+            "def": "d/349a312a14779b9d033cbbe3",
+            "from": "n/0/0",
+            "kind": "teach",
+            "spec": null,
+            "to": "n/0/3"
+          }
+        ],
+        "acceptBy": "20",
+        "status": "cancelled",
+        "reason": null,
+        "accepted": [
+          "n/0/0",
+          "n/0/3"
+        ],
+        "activeTick": "7",
+        "endTick": "8",
+        "termState": [
+          "void"
+        ],
+        "lots": [],
+        "fulfil": [],
+        "withdraw": [
+          "n/0/0",
+          "n/0/3"
+        ]
+      },
+      "c/a94a4d76600d245ba090ba8f": {
+        "contractId": "c/a94a4d76600d245ba090ba8f",
+        "proposer": "n/0/0",
+        "parties": [
+          "n/0/0",
+          "n/0/2"
+        ],
+        "terms": [
+          {
+            "after": "3",
+            "def": "d/349a312a14779b9d033cbbe3",
+            "from": "n/0/0",
+            "kind": "teach",
+            "spec": null,
+            "to": "n/0/2"
+          }
+        ],
+        "acceptBy": "20",
+        "status": "completed",
+        "reason": null,
+        "accepted": [
+          "n/0/0",
+          "n/0/2"
+        ],
+        "activeTick": "7",
+        "endTick": "10",
+        "termState": [
+          "taught"
+        ],
+        "lots": [],
+        "fulfil": [],
+        "withdraw": []
+      },
+      "c/c913ef22098a8bfae1f1536e": {
+        "contractId": "c/c913ef22098a8bfae1f1536e",
+        "proposer": "n/0/0",
+        "parties": [
+          "n/0/0",
+          "n/0/2"
+        ],
+        "terms": [
+          {
+            "after": "0",
+            "def": "d/349a312a14779b9d033cbbe3",
+            "from": "n/0/0",
+            "kind": "teach",
+            "spec": {
+              "inputs": {
+                "grain": "8"
+              },
+              "outputs": {
+                "ore": "2"
+              },
+              "place": "centre"
+            },
+            "to": "n/0/2"
+          }
+        ],
+        "acceptBy": "8",
+        "status": "failed",
+        "reason": "NOT_AVAILABLE",
+        "accepted": [
+          "n/0/0",
+          "n/0/2"
+        ],
+        "activeTick": null,
+        "endTick": "6",
+        "termState": [
+          "open"
+        ],
+        "lots": [],
+        "fulfil": [],
+        "withdraw": []
+      }
+    },
+    "orgs": {},
+    "proposals": {},
+    "findings": {
+      "n/0/0": {
+        "d7ff53a98fabba0f660f2bb3": {
+          "actorId": "n/0/0",
+          "findingId": "d7ff53a98fabba0f660f2bb3",
+          "method": "heat",
+          "place": "centre",
+          "inputs": {
+            "grain": "7"
+          },
+          "outputs": {
+            "ore": "2"
+          },
+          "x": "7",
+          "y": "4",
+          "tick": "1"
+        }
+      }
+    },
+    "inventions": {
+      "i/349a312a14779b9d033cbbe3": {
+        "inventionId": "i/349a312a14779b9d033cbbe3",
+        "actor": "n/0/0",
+        "nameB64": "aGVhdDc=",
+        "place": "centre",
+        "inputs": {
+          "grain": "7"
+        },
+        "outputs": {
+          "ore": "2"
+        },
+        "steps": [
+          {
+            "inputs": {
+              "grain": "7"
+            },
+            "kind": "method",
+            "method": "heat",
+            "outputs": {
+              "ore": "2"
+            }
+          }
+        ],
+        "openedTick": "2",
+        "decideTick": "5",
+        "status": "accepted",
+        "reasons": [],
+        "def": "d/349a312a14779b9d033cbbe3"
+      }
+    },
+    "defs": {
+      "d/349a312a14779b9d033cbbe3": {
+        "defId": "d/349a312a14779b9d033cbbe3",
+        "inventor": "n/0/0",
+        "nameB64": "aGVhdDc=",
+        "place": "centre",
+        "inputs": {
+          "grain": "7"
+        },
+        "outputs": {
+          "ore": "2"
+        },
+        "steps": [
+          {
+            "inputs": {
+              "grain": "7"
+            },
+            "kind": "method",
+            "method": "heat",
+            "outputs": {
+              "ore": "2"
+            }
+          }
+        ],
+        "methods": [
+          "heat"
+        ],
+        "flatSteps": "1",
+        "createdTick": "5",
+        "invention": "i/349a312a14779b9d033cbbe3"
+      }
+    },
+    "knows": {
+      "n/0/0": {
+        "d/349a312a14779b9d033cbbe3": {
+          "actorId": "n/0/0",
+          "defId": "d/349a312a14779b9d033cbbe3",
+          "tick": "5",
+          "via": "invented",
+          "contract": null
+        }
+      },
+      "n/0/1": {
+        "d/349a312a14779b9d033cbbe3": {
+          "actorId": "n/0/1",
+          "defId": "d/349a312a14779b9d033cbbe3",
+          "tick": "6",
+          "via": "taught",
+          "contract": "c/3fad35202a2dc34272427908"
+        }
+      },
+      "n/0/2": {
+        "d/349a312a14779b9d033cbbe3": {
+          "actorId": "n/0/2",
+          "defId": "d/349a312a14779b9d033cbbe3",
+          "tick": "10",
+          "via": "taught",
+          "contract": "c/a94a4d76600d245ba090ba8f"
+        }
+      }
+    }
+  }
+}

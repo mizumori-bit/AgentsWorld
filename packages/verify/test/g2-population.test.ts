@@ -5,7 +5,7 @@
 // of sight, a price above what the market can pay for its shortfall and a carrier that
 // rests while committed are caught even when every root, hash and ledger total is consistent.
 import { describe, expect, it, vi } from 'vitest';
-import { testRegistry } from '../../core/src/index.ts';
+import { g2Layout, testRegistry } from '../../core/src/index.ts';
 import type { BoardRow, WorldState } from '../../core/src/index.ts';
 import { G2World, G2_PARAMS, G2_SEED, M_PARAMS, buy, g2With, sell } from '../../core/test/g2-helpers.ts';
 import { G2_SMALL_SEEDS } from '../../core/test/g2-history.ts';
@@ -213,11 +213,21 @@ describe('price-cap and carrier forgeries (phase1-rules-m4 §8a, §8b)', () => {
       // no coin reserve (phase2-rules-m4 §2): the carriers may spend their 40 coin
       keep: { coin: '0' },
     });
-    // the first small seed on which a carrier rests while committed within four days (the maps differ by g2 version)
-    let c = new G2World(params, G2_SMALL_SEEDS[0]);
+    // the first small seed on which a carrier rests while committed within four days (the maps differ by g2 version;
+    // under g2 version 10 the first is 0x0b, beyond G2_SMALL_SEEDS, so the seeds 0 … 0x1f that place are tried)
+    const seeds = [...G2_SMALL_SEEDS, ...Array.from({ length: 32 }, (_, n) => n.toString(16).padStart(64, '0'))].filter((seed, i, all) => {
+      if (all.indexOf(seed) !== i) return false;
+      try {
+        g2Layout(seed, params);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    let c = new G2World(params, seeds[0]);
     let seen: WorldState[] = [];
     let found: { index: number; actorId: string } | null = null;
-    for (const seed of G2_SMALL_SEEDS) {
+    for (const seed of seeds) {
       if (found !== null) break;
       c = new G2World(params, seed);
       c.order('pB', 'n/1/0', buy('wood', 10));

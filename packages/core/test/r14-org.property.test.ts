@@ -9,7 +9,7 @@
 // And (phase3-rules-m1b §7 pattern) the scheduled organisation phase gives the same history as the naive one.
 import fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
-import { ORG_MAX_MEMBERS, accept, genesis, makeWorldEnv, orgIdOf, proposalIdOf, testRegistry, tick, tickR13Naive } from '../src/index.ts';
+import { ORG_MAX_MEMBERS, accept, genesis, makeWorldEnv, orgIdOf, proposalIdOf, testRegistry, tick, tickR14Naive } from '../src/index.ts';
 import type { CommitBundle, WorldState } from '../src/index.ts';
 import { G2_SEED, T_PARAMS, g2With } from './g2-helpers.ts';
 import { fcParams } from './history.ts';
@@ -240,7 +240,7 @@ describe('phase3-rules-m2 §11: organisations in random histories', () => {
         const scheduled = drive(actions, tick, (_b, _a, commit) => {
           orgDeltas += commit.deltas.filter((d) => d.cause.jobId.startsWith('sys/org/')).length;
         });
-        const naive = drive(actions, tickR13Naive, () => undefined);
+        const naive = drive(actions, tickR14Naive, () => undefined);
         expect(scheduled.heads).toEqual(naive.heads);
       }),
       fcParams(60),

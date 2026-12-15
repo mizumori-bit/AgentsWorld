@@ -20,12 +20,16 @@ export const CONTROL_TABLES = [
   'principal',
   'rules',
 ] as const;
-/** State tables of generator g2 version 9 (phase1-rules-m2 §3.5, phase1-rules-m3 §3, phase1-rules-m4 §3, phase2-rules-m1 §9), ascending byte order. */
-export const G2_STATE_TABLES = ['actor', 'balance', 'body', 'cell', 'ledger', 'market', 'npc', 'population', 'settlement', 'site', 'vital'] as const;
 /**
- * Control tables of generator g2 version 9: g1's plus `belief`, `board` and `mind`
+ * State tables of generator g2 version 10 (phase1-rules-m2 §3.5, phase1-rules-m3 §3, phase1-rules-m4 §3, phase2-rules-m1 §9,
+ * phase3-rules-m3 §4.5: `law`), ascending byte order.
+ */
+export const G2_STATE_TABLES = ['actor', 'balance', 'body', 'cell', 'law', 'ledger', 'market', 'npc', 'population', 'settlement', 'site', 'vital'] as const;
+/**
+ * Control tables of generator g2 version 10: g1's plus `belief`, `board` and `mind`
  * (phase1-rules-m3 §3, phase1-rules-m4 §3), `exp` and `muse` (phase2-rules-m1 §4, §9), `contract`
- * (phase3-rules-m1 §3.3) and `org` and `proposal` (phase3-rules-m2 §4.5), ascending byte order.
+ * (phase3-rules-m1 §3.3), `org` and `proposal` (phase3-rules-m2 §4.5) and `def`, `finding`, `invention` and `know`
+ * (phase3-rules-m3 §4.5), ascending byte order.
  */
 export const G2_CONTROL_TABLES = [
   'authority',
@@ -35,9 +39,13 @@ export const G2_CONTROL_TABLES = [
   'contract',
   'counters',
   'decision',
+  'def',
   'exp',
+  'finding',
   'inbox',
+  'invention',
   'job',
+  'know',
   'mind',
   'muse',
   'order',
@@ -197,9 +205,26 @@ export type G2Muse = {
   readonly maxRoutineRuns: string;
 };
 
-/** Parameters `g2-params-v9` (phase1-rules-m1 §2 … phase1-rules-m5 §2, phase2-rules-m1 §2, phase2-rules-m3 §2, phase2-rules-m4 §2). */
+/** The research Parameters (phase3-rules-m3 §2). */
+export type G2Research = {
+  /** 0 .. 1000: the chance, per mille, that a (method, place kind) pair has a reaction. */
+  readonly lawPerMille: string;
+  /** 0 .. 1000: the largest loss of worth of a reaction, per mille. */
+  readonly lawLossPerMille: string;
+  /** 1 .. maxExperimentQty: the most of one material a reaction takes. */
+  readonly maxLawQty: string;
+  /** 1 .. contract.maxTicks: the ticks a proposal is reviewed for. */
+  readonly reviewTicks: string;
+  /** 0 .. contract.maxTicks: the further ticks per method step of a proposal. */
+  readonly reviewPerStep: string;
+};
+
+/**
+ * Parameters `g2-params-v10` (phase1-rules-m1 §2 … phase1-rules-m5 §2, phase2-rules-m1 §2, phase2-rules-m3 §2, phase2-rules-m4 §2,
+ * phase3-rules-m1 §2, phase3-rules-m3 §2).
+ */
 export type G2Params = {
-  readonly schema: 'g2-params-v9';
+  readonly schema: 'g2-params-v10';
   readonly map: { readonly width: string; readonly height: string; readonly lattice: string };
   readonly calendar: { readonly ticksPerDay: string; readonly daysPerYear: string; readonly daysPerSeason: string };
   readonly settlements: { readonly count: string; readonly radius: string; readonly minSpacing: string };
@@ -222,6 +247,8 @@ export type G2Params = {
   readonly muse: G2Muse;
   /** phase3-rules-m1 §2. */
   readonly contract: G2Contract;
+  /** phase3-rules-m3 §2. */
+  readonly research: G2Research;
 };
 
 /** Environment of a g2 world. */
@@ -250,6 +277,8 @@ export type SiteRow = {
   readonly settlement: string;
   readonly stock: string;
   readonly asOfDay: string;
+  /** g2 version 10 (phase3-rules-m3 §4.1): the quality of the place, 0 .. 9; never changes after Genesis. */
+  readonly grade: string;
 };
 /** Row of the g2 `vital` table (phase1-rules-m1 §3.5, phase1-rules-m2 §3.3), key actorId (persons only). */
 export type VitalRow = { readonly actorId: string; readonly fatigue: string; readonly hunger: string; readonly toolWear: string };
@@ -324,9 +353,20 @@ export type MindRow = { readonly actorId: string; readonly thinkAt: string; read
 export type LedgerRow = {
   readonly resource: string;
   readonly genesis: string;
-  readonly sources: { readonly craft: string; readonly harvest: string };
-  /** `build`: wood the background population builds homes with (phase1-rules-m5 §4b); 0 for every other resource. */
-  readonly sinks: { readonly craft: string; readonly eat: string; readonly wear: string; readonly build: string };
+  /** `transform`: what APPLY made (phase3-rules-m3 §4.4). */
+  readonly sources: { readonly craft: string; readonly harvest: string; readonly transform: string };
+  /**
+   * `build`: wood the background population builds homes with (phase1-rules-m5 §4b); 0 for every other resource.
+   * `experiment`: what EXPERIMENT used up; `transform`: what APPLY took (phase3-rules-m3 §4.4).
+   */
+  readonly sinks: {
+    readonly craft: string;
+    readonly eat: string;
+    readonly wear: string;
+    readonly build: string;
+    readonly experiment: string;
+    readonly transform: string;
+  };
 };
 export type ActorRow = {
   readonly actorId: string;
@@ -393,13 +433,21 @@ export type TransferOp = {
 export type WorkOp = { readonly kind: 'WORK'; readonly site: string };
 /** r3 only (phase1-rules-m1 §6): make one tool at a settlement centre. */
 export type CraftOp = { readonly kind: 'CRAFT'; readonly recipe: 'tools' };
-/** r13 only (phase1-rules-m3 §5): sell to / buy from the market of the settlement the actor stands at. */
+/** r14 only (phase1-rules-m3 §5): sell to / buy from the market of the settlement the actor stands at. */
 export type SellOp = { readonly kind: 'SELL'; readonly resource: string; readonly qty: string };
 export type BuyOp = { readonly kind: 'BUY'; readonly resource: string; readonly qty: string };
-/** r13 only (phase2-rules-m1 §6): speech, UTF-8 bytes in canonical Base64 (RFC 4648 §4, padded). */
+/** r14 only (phase2-rules-m1 §6): speech, UTF-8 bytes in canonical Base64 (RFC 4648 §4, padded). */
 export type SayOp = { readonly kind: 'SAY'; readonly textB64: string };
+/** A bag (phase3-rules-m3 §3): material → quantity (IntString), non-empty. */
+export type Bag = { readonly [material: string]: string };
+/** r14 only (phase3-rules-m3 §6): look at the quality of the place the body stands on. */
+export type AssayOp = { readonly kind: 'ASSAY' };
+/** r14 only (phase3-rules-m3 §6): put a bag of materials through a method at the body's place. */
+export type ExperimentOp = { readonly kind: 'EXPERIMENT'; readonly method: string; readonly inputs: Bag };
+/** r14 only (phase3-rules-m3 §6): run a definition the body knows. */
+export type ApplyOp = { readonly kind: 'APPLY'; readonly def: string };
 /** Ops of every bundle; r2 admits MOVE and TRANSFER only (anything else is INVALID_DECLARATION). */
-export type Op = MoveOp | TransferOp | WorkOp | CraftOp | SellOp | BuyOp | SayOp;
+export type Op = MoveOp | TransferOp | WorkOp | CraftOp | SellOp | BuyOp | SayOp | AssayOp | ExperimentOp | ApplyOp;
 export type Stage = { readonly after: string; readonly ops: readonly Op[] };
 
 export type CommandV1 = {
@@ -429,6 +477,8 @@ export type Attention = {
   readonly contract: AttentionLevel;
   /** phase3-rules-m2 §7: the level of every organisation item. */
   readonly org: AttentionLevel;
+  /** phase3-rules-m3 §9: the level of every research item. */
+  readonly research: AttentionLevel;
 };
 /** A routine as `config-v1` declares it (phase2-rules-m1 §7, phase2-rules-m3 §5.1). */
 export type Routine = {
@@ -462,7 +512,7 @@ export type ConfigV1 = {
   readonly attention?: Attention;
   readonly routine?: Routine | null;
 };
-export type Payload = CommandV1 | CancelV2 | ConfigV1 | ContractV1 | AcceptV1 | FulfilV1 | RevokeV1 | WithdrawV1 | OrgEnvelope;
+export type Payload = CommandV1 | CancelV2 | ConfigV1 | ContractV1 | AcceptV1 | FulfilV1 | RevokeV1 | WithdrawV1 | OrgEnvelope | ResearchEnvelope;
 
 /** The kind of an inbox row (profile §6.4; phase2-rules-m1 §7; phase3-rules-m1 §4.1; phase3-rules-m2 §5.1). */
 export type InboxKind =
@@ -479,7 +529,9 @@ export type InboxKind =
   | 'org-vote'
   | 'org-join'
   | 'org-leave'
-  | 'org-decline';
+  | 'org-decline'
+  | 'invent'
+  | 'forget';
 
 // ---------------------------------------------------------------------------
 // Organisations (phase3-rules-m2)
@@ -577,6 +629,81 @@ export type OrgDeclineV1 = { readonly schema: 'org-decline-v1'; readonly key: st
 export type OrgEnvelope = OrgFoundV1 | OrgProposeV1 | OrgVoteV1 | OrgJoinV1 | OrgLeaveV1 | OrgDeclineV1;
 
 // ---------------------------------------------------------------------------
+// Laws and inventions (phase3-rules-m3)
+// ---------------------------------------------------------------------------
+
+/** Row of the g2 `law` state table (phase3-rules-m3 §4.2), key [method, place]: a hidden reaction, fixed at Genesis. */
+export type LawRow = { readonly method: string; readonly place: string; readonly inputs: Bag; readonly outputs: Bag; readonly minGrade: string };
+/** Row of the g2 `finding` control table (phase3-rules-m3 §7.1), key [actorId, findingId]: a complete reaction a body observed. */
+export type FindingRow = {
+  readonly actorId: string;
+  readonly findingId: string;
+  readonly method: string;
+  readonly place: string;
+  readonly inputs: Bag;
+  readonly outputs: Bag;
+  readonly x: string;
+  readonly y: string;
+  readonly tick: string;
+};
+/** A step of a definition (phase3-rules-m3 §8.1): a method with its bags, or a definition used `times` times. */
+export type DefStep =
+  | { readonly kind: 'method'; readonly method: string; readonly inputs: Bag; readonly outputs: Bag }
+  | { readonly kind: 'use'; readonly def: string; readonly times: string };
+export type InventionStatus = 'reviewing' | 'accepted' | 'rejected' | 'abandoned';
+/** A reason of a rejection (phase3-rules-m3 §8.2). */
+export type ResearchReason = { readonly code: string; readonly step: string | null; readonly detail: CValue };
+/** Row of the g2 `invention` control table (phase3-rules-m3 §7.2), key inventionId. */
+export type InventionRow = {
+  readonly inventionId: string;
+  readonly actor: string;
+  readonly nameB64: string;
+  readonly place: string;
+  readonly inputs: Bag;
+  readonly outputs: Bag;
+  readonly steps: readonly DefStep[];
+  readonly openedTick: string;
+  readonly decideTick: string;
+  readonly status: InventionStatus;
+  readonly reasons: readonly ResearchReason[];
+  readonly def: string | null;
+};
+/** Row of the g2 `def` control table (phase3-rules-m3 §7.3), key defId: the ledger of inventions; never removed. */
+export type DefRow = {
+  readonly defId: string;
+  readonly inventor: string;
+  readonly nameB64: string;
+  readonly place: string;
+  readonly inputs: Bag;
+  readonly outputs: Bag;
+  readonly steps: readonly DefStep[];
+  /** Every method of the expanded definition, without repeats, in byte order. */
+  readonly methods: readonly string[];
+  readonly flatSteps: string;
+  readonly createdTick: string;
+  readonly invention: string;
+};
+/** Row of the g2 `know` control table (phase3-rules-m3 §7.4), key [actorId, defId]. */
+export type KnowRow = { readonly actorId: string; readonly defId: string; readonly tick: string; readonly via: 'invented' | 'taught'; readonly contract: string | null };
+/** `invent-v1` (phase3-rules-m3 §8.1): a proposal of a definition. */
+export type InventV1 = {
+  readonly schema: 'invent-v1';
+  readonly key: string;
+  readonly actor: string;
+  readonly nameB64: string;
+  readonly place: string;
+  readonly inputs: Bag;
+  readonly outputs: Bag;
+  readonly steps: readonly DefStep[];
+};
+/** `forget-v1` (phase3-rules-m3 §8.4): drop a known definition or a finding. */
+export type ForgetV1 = { readonly schema: 'forget-v1'; readonly key: string; readonly actor: string; readonly def: string | null; readonly finding: string | null };
+/** The envelopes of phase3-rules-m3 §8. */
+export type ResearchEnvelope = InventV1 | ForgetV1;
+/** The event of a research experience item (phase3-rules-m3 §9). */
+export type ResearchEvent = 'assayed' | 'observed' | 'submitted' | 'accepted' | 'rejected';
+
+// ---------------------------------------------------------------------------
 // Contracts (phase3-rules-m1)
 // ---------------------------------------------------------------------------
 
@@ -593,10 +720,22 @@ export type Term =
       readonly qty: string;
       readonly after: string;
       readonly onDelivery: string | null;
-      /** r13 (phase3-rules-m1b §3): the deliver term whose breach makes this pay (collateral), or null. */
+      /** phase3-rules-m1b §3: the deliver term whose breach makes this pay (collateral), or null. */
       readonly onBreach: string | null;
     }
-  | { readonly kind: 'grant'; readonly from: string; readonly to: string; readonly ops: readonly string[]; readonly after: string; readonly until: string };
+  | { readonly kind: 'grant'; readonly from: string; readonly to: string; readonly ops: readonly string[]; readonly after: string; readonly until: string }
+  | {
+      readonly kind: 'teach';
+      readonly from: string;
+      readonly to: string;
+      /** r14 (phase3-rules-m3 §10): the definition `from` teaches `to`. */
+      readonly def: string;
+      readonly after: string;
+      /** What the definition must be, checked when the contract takes effect; null: not checked. */
+      readonly spec: DefSpec | null;
+    };
+/** The visible part of a definition a teach term may promise (phase3-rules-m3 §10). */
+export type DefSpec = { readonly place: string; readonly inputs: Bag; readonly outputs: Bag };
 /** `contract-v1` (phase3-rules-m1 §4.2): an offer. */
 export type ContractV1 = {
   readonly schema: 'contract-v1';
@@ -618,7 +757,7 @@ export type WithdrawV1 = { readonly schema: 'withdraw-v1'; readonly key: string;
 export type ContractEnvelope = ContractV1 | AcceptV1 | FulfilV1 | RevokeV1 | WithdrawV1;
 export type ContractStatus = 'offered' | 'active' | 'completed' | 'cancelled' | 'failed' | 'expired' | 'withdrawn';
 /** The state of one term (phase3-rules-m1 §5.1). */
-export type TermState = 'open' | 'done' | 'delivered' | 'breached' | 'void' | 'paid' | 'granted' | 'ended' | 'revoked';
+export type TermState = 'open' | 'done' | 'delivered' | 'breached' | 'void' | 'paid' | 'granted' | 'ended' | 'revoked' | 'taught';
 /** A lot held in escrow (phase3-rules-m1 §5.2): what is left of one deposit or delivery. */
 export type Lot = { readonly term: string; readonly party: string; readonly resource: ContractResource; readonly qty: string };
 /** Row of the g2 `contract` control table (phase3-rules-m1 §3.3), key contractId. */
@@ -656,7 +795,8 @@ export type ContractEvent =
   | 'ended'
   | 'refunded'
   | 'fulfilFailed'
-  | 'completed';
+  | 'completed'
+  | 'taught';
 
 export type Issuer = readonly [principalId: string, key: string];
 
@@ -740,7 +880,8 @@ export type ExpItem =
   | { readonly kind: 'heard'; readonly speaker: string; readonly x: string; readonly y: string; readonly textB64: string }
   | { readonly kind: 'routineStopped'; readonly reason: string; readonly runs: string }
   | { readonly kind: 'contract'; readonly contract: string; readonly event: ContractEvent; readonly term: string | null; readonly detail: CValue }
-  | { readonly kind: 'org'; readonly org: string; readonly event: OrgEvent; readonly proposal: string | null; readonly detail: CValue };
+  | { readonly kind: 'org'; readonly org: string; readonly event: OrgEvent; readonly proposal: string | null; readonly detail: CValue }
+  | { readonly kind: 'research'; readonly event: ResearchEvent; readonly invention: string | null; readonly def: string | null; readonly detail: CValue };
 /**
  * Row of the g2 `exp` control table (phase2-rules-m1 §4.2), key [actorId, seq]:
  * one experience item of an external body. Rows are only ever added.
@@ -777,6 +918,11 @@ export type TableRows = {
   readonly contract: ContractRow;
   readonly org: OrgRow;
   readonly proposal: ProposalRow;
+  readonly law: LawRow;
+  readonly finding: FindingRow;
+  readonly invention: InventionRow;
+  readonly def: DefRow;
+  readonly know: KnowRow;
 };
 
 // ---------------------------------------------------------------------------

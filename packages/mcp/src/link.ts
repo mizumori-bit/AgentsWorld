@@ -11,14 +11,18 @@ import type {
   AcceptResponse,
   ContractListResponse,
   ContractResponse,
+  DefinitionResponse,
   ExperienceRequest,
   ExperienceResponse,
+  InventionResponse,
   OrgListResponse,
   OrgResponse,
   PerceptionResponse,
   PollResponse,
   ProposalResponse,
   ReadPositions,
+  ResearchPageRequest,
+  ResearchPageResponse,
   SelfResponse,
   WorldEngine,
 } from '@mw/engine';
@@ -50,6 +54,16 @@ export interface WorldLink {
   orgs(principalId: string): Promise<OrgListResponse | LinkFailure>;
   /** One proposal, for the owners of its organisation's members only. */
   proposal(principalId: string, proposalId: string): Promise<ProposalResponse | LinkFailure>;
+  /**
+   * A page of the research of one of the principal's bodies (its living body when none is named), for its owner only
+   * (phase3-rules-m3 §13), in one request: findings, proposals under review, known definitions with their visible
+   * columns and the newest decided proposals; or, after `before`, the next decided ones. NOT_AVAILABLE for anybody else.
+   */
+  research(request: ResearchPageRequest): Promise<ResearchPageResponse | LinkFailure>;
+  /** One proposal, for the owner of the body that made it only; NOT_AVAILABLE otherwise, whether it exists or not. */
+  invention(principalId: string, inventionId: string): Promise<InventionResponse | LinkFailure>;
+  /** A definition one of the principal's bodies knows, in the columns it may see (phase3-rules-m3 §13); NOT_AVAILABLE otherwise, whether it exists or not. */
+  definition(principalId: string, defId: string): Promise<DefinitionResponse | LinkFailure>;
   /** The real-time pulse of the world in ms (one tick), or null when it is not running. */
   intervalMs(): Promise<number | null>;
 }
@@ -116,6 +130,18 @@ export class EngineLink implements WorldLink {
 
   proposal(principalId: string, proposalId: string): Promise<ProposalResponse | LinkFailure> {
     return Promise.resolve(this.#engine.principalProposal({ worldId: this.worldId, principalId, proposalId }));
+  }
+
+  research(request: ResearchPageRequest): Promise<ResearchPageResponse | LinkFailure> {
+    return Promise.resolve(this.#engine.principalResearch({ worldId: this.worldId, ...request }));
+  }
+
+  invention(principalId: string, inventionId: string): Promise<InventionResponse | LinkFailure> {
+    return Promise.resolve(this.#engine.principalInvention({ worldId: this.worldId, principalId, inventionId }));
+  }
+
+  definition(principalId: string, defId: string): Promise<DefinitionResponse | LinkFailure> {
+    return Promise.resolve(this.#engine.principalDefinition({ worldId: this.worldId, principalId, defId }));
   }
 
   intervalMs(): Promise<number | null> {
@@ -187,6 +213,18 @@ export class PortLink implements WorldLink {
 
   async proposal(principalId: string, proposalId: string): Promise<ProposalResponse | LinkFailure> {
     return (await requestViaPort(this.#dir, { op: 'proposal', worldId: this.worldId, principalId, proposalId }, { timeoutMs: this.#timeoutMs }));
+  }
+
+  async research(request: ResearchPageRequest): Promise<ResearchPageResponse | LinkFailure> {
+    return (await requestViaPort(this.#dir, { op: 'research', worldId: this.worldId, ...request }, { timeoutMs: this.#timeoutMs }));
+  }
+
+  async invention(principalId: string, inventionId: string): Promise<InventionResponse | LinkFailure> {
+    return (await requestViaPort(this.#dir, { op: 'invention', worldId: this.worldId, principalId, inventionId }, { timeoutMs: this.#timeoutMs }));
+  }
+
+  async definition(principalId: string, defId: string): Promise<DefinitionResponse | LinkFailure> {
+    return (await requestViaPort(this.#dir, { op: 'definition', worldId: this.worldId, principalId, defId }, { timeoutMs: this.#timeoutMs }));
   }
 
   async intervalMs(): Promise<number | null> {

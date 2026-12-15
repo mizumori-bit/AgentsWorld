@@ -242,7 +242,11 @@ npm run --silent mw -- muse incarnate --dir tmp/demo/p2 --muse muse-1 --settleme
   `rules` の話題 `contracts` は Parameters の上限から書きます。`set_attention` は 7 項目（`contract` を加えた）。
   自分の身体を `from` とする `grant` を含む申込・承諾は、`"allowGrant": true` がなければ入口が `INVALID_DECLARATION`（`reason:"HANDS_OVER_BODY"`、渡す相手・権限・期間つき）で拒否し、世界に何も送りません（入口だけの規則、`phase3-rules-m1b.md` §9）。
 - 組織の道具（Phase 3 M2、`docs/design/phase3-rules-m2.md`）：`found_org`（応答に組織の ID `org`）、`propose`（応答に提案の ID `proposal`）、`vote`、`join_org`、`leave_org`、`decline_org`、
-  `get_org`・`get_proposal`（構成員の持ち主だけ。それ以外と存在しない ID は同じ `NOT_AVAILABLE`）、`list_orgs`（自分の組織と、届いている招待）。`rules` の話題 `orgs` は規則束の定数と Parameters から書きます。`set_attention` は 8 項目（`org` を加えた）。
+  `get_org`・`get_proposal`（構成員の持ち主だけ。それ以外と存在しない ID は同じ `NOT_AVAILABLE`）、`list_orgs`（自分の組織と、届いている招待）。`rules` の話題 `orgs` は規則束の定数と Parameters から書きます。
+- 研究の道具（Phase 3 M3、`docs/design/phase3-rules-m3.md`）：`act` の op `ASSAY`（場所の質を測る）・`EXPERIMENT`（素材を消費して反応を調べる）・`APPLY`（知っている定義で品物を作る）、
+  `invent`（`invent-v1`。名前は平文で渡す。応答に提案の ID `invention`）、`get_research`（自分の身体の発見・知っている定義と、審査中のすべてと決着した新しい 20 件の提案。古い提案は `before` でたどる）、`get_invention`（提案 1 件）、`get_definition`（知っている定義の中身。発明者の列は発明した身体の持ち主だけ）、`forget`（`forget-v1`）。
+  `offer_contract` の条項に `teach`（知識を教える）。`rules` の話題 `research` は公開の素材・方法・場所と規則束の定数から書き、その世界の法則と場所の質は、どの道具の応答にも出しません。
+  `set_attention` は 9 項目（`contract`・`org`・`research` を加えた）。
 - `gateway.db`（世界のディレクトリ内、世界の履歴とは別）にトークンと登録コードのハッシュ、Muse と principal の対応、既読位置、レート制限の計数、カーソルの鍵を置きます。
   principal ID は入口が割り当てる無作為の ID で、Muse の名前とは無関係です。G2 の創世の身体（`pA` の `n/0/0` など）は `mw muse invite --principal pA` で結び付けられます。
 

@@ -1,6 +1,6 @@
 import { CanonError, canonicalize, isIntString } from '@mw/canon';
 import { adoptDecision } from './decision.ts';
-import { GEN_G2_DIGEST, RULES_R13_DIGEST } from './digests.ts';
+import { GEN_G2_DIGEST, RULES_R14_DIGEST } from './digests.ts';
 import { InvalidParamsError } from './errors.ts';
 import type { GenesisStage } from './errors.ts';
 import { TERRAIN_LETTER, g2Layout } from './g2/generate.ts';
@@ -14,7 +14,26 @@ import type { RuleRegistry } from './registry.ts';
 import { switchRules } from './rules-switch.ts';
 import type { WorldState } from './state.ts';
 import { accept, makeWorldEnv, testRegistry, tick } from './transitions.ts';
-import type { CommitBundle, ContractRow, ExpRow, G2Env, LedgerRow, MuseRow, OrgRow, ProposalRow, PopulationRow, PublicReceipt, SettlementRow, TradedAmounts, WorldEnv } from './types.ts';
+import type {
+  CommitBundle,
+  ContractRow,
+  DefRow,
+  ExpRow,
+  FindingRow,
+  G2Env,
+  InventionRow,
+  KnowRow,
+  LawRow,
+  LedgerRow,
+  MuseRow,
+  OrgRow,
+  ProposalRow,
+  PopulationRow,
+  PublicReceipt,
+  SettlementRow,
+  TradedAmounts,
+  WorldEnv,
+} from './types.ts';
 
 export type ScenarioStepOutput = {
   code: string;
@@ -54,6 +73,10 @@ export type G2ScenarioOutput = {
     cells: string[];
     /** Settlement centres in settlement order. */
     settlements: [string, string][];
+    /** phase3-rules-m3 §14: every law row by "method,place" (pairs without a reaction absent). */
+    laws: { [methodPlace: string]: LawRow };
+    /** phase3-rules-m3 §14: the grade of every site by "x,y". */
+    grades: { [siteKey: string]: string };
   };
   steps: ScenarioStepOutput[];
   final: {
@@ -91,6 +114,14 @@ export type G2ScenarioOutput = {
     /** The rows of the org and proposal tables, by orgId and proposalId (phase3-rules-m2). */
     orgs: { [orgId: string]: OrgRow };
     proposals: { [proposalId: string]: ProposalRow };
+    /** phase3-rules-m3 §14: actorId → findingId → finding row (bodies without a row absent). */
+    findings: { [actorId: string]: { [findingId: string]: FindingRow } };
+    /** inventionId → invention row. */
+    inventions: { [inventionId: string]: InventionRow };
+    /** defId → def row. */
+    defs: { [defId: string]: DefRow };
+    /** actorId → defId → know row (bodies without a row absent). */
+    knows: { [actorId: string]: { [defId: string]: KnowRow } };
   };
 };
 
@@ -184,7 +215,7 @@ function rawBodyOf(step: Record<string, unknown>, where: string): string | Uint8
  * `hex`, like `acceptRaw` but without `as`) and `incarnate` (`principal`,
  * `settlement`; phase2-rules-m1 §10); adoptions are checked against the
  * scenario's `worldId`, default "w-test". Unless a registry is passed, the
- * runner uses `testRegistry()` (r2 and r13, each with its test alias version 2),
+ * runner uses `testRegistry()` (r2 and r14, each with its test alias version 2),
  * like the reference tooling. `final.receipts` holds the public receipt of
  * every inbox row, by principal and key (profile §10).
  *
@@ -341,6 +372,11 @@ function g2Output(
     cells.push(line);
   }
   const settlements = g2Layout(env.seed, env.params).centres.map((c): [string, string] => [c.x.toString(), c.y.toString()]);
+  // phase3-rules-m3 §14: the laws and the grades of the world, as Genesis made them
+  const laws: G2ScenarioOutput['genesis']['laws'] = {};
+  for (const row of genesisState.rows('law')) setOwn(laws, `${row.method},${row.place}`, row);
+  const grades: G2ScenarioOutput['genesis']['grades'] = {};
+  for (const row of genesisState.rows('site')) setOwn(grades, `${row.x},${row.y}`, row.grade);
 
   const balances: G2ScenarioOutput['final']['balances'] = {};
   for (const row of state.rows('balance')) {
@@ -399,6 +435,23 @@ function g2Output(
   for (const row of state.rows('org')) setOwn(orgs, row.orgId, row);
   const proposals: G2ScenarioOutput['final']['proposals'] = {};
   for (const row of state.rows('proposal')) setOwn(proposals, row.proposalId, row);
+  // phase3-rules-m3 §14: findings and knows by body, then id; inventions and definitions by id
+  const findings: G2ScenarioOutput['final']['findings'] = {};
+  for (const row of state.rows('finding')) {
+    const byId = Object.hasOwn(findings, row.actorId) ? findings[row.actorId] : undefined;
+    if (byId === undefined) setOwn(findings, row.actorId, { [row.findingId]: row });
+    else setOwn(byId, row.findingId, row);
+  }
+  const inventions: G2ScenarioOutput['final']['inventions'] = {};
+  for (const row of state.rows('invention')) setOwn(inventions, row.inventionId, row);
+  const defs: G2ScenarioOutput['final']['defs'] = {};
+  for (const row of state.rows('def')) setOwn(defs, row.defId, row);
+  const knows: G2ScenarioOutput['final']['knows'] = {};
+  for (const row of state.rows('know')) {
+    const byId = Object.hasOwn(knows, row.actorId) ? knows[row.actorId] : undefined;
+    if (byId === undefined) setOwn(knows, row.actorId, { [row.defId]: row });
+    else setOwn(byId, row.defId, row);
+  }
   // rows come in C1(key) order, which is not seq order ("10" before "9"): sort each log by seq
   for (const list of Object.values(exp)) list.sort((a, b) => (BigInt(a.seq) < BigInt(b.seq) ? -1 : BigInt(a.seq) > BigInt(b.seq) ? 1 : 0));
 
@@ -406,15 +459,39 @@ function g2Output(
     name,
     genesis: {
       genDigest: GEN_G2_DIGEST,
-      rulesDigest: RULES_R13_DIGEST,
+      rulesDigest: RULES_R14_DIGEST,
       paramsDigest: paramsDigestOf(env.params),
       stateRoot: genesisState.stateRoot,
       controlRoot: genesisState.controlRoot,
       logHead: genesisState.logHead,
       cells,
       settlements,
+      laws,
+      grades,
     },
     steps,
-    final: { balances, ...common, ledger, sites, vital, npc, mind, settlements: settlementRows, markets, beliefs, population, boards, muses, exp, contracts, orgs, proposals },
+    final: {
+      balances,
+      ...common,
+      ledger,
+      sites,
+      vital,
+      npc,
+      mind,
+      settlements: settlementRows,
+      markets,
+      beliefs,
+      population,
+      boards,
+      muses,
+      exp,
+      contracts,
+      orgs,
+      proposals,
+      findings,
+      inventions,
+      defs,
+      knows,
+    },
   };
 }

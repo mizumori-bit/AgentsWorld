@@ -12,8 +12,8 @@ import {
   GEN_G1_DIGEST,
   RULES_R2V2_DIGEST,
   RULES_R2_DIGEST,
-  RULES_R13V2_DIGEST,
-  RULES_R13_DIGEST,
+  RULES_R14V2_DIGEST,
+  RULES_R14_DIGEST,
   UnsupportedVersionError,
   WorldState,
   accept,
@@ -30,10 +30,10 @@ import { G2World, G2_CENTRES, T_PARAMS, craft, g2Command, g2Stage, g2With, moves
 import { World, expectIndexesMatchRows, expectRootsConsistent, indepC1, transfer } from './helpers.ts';
 
 const CENTRE0 = G2_CENTRES[0]!;
-/** The woodlot and mine stories run in s/2 (pC's people), which has fields, woodlots and mines on g2 version 9's G2 map. */
+/** The woodlot and mine stories run in s/2 (pC's people), which has fields, woodlots and mines on g2 version 10's G2 map. */
 const CENTRE2 = G2_CENTRES[2]!;
 /**
- * T_PARAMS with ticksPerStep 1: under r13 a body does one body op a tick (phase2-rules-m3 §3), and with a step a
+ * T_PARAMS with ticksPerStep 1: under r14 a body does one body op a tick (phase2-rules-m3 §3), and with a step a
  * tick the walk to the field and its work still fit into day 0 (ticks 1–3), as these stories need.
  */
 const PACE1 = g2With({ laws: { ticksPerStep: '1' } }, T_PARAMS);
@@ -240,7 +240,8 @@ describe('WORK on a woodlot and a mine without a tool, then CRAFT (§5, §6)', (
     const off = w.order('pC', 'n/2/1', craft());
     w.tick();
     expect(w.outcome('pC', off)).toBe('failed:NOT_AVAILABLE');
-    w.run('pC', 'n/2/1', ...movesAlong(back), craft(), craft()); // one CRAFT a tick
+    walk(w, 'pC', 'n/2/1', back);
+    w.run('pC', 'n/2/1', craft(), craft()); // one CRAFT a tick
     expect(w.position('n/2/1')).toBe(CENTRE2);
     expect([w.qty('n/2/1', 'wood'), w.qty('n/2/1', 'ore'), w.qty('n/2/1', 'tools')]).toEqual(['9', '0', '2']);
     expect(ledger(w, 'wood')).toBe('g0 h13 c+0 c-4 e0 w0');
@@ -317,7 +318,7 @@ describe('the daily system job (§7)', () => {
       execIndex: '0',
       class: 'V',
       cause: { jobId: 'sys/day/1', orderId: null, stage: null },
-      rules: RULES_R13_DIGEST,
+      rules: RULES_R14_DIGEST,
       ops: [],
       changes: undefined,
       rng: [],
@@ -487,20 +488,20 @@ describe('the registry selects the rule family by generator (§1, §9)', () => {
     const w = new G2World();
     expect(w.switchRules(RULES_R2_DIGEST).code).toBe('UNSUPPORTED_VERSION');
     expect(w.switchRules(RULES_R2V2_DIGEST).code).toBe('UNSUPPORTED_VERSION');
-    expect(w.switchRules(RULES_R13_DIGEST).code).toBe('NO_CHANGE');
-    expect(w.switchRules(RULES_R13V2_DIGEST).code).toBe('RULES_SWITCHED');
+    expect(w.switchRules(RULES_R14_DIGEST).code).toBe('NO_CHANGE');
+    expect(w.switchRules(RULES_R14V2_DIGEST).code).toBe('RULES_SWITCHED');
     w.tickTo(4);
-    expect(w.commits.at(-1)!.deltas[0]!.rules).toBe(RULES_R13V2_DIGEST); // the daily job runs under the alias too
+    expect(w.commits.at(-1)!.deltas[0]!.rules).toBe(RULES_R14V2_DIGEST); // the daily job runs under the alias too
     expect(ledger(w, 'grain')).toBe(`g48 h0 c+0 c-0 e${String(PEOPLE)} w0`);
     const g1 = new World();
-    expect(g1.switchRules(RULES_R13_DIGEST).code).toBe('UNSUPPORTED_VERSION');
-    expect(g1.switchRules(RULES_R13V2_DIGEST).code).toBe('UNSUPPORTED_VERSION');
+    expect(g1.switchRules(RULES_R14_DIGEST).code).toBe('UNSUPPORTED_VERSION');
+    expect(g1.switchRules(RULES_R14V2_DIGEST).code).toBe('UNSUPPORTED_VERSION');
   });
 
   it('the alias gives the same rows as version 1 (only the rules row and the recorded digest differ)', () => {
     const a = new G2World();
     const b = new G2World();
-    b.switchRules(RULES_R13V2_DIGEST);
+    b.switchRules(RULES_R14V2_DIGEST);
     for (const x of [a, b]) {
       const f = nearestSite(x.state, CENTRE0, 's/0', 'field');
       x.order('pA', 'n/0/0', ...movesAlong(f.path), work(f.key));

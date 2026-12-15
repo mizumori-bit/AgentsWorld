@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { canonicalize, parseStrict } from '@mw/canon';
-import { ORG_MAX_MEMBERS, ORG_MAX_PER_PRINCIPAL, contractIdOf } from '@mw/core';
+import { MAX_KNOWN, ORG_MAX_MEMBERS, ORG_MAX_PER_PRINCIPAL, contractIdOf, inventionIdOf } from '@mw/core';
 import type { G2Params } from '@mw/core';
 import { GatewayStore, MuseGateway, RULE_TOPICS, TOOL_SPECS, rulesText, toCallToolResult } from '../src/index.ts';
 import type { Sight, WorldLink } from '../src/index.ts';
@@ -14,6 +14,22 @@ import type { Sight, WorldLink } from '../src/index.ts';
 const PARAMS = parseStrict(readFileSync(new URL('../../../fixtures/g2/params.json', import.meta.url))) as unknown as G2Params;
 
 type Sent = { principalId: string; raw: string };
+
+const b64 = (s: string): string => Buffer.from(s, 'utf8').toString('base64');
+const D_MILL = `d/${'a'.repeat(24)}`;
+const D_KNOWN = `d/${'b'.repeat(24)}`;
+const D_UNKNOWN = `d/${'c'.repeat(24)}`;
+const I_MILL = `i/${'a'.repeat(24)}`;
+const I_OLD = `i/${'d'.repeat(24)}`;
+const MILL_STEPS = [
+  { kind: 'use', def: D_KNOWN, times: '2' },
+  { kind: 'use', def: D_UNKNOWN, times: '1' },
+];
+/** The definitions pA's bodies know, as the world shows them to pA: the mill pA invented (with the inventor's columns), and one it was taught. */
+const DEFS: Record<string, object> = {
+  [D_MILL]: { defId: D_MILL, nameB64: b64('Mühle'), place: 'centre', inputs: { grain: '18' }, outputs: { ore: '4' }, steps: MILL_STEPS, inventor: 'n/0/0', createdTick: '9', invention: `i/${'a'.repeat(24)}`, methods: ['grind'], flatSteps: '3' },
+  [D_KNOWN]: { defId: D_KNOWN, nameB64: b64('Grinder'), place: 'centre', inputs: { grain: '9' }, outputs: { ore: '2' }, steps: [{ kind: 'method', method: 'grind', inputs: { grain: '9' }, outputs: { ore: '2' } }] },
+};
 
 function fakeLink(sent: Sent[]): WorldLink {
   return {
@@ -59,6 +75,36 @@ function fakeLink(sent: Sent[]): WorldLink {
           ? ({ code: 'OK', retryable: false, tick: '3', proposal: { proposalId, org: 'g/known', action: { kind: 'pay' }, status: proposalId === 'q/done' ? 'passed' : 'open', votes: { 'n/0/0': 'yes' } } } as never)
           : { code: 'NOT_AVAILABLE', retryable: false },
       ),
+    research: (request) => {
+      const actorId = request.actorId ?? 'n/0/0';
+      if (request.principalId !== 'pA' || (actorId !== 'n/0/0' && actorId !== 'm/0')) return Promise.resolve({ code: 'NOT_AVAILABLE', retryable: false });
+      const decided = (id: string, decideTick: string) => ({ inventionId: id, actor: actorId, nameB64: b64(id === I_MILL ? 'Mühle' : 'Old'), place: 'centre', decideTick, status: 'accepted', reasons: [], def: D_MILL });
+      if (request.before === I_MILL) return Promise.resolve({ code: 'OK', retryable: false, tick: '3', actorId, decided: [decided(I_OLD, '1')], older: null } as never);
+      if (request.before !== undefined) return Promise.resolve({ code: 'NOT_AVAILABLE', retryable: false });
+      const def = (id: string) => DEFS[id] as { nameB64: string; place: string; inputs: object; outputs: object; steps: object[] };
+      return Promise.resolve({
+        code: 'OK',
+        retryable: false,
+        tick: '3',
+        actorId,
+        findings: actorId === 'm/0' ? [] : [{ actorId, findingId: '0'.repeat(24), method: 'grind', place: 'centre', inputs: { grain: '9' }, outputs: { ore: '2' }, x: '2', y: '5', tick: '2' }],
+        reviewing: [{ inventionId: `i/${'b'.repeat(24)}`, actor: actorId, nameB64: b64('Next'), place: 'centre', decideTick: '30', status: 'reviewing', reasons: [], def: null }],
+        knows: [
+          { actorId, defId: D_MILL, tick: '9', via: 'invented', contract: null, definition: def(D_MILL) },
+          { actorId, defId: D_KNOWN, tick: '1', via: 'taught', contract: 'c/x', definition: def(D_KNOWN) },
+        ],
+        decided: request.max === 1 ? [decided(I_MILL, '9')] : [decided(I_MILL, '9'), decided(I_OLD, '1')],
+        older: request.max === 1 ? I_MILL : null,
+      } as never);
+    },
+    invention: (principalId, inventionId) =>
+      Promise.resolve(
+        principalId === 'pA' && inventionId === I_MILL
+          ? ({ code: 'OK', retryable: false, tick: '3', invention: { inventionId, actor: 'n/0/0', nameB64: b64('Mühle'), status: 'accepted', reasons: [], def: D_MILL } } as never)
+          : { code: 'NOT_AVAILABLE', retryable: false },
+      ),
+    definition: (principalId, defId) =>
+      Promise.resolve(principalId === 'pA' && DEFS[defId] !== undefined ? ({ code: 'OK', retryable: false, tick: '3', definition: DEFS[defId] } as never) : { code: 'NOT_AVAILABLE', retryable: false }),
     observe: (principalId, actorId) =>
       Promise.resolve(
         principalId === 'pA' && actorId === 'm/9'
@@ -309,6 +355,119 @@ describe('bodies and answers', () => {
     expect(await gw.call('list_orgs', t, {})).toMatchObject({ code: 'OK', invitations: [{ org: 'g/inv', name: 'Inn' }] });
   });
 
+  it('research: invent and forget are envelopes for the own body; the proposal id in the answer; reads decode names and show a used definition only when it is known', async () => {
+    const { gw, store, sent } = setup({ readsPerMinute: 100, writesPerMinute: 100 });
+    const t = await tokenFor(gw, store, 'pA');
+    const step = { kind: 'method', method: 'grind', inputs: { grain: '9' }, outputs: { ore: '2' } };
+    expect(await gw.call('invent', t, { key: 'mill-1', name: 'Mühle', place: 'centre', inputs: { grain: '9' }, outputs: { ore: '2' }, steps: [step] })).toMatchObject({ code: 'BUSY' }); // the fake world's answer
+    await gw.call('forget', t, { key: 'f1', def: D_KNOWN });
+    await gw.call('forget', t, { key: 'f2', finding: '0'.repeat(24) });
+    await gw.call('forget', t, { key: 'f3' }); // neither: the world refuses it
+    expect(sent.map((x) => x.raw)).toEqual([
+      `{"actor":"n/0/0","inputs":{"grain":"9"},"key":"mill-1","nameB64":"${b64('Mühle')}","outputs":{"ore":"2"},"place":"centre","schema":"invent-v1","steps":[{"inputs":{"grain":"9"},"kind":"method","method":"grind","outputs":{"ore":"2"}}]}`,
+      `{"actor":"n/0/0","def":"${D_KNOWN}","finding":null,"key":"f1","schema":"forget-v1"}`,
+      `{"actor":"n/0/0","def":null,"finding":"${'0'.repeat(24)}","key":"f2","schema":"forget-v1"}`,
+      '{"actor":"n/0/0","def":null,"finding":null,"key":"f3","schema":"forget-v1"}',
+    ]);
+    expect(await gw.call('invent', t, { key: 'mill-2', name: 7, place: 'centre', inputs: {}, outputs: {}, steps: [] })).toMatchObject({ code: 'INVALID_DECLARATION', detail: 'name must be text' });
+    expect(await gw.call('invent', t, { key: 'mill-3', name: 'x', place: 'centre', inputs: { grain: 9 }, outputs: {}, steps: [] })).toMatchObject({ code: 'INVALID_DECLARATION' });
+    expect(await gw.call('invent', t, { key: 'mill-4', name: 'x', place: 'centre', inputs: {}, outputs: {} })).toMatchObject({ code: 'INVALID_DECLARATION', detail: 'steps is required' });
+    expect(sent).toHaveLength(4);
+    // research, in one read of the world: the own body's rows, names decoded, each known definition with its name, place and bags
+    const r = await gw.call('get_research', t, {});
+    expect(r).toMatchObject({
+      code: 'OK',
+      tick: '3',
+      actorId: 'n/0/0',
+      findings: [{ findingId: '0'.repeat(24) }],
+      reviewing: [{ name: 'Next', status: 'reviewing' }],
+      decided: [{ name: 'Mühle', status: 'accepted', def: D_MILL }, { name: 'Old' }],
+      older: null,
+    });
+    expect(r['knows']).toEqual([
+      { actorId: 'n/0/0', defId: D_MILL, tick: '9', via: 'invented', contract: null, name: 'Mühle', place: 'centre', inputs: { grain: '18' }, outputs: { ore: '4' } },
+      { actorId: 'n/0/0', defId: D_KNOWN, tick: '1', via: 'taught', contract: 'c/x', name: 'Grinder', place: 'centre', inputs: { grain: '9' }, outputs: { ore: '2' } },
+    ]);
+    // pages of decided proposals: older names where the next page goes on; a later page has only decided ones
+    expect(await gw.call('get_research', t, { max: 1 })).toMatchObject({ decided: [{ inventionId: I_MILL }], older: I_MILL });
+    expect(await gw.call('get_research', t, { before: I_MILL })).toEqual({ code: 'OK', retryable: false, tick: '3', actorId: 'n/0/0', decided: [expect.objectContaining({ inventionId: I_OLD, name: 'Old' })], older: null });
+    for (const max of [0, '0', 201, '1.5', -1]) expect(await gw.call('get_research', t, { max }), String(max)).toMatchObject({ code: 'INVALID_DECLARATION' });
+    expect(await gw.call('get_research', t, { before: 5 })).toMatchObject({ code: 'INVALID_DECLARATION' });
+    expect(await gw.call('get_research', t, { actor: 'm/0' })).toMatchObject({ code: 'OK', actorId: 'm/0', findings: [] }); // an earlier body
+    const NA = { code: 'NOT_AVAILABLE', retryable: false };
+    expect(await gw.call('get_research', t, { actor: 'm/9' })).toEqual(NA); // another's (or a delegated) body
+    expect(await gw.call('get_research', t, { before: `i/${'f'.repeat(24)}` })).toEqual(NA); // not a decided proposal of the body
+    expect(await gw.call('get_research', t, { actor: 5 })).toMatchObject({ code: 'INVALID_DECLARATION' });
+    // one proposal by its id
+    expect(await gw.call('get_invention', t, { invention: I_MILL })).toEqual({ code: 'OK', retryable: false, tick: '3', invention: expect.objectContaining({ inventionId: I_MILL, name: 'Mühle', def: D_MILL }) });
+    expect(await gw.call('get_invention', t, { invention: I_OLD })).toEqual(NA);
+    expect(await gw.call('get_invention', t, {})).toMatchObject({ code: 'INVALID_DECLARATION' });
+    // a definition: its name; each used one with its name and bags when known, by id only when not
+    const mill = await gw.call('get_definition', t, { def: D_MILL });
+    expect(mill).toEqual({
+      code: 'OK',
+      retryable: false,
+      tick: '3',
+      definition: {
+        ...DEFS[D_MILL],
+        name: 'Mühle',
+        steps: [
+          { kind: 'use', def: D_KNOWN, times: '2', known: true, name: 'Grinder', place: 'centre', inputs: { grain: '9' }, outputs: { ore: '2' } },
+          { kind: 'use', def: D_UNKNOWN, times: '1', known: false },
+        ],
+      },
+    });
+    expect(await gw.call('get_definition', t, { def: D_KNOWN })).toMatchObject({ code: 'OK', definition: { name: 'Grinder', steps: [{ kind: 'method', method: 'grind' }] } });
+    expect(await gw.call('get_definition', t, { def: D_UNKNOWN })).toEqual(NA);
+    expect(await gw.call('get_definition', t, { def: 'd/nonsense' })).toEqual(NA);
+    expect(await gw.call('get_definition', t, {})).toMatchObject({ code: 'INVALID_DECLARATION' });
+    // a principal without a body: NOT_INCARNATE, as for every other tool
+    const ghost = await tokenFor(gw, store, 'pB');
+    expect(await gw.call('get_research', ghost, {})).toEqual({ code: 'NOT_INCARNATE', retryable: true });
+    expect(MAX_KNOWN).toBe(64n); // (the tool descriptions name the limits)
+    expect(TOOL_SPECS.find((x) => x.name === 'forget')?.description).toContain('at most 64 definitions');
+  });
+
+  it('get_research is one read of the world: no read of the body first, no read per known definition', async () => {
+    const calls: string[] = [];
+    const base = fakeLink([]);
+    const link: WorldLink = {
+      ...base,
+      self: (p) => (calls.push('self'), base.self(p)),
+      definition: (p, d) => (calls.push('definition'), base.definition(p, d)),
+      research: (request) => (calls.push(`research ${JSON.stringify(request)}`), base.research(request)),
+    };
+    const dir = mkdtempSync(join(tmpdir(), 'mw-gw-'));
+    const store = GatewayStore.open(dir, 'w-1');
+    cleanups.push(() => {
+      store.close();
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    });
+    const gw = new MuseGateway({ link, store, limits: { readsPerMinute: 100, writesPerMinute: 100 } });
+    const t = await tokenFor(gw, store, 'pA');
+    expect((await gw.call('get_research', t, {}))['code']).toBe('OK');
+    expect((await gw.call('get_research', t, { actor: 'm/0', max: '5', before: I_MILL }))['code']).toBe('OK');
+    expect(calls).toEqual(['research {"principalId":"pA","max":20}', 'research {"principalId":"pA","max":5,"actorId":"m/0","before":"' + I_MILL + '"}']);
+  });
+
+  it('research: the answer to invent names the proposal (its id fixed by the principal and the key)', async () => {
+    const sent: Sent[] = [];
+    const link = { ...fakeLink(sent), submit: () => Promise.resolve({ code: 'ACCEPTED', retryable: false, receipt: { kind: 'invent', status: 'applied' } } as never) };
+    const dir = mkdtempSync(join(tmpdir(), 'mw-gw-'));
+    const store = GatewayStore.open(dir, 'w-1');
+    cleanups.push(() => {
+      store.close();
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+    });
+    const gw = new MuseGateway({ link, store, limits: { readsPerMinute: 100, writesPerMinute: 100 } });
+    const t = await tokenFor(gw, store, 'pA');
+    const r = await gw.call('invent', t, { key: 'mill-1', name: 'Mill', place: 'centre', inputs: { grain: '9' }, outputs: { ore: '2' }, steps: [] });
+    expect(r).toEqual({ code: 'ACCEPTED', retryable: false, receipt: { kind: 'invent', status: 'applied' }, invention: inventionIdOf('pA', 'mill-1') });
+    // a teach term needs no allowGrant: it hands over knowledge, not the body
+    const teach = { kind: 'teach', from: 'n/0/0', to: 'm/9', def: D_MILL, after: '0', spec: null };
+    expect(await gw.call('offer_contract', t, { key: 'sell-mill', parties: ['n/0/0', 'm/9'], acceptBy: '40', terms: [teach] })).toMatchObject({ code: 'ACCEPTED', contract: contractIdOf('pA', 'sell-mill') });
+  });
+
   it('rules: every topic is text from the Parameters; an unknown topic is refused', async () => {
     const { gw, store } = setup({ readsPerMinute: 100, writesPerMinute: 100 });
     const t = await tokenFor(gw, store, 'pA');
@@ -346,6 +505,15 @@ describe('bodies and answers', () => {
     expect(await text('contracts')).toContain('(ops "work")');
     expect(await text('experience')).toContain('An order item names the body it moved (actor)');
     expect(await text('commands')).toContain('granted you command');
+    // research: the public rules and constants, this world's review times; never its laws or what they are drawn from
+    const research = await text('research');
+    for (const words of ['grain 1, ore 3, tools 7, wood 2', 'grind, heat, press, soak', 'centre (a settlement centre), field, mine and woodlot', 'none —', 'faint —', 'partial —', 'complete —', 'NO_EVIDENCE', 'UNKNOWN_DEF', 'PLACE (step)', 'FLOW_SHORT', 'FLOW_END', 'TOO_COMPLEX', 'DUPLICATE', 'LIMIT', 'NO_REACTION', 'forget', 'teach', 'after "0"']) {
+      expect(research, words).toContain(words);
+    }
+    expect(research).toContain(`${PARAMS.research.reviewTicks} + ${PARAMS.research.reviewPerStep} x (its method steps)`);
+    for (const hidden of ['lawPerMille', 'lawLossPerMille', 'maxLawQty', 'minGrade']) expect(research, hidden).not.toContain(hidden);
+    expect(await text('contracts')).toContain('teach {"kind":"teach","from","to","def","after","spec"}');
+    expect(await text('pace')).toContain('MOVE, WORK, CRAFT, ASSAY, EXPERIMENT and APPLY are body ops');
     expect(await gw.call('rules', t, { topic: 'gossip' })).toMatchObject({ code: 'INVALID_DECLARATION' });
   });
 

@@ -23,18 +23,22 @@ import { systemClock } from './clock.ts';
 import type { Clock } from './clock.ts';
 import { PortServer, lineLimitFor } from './port.ts';
 import type { PortRequest } from './port.ts';
-import { contractOf, contractsOf, experienceOf, observedBodyOf, orgOf, orgsOf, perceptionOf, pollOf, proposalOf, selfOf } from './principal.ts';
+import { contractOf, contractsOf, definitionOf, experienceOf, inventionOf, observedBodyOf, orgOf, orgsOf, perceptionOf, pollOf, proposalOf, researchPageOf, selfOf } from './principal.ts';
 import type {
   ContractListResponse,
   ContractResponse,
+  DefinitionResponse,
   ExperienceRequest,
   ExperienceResponse,
+  InventionResponse,
   OrgListResponse,
   OrgResponse,
   PerceptionResponse,
   PollResponse,
   ProposalResponse,
   ReadPositions,
+  ResearchPageRequest,
+  ResearchPageResponse,
   SelfResponse,
 } from './principal.ts';
 import { DEFAULT_INTERVAL_MS, Runner } from './runner.ts';
@@ -561,6 +565,12 @@ export class WorldEngine {
         return this.principalOrgs(request);
       case 'proposal':
         return this.principalProposal(request);
+      case 'research':
+        return this.principalResearch(request);
+      case 'definition':
+        return this.principalDefinition(request);
+      case 'invention':
+        return this.principalInvention(request);
       case 'incarnate':
         if (request.worldId !== this.manifest.worldId) return NOT_AVAILABLE;
         return this.incarnate(request.principalId, request.settlementId);
@@ -716,6 +726,42 @@ export class WorldEngine {
     if (gate !== null) return gate;
     try {
       return proposalOf(this.#state, request.principalId, request.proposalId);
+    } catch (e) {
+      this.#lastError = e;
+      return UNAVAILABLE;
+    }
+  }
+
+  /** A page of the research of one of the principal's own bodies: its findings, proposals and known definitions (phase3-rules-m3 §13), in one read. */
+  principalResearch(request: { readonly worldId?: string } & ResearchPageRequest): ResearchPageResponse | Unavailable | Fatal {
+    const gate = this.#readGate(request.worldId, request.principalId);
+    if (gate !== null) return gate;
+    try {
+      return researchPageOf(this.#state, request);
+    } catch (e) {
+      this.#lastError = e;
+      return UNAVAILABLE;
+    }
+  }
+
+  /** One proposal, for the owner of the body that made it (phase3-rules-m3 §13). */
+  principalInvention(request: { readonly worldId?: string; readonly principalId: string; readonly inventionId: string }): InventionResponse | Unavailable | Fatal {
+    const gate = this.#readGate(request.worldId, request.principalId);
+    if (gate !== null) return gate;
+    try {
+      return inventionOf(this.#state, request.principalId, request.inventionId);
+    } catch (e) {
+      this.#lastError = e;
+      return UNAVAILABLE;
+    }
+  }
+
+  /** A definition one of the principal's bodies knows, in the columns its owner may see (phase3-rules-m3 §13). */
+  principalDefinition(request: { readonly worldId?: string; readonly principalId: string; readonly defId: string }): DefinitionResponse | Unavailable | Fatal {
+    const gate = this.#readGate(request.worldId, request.principalId);
+    if (gate !== null) return gate;
+    try {
+      return definitionOf(this.#state, request.principalId, request.defId);
     } catch (e) {
       this.#lastError = e;
       return UNAVAILABLE;

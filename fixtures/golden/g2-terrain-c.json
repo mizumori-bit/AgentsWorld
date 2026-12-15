@@ -1,40 +1,169 @@
 {
   "name": "g2-terrain-c",
   "genesis": {
-    "genDigest": "131adc40450dc0c813fee3736cb661cdda088458bd87ff44c8772559d52bafac",
-    "rulesDigest": "50543b04adaf7b12921987c3ceaf0fb8c8419c18d538a1a396ed8e2292163484",
-    "paramsDigest": "36090bc35540cc8d00320f372197747cb3faa993ba0e86cdc69e5cbf7b29df10",
-    "stateRoot": "eb573b7bba9d8da6a450bac06e979b472e017a2f9c6d5ff09a05d5c68c87ad86",
-    "controlRoot": "a1cf71f210bdedac1d21f9ede147126767da3fec7f7295f5df3e97429bbb1ef1",
-    "logHead": "1394c7b32557eca3ceeab7189727703f1947f0b45e1eec375469e5e4ecc32bc7",
+    "genDigest": "ac1e8bd36157e83ac90866e6a86ccc20e8e5c8673be9e343a3db5d20410c278a",
+    "rulesDigest": "60dce0e15e72ed7755dfd303f34308c648bbecaec1d3902fd68f29eec2c557b9",
+    "paramsDigest": "ba1b636e45b437bacfdf718c4e43347d35f1994204a40f76a7a356b925972e2a",
+    "stateRoot": "e728632f783aa698402338e0fe50a30854398f70500f0fa154d984a78ac0ab87",
+    "controlRoot": "5c28d3ad96f20953ec322c81fc876ccaeb34c699fe069c3d91827f6d533abfa2",
+    "logHead": "91f1d758673bd7de7832e99ae639cefedef9223379edb61eb3b255af8558ea6f",
     "cells": [
-      "ffpwppppw",
-      "hffpppppw",
-      "hfffppppw",
-      "hhfffppww",
-      "hhfffpppw",
-      "hfppppfpw",
-      "hppwwfffp",
-      "fppppfffw",
-      "pppppfwww",
-      "wphmpfwww",
-      "wpphpwwwp",
-      "wppppwwwp"
+      "hppwpfmmm",
+      "hppppfhhp",
+      "mhppppfff",
+      "mhhhppfww",
+      "mmmhppfff",
+      "mmmmhffff",
+      "mmmmhffff",
+      "hhmmhffff",
+      "fhhmhfwww",
+      "fphmpfwww",
+      "fhhmhfwww",
+      "hmmmhfwwf"
     ],
     "settlements": [
       [
-        "3",
-        "1"
+        "2",
+        "2"
       ],
       [
-        "6",
-        "3"
+        "5",
+        "2"
       ],
       [
         "1",
-        "8"
+        "9"
       ]
-    ]
+    ],
+    "laws": {
+      "grind,field": {
+        "method": "grind",
+        "place": "field",
+        "inputs": {
+          "grain": "6"
+        },
+        "outputs": {
+          "wood": "2"
+        },
+        "minGrade": "6"
+      },
+      "grind,mine": {
+        "method": "grind",
+        "place": "mine",
+        "inputs": {
+          "wood": "5"
+        },
+        "outputs": {
+          "ore": "2"
+        },
+        "minGrade": "8"
+      },
+      "heat,centre": {
+        "method": "heat",
+        "place": "centre",
+        "inputs": {
+          "wood": "2",
+          "grain": "5"
+        },
+        "outputs": {
+          "ore": "2"
+        },
+        "minGrade": "0"
+      },
+      "heat,woodlot": {
+        "method": "heat",
+        "place": "woodlot",
+        "inputs": {
+          "grain": "9"
+        },
+        "outputs": {
+          "tools": "1"
+        },
+        "minGrade": "1"
+      },
+      "press,centre": {
+        "method": "press",
+        "place": "centre",
+        "inputs": {
+          "grain": "3",
+          "ore": "1"
+        },
+        "outputs": {
+          "wood": "1"
+        },
+        "minGrade": "0"
+      },
+      "press,mine": {
+        "method": "press",
+        "place": "mine",
+        "inputs": {
+          "grain": "3"
+        },
+        "outputs": {
+          "wood": "1"
+        },
+        "minGrade": "1"
+      },
+      "press,woodlot": {
+        "method": "press",
+        "place": "woodlot",
+        "inputs": {
+          "wood": "2"
+        },
+        "outputs": {
+          "grain": "2"
+        },
+        "minGrade": "2"
+      },
+      "soak,field": {
+        "method": "soak",
+        "place": "field",
+        "inputs": {
+          "wood": "2"
+        },
+        "outputs": {
+          "ore": "1"
+        },
+        "minGrade": "0"
+      },
+      "soak,mine": {
+        "method": "soak",
+        "place": "mine",
+        "inputs": {
+          "ore": "1"
+        },
+        "outputs": {
+          "wood": "1"
+        },
+        "minGrade": "0"
+      }
+    },
+    "grades": {
+      "0,10": "1",
+      "0,8": "7",
+      "0,9": "0",
+      "1,1": "8",
+      "1,10": "0",
+      "1,2": "0",
+      "1,3": "3",
+      "1,8": "6",
+      "2,1": "3",
+      "2,10": "3",
+      "2,3": "9",
+      "2,8": "9",
+      "2,9": "0",
+      "3,1": "1",
+      "3,2": "8",
+      "3,3": "8",
+      "4,1": "6",
+      "4,2": "9",
+      "4,3": "4",
+      "5,1": "1",
+      "5,3": "0",
+      "6,1": "9",
+      "6,2": "6",
+      "6,3": "2"
+    }
   },
   "steps": [],
   "final": {
@@ -105,28 +234,28 @@
     },
     "bodies": {
       "n/0/0": [
-        "3",
-        "1"
+        "2",
+        "2"
       ],
       "n/0/1": [
-        "3",
-        "1"
+        "2",
+        "2"
       ],
       "n/1/0": [
-        "6",
-        "3"
+        "5",
+        "2"
       ],
       "n/1/1": [
-        "6",
-        "3"
+        "5",
+        "2"
       ],
       "n/2/0": [
         "1",
-        "8"
+        "9"
       ],
       "n/2/1": [
         "1",
-        "8"
+        "9"
       ]
     },
     "orders": {},
@@ -137,12 +266,15 @@
         "genesis": "660",
         "sources": {
           "craft": "0",
-          "harvest": "0"
+          "harvest": "0",
+          "transform": "0"
         },
         "sinks": {
           "build": "0",
           "craft": "0",
           "eat": "0",
+          "experiment": "0",
+          "transform": "0",
           "wear": "0"
         }
       },
@@ -151,12 +283,15 @@
         "genesis": "150",
         "sources": {
           "craft": "0",
-          "harvest": "0"
+          "harvest": "0",
+          "transform": "0"
         },
         "sinks": {
           "build": "0",
           "craft": "0",
           "eat": "0",
+          "experiment": "0",
+          "transform": "0",
           "wear": "0"
         }
       },
@@ -165,12 +300,15 @@
         "genesis": "30",
         "sources": {
           "craft": "0",
-          "harvest": "0"
+          "harvest": "0",
+          "transform": "0"
         },
         "sinks": {
           "build": "0",
           "craft": "0",
           "eat": "0",
+          "experiment": "0",
+          "transform": "0",
           "wear": "0"
         }
       },
@@ -179,12 +317,15 @@
         "genesis": "15",
         "sources": {
           "craft": "0",
-          "harvest": "0"
+          "harvest": "0",
+          "transform": "0"
         },
         "sinks": {
           "build": "0",
           "craft": "0",
           "eat": "0",
+          "experiment": "0",
+          "transform": "0",
           "wear": "0"
         }
       },
@@ -193,12 +334,15 @@
         "genesis": "60",
         "sources": {
           "craft": "0",
-          "harvest": "0"
+          "harvest": "0",
+          "transform": "0"
         },
         "sinks": {
           "build": "0",
           "craft": "0",
           "eat": "0",
+          "experiment": "0",
+          "transform": "0",
           "wear": "0"
         }
       }
@@ -241,54 +385,54 @@
         "home": "s/0",
         "controller": "external",
         "traits": {
-          "caution": "4",
-          "diligence": "8",
-          "thrift": "5"
+          "caution": "7",
+          "diligence": "2",
+          "thrift": "7"
         }
       },
       "n/0/1": {
         "home": "s/0",
         "controller": "internal",
         "traits": {
-          "caution": "4",
-          "diligence": "5",
-          "thrift": "9"
+          "caution": "8",
+          "diligence": "1",
+          "thrift": "4"
         }
       },
       "n/1/0": {
         "home": "s/1",
         "controller": "internal",
         "traits": {
-          "caution": "4",
-          "diligence": "8",
-          "thrift": "0"
+          "caution": "9",
+          "diligence": "9",
+          "thrift": "2"
         }
       },
       "n/1/1": {
         "home": "s/1",
         "controller": "internal",
         "traits": {
-          "caution": "1",
-          "diligence": "7",
-          "thrift": "4"
+          "caution": "3",
+          "diligence": "4",
+          "thrift": "6"
         }
       },
       "n/2/0": {
         "home": "s/2",
         "controller": "internal",
         "traits": {
-          "caution": "7",
-          "diligence": "9",
-          "thrift": "9"
+          "caution": "3",
+          "diligence": "4",
+          "thrift": "5"
         }
       },
       "n/2/1": {
         "home": "s/2",
         "controller": "internal",
         "traits": {
-          "caution": "8",
-          "diligence": "0",
-          "thrift": "9"
+          "caution": "2",
+          "diligence": "3",
+          "thrift": "8"
         }
       }
     },
@@ -312,20 +456,20 @@
     "settlements": {
       "s/0": {
         "settlementId": "s/0",
-        "x": "3",
-        "y": "1",
+        "x": "2",
+        "y": "2",
         "radius": "1"
       },
       "s/1": {
         "settlementId": "s/1",
-        "x": "6",
-        "y": "3",
+        "x": "5",
+        "y": "2",
         "radius": "1"
       },
       "s/2": {
         "settlementId": "s/2",
         "x": "1",
-        "y": "8",
+        "y": "9",
         "radius": "1"
       }
     },
@@ -365,8 +509,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "3",
-          "y": "1"
+          "x": "2",
+          "y": "2"
         }
       },
       "n/1/0": {
@@ -378,8 +522,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "6",
-          "y": "3"
+          "x": "5",
+          "y": "2"
         }
       },
       "n/1/1": {
@@ -391,8 +535,8 @@
             "wood": "4"
           },
           "seenAt": "0",
-          "x": "6",
-          "y": "3"
+          "x": "5",
+          "y": "2"
         }
       },
       "n/2/0": {
@@ -405,7 +549,7 @@
           },
           "seenAt": "0",
           "x": "1",
-          "y": "8"
+          "y": "9"
         }
       },
       "n/2/1": {
@@ -418,7 +562,7 @@
           },
           "seenAt": "0",
           "x": "1",
-          "y": "8"
+          "y": "9"
         }
       }
     },
@@ -475,6 +619,7 @@
           "orderDone": "notify",
           "orderFailed": "wake",
           "org": "notify",
+          "research": "notify",
           "routineStopped": "wake"
         }
       }
@@ -482,6 +627,10 @@
     "exp": {},
     "contracts": {},
     "orgs": {},
-    "proposals": {}
+    "proposals": {},
+    "findings": {},
+    "inventions": {},
+    "defs": {},
+    "knows": {}
   }
 }

@@ -6,7 +6,7 @@ This file is the memory of ONE body in ONE world. Keep it apart from your genera
 Rules:
 - Write only what your body perceived or did. Every entry has the tick and the source:
   (observe) seen; (heard) someone said it, not necessarily true; (order) your order and its receipt;
-  (daily) your body's day; (rules) the world's laws.
+  (daily) your body's day; (rules) the world's rules; (research) what your body assayed and observed.
 - Never import knowledge from outside this world (training, other sessions, other worlds, others' notes).
 - Never act on what you know about other Muses from outside the world (META-INFO-01). Here they are bodies you meet.
 - Never write the token here.
@@ -40,6 +40,15 @@ Rules:
 | contract | with | what (terms in short) | status, my open terms | tick, source |
 |---|---|---|---|---|
 | c/3f9a… | m/2 | my 10 coin for their 3 grain | completed | 1250 (contract) |
+
+## Research (source: research — only what my body assayed and observed)
+
+| place (x,y, kind, grade) | method | put in | outcome (took / short / times → outputs) | tick |
+|---|---|---|---|---|
+| e.g. 12,7 field, grade … | soak | ore 1, grain 1 | partial: took grain, ore; short grain | 1300 |
+
+- Definitions my body knows (`d/…`, name, place, inputs → outputs, invented or taught by …): …
+- Proposals under review (`i/…`, decideTick): …
 
 ## Bodies I have met or heard
 

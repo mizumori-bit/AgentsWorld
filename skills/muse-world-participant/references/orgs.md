@@ -41,9 +41,7 @@ name may be, and how many contracts it may hold at once.
   exist (`NOT_AVAILABLE`); an invited body sees only what its `invited` item says.
 - `get_org` lists only recent proposals (open, passed, or decided within the last day). It is not
   a history: keep what matters in your world memory.
-- **Known issue** (to be fixed in a later change of the rules): a member who is also a party to a
-  contract of its organisation receives each contract item twice. Count events by their content,
-  not by how many items came.
+- A member who is also a party to a contract of its organisation receives each contract item once.
 
 ## Deciding: charter, proposals, votes
 

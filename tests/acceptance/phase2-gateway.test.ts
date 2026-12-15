@@ -33,7 +33,40 @@ describe('mw serve: a Muse lives through its body (G2: pA steers n/0/0)', slow, 
 
     const anon = await museClient(url);
     const tools = (await anon.client.listTools()).tools.map((t) => t.name).sort();
-    expect(tools).toEqual(['accept_contract', 'act', 'cancel', 'decline_org', 'found_org', 'fulfil', 'get_contract', 'get_experience', 'get_org', 'get_proposal', 'get_self', 'join_org', 'leave_org', 'list_contracts', 'list_orgs', 'observe', 'offer_contract', 'poll', 'propose', 'register', 'revoke_grant', 'rules', 'say', 'set_attention', 'set_routine', 'vote', 'withdraw_contract']);
+    expect(tools).toEqual([
+      'accept_contract',
+      'act',
+      'cancel',
+      'decline_org',
+      'forget',
+      'found_org',
+      'fulfil',
+      'get_contract',
+      'get_definition',
+      'get_experience',
+      'get_invention',
+      'get_org',
+      'get_proposal',
+      'get_research',
+      'get_self',
+      'invent',
+      'join_org',
+      'leave_org',
+      'list_contracts',
+      'list_orgs',
+      'observe',
+      'offer_contract',
+      'poll',
+      'propose',
+      'register',
+      'revoke_grant',
+      'rules',
+      'say',
+      'set_attention',
+      'set_routine',
+      'vote',
+      'withdraw_contract',
+    ]);
     expect(await anon.call('get_self')).toEqual({ code: 'UNAUTHORIZED', retryable: false });
     const reg = await anon.call('register', { code: invited['registrationCode'] });
     expect(reg).toMatchObject({ code: 'OK', token: expect.stringMatching(/^mwt_/) });

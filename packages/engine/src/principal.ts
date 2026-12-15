@@ -7,8 +7,8 @@
 // deltaSeq) or anything about other principals. The perception is core's `perceive`, the same view
 // an NPC thinks with (phase1-rules-m2 §6.2, m3 §7.1, m4 §8.1).
 import { compareUtf8, isIntString } from '@mw/canon';
-import { G2_RESOURCES, contractFor, contractIdsOfPrincipal, escrowBalancesFor, expRange, g2Numbers, isG2Params, musesOwnedBy, orgFor, perceive, proposalFor, publicReceiptOf, treasuryOf } from '@mw/core';
-import type { Attention, ContractRow, ExpRow, G2Env, OrgRow, PerceptionView, ProposalRow, PublicReceipt, RoutineState, WorldEnv, WorldState } from '@mw/core';
+import { G2_RESOURCES, contractFor, contractIdsOfPrincipal, definitionFor, escrowBalancesFor, expRange, g2Numbers, inventionFor, isG2Params, knowledgeFor, musesOwnedBy, orgFor, perceive, proposalFor, publicReceiptOf, researchFor, treasuryOf } from '@mw/core';
+import type { Attention, ContractRow, DefinitionView, ExpRow, FindingRow, G2Env, InventionRow, KnowRow, KnowledgeView, OrgRow, PerceptionView, ProposalRow, PublicReceipt, RoutineState, WorldEnv, WorldState } from '@mw/core';
 import { NOT_AVAILABLE } from './types.ts';
 import type { NotAvailable } from './types.ts';
 
@@ -409,4 +409,130 @@ export function proposalOf(state: WorldState, principalId: string, proposalId: s
   const proposal = proposalFor(state, principalId, proposalId);
   if (proposal === undefined) return NOT_AVAILABLE;
   return { code: 'OK', retryable: false, tick: state.get('clock', 'clock')?.tick ?? '0', proposal };
+}
+
+export type ResearchResponse =
+  | {
+      readonly code: 'OK';
+      readonly retryable: false;
+      readonly tick: string;
+      readonly findings: readonly FindingRow[];
+      readonly inventions: readonly InventionRow[];
+      readonly knows: readonly KnowRow[];
+    }
+  | NotAvailable;
+
+/**
+ * The research of one of the principal's own bodies (phase3-rules-m3 §13): its findings, its proposals and the
+ * definitions it knows. A delegate does not see them; for anybody but the owner the body has none (NOT_AVAILABLE).
+ */
+export function researchOf(state: WorldState, principalId: string, actorId: string): ResearchResponse {
+  if (typeof principalId !== 'string' || typeof actorId !== 'string' || !state.hasTable('finding')) return NOT_AVAILABLE;
+  const research = researchFor(state, principalId, actorId);
+  if (research === undefined) return NOT_AVAILABLE;
+  return { code: 'OK', retryable: false, tick: state.get('clock', 'clock')?.tick ?? '0', ...research };
+}
+
+export type DefinitionResponse = { readonly code: 'OK'; readonly retryable: false; readonly tick: string; readonly definition: DefinitionView } | NotAvailable;
+
+/**
+ * A definition one of the principal's bodies knows (phase3-rules-m3 §13): its visible columns, and the inventor's
+ * columns for the inventor's owner only. NOT_AVAILABLE otherwise, whether the definition exists or not.
+ */
+export function definitionOf(state: WorldState, principalId: string, defId: string): DefinitionResponse {
+  if (typeof principalId !== 'string' || typeof defId !== 'string' || !state.hasTable('def')) return NOT_AVAILABLE;
+  const definition = definitionFor(state, principalId, defId);
+  if (definition === undefined) return NOT_AVAILABLE;
+  return { code: 'OK', retryable: false, tick: state.get('clock', 'clock')?.tick ?? '0', definition };
+}
+
+/** Decided proposals per research page: the default and the most. */
+export const DEFAULT_DECIDED_PAGE = 20;
+export const MAX_DECIDED_PAGE = 200;
+
+/**
+ * One page of a body's research. The first page (no `before`) has everything bounded: its findings (at most
+ * maxFindings), its proposals under review (at most maxOpenInventions while it lives), the definitions it knows (at
+ * most maxKnown, each with the columns its owner may see), and the newest decided proposals. A later page (`before`
+ * given) has only the next decided proposals. `older` is the proposal to pass as `before` for the next page, null at
+ * the end.
+ */
+export type ResearchPageResponse =
+  | {
+      readonly code: 'OK';
+      readonly retryable: false;
+      readonly tick: string;
+      readonly actorId: string;
+      readonly findings?: readonly FindingRow[];
+      readonly reviewing?: readonly InventionRow[];
+      readonly knows?: readonly KnowledgeView[];
+      readonly decided: readonly InventionRow[];
+      readonly older: string | null;
+    }
+  | NotAvailable;
+
+export type ResearchPageRequest = {
+  readonly principalId: string;
+  /** One of the principal's bodies; default: its living body. */
+  readonly actorId?: string;
+  /** Decided proposals on this page, 1 … MAX_DECIDED_PAGE (default DEFAULT_DECIDED_PAGE). */
+  readonly max?: number;
+  /** A decided proposal of the body, from `older` of the page before: the page goes on after it. */
+  readonly before?: string;
+};
+
+/** Decided proposals, newest first: decideTick descending, then inventionId in byte order. */
+function newestFirst(a: InventionRow, b: InventionRow): number {
+  const x = bigOf(a.decideTick);
+  const y = bigOf(b.decideTick);
+  if (x !== y) return x > y ? -1 : 1;
+  return compareUtf8(a.inventionId, b.inventionId);
+}
+
+/** Proposals under review, in the order the research phase decides them: (decideTick, inventionId). */
+function dueFirst(a: InventionRow, b: InventionRow): number {
+  const x = bigOf(a.decideTick);
+  const y = bigOf(b.decideTick);
+  if (x !== y) return x < y ? -1 : 1;
+  return compareUtf8(a.inventionId, b.inventionId);
+}
+
+/**
+ * A page of the research of one of the principal's bodies (phase3-rules-m3 §13), for the gateway's get_research in
+ * one read: see ResearchPageResponse. NOT_AVAILABLE for anybody but the body's owner (a delegate too), without a living
+ * body when none is named, for a malformed page, and for a `before` that is not a decided proposal of that body.
+ */
+export function researchPageOf(state: WorldState, request: ResearchPageRequest): ResearchPageResponse {
+  const { principalId, before } = request;
+  const max = request.max ?? DEFAULT_DECIDED_PAGE;
+  if (typeof principalId !== 'string' || !state.hasTable('finding') || !Number.isSafeInteger(max) || max < 1 || max > MAX_DECIDED_PAGE) return NOT_AVAILABLE;
+  if ((request.actorId !== undefined && typeof request.actorId !== 'string') || (before !== undefined && typeof before !== 'string')) return NOT_AVAILABLE;
+  const actorId = request.actorId ?? bodyOf(state, principalId);
+  if (actorId === null) return NOT_AVAILABLE;
+  const research = researchFor(state, principalId, actorId);
+  const knows = knowledgeFor(state, principalId, actorId);
+  if (research === undefined || knows === undefined) return NOT_AVAILABLE;
+  const decided = research.inventions.filter((i) => i.status !== 'reviewing').sort(newestFirst);
+  let from = 0;
+  if (before !== undefined) {
+    const at = decided.findIndex((i) => i.inventionId === before);
+    if (at < 0) return NOT_AVAILABLE;
+    from = at + 1;
+  }
+  const page = decided.slice(from, from + max);
+  const older = from + max < decided.length ? (page.at(-1)?.inventionId ?? null) : null;
+  const tick = state.get('clock', 'clock')?.tick ?? '0';
+  if (before !== undefined) return { code: 'OK', retryable: false, tick, actorId, decided: page, older };
+  const reviewing = research.inventions.filter((i) => i.status === 'reviewing').sort(dueFirst);
+  return { code: 'OK', retryable: false, tick, actorId, findings: research.findings, reviewing, knows, decided: page, older };
+}
+
+export type InventionResponse = { readonly code: 'OK'; readonly retryable: false; readonly tick: string; readonly invention: InventionRow } | NotAvailable;
+
+/** One proposal, for the owner of the body that made it only (phase3-rules-m3 §13); NOT_AVAILABLE otherwise, whether it exists or not. */
+export function inventionOf(state: WorldState, principalId: string, inventionId: string): InventionResponse {
+  if (typeof principalId !== 'string' || typeof inventionId !== 'string' || !state.hasTable('invention')) return NOT_AVAILABLE;
+  const invention = inventionFor(state, principalId, inventionId);
+  if (invention === undefined) return NOT_AVAILABLE;
+  return { code: 'OK', retryable: false, tick: state.get('clock', 'clock')?.tick ?? '0', invention };
 }
