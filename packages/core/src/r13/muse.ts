@@ -24,6 +24,7 @@ export const ROUTINE_ISSUER = 'sys/routine';
 /** The attention settings a new muse row starts with (phase2-rules-m1 §4.1; contract: phase3-rules-m1 §7). */
 export const DEFAULT_ATTENTION: Attention = Object.freeze({
   contract: 'notify',
+  org: 'notify',
   daily: 'low',
   heard: 'notify',
   hungerWake: '3',
@@ -60,9 +61,18 @@ export function attentionFor(attention: Attention, item: ExpItem): AttentionLeve
       return attention.routineStopped;
     case 'contract':
       // phase3-rules-m1b §6: an offer is raised one level (low → notify, notify → wake, wake → wake)
-      if (item.event === 'offered') return attention.contract === 'low' ? 'notify' : 'wake';
+      if (item.event === 'offered') return raised(attention.contract);
       return attention.contract;
+    case 'org':
+      // phase3-rules-m2 §7: an invitation is raised one level (a proposal awaiting the body's own vote is
+      // raised by its writer, which knows whose vote is still needed)
+      return item.event === 'invited' ? raised(attention.org) : attention.org;
   }
+}
+
+/** One attention level higher (low → notify, notify → wake, wake → wake). */
+export function raised(level: AttentionLevel): AttentionLevel {
+  return level === 'low' ? 'notify' : 'wake';
 }
 
 /**
@@ -70,12 +80,13 @@ export function attentionFor(attention: Attention, item: ExpItem): AttentionLeve
  * actorId, seq, tick and its attention level, becomes exp[a, seq]. An actor
  * without a muse row gets nothing (NPCs keep no experience log).
  */
-export function appendExp(draft: StateDraft, actorId: string, item: ExpItem, tick: string): void {
+export function appendExp(draft: StateDraft, actorId: string, item: ExpItem, tick: string, raise = false): void {
   const muse = draft.get('muse', actorId);
   if (muse === undefined) return;
   const seq = toIntString(BigInt(muse.expSeq) + 1n);
   draft.put('muse', actorId, { ...muse, expSeq: seq });
-  const row: ExpRow = { ...item, actorId, seq, tick, attention: attentionFor(muse.attention, item) };
+  const level = attentionFor(muse.attention, item);
+  const row: ExpRow = { ...item, actorId, seq, tick, attention: raise ? raised(level) : level };
   draft.put('exp', [actorId, seq], row);
 }
 

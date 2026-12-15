@@ -9,11 +9,12 @@ Section references (S1 .. S13) are to the profile; "M1 Sn" .. "M5 Sn" are to the
 Phase 1 documents; "P2 Sn" is to phase2-rules-m1.md (incarnation, experience, SAY, config-v1,
 routines, split tick budgets), "P3 Sn" to phase2-rules-m3.md (the body's pace, the fatigue limit,
 the improved routine), "P4 Sn" to phase2-rules-m4.md (the economy calibration) and "C1 Sn" to
-phase3-rules-m1.md (generator g2 version 9: contracts and delegation) and "C1b Sn" to phase3-rules-m1b.md
-(rule bundle r12: work-only authority, collateral, revocation at acceptance).  There are no
+phase3-rules-m1.md (generator g2 version 9: contracts and delegation), "C1b Sn" to phase3-rules-m1b.md
+(work-only authority, collateral, revocation at acceptance) and "C2 Sn" to phase3-rules-m2.md (rule bundle
+r13: organisations).  There are no
 v1 code paths (profile S13.3) and no code path for earlier g2 versions (g2 v1 .. v8 and r3 .. r10 are
 replaced).  Generator g1 (version 2) with rules r2 is kept unchanged next to generator g2 (version 9)
-with rules r12; the generator selects the family.
+with rules r13; the generator selects the family.
 """
 import base64
 import hashlib
@@ -392,14 +393,14 @@ RULES_DIGEST = H("rules-v1", {"id": "r2", "version": "1"})
 # only in tests and in the reference implementation (so: in every scenario run).
 RULES_ALIAS_DIGEST = H("rules-v1", {"id": "r2", "version": "2"})
 DEFAULT_REGISTRY = (RULES_DIGEST, RULES_ALIAS_DIGEST)
-# C1 S1 / C1b S1: generator g2 version 9 and rule bundle r12 version 1, plus the r12 test
+# C1 S1 / C2 S1: generator g2 version 9 and rule bundle r13 version 1, plus the r13 test
 # alias (version 2, same semantics; registered only in tests and here).  The
-# registry is chosen by the generator: g1 -> r2 family, g2 version 9 -> r12 family (r11 is gone).
+# registry is chosen by the generator: g1 -> r2 family, g2 version 9 -> r13 family (r12 is gone).
 # g2 version 8 and r10 (and everything before them) are replaced without a code path.
 GEN2_DIGEST = H("gen-v1", {"id": "g2", "version": "9"})
-RULES12_DIGEST = H("rules-v1", {"id": "r12", "version": "1"})
-RULES12_ALIAS_DIGEST = H("rules-v1", {"id": "r12", "version": "2"})
-G2_REGISTRY = (RULES12_DIGEST, RULES12_ALIAS_DIGEST)
+RULES13_DIGEST = H("rules-v1", {"id": "r13", "version": "1"})
+RULES13_ALIAS_DIGEST = H("rules-v1", {"id": "r13", "version": "2"})
+G2_REGISTRY = (RULES13_DIGEST, RULES13_ALIAS_DIGEST)
 BODY_OPS = ("MOVE", "WORK", "CRAFT")      # P3 S3: the body's ops (not SELL, BUY, TRANSFER, SAY)
 MIND_PRINCIPAL = "sys/mind"         # M2 S5: issuer[0] of every mind order
 ROUTINE_PRINCIPAL = "sys/routine"   # P2 S8: issuer[0] of every routine order
@@ -843,7 +844,8 @@ CONTROL_TABLES = ("authority", "clock", "counters", "decision",
 STATE_TABLES_G2 = ("actor", "balance", "body", "cell", "ledger", "market", "npc", "population",
                    "settlement", "site", "vital")
 CONTROL_TABLES_G2 = ("authority", "belief", "board", "clock", "contract", "counters", "decision", "exp", "inbox",
-                     "job", "mind", "muse", "order", "principal", "rules")        # C1 S3.3: contract
+                     "job", "mind", "muse", "order", "org", "principal", "proposal",
+                     "rules")                                     # C1 S3.3: contract; C2 S4.5: org, proposal
 
 
 class Tables:
@@ -960,13 +962,13 @@ def _exact(obj, keys, what):
 
 
 B64_FORM = re.compile(r"(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?")
-ATTENTION_KEYS = ("contract", "daily", "heard", "hungerWake", "orderDone", "orderFailed",
-                  "routineStopped")                                       # P2 S4.1, C1 S7
+ATTENTION_KEYS = ("contract", "daily", "heard", "hungerWake", "orderDone", "orderFailed", "org",
+                  "routineStopped")                                       # P2 S4.1, C1 S7, C2 S7
 ATTENTION_LEVELS = ("low", "notify", "wake")
 ROUTINE_KEYS = ("plan", "maxRuns", "untilTick", "stopIfHungerAtLeast", "everyTicks",
                 "stopAfterFailures")                                                          # P3 S5.1
 DEFAULT_ATTENTION = {"contract": "notify", "daily": "low", "heard": "notify", "hungerWake": "3",
-                     "orderDone": "notify", "orderFailed": "wake", "routineStopped": "wake"}
+                     "orderDone": "notify", "orderFailed": "wake", "org": "notify", "routineStopped": "wake"}
 
 
 def decode_b64_canonical(text):
@@ -1020,25 +1022,25 @@ def is_well_formed_utf8(data):
 
 def check_op(op, family="r2", max_trade=None, max_speech=None):
     """family is the rule-bundle family of the world: "r2" knows MOVE and TRANSFER,
-    "r12" adds WORK and CRAFT (M1 S6), SELL and BUY (M3 S5; max_trade is the Parameters'
+    "r13" adds WORK and CRAFT (M1 S6), SELL and BUY (M3 S5; max_trade is the Parameters'
     market.maxTradeQty) and SAY (P2 S6; max_speech is muse.maxSpeechBytes)."""
     if not isinstance(op, dict) or not isinstance(op.get("kind"), str):
         raise DeclError("op: not an object with kind")
-    if family == "r12" and op["kind"] in ("SELL", "BUY"):
+    if family == "r13" and op["kind"] in ("SELL", "BUY"):
         _exact(op, ("kind", "resource", "qty"), op["kind"])
         if not (isinstance(op["resource"], str) and op["resource"] in TRADE_RESOURCES):
             raise DeclError("%s: resource must be grain, ore, tools or wood" % op["kind"])
         if not is_int_string(op["qty"]) or not 1 <= int(op["qty"]) <= max_trade:
             raise DeclError("%s: qty must be an IntString in 1..maxTradeQty" % op["kind"])
-    elif family == "r12" and op["kind"] == "WORK":
+    elif family == "r13" and op["kind"] == "WORK":
         _exact(op, ("kind", "site"), "WORK")
         if not is_site_key(op["site"]):
             raise DeclError("WORK: site must be \"x,y\" with decimal IntStrings")
-    elif family == "r12" and op["kind"] == "CRAFT":
+    elif family == "r13" and op["kind"] == "CRAFT":
         _exact(op, ("kind", "recipe"), "CRAFT")
         if op["recipe"] != "tools":
             raise DeclError("CRAFT: unknown recipe")
-    elif family == "r12" and op["kind"] == "SAY":
+    elif family == "r13" and op["kind"] == "SAY":
         _exact(op, ("kind", "textB64"), "SAY")
         data = decode_b64_canonical(op["textB64"])
         if data is None:
@@ -1063,7 +1065,7 @@ def check_op(op, family="r2", max_trade=None, max_speech=None):
 
 def check_plan(plan, limits, family, max_trade, max_speech, what, step=None):
     """S6.4 step 1 for a plan (a command's, or a routine's: P2 S7 checks it the same way).  For
-    the r12 family step is laws.ticksPerStep: P3 S3.4 adds at most one body op per stage and, after
+    the r13 family step is laws.ticksPerStep: P3 S3.4 adds at most one body op per stage and, after
     a stage holding a MOVE, after >= ticksPerStep (the detail names the stage)."""
     if not isinstance(plan, list):
         raise DeclError("%s: plan must be an array" % what)
@@ -1102,7 +1104,7 @@ def check_plan(plan, limits, family, max_trade, max_speech, what, step=None):
 
 
 def check_attention(att):
-    """P2 S4.1 / S7 with C1 S7: all seven fields; levels low / notify / wake, hungerWake an IntString >= 1."""
+    """P2 S4.1 / S7 with C1 S7, C2 S7: all eight fields; levels low / notify / wake, hungerWake an IntString >= 1."""
     _exact(att, ATTENTION_KEYS, "attention")
     for k in ATTENTION_KEYS:
         if k == "hungerWake":
@@ -1120,6 +1122,149 @@ TERM_KEYS = {"deposit": ("kind", "party", "resource", "qty"),
              "grant": ("kind", "from", "to", "ops", "after", "until")}
 
 
+def check_contract_body(parties, accept_by, terms, proposer, cl, E):
+    """C1 S4.2 structure of a contract's body (parties, acceptBy, terms) with its proposer: contract-v1's actor,
+    or the organisation of an org offer (C2 S5.3)."""
+    def int_in(v, lo, hi, what):
+        if not is_int_string(v) or not lo <= int(v) <= hi:
+            raise DeclError("%s must be an IntString in %d..%d" % (what, lo, hi))
+    if not (isinstance(parties, list) and all(is_id(x) for x in parties)):
+        raise DeclError("contract-v1: parties must be an array of Id")
+    if not 2 <= len(parties) <= cl["maxParties"] or len(set(parties)) != len(parties):
+        raise DeclError("contract-v1: 2 <= |parties| <= maxParties, no duplicate")
+    if proposer not in parties:
+        raise DeclError("contract-v1: the proposer must be a party")
+    int_in(accept_by, E, E + cl["maxTicks"], "contract-v1: acceptBy")
+    if not isinstance(terms, list) or not 1 <= len(terms) <= cl["maxTerms"]:
+        raise DeclError("contract-v1: 1 <= |terms| <= maxTerms")
+    for i, t in enumerate(terms):
+        if not isinstance(t, dict) or t.get("kind") not in TERM_KEYS:
+            raise DeclError("term %d: unknown kind" % i)
+        _exact(t, TERM_KEYS[t["kind"]], "term %d" % i)
+        for f in ("party", "to", "from"):
+            if f in t and (not isinstance(t[f], str) or t[f] not in parties):
+                raise DeclError("term %d: %s must be a party" % (i, f))
+        if "resource" in t and not (isinstance(t["resource"], str) and t["resource"] in RESOURCES):
+            raise DeclError("term %d: unknown resource" % i)
+        if "qty" in t:
+            int_in(t["qty"], 1, INT64_MAX, "term %d: qty" % i)
+        if t["kind"] == "deliver":
+            int_in(t["within"], 1, cl["maxTicks"], "term %d: within" % i)
+        elif t["kind"] == "pay":
+            int_in(t["after"], 0, cl["maxTicks"], "term %d: after" % i)
+        elif t["kind"] == "grant":
+            if t["from"] == t["to"]:
+                raise DeclError("term %d: grant from == to" % i)
+            ops = t["ops"]
+            if not (isinstance(ops, list) and 1 <= len(ops)
+                    and all(isinstance(o, str) and o in ("cancel", "command", "work") for o in ops)
+                    and all(ops[k].encode("utf-8") < ops[k + 1].encode("utf-8") for k in range(len(ops) - 1))):
+                raise DeclError("term %d: ops must be a non-empty byte-ordered subset of [cancel, command, work]"
+                                % i)
+            int_in(t["after"], 0, cl["maxTicks"], "term %d: after" % i)
+            int_in(t["until"], 0, cl["maxTicks"], "term %d: until" % i)
+            if not int(t["after"]) < int(t["until"]):
+                raise DeclError("term %d: after < until required" % i)
+    for i, t in enumerate(terms):
+        if t["kind"] != "pay":
+            continue
+        for f in ("onDelivery", "onBreach"):                       # C1b S3.1: onBreach like onDelivery
+            od = t[f]
+            if od is not None and not (is_int_string(od) and int(od) < len(terms)
+                                       and terms[int(od)]["kind"] == "deliver"):
+                raise DeclError("terms[%d]: %s must name a deliver term" % (i, f))
+        if t["onDelivery"] is not None and t["onBreach"] is not None:
+            raise DeclError("terms[%d]: onDelivery and onBreach cannot both be set" % i)
+        if (t["onDelivery"] is not None or t["onBreach"] is not None) and t["after"] != "0":
+            raise DeclError("terms[%d]: onDelivery / onBreach require after 0" % i)
+    for r in RESOURCES:                      # the conservation of every resource
+        dep = sum(int(t["qty"]) for t in terms if t["kind"] == "deposit" and t["resource"] == r)
+        dlv = sum(int(t["qty"]) for t in terms if t["kind"] == "deliver" and t["resource"] == r)
+        pay = sum(int(t["qty"]) for t in terms if t["kind"] == "pay" and t["resource"] == r)
+        pay0 = sum(int(t["qty"]) for t in terms if t["kind"] == "pay" and t["resource"] == r
+                   and t["onDelivery"] is None and t["onBreach"] is None)          # C1b S3.1
+        if pay > dep + dlv:
+            raise DeclError("conservation: %s pays %d > deposits %d + delivers %d" % (r, pay, dep, dlv))
+        if pay0 > dep:
+            raise DeclError("conservation: %s unconditional pays %d > deposits %d" % (r, pay0, dep))
+    return "contract"
+
+
+def check_charter(ch, cl, what):
+    """C2 S5.2: {decision head | majority, 1 <= votingTicks <= maxTicks}."""
+    _exact(ch, ("decision", "votingTicks"), what)
+    if not (isinstance(ch["decision"], str) and ch["decision"] in ("head", "majority")):
+        raise DeclError("%s: decision must be head or majority" % what)
+    if not is_int_string(ch["votingTicks"]) or not 1 <= int(ch["votingTicks"]) <= cl["maxTicks"]:
+        raise DeclError("%s: votingTicks must be an IntString in 1..maxTicks" % what)
+
+
+ORG_SCHEMAS = {"org-found-v1": "org-found", "org-propose-v1": "org-propose", "org-vote-v1": "org-vote",
+               "org-join-v1": "org-join", "org-leave-v1": "org-leave", "org-decline-v1": "org-decline"}   # C2 S5
+ACTION_KEYS = {"pay": ("kind", "to", "resource", "qty"), "admit": ("kind", "actor"), "expel": ("kind", "actor"),
+               "wage": ("kind", "to", "resource", "qty", "everyTicks", "untilTick"), "stopWage": ("kind", "wageId"),
+               "charter": ("kind", "decision", "votingTicks"), "head": ("kind", "actor"), "dissolve": ("kind",),
+               "offer": ("kind", "contract"), "accept": ("kind", "contract"),
+               "fulfil": ("kind", "contract", "term"), "withdraw": ("kind", "contract")}
+
+
+def check_org_envelope(payload, schema, cl, E):
+    """C2 S5.2 - S5.7 structure (S6.4 step 1)."""
+    def int_in(v, lo, hi, what):
+        if not is_int_string(v) or not lo <= int(v) <= hi:
+            raise DeclError("%s must be an IntString in %d..%d" % (what, lo, hi))
+    if schema == "org-found-v1":
+        _exact(payload, ("schema", "key", "actor", "nameB64", "charter"), schema)
+        if not (is_id(payload["key"]) and is_id(payload["actor"])):
+            raise DeclError("org-found-v1: key/actor must be Id")
+        name = decode_b64_canonical(payload["nameB64"])
+        if name is None or not is_well_formed_utf8(name) or not 1 <= len(name) <= ORG_MAX_NAME_BYTES:
+            raise DeclError("org-found-v1: nameB64 must be canonical Base64 of 1..64 bytes of UTF-8")
+        check_charter(payload["charter"], cl, "org-found-v1: charter")
+    elif schema == "org-propose-v1":
+        _exact(payload, ("schema", "key", "actor", "org", "action"), schema)
+        if not (is_id(payload["key"]) and is_id(payload["actor"]) and is_id(payload["org"])):
+            raise DeclError("org-propose-v1: key/actor/org must be Id")
+        a = payload["action"]
+        if not isinstance(a, dict) or a.get("kind") not in ACTION_KEYS:
+            raise DeclError("action: unknown kind")
+        _exact(a, ACTION_KEYS[a["kind"]], "action " + a["kind"])
+        for f in ("to", "actor", "contract"):
+            if f in a and a["kind"] != "offer" and not is_id(a[f]):
+                raise DeclError("action: %s must be Id" % f)
+        if "resource" in a and not (isinstance(a["resource"], str) and a["resource"] in RESOURCES):
+            raise DeclError("action: unknown resource")
+        if "qty" in a:
+            int_in(a["qty"], 1, INT64_MAX, "action: qty")
+        if a["kind"] == "wage":
+            int_in(a["everyTicks"], 1, cl["maxTicks"], "action: everyTicks")
+            int_in(a["untilTick"], E, E + cl["maxTicks"], "action: untilTick")
+        elif a["kind"] == "stopWage":
+            int_in(a["wageId"], 0, INT64_MAX, "action: wageId")
+        elif a["kind"] == "charter":
+            check_charter({"decision": a["decision"], "votingTicks": a["votingTicks"]}, cl, "action charter")
+        elif a["kind"] == "fulfil":
+            int_in(a["term"], 0, INT64_MAX, "action: term")
+        elif a["kind"] == "offer":
+            b = a["contract"]
+            _exact(b, ("parties", "acceptBy", "terms"), "action offer: contract")
+            parties = b["parties"]
+            if not (isinstance(parties, list) and all(is_id(x) for x in parties)):
+                raise DeclError("action offer: parties must be an array of Id")
+            check_contract_body(parties, b["acceptBy"], b["terms"], payload["org"], cl, E)
+    elif schema == "org-vote-v1":
+        _exact(payload, ("schema", "key", "actor", "proposal", "vote"), schema)
+        if not (is_id(payload["key"]) and is_id(payload["actor"]) and is_id(payload["proposal"])):
+            raise DeclError("org-vote-v1: key/actor/proposal must be Id")
+        if not (isinstance(payload["vote"], str) and payload["vote"] in ("yes", "no")):
+            raise DeclError("org-vote-v1: vote must be yes or no")
+    else:
+        _exact(payload, ("schema", "key", "actor", "org"), schema)
+        if not (is_id(payload["key"]) and is_id(payload["actor"]) and is_id(payload["org"])):
+            raise DeclError("%s: key/actor/org must be Id" % schema)
+    return ORG_SCHEMAS[schema]
+
+
 def check_contract_envelope(payload, schema, cl, E):
     """C1 S4.2 - S4.6 structure (S6.4 step 1): INVALID_DECLARATION on any violation.  cl holds the
     Parameters' contract limits (ints), E the eligible tick."""
@@ -1130,68 +1275,7 @@ def check_contract_envelope(payload, schema, cl, E):
         _exact(payload, ("schema", "key", "actor", "parties", "acceptBy", "terms"), "contract-v1")
         if not (is_id(payload["key"]) and is_id(payload["actor"])):
             raise DeclError("contract-v1: key/actor must be Id")
-        parties = payload["parties"]
-        if not (isinstance(parties, list) and all(is_id(x) for x in parties)):
-            raise DeclError("contract-v1: parties must be an array of Id")
-        if not 2 <= len(parties) <= cl["maxParties"] or len(set(parties)) != len(parties):
-            raise DeclError("contract-v1: 2 <= |parties| <= maxParties, no duplicate")
-        if payload["actor"] not in parties:
-            raise DeclError("contract-v1: actor must be a party")
-        int_in(payload["acceptBy"], E, E + cl["maxTicks"], "contract-v1: acceptBy")
-        terms = payload["terms"]
-        if not isinstance(terms, list) or not 1 <= len(terms) <= cl["maxTerms"]:
-            raise DeclError("contract-v1: 1 <= |terms| <= maxTerms")
-        for i, t in enumerate(terms):
-            if not isinstance(t, dict) or t.get("kind") not in TERM_KEYS:
-                raise DeclError("term %d: unknown kind" % i)
-            _exact(t, TERM_KEYS[t["kind"]], "term %d" % i)
-            for f in ("party", "to", "from"):
-                if f in t and (not isinstance(t[f], str) or t[f] not in parties):
-                    raise DeclError("term %d: %s must be a party" % (i, f))
-            if "resource" in t and not (isinstance(t["resource"], str) and t["resource"] in RESOURCES):
-                raise DeclError("term %d: unknown resource" % i)
-            if "qty" in t:
-                int_in(t["qty"], 1, INT64_MAX, "term %d: qty" % i)
-            if t["kind"] == "deliver":
-                int_in(t["within"], 1, cl["maxTicks"], "term %d: within" % i)
-            elif t["kind"] == "pay":
-                int_in(t["after"], 0, cl["maxTicks"], "term %d: after" % i)
-            elif t["kind"] == "grant":
-                if t["from"] == t["to"]:
-                    raise DeclError("term %d: grant from == to" % i)
-                ops = t["ops"]
-                if not (isinstance(ops, list) and 1 <= len(ops)
-                        and all(isinstance(o, str) and o in ("cancel", "command", "work") for o in ops)
-                        and all(ops[k].encode("utf-8") < ops[k + 1].encode("utf-8") for k in range(len(ops) - 1))):
-                    raise DeclError("term %d: ops must be a non-empty byte-ordered subset of [cancel, command, work]"
-                                    % i)
-                int_in(t["after"], 0, cl["maxTicks"], "term %d: after" % i)
-                int_in(t["until"], 0, cl["maxTicks"], "term %d: until" % i)
-                if not int(t["after"]) < int(t["until"]):
-                    raise DeclError("term %d: after < until required" % i)
-        for i, t in enumerate(terms):
-            if t["kind"] != "pay":
-                continue
-            for f in ("onDelivery", "onBreach"):                       # C1b S3.1: onBreach like onDelivery
-                od = t[f]
-                if od is not None and not (is_int_string(od) and int(od) < len(terms)
-                                           and terms[int(od)]["kind"] == "deliver"):
-                    raise DeclError("terms[%d]: %s must name a deliver term" % (i, f))
-            if t["onDelivery"] is not None and t["onBreach"] is not None:
-                raise DeclError("terms[%d]: onDelivery and onBreach cannot both be set" % i)
-            if (t["onDelivery"] is not None or t["onBreach"] is not None) and t["after"] != "0":
-                raise DeclError("terms[%d]: onDelivery / onBreach require after 0" % i)
-        for r in RESOURCES:                      # the conservation of every resource
-            dep = sum(int(t["qty"]) for t in terms if t["kind"] == "deposit" and t["resource"] == r)
-            dlv = sum(int(t["qty"]) for t in terms if t["kind"] == "deliver" and t["resource"] == r)
-            pay = sum(int(t["qty"]) for t in terms if t["kind"] == "pay" and t["resource"] == r)
-            pay0 = sum(int(t["qty"]) for t in terms if t["kind"] == "pay" and t["resource"] == r
-                       and t["onDelivery"] is None and t["onBreach"] is None)          # C1b S3.1
-            if pay > dep + dlv:
-                raise DeclError("conservation: %s pays %d > deposits %d + delivers %d" % (r, pay, dep, dlv))
-            if pay0 > dep:
-                raise DeclError("conservation: %s unconditional pays %d > deposits %d" % (r, pay0, dep))
-        return "contract"
+        return check_contract_body(payload["parties"], payload["acceptBy"], payload["terms"], payload["actor"], cl, E)
     fields = {"accept-v1": ("schema", "key", "actor", "contract"),
               "fulfil-v1": ("schema", "key", "actor", "contract", "term"),
               "revoke-v1": ("schema", "key", "actor", "contract", "term"),
@@ -1219,7 +1303,7 @@ def check_structure(payload, limits, family="r2", max_trade=None, max_speech=Non
         if not (is_id(payload["key"]) and is_id(payload["targetKey"])):
             raise DeclError("cancel-v2: key/targetKey must be Id")
         return "cancel"
-    if family == "r12" and schema == "config-v1":
+    if family == "r13" and schema == "config-v1":
         keys = set(payload)
         if not ({"schema", "key", "actor"} <= keys <= {"schema", "key", "actor", "attention", "routine"}
                 and keys & {"attention", "routine"}):
@@ -1244,8 +1328,10 @@ def check_structure(payload, limits, family="r2", max_trade=None, max_speech=Non
             if not is_int_string(routine["stopIfHungerAtLeast"]) or int(routine["stopIfHungerAtLeast"]) < 1:
                 raise DeclError("routine: stopIfHungerAtLeast must be an IntString >= 1")
         return "config"
-    if family == "r12" and schema in CONTRACT_SCHEMAS:
+    if family == "r13" and schema in CONTRACT_SCHEMAS:
         return check_contract_envelope(payload, schema, contract_limits, E)
+    if family == "r13" and schema in ORG_SCHEMAS:
+        return check_org_envelope(payload, schema, contract_limits, E)
     if schema != "command-v1":
         # cancel-v1 included (S6.2): an unknown schema in v2
         raise DeclError("unknown schema")
@@ -1377,7 +1463,11 @@ def authority_ok(row, op_name, at_tick):
 
 
 LIVE = ("pending", "waiting")
+# C2 S2: the rules' organisation constants
+ORG_MAX_MEMBERS, ORG_MAX_PER_PRINCIPAL, ORG_MAX_OPEN_PROPOSALS = 16, 4, 16
+ORG_MAX_WAGES, ORG_MAX_NAME_BYTES, ORG_MAX_LIVE_CONTRACTS = 16, 64, 8
 CONTRACT_KINDS = ("contract", "accept", "fulfil", "revoke", "withdraw")
+ORG_KINDS = ("org-found", "org-propose", "org-vote", "org-join", "org-leave", "org-decline")
 
 # S8.3: the public receipt, in this field order.  Never carries acceptSeq,
 # orderId, jobId, enqueueSeq or deltaSeq(s).
@@ -1394,7 +1484,7 @@ class World:
     def __init__(self, seed, params, cell_order=None, world_id=DEFAULT_WORLD_ID,
                  registry=None):
         """Create a world.  Parameters with a g2-params-* schema select generator g2
-        version 9 (M1 .. M5, P2, P3, P4, C1 and C1b, rules r12; only g2-params-v9 validates); anything else is
+        version 9 (M1 .. M5, P2, P3, P4, C1, C1b and C2, rules r13; only g2-params-v9 validates); anything else is
         generator g1 version 2 (rules r2).
         cell_order (optional) is only a test hook: a permutation of the (x, y)
         generation order; it must not change any digest.  world_id is outside both
@@ -1418,13 +1508,13 @@ class World:
         self.params = params
         self.limits = params["limits"]
         self.gen_id = "g2" if g2 else "g1"
-        self.family = "r12" if g2 else "r2"
+        self.family = "r13" if g2 else "r2"
         if registry is None:
             registry = G2_REGISTRY if g2 else DEFAULT_REGISTRY
         self.registry = tuple(registry)
         self.gen = GEN2_DIGEST if g2 else GEN_DIGEST
         # always equal to the rules row's "rules" field
-        self.rules = RULES12_DIGEST if g2 else RULES_DIGEST
+        self.rules = RULES13_DIGEST if g2 else RULES_DIGEST
         self.contract_limits = ({k: int(params["contract"][k]) for k in G2_CONTRACT_KEYS} if g2 else None)
         self._last_mind_order = {}   # actorId -> newest mind orderId (an index, not state)
         self._centre_dist = {}       # (host, about) -> whole-map steps (cells never change)
@@ -1717,6 +1807,36 @@ class World:
                 n += 1
         return n
 
+    def _parties_ok(self, parties, terms):
+        """C1 S4.2 with C2 S8: every party is an active person with a muse row and a body, or an active
+        organisation; a grant's from and to are bodies (C2 S8.3)."""
+        for a in parties:
+            if self._org_of(a) is not None:
+                if self._org_of(a)["status"] != "active":
+                    return False
+                continue
+            ar = self.state.get("actor", a)
+            if (self.control.get("muse", a) is None or ar is None or ar["kind"] != "person"
+                    or ar["status"] != "active" or self.state.get("body", a) is None):
+                return False
+        return not any(t_["kind"] == "grant" and (self.control.get("muse", t_["from"]) is None
+                                                  or self.control.get("muse", t_["to"]) is None) for t_ in terms)
+
+    def _org_of(self, a):
+        """The org row of an organisation id (C2 S4.3), else None (a body, a settlement, an escrow)."""
+        return self.control.get("org", a) if isinstance(a, str) and a.startswith("g/") else None
+
+    def _recipients(self, a):
+        """C2 S8.3: a contract item for an organisation party goes to its members' bodies, in members order."""
+        org = self._org_of(a)
+        return [m_["actor"] for m_ in org["members"]] if org is not None else [a]
+
+    def org_live_contracts(self, oid):
+        """C2 S8.1: the organisation's live contracts, counted as p's are (C1 S12): offered with the org in
+        accepted, or active with the org a party."""
+        return sum(1 for _, c in self.control.rows("contract")
+                   if (c["status"] == "offered" and oid in c["accepted"]) or (c["status"] == "active" and oid in c["parties"]))
+
     def _body_alive(self, a, at):
         actor = self.state.get("actor", a)
         body = self.state.get("body", a)
@@ -1734,11 +1854,8 @@ class World:
             cid = self.contract_id(principal, key)
             if self.control.get("contract", cid) is not None:
                 return {"code": NA}
-            for a in payload["parties"]:
-                ar = self.state.get("actor", a)
-                if (self.control.get("muse", a) is None or ar is None or ar["kind"] != "person"
-                        or ar["status"] != "active" or self.state.get("body", a) is None):
-                    return {"code": NA}
+            if not self._parties_ok(payload["parties"], payload["terms"]):
+                return {"code": NA}
             c = None
         else:
             cid = payload["contract"]
@@ -1793,11 +1910,13 @@ class World:
                       "terms": payload["terms"]}
             for a in parties:                                       # C1 S7: offered, to the others
                 if a != actor_id:
-                    self._contract_exp(a, cid, "offered", None, detail, t)
+                    for b in self._recipients(a):                             # C2 S8.3
+                        self._contract_exp(b, cid, "offered", None, detail, t)
         elif kind == "accept":
             c = dict(c, accepted=sorted(c["accepted"] + [actor_id], key=lambda x: x.encode("utf-8")))
             for a in c["parties"]:
-                self._contract_exp(a, cid, "accepted", None, actor_id, t)
+                for b in self._recipients(a):                                     # C2 S8.3
+                    self._contract_exp(b, cid, "accepted", None, actor_id, t)
         elif kind == "fulfil":
             c = dict(c, fulfil=sorted(c["fulfil"] + [payload["term"]], key=int))
         elif kind == "revoke":
@@ -1811,7 +1930,8 @@ class World:
             states[i] = "revoked"
             c = dict(c, termState=states)
             for a in c["parties"]:
-                self._contract_exp(a, cid, "revoked", payload["term"], None, t)
+                for b in self._recipients(a):                                     # C2 S8.3
+                    self._contract_exp(b, cid, "revoked", payload["term"], None, t)
         else:
             c = dict(c, withdraw=sorted(c["withdraw"] + [actor_id], key=lambda x: x.encode("utf-8")))
         self.control.put("contract", cid, c)
@@ -1831,6 +1951,434 @@ class World:
         self._append_exp(a, {"kind": "contract", "contract": cid, "event": event, "term": term,
                              "detail": detail}, T)
 
+    # ---- C2: organisations ----------------------------------------------------------------------------
+
+    @staticmethod
+    def org_id(principal, key):
+        """C2 S4.1: "g/" + hex24(H("org-id", [p, key]))."""
+        return "g/" + H("org-id", [principal, key])[:24]
+
+    @staticmethod
+    def proposal_id(principal, key):
+        """C2 S4.1: "q/" + hex24(H("proposal-id", [p, key]))."""
+        return "q/" + H("proposal-id", [principal, key])[:24]
+
+    def _payee_kind_ok(self, state, to):
+        """C2 S12: a pay or wage goes to an actor of kind person or to an organisation with an org row."""
+        row = state.get("actor", to)
+        return (row is not None and row["kind"] == "person") or self._org_of(to) is not None
+
+    def live_memberships(self, principal):
+        """C2 S5.9: founding or active organisations with a member body whose owner is p."""
+        n = 0
+        for _, o in self.control.rows("org"):
+            if o["status"] in ("founding", "active") and any(
+                    (self.control.get("muse", m_["actor"]) or {}).get("owner") == principal for m_ in o["members"]):
+                n += 1
+        return n
+
+    def _org_exp(self, a, oid, event, pid, detail, T, raise_level=False):
+        """C2 S7: the org item, level attention.org (one up for invited and a vote-needing proposed)."""
+        self._append_exp(a, {"kind": "org", "org": oid, "event": event, "proposal": pid, "detail": detail}, T,
+                         raise_level)
+
+    def _org_all(self, org, event, pid, detail, T):
+        for m_ in org["members"]:                                               # C2 S7: members order
+            self._org_exp(m_["actor"], org["orgId"], event, pid, detail, T)
+
+    @staticmethod
+    def _member_ids(org):
+        return [m_["actor"] for m_ in org["members"]]
+
+    @staticmethod
+    def _drop_member(org, a):
+        """C2 S5.6: remove a member; a leaving head passes to the first remaining member, else null."""
+        members = [m_ for m_ in org["members"] if m_["actor"] != a]
+        head = org["head"]
+        if head == a:
+            head = members[0]["actor"] if members else None
+        return dict(org, members=members, head=head)
+
+    def _decide(self, org, prop):
+        """C2 S6.3 by votes: "passed", "rejected" (VOTED_DOWN) or None."""
+        members = self._member_ids(org)
+        n = len(members)
+        y = sum(1 for a, v in prop["votes"].items() if a in members and v == "yes")
+        x = sum(1 for a, v in prop["votes"].items() if a in members and v == "no")
+        if org["charter"]["decision"] == "head":
+            hv = prop["votes"].get(org["head"]) if org["head"] is not None else None
+            return "passed" if hv == "yes" else ("rejected" if hv == "no" else None)
+        if 2 * y > n:
+            return "passed"
+        if n > 0 and 2 * x >= n:                                   # C2 S12: n = 0 rejects nothing by votes
+            return "rejected"
+        return None
+
+    def _settle_vote(self, org, prop, at, T):
+        """Apply C2 S6.3 by votes to one open proposal at tick `at` (E at acceptance, T in the phase); items at T."""
+        d = self._decide(org, prop)
+        if d == "passed":
+            prop = dict(prop, status="passed", passedTick=istr(at))
+            self._org_all(org, "passed", prop["proposalId"], None, T)
+        elif d == "rejected":
+            prop = dict(prop, status="rejected", reason="VOTED_DOWN")                       # C2 S12
+            self._org_all(org, "rejected", prop["proposalId"], "VOTED_DOWN", T)
+        self.control.put("proposal", prop["proposalId"], prop)
+        return prop
+
+    def _accept_org_envelope(self, principal, payload, kind, key, digest, t, E):
+        """C2 S5: steps 3 .. 5 of the six org envelopes."""
+        lim = self.limits
+        actor_id = payload["actor"]
+        muse = self.control.get("muse", actor_id)
+        if muse is None or muse["owner"] != principal or not self._body_alive(actor_id, E):
+            return {"code": NA}
+        org = prop = None
+        if kind == "org-found":
+            oid = self.org_id(principal, key)
+            if self.control.get("org", oid) is not None:
+                return {"code": NA}
+        elif kind == "org-vote":
+            prop = self.control.get("proposal", payload["proposal"])
+            if prop is None or prop["status"] != "open":
+                return {"code": NA}
+            org = self.control.get("org", prop["org"])
+            if actor_id not in self._member_ids(org) or actor_id in prop["votes"]:
+                return {"code": NA}
+        else:
+            org = self._org_of(payload["org"])
+            if org is None:
+                return {"code": NA}
+            members = self._member_ids(org)
+            if kind == "org-propose":
+                if org["status"] != "active" or actor_id not in members:
+                    return {"code": NA}
+                a = payload["action"]
+                k = a["kind"]
+                if k in ("pay", "wage") and not self._payee_kind_ok(self.state, a["to"]):
+                    return {"code": NA}                                            # C2 S12
+                if k == "admit":
+                    ar = self.state.get("actor", a["actor"])
+                    if (self.control.get("muse", a["actor"]) is None or ar is None or ar["kind"] != "person"
+                            or ar["status"] != "active" or a["actor"] in members or a["actor"] in org["invited"]):
+                        return {"code": NA}
+                if k in ("expel", "head") and a["actor"] not in members:
+                    return {"code": NA}
+                if k == "stopWage" and a["wageId"] not in [w["wageId"] for w in org["wages"]]:
+                    return {"code": NA}
+            elif kind == "org-join":
+                if org["status"] != "active" or actor_id not in org["invited"] or len(members) + 1 > ORG_MAX_MEMBERS:
+                    return {"code": NA}
+            elif kind == "org-leave":
+                if org["status"] not in ("active", "founding") or actor_id not in members:
+                    return {"code": NA}
+            else:                                                                       # org-decline
+                if actor_id not in org["invited"]:
+                    return {"code": NA}
+        # 4. admission limits
+        if self.admissions(principal, E) >= int(lim["maxAdmissionsPerPrincipalPerTick"]):
+            return {"code": "BUSY", "retryAfterTick": istr(E)}
+        if kind in ("org-found", "org-join") and self.live_memberships(principal) >= ORG_MAX_PER_PRINCIPAL:
+            return {"code": "BUSY", "retryAfterTick": istr(E)}
+        if kind == "org-propose" and sum(1 for _, q in self.control.rows("proposal") if q["org"] == org["orgId"]
+                                         and q["status"] in ("open", "passed")) >= ORG_MAX_OPEN_PROPOSALS:
+            return {"code": "BUSY", "retryAfterTick": istr(E)}
+        # 5. accept
+        before = self.control.copy()
+        (accept_seq,) = self._bump("acceptSeq")
+        prow = self.control.get("principal", principal) or {"principalId": principal, "seq": "0"}
+        principal_seq = istr(int(prow["seq"]) + 1)
+        self.control.put("principal", principal, dict(prow, seq=principal_seq))
+        self.control.put("inbox", [principal, key], {
+            "principalId": principal, "key": key, "kind": kind,
+            "payloadDigest": digest, "principalSeq": principal_seq,
+            "acceptSeq": accept_seq, "eligibleTick": istr(E), "body": payload})
+        if kind == "org-found":
+            org = {"orgId": oid, "nameB64": payload["nameB64"], "founder": actor_id, "status": "founding",
+                   "charter": dict(payload["charter"]), "head": actor_id,
+                   "members": [{"actor": actor_id, "joinedTick": istr(E)}], "invited": [], "wages": [],
+                   "wageSeq": "0", "createdTick": None, "endTick": None}                  # C2 S12: wageSeq
+            self.control.put("org", oid, org)
+            self._org_exp(actor_id, oid, "founded", None, None, t)                     # C2 S5.8, S7
+        elif kind == "org-propose":
+            pid = self.proposal_id(principal, key)
+            prop = {"proposalId": pid, "org": org["orgId"], "proposer": actor_id, "action": payload["action"],
+                    "openedTick": istr(E), "closeTick": istr(E + int(org["charter"]["votingTicks"])),
+                    "status": "open", "reason": None, "votes": {actor_id: "yes"}, "passedTick": None}
+            majority = org["charter"]["decision"] == "majority"
+            for m_ in org["members"]:
+                self._org_exp(m_["actor"], org["orgId"], "proposed", pid, payload["action"], t,
+                              raise_level=majority and m_["actor"] != actor_id)
+            self._settle_vote(org, prop, E, t)
+        elif kind == "org-vote":
+            votes = dict(prop["votes"], **{actor_id: payload["vote"]})
+            prop = dict(prop, votes={a: votes[a] for a in sorted(votes, key=lambda x: x.encode("utf-8"))})
+            self._org_all(org, "voted", prop["proposalId"], {"actor": actor_id, "vote": payload["vote"]}, t)
+            self._settle_vote(org, prop, E, t)
+        elif kind == "org-join":
+            org = dict(org, invited=[a for a in org["invited"] if a != actor_id],
+                       members=org["members"] + [{"actor": actor_id, "joinedTick": istr(E)}])
+            self.control.put("org", org["orgId"], org)
+            self._org_all(org, "joined", None, {"actor": actor_id}, t)
+        elif kind == "org-leave":
+            org = self._drop_member(org, actor_id)
+            self.control.put("org", org["orgId"], org)
+            for b in self._member_ids(org) + [actor_id]:
+                self._org_exp(b, org["orgId"], "left", None, {"actor": actor_id, "reason": "LEFT"}, t)
+        else:
+            org = dict(org, invited=[a for a in org["invited"] if a != actor_id])
+            self.control.put("org", org["orgId"], org)
+            self._org_all(org, "declined", None, {"actor": actor_id}, t)
+        record = {
+            "commitNo": str(len(self.commits)), "kind": "accept",
+            "tickBefore": str(t), "tickAfter": str(t), "cutoff": accept_seq,
+            "input": {"principalId": principal, "payloadDigest": digest},
+            "executed": [], "deltas": [],
+            "control": change_items(before, self.control),
+            "stateRoot": self.state_root(), "controlRoot": self.control_root(),
+            "rules": self.rules}
+        self._append_commit(record)
+        return {"code": "ACCEPTED", "receipt": self.receipt(principal, key)}
+
+    def _org_phase(self, T, executed, delta_digests):
+        """C2 S6: founding organisations in orgId byte order (S6.1), then the active ones (S6.2 - S6.5), each on
+        a working copy of the state; one delta per organisation that changed the state, the deltas listed in
+        orgId order after the contract deltas (their rows are disjoint: a founding org's rows are new)."""
+        rows = [r for _, r in self.control.rows("org")]
+        founding = sorted((r["orgId"] for r in rows if r["status"] == "founding"), key=lambda x: x.encode("utf-8"))
+        active = sorted((r["orgId"] for r in rows if r["status"] == "active"), key=lambda x: x.encode("utf-8"))
+        made = []
+        for oid in founding:
+            work = self.state.copy()
+            self._org_found_phase(oid, work, T)
+            made.append((oid, change_items(self.state, work)))
+            self.state = work
+        for oid in active:
+            work = self.state.copy()
+            self._org_active_phase(oid, work, T)
+            made.append((oid, change_items(self.state, work)))
+            self.state = work
+        for oid, changes in sorted(made, key=lambda oc: oc[0].encode("utf-8")):
+            if not changes:
+                continue
+            (delta_seq,) = self._bump("deltaSeq")
+            delta = {
+                "deltaSeq": delta_seq, "tick": istr(T), "execIndex": istr(len(executed)), "class": "V",
+                "cause": {"jobId": "sys/org/" + oid, "orderId": None, "stage": None},
+                "rules": self.rules, "ops": [], "changes": changes, "rng": []}
+            self.deltas.append(delta)
+            delta_digests.append(delta_digest(delta))
+
+    def _org_found_phase(self, oid, work, T):
+        """C2 S6.1."""
+        org = self.control.get("org", oid)
+        f = org["founder"]
+        actor = work.get("actor", f)
+        body = work.get("body", f)
+        if (f in self._member_ids(org) and actor is not None and actor["status"] == "active" and body is not None
+                and T < int(body["end"])):                                    # C2 S12: the founder still a member
+            work.put("actor", oid, {"actorId": oid, "capabilities": [], "kind": "org", "status": "active"})
+            for r in RESOURCES:
+                work.put("balance", [oid, r], {"actorId": oid, "resource": r, "qty": "0"})
+            self.control.put("org", oid, dict(org, status="active", createdTick=istr(T)))
+        else:
+            self.control.put("org", oid, dict(org, status="dissolved", endTick=istr(T)))
+
+    def _alive_in(self, work, a, T):
+        actor = work.get("actor", a)
+        body = work.get("body", a)
+        return actor is not None and actor["status"] == "active" and body is not None and T < int(body["end"])
+
+    def _org_active_phase(self, oid, work, T):
+        """C2 S6.2 - S6.5 for one active organisation."""
+        org = self.control.get("org", oid)
+        for a in self._member_ids(org):                                                  # 6.2
+            if not self._alive_in(work, a, T):
+                org = self._drop_member(org, a)
+                for b in self._member_ids(org) + [a]:
+                    self._org_exp(b, oid, "left", None, {"actor": a, "reason": "NO_BODY"}, T)
+        self.control.put("org", oid, org)
+        props = sorted((q for _, q in self.control.rows("proposal") if q["org"] == oid),
+                       key=lambda q: q["proposalId"].encode("utf-8"))
+        for q in props:                                                                   # 6.3
+            if q["status"] != "open":
+                continue
+            q = self._settle_vote(org, q, T, T)
+            if q["status"] == "open" and T >= int(q["closeTick"]):
+                q = dict(q, status="rejected", reason="EXPIRED")
+                self.control.put("proposal", q["proposalId"], q)
+                self._org_all(org, "rejected", q["proposalId"], "EXPIRED", T)
+        passed = sorted((q for _, q in self.control.rows("proposal") if q["org"] == oid and q["status"] == "passed"),
+                        key=lambda q: (int(q["passedTick"]), q["proposalId"].encode("utf-8")))
+        for q in passed:                                                                  # 6.4
+            org = self.control.get("org", oid)
+            if org["status"] != "active":
+                # after a dissolution in this pass: the remaining passed proposals cannot be carried out
+                self.control.put("proposal", q["proposalId"], dict(q, status="failed", reason=NA))
+                self._org_all(org, "failed", q["proposalId"], NA, T)
+                continue
+            reason = self._org_execute(oid, q, work, T)
+            org = self.control.get("org", oid)
+            if reason is None:
+                self.control.put("proposal", q["proposalId"], dict(q, status="executed"))
+                self._org_all(org, "executed", q["proposalId"], None, T)
+            else:
+                self.control.put("proposal", q["proposalId"], dict(q, status="failed", reason=reason))
+                self._org_all(org, "failed", q["proposalId"], reason, T)
+        org = self.control.get("org", oid)
+        if org["status"] != "active":
+            return
+        wages = []                                                                        # 6.5
+        for w in sorted(org["wages"], key=lambda w_: int(w_["wageId"])):
+            if int(w["nextTick"]) > T:
+                wages.append(w)
+                continue
+            detail = {"wageId": w["wageId"], "to": w["to"], "resource": w["resource"], "qty": w["qty"]}
+            if T > int(w["untilTick"]):
+                event = "wageEnded"
+            else:
+                to_row = work.get("actor", w["to"])
+                q_, r = int(w["qty"]), w["resource"]
+                if self._payee_kind_ok(work, w["to"]) and to_row is not None and to_row["status"] == "active" \
+                        and self._qty(work, oid, r) >= q_:
+                    self._set_qty(work, oid, r, self._qty(work, oid, r) - q_)
+                    self._set_qty(work, w["to"], r, self._qty(work, w["to"], r) + q_)
+                    event = "wagePaid"
+                else:
+                    event = "wageUnpaid"
+                wages.append(dict(w, nextTick=istr(int(w["nextTick"]) + int(w["everyTicks"]))))
+            members = self._member_ids(org)
+            for b in members + ([w["to"]] if w["to"] not in members and self.control.get("muse", w["to"]) else []):
+                self._org_exp(b, oid, event, None, detail, T)
+        self.control.put("org", oid, dict(org, wages=wages))
+
+    def _org_execute(self, oid, q, work, T):
+        """C2 S6.4 / S8: carry out a passed proposal; None or the failure reason."""
+        org = self.control.get("org", oid)
+        a = q["action"]
+        k = a["kind"]
+        members = self._member_ids(org)
+        if k == "pay":
+            to_row = work.get("actor", a["to"])
+            if not self._payee_kind_ok(work, a["to"]) or to_row is None or to_row["status"] != "active":
+                return NA
+            q_, r = int(a["qty"]), a["resource"]
+            if self._qty(work, oid, r) < q_:
+                return INS
+            self._set_qty(work, oid, r, self._qty(work, oid, r) - q_)
+            self._set_qty(work, a["to"], r, self._qty(work, a["to"], r) + q_)
+        elif k == "admit":
+            t_ = a["actor"]
+            ar = work.get("actor", t_)
+            if (self.control.get("muse", t_) is None or ar is None or ar["kind"] != "person" or ar["status"] != "active"
+                    or t_ in members or t_ in org["invited"]):
+                return NA
+            org = dict(org, invited=sorted(org["invited"] + [t_], key=lambda x: x.encode("utf-8")))
+            self.control.put("org", oid, org)
+            self._org_exp(t_, oid, "invited", None, {"nameB64": org["nameB64"], "charter": org["charter"],
+                                                     "members": members}, T, raise_level=True)
+        elif k == "expel":
+            if a["actor"] not in members:
+                return NA
+            org = self._drop_member(org, a["actor"])
+            self.control.put("org", oid, org)
+            for b in self._member_ids(org) + [a["actor"]]:
+                self._org_exp(b, oid, "left", None, {"actor": a["actor"], "reason": "EXPELLED"}, T)
+        elif k == "wage":
+            if len(org["wages"]) >= ORG_MAX_WAGES:
+                return NA
+            w = {"wageId": org["wageSeq"], "to": a["to"], "resource": a["resource"], "qty": a["qty"],
+                 "everyTicks": a["everyTicks"], "nextTick": istr(T + int(a["everyTicks"])), "untilTick": a["untilTick"]}
+            self.control.put("org", oid, dict(org, wages=sorted(org["wages"] + [w], key=lambda w_: int(w_["wageId"])),
+                                              wageSeq=istr(int(org["wageSeq"]) + 1)))        # C2 S12: never reused
+        elif k == "stopWage":
+            if a["wageId"] not in [w["wageId"] for w in org["wages"]]:
+                return NA
+            self.control.put("org", oid, dict(org, wages=[w for w in org["wages"] if w["wageId"] != a["wageId"]]))
+        elif k == "charter":
+            self.control.put("org", oid, dict(org, charter={"decision": a["decision"], "votingTicks": a["votingTicks"]}))
+        elif k == "head":
+            if a["actor"] not in members:
+                return NA
+            self.control.put("org", oid, dict(org, head=a["actor"]))
+        elif k == "dissolve":
+            self._org_dissolve(oid, work, T)
+        else:
+            return self._org_contract_act(oid, q, T)
+        return None
+
+    def _org_dissolve(self, oid, work, T):
+        """C2 S6.6: share the treasury among the members (div n each, the remainder one each in members order),
+        then dissolved; the open proposals rejected DISSOLVED."""
+        org = self.control.get("org", oid)
+        members = self._member_ids(org)
+        n = len(members)
+        got = {b: {} for b in members}
+        if n:
+            for r in RESOURCES:
+                q_ = self._qty(work, oid, r)
+                for idx, b in enumerate(members):
+                    give = q_ // n + (1 if idx < q_ % n else 0)
+                    if give:
+                        self._set_qty(work, oid, r, self._qty(work, oid, r) - give)
+                        self._set_qty(work, b, r, self._qty(work, b, r) + give)
+                        got[b][r] = istr(give)
+        for b in members:
+            self._org_exp(b, oid, "dissolved", None, got[b], T)
+        org = dict(org, status="dissolved", endTick=istr(T))
+        self.control.put("org", oid, org)
+        work.put("actor", oid, dict(work.get("actor", oid), status="dissolved"))
+        for _, q in sorted(self.control.rows("proposal"), key=lambda kq: kq[1]["proposalId"].encode("utf-8")):
+            if q["org"] == oid and q["status"] == "open":
+                self.control.put("proposal", q["proposalId"], dict(q, status="rejected", reason="DISSOLVED"))
+                self._org_all(org, "rejected", q["proposalId"], "DISSOLVED", T)
+
+    def _org_contract_act(self, oid, q, T):
+        """C2 S8.1, S8.2: offer, accept, fulfil, withdraw by the organisation."""
+        a = q["action"]
+        k = a["kind"]
+        if k == "offer":
+            b = a["contract"]
+            cid = "c/" + H("contract-id", [oid, q["proposalId"]])[:24]
+            if (self.control.get("contract", cid) is not None or not self._parties_ok(b["parties"], b["terms"])
+                    or self.org_live_contracts(oid) >= ORG_MAX_LIVE_CONTRACTS
+                    or T > int(b["acceptBy"])):                                   # C2 S12: T <= acceptBy
+                return NA
+            c = {"contractId": cid, "proposer": oid, "parties": b["parties"], "terms": b["terms"],
+                 "acceptBy": b["acceptBy"], "status": "offered", "reason": None, "accepted": [oid],
+                 "activeTick": None, "endTick": None, "termState": ["open"] * len(b["terms"]),
+                 "lots": [], "fulfil": [], "withdraw": []}
+            self.control.put("contract", cid, c)
+            detail = {"proposer": oid, "parties": b["parties"], "acceptBy": b["acceptBy"], "terms": b["terms"]}
+            for x in b["parties"]:
+                if x != oid:
+                    for r in self._recipients(x):
+                        self._contract_exp(r, cid, "offered", None, detail, T)
+            return None
+        c = self.control.get("contract", a["contract"])
+        if c is None:
+            return NA
+        cid = c["contractId"]
+        if k == "accept":
+            if not (c["status"] == "offered" and oid in c["parties"] and oid not in c["accepted"]
+                    and T <= int(c["acceptBy"]) and self.org_live_contracts(oid) < ORG_MAX_LIVE_CONTRACTS):
+                return NA
+            c = dict(c, accepted=sorted(c["accepted"] + [oid], key=lambda x: x.encode("utf-8")))
+            self.control.put("contract", cid, c)
+            self._all_parties(c, "accepted", None, oid, T)
+        elif k == "fulfil":
+            i = int(a["term"])
+            if not (c["status"] == "active" and i < len(c["terms"]) and c["terms"][i]["kind"] == "deliver"
+                    and c["terms"][i]["party"] == oid and c["termState"][i] == "open" and a["term"] not in c["fulfil"]):
+                return NA
+            self.control.put("contract", cid, dict(c, fulfil=sorted(c["fulfil"] + [a["term"]], key=int)))
+        else:
+            if not (c["status"] in ("offered", "active") and oid in c["parties"] and oid not in c["withdraw"]):
+                return NA
+            self.control.put("contract", cid, dict(c, withdraw=sorted(c["withdraw"] + [oid],
+                                                                      key=lambda x: x.encode("utf-8"))))
+        return None
+
     def admissions(self, principal, eligible_tick):
         """S6.4 step 4: p's inbox rows with eligibleTick == E (commands and cancels)."""
         return sum(1 for _, r in self.control.rows("inbox")
@@ -1849,7 +2397,7 @@ class World:
             return {"code": INV, "detail": "raw input exceeds maxCommandBytes"}
         try:
             payload = strict_parse(data)
-            if self.family == "r12":
+            if self.family == "r13":
                 kind = check_structure(payload, lim, self.family, int(self.params["market"]["maxTradeQty"]),
                                        self.muse["maxSpeechBytes"], self.muse["maxRoutineRuns"], E,
                                        self.laws["ticksPerStep"], self.contract_limits)
@@ -1869,6 +2417,8 @@ class World:
             if existing["payloadDigest"] == digest:
                 return {"code": "DUPLICATE", "receipt": self.receipt(principal, key)}
             return {"code": "KEY_REUSED"}
+        if kind in ORG_KINDS:                                            # C2 S5
+            return self._accept_org_envelope(principal, payload, kind, key, digest, t, E)
         if kind in CONTRACT_KINDS:                                       # C1 S4
             return self._accept_contract_envelope(principal, payload, kind, key, digest, t, E)
         # 3. machine authority.  A cancel names a command of the same principal whose
@@ -1888,7 +2438,7 @@ class World:
             actor_id = order["actorId"]
             op_name = "cancel"
         auth_row = self.control.get("authority", [principal, actor_id])
-        if self.family == "r12" and kind == "command":
+        if self.family == "r13" and kind == "command":
             if not command_ok(auth_row, payload["plan"], E):                     # C1b S2.2
                 return {"code": NA}
         elif not authority_ok(auth_row, op_name, E):
@@ -1973,7 +2523,7 @@ class World:
 
     # ---- P2 S4.2 experience ---------------------------------------------------
 
-    def _append_exp(self, actor_id, item, T):
+    def _append_exp(self, actor_id, item, T, raise_level=False):
         """P2 S4.2 append(a, item): nothing without a muse row; else expSeq += 1 and the row
         exp[a, s] = item + {actorId, seq, tick, attention}.  The level is read from the muse
         row's attention at that moment (P2 S4.2 table).  g1 has no muse table."""
@@ -1986,6 +2536,10 @@ class World:
         kind = item["kind"]
         if kind == "born":
             level = "notify"
+        elif kind == "org":
+            level = att["org"]                                               # C2 S7
+            if raise_level:
+                level = {"low": "notify", "notify": "wake", "wake": "wake"}[level]
         elif kind == "contract":
             level = att["contract"]                                          # C1 S7
             if item["event"] == "offered":                                   # C1b S6: one level up
@@ -2138,8 +2692,10 @@ class World:
         to_row = work.get("actor", to)
         if to_row is None or to == actor_id:
             return NA
-        if self.family == "r12" and to_row["kind"] == "escrow":
+        if self.family == "r13" and to_row["kind"] == "escrow":
             return NA                     # C1 S12: only the contract phase moves resources into an escrow
+        if self.family == "r13" and to_row["kind"] == "org" and to_row["status"] == "dissolved":
+            return NA                     # C2 S4.2: a dissolved organisation takes no TRANSFER
         res = op["resource"]
         qty = int(op["qty"])
         src = work.get("balance", [actor_id, res])
@@ -3059,6 +3615,8 @@ class World:
         if self.gen_id == "g2":
             # C1 S5: the contract phase, after every job, before the routine phase
             self._contract_phase(T, executed, delta_digests)
+            # C2 S3, S6: the organisation phase, after the contract phase, before the routine phase
+            self._org_phase(T, executed, delta_digests)
             # P2 S8: the routine phase, after every job, before the think phase
             self._routine_phase(T)
             # M2 S6.1: after every job (and the budget cut-off), before the commit
@@ -3101,7 +3659,7 @@ class World:
             permitted = npc is not None and npc["controller"] == "internal"
         elif is_routine_order(O):
             permitted = self._routine_permitted(actor_id, T)              # P2 S8
-        elif self.family == "r12":
+        elif self.family == "r13":
             permitted = command_ok(self.control.get("authority", [J["issuer"][0], actor_id]), plan, T)   # C1b S2.2
         else:
             permitted = authority_ok(
@@ -3212,7 +3770,8 @@ class World:
 
     def _all_parties(self, c, event, term, detail, T):
         for a in c["parties"]:
-            self._contract_exp(a, c["contractId"], event, term, detail, T)
+            for b in self._recipients(a):                                         # C2 S8.3
+                self._contract_exp(b, c["contractId"], event, term, detail, T)
 
     def _pay(self, c, work, j, T):
         """C1 S5.2: a pay uses the lots of its resource in lots order (FIFO); void when they hold less
@@ -3222,7 +3781,9 @@ class World:
         escrow = "k/" + c["contractId"][2:]
         have = sum(int(lot["qty"]) for lot in c["lots"] if lot["resource"] == r)
         to_row = work.get("actor", to)
-        if have < q or to_row is None or to_row["status"] != "active":
+        payable = to_row is not None and (to_row["status"] == "active"
+                                          or (self._org_of(to) is not None and to_row["status"] == "dissolved"))
+        if have < q or not payable:                                        # C2 S6.6: a dissolved org still receives
             c["termState"][j] = "void"
             self._all_parties(c, "void", istr(j), None, T)
             return
@@ -3261,8 +3822,9 @@ class World:
                     self.control.put("contract", cid, c)
                 return work
             reason = None
-            if not all(self.state.get("actor", a) is not None and self.state.get("actor", a)["kind"] == "person"
-                       and self._body_alive(a, T) for a in c["parties"]):                   # a.2.1
+            if not all((self._org_of(a)["status"] == "active") if self._org_of(a) is not None else
+                       (self.state.get("actor", a) is not None and self.state.get("actor", a)["kind"] == "person"
+                        and self._body_alive(a, T)) for a in c["parties"]):                 # a.2.1, C2 S8
                 reason = NA
             elif any(t_["kind"] == "grant" and self.control.get(
                     "authority", [self.control.get("muse", t_["to"])["owner"], t_["from"]]) is not None
@@ -3334,7 +3896,8 @@ class World:
                             c["termState"][j] = "void"
                             self._all_parties(c, "void", istr(j), None, T)
                 else:
-                    self._contract_exp(a, cid, "fulfilFailed", istr(i), None, T)
+                    for b in self._recipients(a):
+                        self._contract_exp(b, cid, "fulfilFailed", istr(i), None, T)
             c["fulfil"] = []
             for j, p_ in enumerate(terms):                                                   # d
                 if (p_["kind"] == "pay" and p_["onDelivery"] is None and p_["onBreach"] is None
@@ -3385,7 +3948,8 @@ class World:
             work.put("actor", escrow, dict(work.get("actor", escrow), status="closed"))
             for a in c["parties"]:
                 for r, q in refunds.get(a, {}).items():
-                    self._contract_exp(a, cid, "refunded", None, {"resource": r, "qty": istr(q)}, T)
+                    for b in self._recipients(a):
+                        self._contract_exp(b, cid, "refunded", None, {"resource": r, "qty": istr(q)}, T)
             if cancelled:
                 c.update(status="cancelled", endTick=istr(T))
                 self._all_parties(c, "cancelled", None, None, T)
@@ -3488,7 +4052,7 @@ class World:
                         "stageCount": order["stageCount"],
                         "deltaCount": istr(len(order["deltaSeqs"])),
                         "targetKey": None, "outcome": None})
-        elif inbox["kind"] == "config" or inbox["kind"] in CONTRACT_KINDS:
+        elif inbox["kind"] == "config" or inbox["kind"] in CONTRACT_KINDS or inbox["kind"] in ORG_KINDS:
             # P2 S7: a config is applied in its accept commit; no order, no job (C1 S4.1: the
             # contract envelopes alike)
             out.update({"status": "applied", "reason": None, "resultTick": None,
@@ -3676,7 +4240,9 @@ class World:
                 "receipts": common["receipts"], "ledger": ledger, "sites": sites,
                 "vital": vital, "npc": npc, "mind": mind, "settlements": settlements,
                 "markets": markets, "beliefs": beliefs, "population": population, "boards": boards,
-                "muses": muses, "exp": exp, "contracts": contracts}
+                "muses": muses, "exp": exp, "contracts": contracts,
+                "orgs": {key: row for key, row in self.control.rows("org")},                     # C2
+                "proposals": {key: row for key, row in self.control.rows("proposal")}}
 
     def _final_common(self):
         bodies = {}

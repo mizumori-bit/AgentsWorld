@@ -13,8 +13,11 @@ import type {
   ContractResponse,
   ExperienceRequest,
   ExperienceResponse,
+  OrgListResponse,
+  OrgResponse,
   PerceptionResponse,
   PollResponse,
+  ProposalResponse,
   ReadPositions,
   SelfResponse,
   WorldEngine,
@@ -41,6 +44,12 @@ export interface WorldLink {
   contracts(principalId: string): Promise<ContractListResponse | LinkFailure>;
   /** What a body perceives, for its owner or for a principal holding a delegation over it now (phase3-rules-m1 §6). */
   observe(principalId: string, actorId: string): Promise<PerceptionResponse | LinkFailure>;
+  /** An organisation, for the owners of its members only (phase3-rules-m2 §9); NOT_AVAILABLE for anybody else and for an unknown one. */
+  org(principalId: string, orgId: string): Promise<OrgResponse | LinkFailure>;
+  /** The principal's organisations and its bodies' invitations. */
+  orgs(principalId: string): Promise<OrgListResponse | LinkFailure>;
+  /** One proposal, for the owners of its organisation's members only. */
+  proposal(principalId: string, proposalId: string): Promise<ProposalResponse | LinkFailure>;
   /** The real-time pulse of the world in ms (one tick), or null when it is not running. */
   intervalMs(): Promise<number | null>;
 }
@@ -95,6 +104,18 @@ export class EngineLink implements WorldLink {
 
   observe(principalId: string, actorId: string): Promise<PerceptionResponse | LinkFailure> {
     return Promise.resolve(this.#engine.principalObserve({ worldId: this.worldId, principalId, actorId }));
+  }
+
+  org(principalId: string, orgId: string): Promise<OrgResponse | LinkFailure> {
+    return Promise.resolve(this.#engine.principalOrg({ worldId: this.worldId, principalId, orgId }));
+  }
+
+  orgs(principalId: string): Promise<OrgListResponse | LinkFailure> {
+    return Promise.resolve(this.#engine.principalOrgs({ worldId: this.worldId, principalId }));
+  }
+
+  proposal(principalId: string, proposalId: string): Promise<ProposalResponse | LinkFailure> {
+    return Promise.resolve(this.#engine.principalProposal({ worldId: this.worldId, principalId, proposalId }));
   }
 
   intervalMs(): Promise<number | null> {
@@ -154,6 +175,18 @@ export class PortLink implements WorldLink {
 
   async observe(principalId: string, actorId: string): Promise<PerceptionResponse | LinkFailure> {
     return (await requestViaPort(this.#dir, { op: 'observe', worldId: this.worldId, principalId, actorId }, { timeoutMs: this.#timeoutMs }));
+  }
+
+  async org(principalId: string, orgId: string): Promise<OrgResponse | LinkFailure> {
+    return (await requestViaPort(this.#dir, { op: 'org', worldId: this.worldId, principalId, orgId }, { timeoutMs: this.#timeoutMs }));
+  }
+
+  async orgs(principalId: string): Promise<OrgListResponse | LinkFailure> {
+    return (await requestViaPort(this.#dir, { op: 'orgs', worldId: this.worldId, principalId }, { timeoutMs: this.#timeoutMs }));
+  }
+
+  async proposal(principalId: string, proposalId: string): Promise<ProposalResponse | LinkFailure> {
+    return (await requestViaPort(this.#dir, { op: 'proposal', worldId: this.worldId, principalId, proposalId }, { timeoutMs: this.#timeoutMs }));
   }
 
   async intervalMs(): Promise<number | null> {

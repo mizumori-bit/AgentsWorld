@@ -6,9 +6,9 @@
 // public receipts — never a Head field, an internal id (acceptSeq, orderId, jobId, enqueueSeq,
 // deltaSeq) or anything about other principals. The perception is core's `perceive`, the same view
 // an NPC thinks with (phase1-rules-m2 §6.2, m3 §7.1, m4 §8.1).
-import { isIntString } from '@mw/canon';
-import { G2_RESOURCES, contractFor, contractIdsOfPrincipal, escrowBalancesFor, expRange, g2Numbers, isG2Params, musesOwnedBy, perceive, publicReceiptOf } from '@mw/core';
-import type { Attention, ContractRow, ExpRow, G2Env, PerceptionView, PublicReceipt, RoutineState, WorldEnv, WorldState } from '@mw/core';
+import { compareUtf8, isIntString } from '@mw/canon';
+import { G2_RESOURCES, contractFor, contractIdsOfPrincipal, escrowBalancesFor, expRange, g2Numbers, isG2Params, musesOwnedBy, orgFor, perceive, proposalFor, publicReceiptOf, treasuryOf } from '@mw/core';
+import type { Attention, ContractRow, ExpRow, G2Env, OrgRow, PerceptionView, ProposalRow, PublicReceipt, RoutineState, WorldEnv, WorldState } from '@mw/core';
 import { NOT_AVAILABLE } from './types.ts';
 import type { NotAvailable } from './types.ts';
 
@@ -323,4 +323,90 @@ export function pollOf(state: WorldState, request: { readonly principalId: strin
     more,
     wakeUnread: wake.toString(),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Organisations (phase3-rules-m2 §9): an organisation, its proposals and its treasury are seen by the owners of its
+// members only; to anybody else they do not exist (the same NOT_AVAILABLE as an unknown id).
+// ---------------------------------------------------------------------------
+
+/** Whether a decided proposal still shows (decided within the last ticksPerDay: its passedTick or closeTick). */
+function recentProposal(q: ProposalRow, since: bigint): boolean {
+  if (q.status === 'open' || q.status === 'passed') return true;
+  return (q.passedTick !== null && bigOf(q.passedTick) >= since) || bigOf(q.closeTick) >= since;
+}
+
+/** One organisation as its members' owners see it. */
+export type OrgResponse =
+  | {
+      readonly code: 'OK';
+      readonly retryable: false;
+      readonly tick: string;
+      readonly org: OrgRow;
+      readonly treasury: { readonly [resource: string]: string };
+      readonly proposals: readonly ProposalRow[];
+    }
+  | NotAvailable;
+
+/**
+ * An organisation for the owner of one of its members: the row, the treasury (resource → qty; empty while
+ * founding) and its proposals that are open or passed or were decided within the last ticksPerDay ticks, in
+ * proposalId order.
+ */
+export function orgOf(state: WorldState, env: WorldEnv, principalId: string, orgId: string): OrgResponse {
+  if (typeof principalId !== 'string' || typeof orgId !== 'string' || !isG2Params(env.params) || !state.hasTable('org')) return NOT_AVAILABLE;
+  const org = orgFor(state, principalId, orgId);
+  if (org === undefined) return NOT_AVAILABLE;
+  const tick = state.get('clock', 'clock')?.tick ?? '0';
+  const since = bigOf(tick) - g2Numbers(env.params).ticksPerDay;
+  const proposals: ProposalRow[] = [];
+  for (const id of state.proposalIdsOf(orgId)) {
+    const q = state.get('proposal', id);
+    if (q !== undefined && recentProposal(q, since)) proposals.push(q);
+  }
+  return { code: 'OK', retryable: false, tick, org, treasury: treasuryOf(state, orgId), proposals };
+}
+
+/** An invitation as the invited body's owner sees it: the invited item's detail plus the orgId. */
+export type OrgInvitation = { readonly org: string; readonly nameB64: string; readonly charter: OrgRow['charter']; readonly members: readonly string[] };
+
+export type OrgListResponse = { readonly code: 'OK'; readonly retryable: false; readonly tick: string; readonly orgs: readonly OrgRow[]; readonly invitations: readonly OrgInvitation[] } | NotAvailable;
+
+/**
+ * The organisations one of the principal's bodies is a member of (founding, active, or dissolved within the last
+ * ticksPerDay ticks) and the invitations of its bodies to active organisations, each in orgId order.
+ */
+export function orgsOf(state: WorldState, env: WorldEnv, principalId: string): OrgListResponse {
+  if (typeof principalId !== 'string' || !isG2Params(env.params) || !state.hasTable('org')) return NOT_AVAILABLE;
+  const tick = state.get('clock', 'clock')?.tick ?? '0';
+  const since = bigOf(tick) - g2Numbers(env.params).ticksPerDay;
+  const member = new Set<string>();
+  const invited = new Set<string>();
+  for (const body of state.museIdsOf(principalId)) {
+    for (const id of state.orgIdsOfMember(body)) member.add(id);
+    for (const id of state.orgIdsInviting(body)) invited.add(id);
+  }
+  const orgs: OrgRow[] = [];
+  for (const id of [...member].sort(compareUtf8)) {
+    const org = orgFor(state, principalId, id);
+    if (org === undefined) continue;
+    if (org.status !== 'dissolved' || (org.endTick !== null && bigOf(org.endTick) >= since)) orgs.push(org);
+  }
+  const invitations: OrgInvitation[] = [];
+  for (const id of [...invited].sort(compareUtf8)) {
+    const org = state.get('org', id);
+    if (org?.status !== 'active') continue;
+    invitations.push({ org: id, nameB64: org.nameB64, charter: org.charter, members: org.members.map((m) => m.actor) });
+  }
+  return { code: 'OK', retryable: false, tick, orgs, invitations };
+}
+
+export type ProposalResponse = { readonly code: 'OK'; readonly retryable: false; readonly tick: string; readonly proposal: ProposalRow } | NotAvailable;
+
+/** One proposal, for the owner of a member of its organisation. */
+export function proposalOf(state: WorldState, principalId: string, proposalId: string): ProposalResponse {
+  if (typeof principalId !== 'string' || typeof proposalId !== 'string' || !state.hasTable('proposal')) return NOT_AVAILABLE;
+  const proposal = proposalFor(state, principalId, proposalId);
+  if (proposal === undefined) return NOT_AVAILABLE;
+  return { code: 'OK', retryable: false, tick: state.get('clock', 'clock')?.tick ?? '0', proposal };
 }

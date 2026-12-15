@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { canonicalize, parseStrict } from '@mw/canon';
-import { contractIdOf } from '@mw/core';
+import { ORG_MAX_MEMBERS, ORG_MAX_PER_PRINCIPAL, contractIdOf } from '@mw/core';
 import type { G2Params } from '@mw/core';
 import { GatewayStore, MuseGateway, RULE_TOPICS, TOOL_SPECS, rulesText, toCallToolResult } from '../src/index.ts';
 import type { Sight, WorldLink } from '../src/index.ts';
@@ -44,6 +44,15 @@ function fakeLink(sent: Sent[]): WorldLink {
           : { code: 'NOT_AVAILABLE', retryable: false },
       ),
     contracts: (principalId) => Promise.resolve(principalId === 'pA' ? ({ code: 'OK', retryable: false, tick: '3', contracts: [] } as never) : { code: 'NOT_AVAILABLE', retryable: false }),
+    org: (principalId, orgId) =>
+      Promise.resolve(
+        principalId === 'pA' && orgId === 'g/known'
+          ? ({ code: 'OK', retryable: false, tick: '3', org: { orgId: 'g/known', nameB64: Buffer.from('Hill Café').toString('base64'), status: 'active' }, treasury: { coin: '5' }, proposals: [{ proposalId: 'q/1', org: 'g/known', action: { kind: 'offer' }, status: 'executed' }, { proposalId: 'q/2', org: 'g/known', action: { kind: 'pay' }, status: 'open' }] } as never)
+          : { code: 'NOT_AVAILABLE', retryable: false },
+      ),
+    orgs: (principalId) =>
+      Promise.resolve(principalId === 'pA' ? ({ code: 'OK', retryable: false, tick: '3', orgs: [], invitations: [{ org: 'g/inv', nameB64: Buffer.from('Inn').toString('base64'), charter: { decision: 'head', votingTicks: '10' }, members: ['m/9'] }] } as never) : { code: 'NOT_AVAILABLE', retryable: false }),
+    proposal: () => Promise.resolve({ code: 'NOT_AVAILABLE', retryable: false }),
     observe: (principalId, actorId) =>
       Promise.resolve(
         principalId === 'pA' && actorId === 'm/9'
@@ -256,6 +265,40 @@ describe('bodies and answers', () => {
     expect(sent.slice(n).map((x) => x.raw)).toEqual(['{"actor":"n/0/0","contract":"c/known","key":"a1","schema":"accept-v1"}', '{"actor":"n/0/0","contract":"c/unknown","key":"a2","schema":"accept-v1"}']);
   });
 
+  it('organisations: envelopes for the own body; the ids in the answers; names decoded; one NOT_AVAILABLE for anything not one\'s own', async () => {
+    const { gw, store, sent } = setup({ readsPerMinute: 100, writesPerMinute: 100 });
+    const t = await tokenFor(gw, store, 'pA');
+    await gw.call('found_org', t, { key: 'f1', name: 'Hill Café', charter: { decision: 'majority', votingTicks: 144 } });
+    await gw.call('propose', t, { key: 'p1', org: 'g/x', action: { kind: 'admit', actor: 'm/9' } });
+    await gw.call('vote', t, { key: 'v1', proposal: 'q/x', vote: 'no' });
+    await gw.call('join_org', t, { key: 'j1', org: 'g/x' });
+    await gw.call('leave_org', t, { key: 'l1', org: 'g/x' });
+    await gw.call('decline_org', t, { key: 'd1', org: 'g/x' });
+    expect(sent.map((x) => x.raw)).toEqual([
+      `{"actor":"n/0/0","charter":{"decision":"majority","votingTicks":"144"},"key":"f1","nameB64":"${Buffer.from('Hill Café').toString('base64')}","schema":"org-found-v1"}`,
+      '{"action":{"actor":"m/9","kind":"admit"},"actor":"n/0/0","key":"p1","org":"g/x","schema":"org-propose-v1"}',
+      '{"actor":"n/0/0","key":"v1","proposal":"q/x","schema":"org-vote-v1","vote":"no"}',
+      '{"actor":"n/0/0","key":"j1","org":"g/x","schema":"org-join-v1"}',
+      '{"actor":"n/0/0","key":"l1","org":"g/x","schema":"org-leave-v1"}',
+      '{"actor":"n/0/0","key":"d1","org":"g/x","schema":"org-decline-v1"}',
+    ]);
+    expect(await gw.call('found_org', t, { key: 'f2', name: 5, charter: {} })).toMatchObject({ code: 'INVALID_DECLARATION' });
+    // an org offer that grants my own body is guarded like any other
+    const grant = { kind: 'grant', from: 'n/0/0', to: 'm/9', ops: ['work'], after: '0', until: '9' };
+    expect(await gw.call('propose', t, { key: 'p2', org: 'g/x', action: { kind: 'offer', contract: { parties: ['g/x', 'n/0/0', 'm/9'], acceptBy: '9', terms: [grant] } } })).toMatchObject({ reason: 'HANDS_OVER_BODY' });
+    expect(sent).toHaveLength(6);
+    // reads: the name decoded, a carried-out offer names its contract; anything else is the same NOT_AVAILABLE
+    const org = await gw.call('get_org', t, { org: 'g/known' });
+    expect(org).toMatchObject({ code: 'OK', org: { name: 'Hill Café' }, treasury: { coin: '5' } });
+    expect(org['proposals']).toEqual([
+      { proposalId: 'q/1', org: 'g/known', action: { kind: 'offer' }, status: 'executed', contract: contractIdOf('g/known', 'q/1') },
+      { proposalId: 'q/2', org: 'g/known', action: { kind: 'pay' }, status: 'open' },
+    ]);
+    expect(await gw.call('get_org', t, { org: 'g/other' })).toEqual({ code: 'NOT_AVAILABLE', retryable: false });
+    expect(await gw.call('get_proposal', t, { proposal: 'q/9' })).toEqual({ code: 'NOT_AVAILABLE', retryable: false });
+    expect(await gw.call('list_orgs', t, {})).toMatchObject({ code: 'OK', invitations: [{ org: 'g/inv', name: 'Inn' }] });
+  });
+
   it('rules: every topic is text from the Parameters; an unknown topic is refused', async () => {
     const { gw, store } = setup({ readsPerMinute: 100, writesPerMinute: 100 });
     const t = await tokenFor(gw, store, 'pA');
@@ -287,6 +330,9 @@ describe('bodies and answers', () => {
     expect(await text('contracts')).toContain('breached');
     expect(await text('contracts')).toContain('"allowGrant": true');
     expect(await text('contracts')).toContain('onBreach');
+    expect(await text('orgs')).toContain(`at most ${String(ORG_MAX_MEMBERS)}; the bodies of one Muse may be members of at most ${String(ORG_MAX_PER_PRINCIPAL)}`);
+    expect(await text('orgs')).toContain(`votingTicks 1 to ${PARAMS.contract.maxTicks}`);
+    expect(await text('orgs')).toContain('VOTED_DOWN');
     expect(await text('contracts')).toContain('(ops "work")');
     expect(await text('experience')).toContain('An order item names the body it moved (actor)');
     expect(await text('commands')).toContain('granted you command');

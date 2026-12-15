@@ -680,8 +680,8 @@ RUMOUR_SEED = "9336"      # a new world (see g2-rumour)
 TRADE_SEED = "50025b"     # g2-mind-trade, g2-market-depth
 MIGRATE_SEED = "3460d"      # the centres of the v5 g2-terrain-c map
 CRAFT_SEED = "f79d554"   # the fields and the used cells of the v5 g2-craft map
-R12 = mwref.RULES12_DIGEST
-R12A = mwref.RULES12_ALIAS_DIGEST
+R13 = mwref.RULES13_DIGEST
+R13A = mwref.RULES13_ALIAS_DIGEST
 A0, A1, A2 = "n/0/0", "n/0/1", "n/0/2"
 C0, D0 = "n/1/0", "n/1/1"
 
@@ -883,15 +883,15 @@ scenario("g2-ledger", [
     tick(1),                                                               # T=9
     acc("pD", cancel("x4", "d4")),                                         # c/17
     tick(3),                                                               # T=10 (day 2), 11, 12
-    switch_to(R12A),                                                        # quiescent: switched
+    switch_to(R13A),                                                        # quiescent: switched
     acc("pB", steps1("b5", A1, MV("4", "7"), MV("5", "7"), WK("5,7"))),    # o/18 T=13..15
     tick(5),                                                               # T=13..17 (day 3)
     acc("pA", steps1("a5", A0, MV("4", "6"), WK("4,6"))),                  # o/19 T=18, 19
-    switch_to(R12),                                                         # o/19 live: NOT_QUIESCENT
+    switch_to(R13),                                                         # o/19 live: NOT_QUIESCENT
     tick(1),                                                               # T=18
-    switch_to(R12),                                                         # o/19 still waiting
+    switch_to(R13),                                                         # o/19 still waiting
     tick(1),                                                               # T=19
-    switch_to(R12),                                                         # back to version 1
+    switch_to(R13),                                                         # back to version 1
     tick(8),                                                               # T=20..27 (days 4, 5)
     acc("pA", one("a6", A0, TRR(C0, "1", "grain"), TRR(D0, "1", "grain"))),   # o/20
     tick(4),                                                               # T=28..31
@@ -961,7 +961,7 @@ scenario("g2-mind-tie", [tick(6)], seed=seed_of(TIE_SEED), params=MIND_TIE_PARAM
 # seed ALIAS_SEED (the replica of v5 ..225), centre (6,5): for n/0/1 chop:5,5 and mine:6,4 tie at 592.  The world switches to the
 # r8 test alias at tick 0, before the first think: the alias's draw picks mine:6,4 (r8 version 1
 # would pick chop:5,5, which is also first in byte order).
-scenario("g2-mind-tie-alias", [switch_to(R12A), tick(6)], seed=seed_of(ALIAS_SEED),
+scenario("g2-mind-tie-alias", [switch_to(R13A), tick(6)], seed=seed_of(ALIAS_SEED),
          params=copy.deepcopy(MIND_TIE_PARAMS))
 
 # ---- g2-mind-fail (M2 S5, S6.1; with P2 S3 the mind pool is what defers mind orders) ----------
@@ -998,11 +998,11 @@ scenario("g2-mind-external", [
     acc("pA", one("e2", A1, MV("3", "2"))),                        # internal body: NOT_AVAILABLE
     tick(2),                                                       # T=1, 2: n/0/1 thinks twice
     acc("pA", cancel("x1", "m/1/n/0/1")),                          # no such key: NOT_AVAILABLE
-    switch_to(R12A),                                                # cancels m/2/n/0/1
+    switch_to(R13A),                                                # cancels m/2/n/0/1
     tick(8),                                                       # T=3..10
     acc("pA", steps1("e3", A0, MV("3", "1"), WK("3,1"))),          # o/2 T=11: the mine is empty
     tick(2),                                                       # T=11, 12
-    switch_to(R12),                                                 # cancels the craft order
+    switch_to(R13),                                                 # cancels the craft order
     tick(4),                                                       # T=13..16
 ], seed=seed_of(BASIC_SEED), params=copy.deepcopy(MIND_BASIC_PARAMS))
 
@@ -1568,7 +1568,7 @@ scenario("g2-routine", [
     acc("pB", one("b1", A0, TRR("s/0", "1", "grain"))),              # o/6 T=9: not the owner's
     acc("pX", config("c9", M1, routine=routine([("0", [SAY(PING)])], "5", "100", "9"))),
     tick(1),                                                         # T=9: r/9/m/1
-    switch_to(R12A),                                                  # cancels r/9/m/1
+    switch_to(R13A),                                                  # cancels r/9/m/1
     tick(2),                                                         # T=10, 11
 ], seed=seed_of(P2_SEED), params=ROUTINE_PARAMS)
 
@@ -1581,7 +1581,7 @@ scenario("g2-routine", [
 # (m/1) and with hunger 0 (n/0/0, daily wake), the routine's order low, routineStopped low.
 ATT_PARAMS = p2("1", "2", ("5", "10", "1"), {"pA": [A0], "pB": [C0]}, pop_start="1")
 ATT_NEW = {"contract": "low", "daily": "notify", "heard": "wake", "hungerWake": "2", "orderDone": "low",
-           "orderFailed": "notify", "routineStopped": "low"}
+           "orderFailed": "notify", "org": "low", "routineStopped": "low"}
 scenario("g2-attention", [
     inc("pX", "s/0"),                                                # m/1 born (notify)
     acc("pX", one("x1", M1, MV("8", "4"))),                          # o/1 T=1 completed
@@ -1783,7 +1783,7 @@ scenario("g2-routine-maxruns", [
     acc("pV", config("c5", M5, routine=routine([("0", [SAY(PING)]), ("4", [SAY(PING)])], "1", "3", "1"))),
     acc("pU", config("c6", M6, routine=routine(SAY1, "5", "3", "99"))),
     tick(5),                                                                       # T=1..5
-    switch_to(R12A),                                                                # cancels r/1/m/5
+    switch_to(R13A),                                                                # cancels r/1/m/5
     tick(2),                                                                       # T=6, 7
 ], seed=seed_of(P2_SEED), params=RM_PARAMS)
 
@@ -1883,9 +1883,10 @@ QA, QB, QC, QD = "n/0/0", "n/0/1", "n/0/2", "n/0/3"
 C1_PRINCIPALS = {"pA": [QA], "pB": [QB], "pC": [QC], "pD": [QD], "pZ": ["n/1/0", "n/1/1", "n/1/2", "n/1/3"]}
 
 
-def c1p(principals=None, contract=None, npcs="4"):
+def c1p(principals=None, contract=None, npcs="4", limits=None, muse=None, pop_start="0"):
     return g2("10", "10", "3", "2", "1", "3", npcs=npcs, calendar=("50", "4", "1"), start=("5", "10", "1"),
-              principals=principals or C1_PRINCIPALS, population=dict(P2_POP, start="0"), contract=contract)
+              principals=principals or C1_PRINCIPALS, population=dict(P2_POP, start=pop_start), contract=contract,
+              limits=limits, muse=muse)
 
 
 def cid(principal, key):
@@ -2134,6 +2135,253 @@ scenario("g2-contract-limits", [acc("pA", b) for b in LIM_BAD] + [
     tick(3),                                                                       # T=2..4: k2 expires at 3
 ], seed=seed_of(P2_SEED), params=c1p(LIM_PRINCIPALS, {"maxParties": "3", "maxTerms": "4", "maxTicks": "20",
                                                      "maxLivePerPrincipal": "2"}))
+
+
+# ==========================================================================================
+# Phase 3 M2 (phase3-rules-m2.md S10): organisations (rules r13, generator g2 version 9)
+# ==========================================================================================
+# The P2_SEED world of the contract scenarios: A, B, C, D (n/0/0 .. n/0/3) at s/0, owned by pA .. pD; coin 10,
+# grain 5, a tool each; no day start.  Organisation and proposal ids are "g/" / "q/" + hex24(H("org-id" /
+# "proposal-id", [p, key])) (C2 S4.1).
+def oid(p, key):
+    return mwref.World.org_id(p, key)
+
+
+def qid(p, key):
+    return mwref.World.proposal_id(p, key)
+
+
+def b64(text):
+    import base64
+    return base64.b64encode(text.encode("utf-8")).decode("ascii")
+
+
+def FOUND(key, actor, name, decision="head", voting="5", name_b64=None):
+    return {"schema": "org-found-v1", "key": key, "actor": actor, "nameB64": b64(name) if name_b64 is None else name_b64,
+            "charter": {"decision": decision, "votingTicks": voting}}
+
+
+def PROP(key, actor, org, action):
+    return {"schema": "org-propose-v1", "key": key, "actor": actor, "org": org, "action": action}
+
+
+def VOTE(key, actor, proposal, vote):
+    return {"schema": "org-vote-v1", "key": key, "actor": actor, "proposal": proposal, "vote": vote}
+
+
+def ORGX(schema, key, actor, org):
+    return {"schema": schema, "key": key, "actor": actor, "org": org}
+
+
+def A_PAY(to, r, q):
+    return {"kind": "pay", "to": to, "resource": r, "qty": q}
+
+
+def A_ADMIT(a):
+    return {"kind": "admit", "actor": a}
+
+
+def A_WAGE(to, r, q, every, until):
+    return {"kind": "wage", "to": to, "resource": r, "qty": q, "everyTicks": every, "untilTick": until}
+
+
+def A_CHARTER(decision, voting):
+    return {"kind": "charter", "decision": decision, "votingTicks": voting}
+
+
+def A_HEAD(a):
+    return {"kind": "head", "actor": a}
+
+
+def A_OFFER(parties, accept_by, terms):
+    return {"kind": "offer", "contract": {"parties": parties, "acceptBy": accept_by, "terms": terms}}
+
+
+# ---- g2-org-found (C2 S5.2, S5.5 - S5.7, S6.1, S6.2) ----------------------------------------------------------
+# A founds "Guild" (head charter): founding at t=0, active at T=1 (the org actor and its five balance rows).  pE
+# incarnates m/1 (lifespanTicks 6: its body ends at 6).  t=1: A proposes to admit B, m/1 and C (A is the head:
+# passed at once); T=2 the invitations.  t=2: B and m/1 join, C declines.  t=3: A leaves: the head passes to B.
+# T=6: m/1's body has ended: it leaves (NO_BODY).  C founds "Gone" and leaves it at once: at T=1 its founder is
+# no longer a member, so it is dissolved and gets no actor (C2 S12).
+G_F = oid("pA", "f1")
+scenario("g2-org-found", [
+    acc("pA", FOUND("f1", QA, "Guild")),
+    acc("pC", FOUND("f2", QC, "Gone")),
+    acc("pC", ORGX("org-leave-v1", "lf", QC, oid("pC", "f2"))),
+    inc("pE", "s/0"),                                                              # m/1, end 6
+    tick(1),                                                                       # T=1: active
+    acc("pA", PROP("p1", QA, G_F, A_ADMIT(QB))),
+    acc("pA", PROP("p2", QA, G_F, A_ADMIT("m/1"))),
+    acc("pA", PROP("p3", QA, G_F, A_ADMIT(QC))),
+    tick(1),                                                                       # T=2: invited
+    acc("pB", ORGX("org-join-v1", "j1", QB, G_F)),
+    acc("pE", ORGX("org-join-v1", "j2", "m/1", G_F)),
+    acc("pC", ORGX("org-decline-v1", "d1", QC, G_F)),
+    tick(1),                                                                       # T=3
+    acc("pA", ORGX("org-leave-v1", "l1", QA, G_F)),                                # head -> B
+    tick(4),                                                                       # T=4..7; T=6 NO_BODY
+], seed=seed_of(P2_SEED), params=c1p(muse={"lifespanTicks": "6"}, pop_start="5"))
+
+# ---- g2-org-vote (C2 S5.3, S5.4, S6.3) ---------------------------------------------------------------------------
+# "Council" (head, votingTicks 4) of A; B, C, D join (t=2).  t=3, head charter: B's b1 waits for the head's yes
+# (A votes yes: passed); C's c1 (to majority) is rejected by the head's no (VOTED_DOWN); C's c2 (majority,
+# votingTicks 3) passes by A's yes; B's b2 (head := B) stays open: A does not vote.  T=4: b1 and c2 executed:
+# the charter is majority from now on; b2, already open, is judged by it: t=4 C's and D's yes make 3 of 4
+# (passed; under head they would not count).  A's a1 meets B's and C's no: 2 x 2 >= 4: rejected at once
+# (VOTED_DOWN).  D's d1 gets no other vote; at t=6 every member leaves: with n = 0 nothing is rejected by votes
+# (C2 S12) and d1 is rejected at closeTick 5 + 3 = 8 (EXPIRED).
+G_V = oid("pA", "v")
+scenario("g2-org-vote", [
+    acc("pA", FOUND("v", QA, "Council", "head", "4")),
+    tick(1),                                                                       # T=1
+    acc("pA", PROP("i1", QA, G_V, A_ADMIT(QB))),
+    acc("pA", PROP("i2", QA, G_V, A_ADMIT(QC))),
+    acc("pA", PROP("i3", QA, G_V, A_ADMIT(QD))),
+    tick(1),                                                                       # T=2
+    acc("pB", ORGX("org-join-v1", "jb", QB, G_V)),
+    acc("pC", ORGX("org-join-v1", "jc", QC, G_V)),
+    acc("pD", ORGX("org-join-v1", "jd", QD, G_V)),
+    tick(1),                                                                       # T=3
+    acc("pB", PROP("b1", QB, G_V, A_ADMIT("n/1/0"))),
+    acc("pA", VOTE("v1", QA, qid("pB", "b1"), "yes")),
+    acc("pC", PROP("c1", QC, G_V, A_CHARTER("majority", "3"))),
+    acc("pA", VOTE("v2", QA, qid("pC", "c1"), "no")),
+    acc("pC", PROP("c2", QC, G_V, A_CHARTER("majority", "3"))),
+    acc("pA", VOTE("v3", QA, qid("pC", "c2"), "yes")),
+    acc("pB", PROP("b2", QB, G_V, A_HEAD(QB))),
+    tick(1),                                                                       # T=4: majority
+    acc("pC", VOTE("v4", QC, qid("pB", "b2"), "yes")),
+    acc("pD", VOTE("v5", QD, qid("pB", "b2"), "yes")),
+    acc("pA", PROP("a1", QA, G_V, A_CHARTER("head", "4"))),
+    acc("pB", VOTE("v6", QB, qid("pA", "a1"), "no")),
+    acc("pC", VOTE("v7", QC, qid("pA", "a1"), "no")),
+    acc("pD", PROP("d1", QD, G_V, A_ADMIT("n/1/1"))),
+    tick(2),                                                                       # T=5, 6
+    acc("pA", ORGX("org-leave-v1", "la", QA, G_V)),
+    acc("pB", ORGX("org-leave-v1", "lb", QB, G_V)),
+    acc("pC", ORGX("org-leave-v1", "lc", QC, G_V)),
+    acc("pD", ORGX("org-leave-v1", "ld", QD, G_V)),                                # 0 members
+    tick(2),                                                                       # T=7: n = 0, d1 open; T=8
+], seed=seed_of(P2_SEED), params=c1p())
+
+# ---- g2-org-treasury (C2 S4.2, S6.4, S6.5, S6.6) ----------------------------------------------------------------
+# "Purse" (head A); B and C join.  t=2: A and B TRANSFER 7 and 6 coin into the treasury, the non-member D 2
+# grain.  t=3: pay C 4 (executed), pay D 20 (INSUFFICIENT: 9 left), a wage to D of 5 coin every 2 ticks until 9
+# (wageId 0, first due T=6).  T=6 paid (9 -> 4); T=8 unpaid (4 < 5); T=10 ended (10 > 9).  t=10: B's pay
+# proposal waits for the head; A's dissolution passes: T=11 coin 4 = 1 each + 1 to A, grain 2 = 0 each + 1 to A
+# and 1 to B; B's proposal is rejected (DISSOLVED).  Wage 1 (to D, T=7) is stopped (T=8); the next wage gets
+# wageId 2 (wageSeq, C2 S12), not 1; neither falls due before the dissolution.
+G_T = oid("pA", "t")
+scenario("g2-org-treasury", [
+    acc("pA", FOUND("t", QA, "Purse")),
+    tick(1),                                                                       # T=1
+    acc("pA", PROP("i1", QA, G_T, A_ADMIT(QB))),
+    acc("pA", PROP("i2", QA, G_T, A_ADMIT(QC))),
+    tick(1),                                                                       # T=2
+    acc("pB", ORGX("org-join-v1", "jb", QB, G_T)),
+    acc("pC", ORGX("org-join-v1", "jc", QC, G_T)),
+    acc("pA", one("ta", QA, TRR(G_T, "7", "coin"))),
+    acc("pB", one("tb", QB, TRR(G_T, "6", "coin"))),
+    acc("pD", one("td", QD, TRR(G_T, "2", "grain"))),
+    tick(1),                                                                       # T=3: the treasury
+    acc("pA", PROP("y1", QA, G_T, A_PAY(QC, "coin", "4"))),
+    acc("pA", PROP("y2", QA, G_T, A_PAY(QD, "coin", "20"))),
+    acc("pA", PROP("y3", QA, G_T, A_WAGE(QD, "coin", "5", "2", "9"))),
+    tick(3),                                                                       # T=4..6
+    acc("pA", PROP("y4", QA, G_T, A_WAGE(QD, "coin", "1", "10", "20"))),           # wageId 1 at T=7
+    tick(1),                                                                       # T=7
+    acc("pA", PROP("y5", QA, G_T, {"kind": "stopWage", "wageId": "1"})),           # T=8
+    tick(1),                                                                       # T=8
+    acc("pA", PROP("y6", QA, G_T, A_WAGE(QB, "coin", "1", "10", "30"))),           # wageId 2, not 1, at T=9
+    tick(2),                                                                       # T=9, 10
+    acc("pB", PROP("w1", QB, G_T, A_PAY(QB, "coin", "1"))),
+    acc("pA", PROP("z1", QA, G_T, {"kind": "dissolve"})),
+    tick(2),                                                                       # T=11, 12
+], seed=seed_of(P2_SEED), params=c1p())
+
+# ---- g2-org-contract (C2 S8) ------------------------------------------------------------------------------------
+# "Traders" (head A, member B), treasury coin 6 (A's TRANSFER).  t=2 the org offers C a swap (o1: the treasury
+# deposits coin 4, C grain 3; pays of 4 coin to C and 3 grain to the org; the org owes 2 coin within 6, paid to C
+# on delivery); T=3 executed (offered to C); C accepts; T=4 active: coin 4 leaves the treasury, the 3 grain come
+# in.  t=4 the org fulfils (from the treasury: T=6 delivered, C paid, completed) and offers D a second contract
+# (o2); t=5 D offers the org kd, the org withdraws o2 and accepts kd: T=7 o2 withdrawn, kd activated, its coin
+# paid into the treasury.  Every contract item of the org goes to A and B.  B's o3 (acceptBy 3) waits for the
+# head; passed at t=3, it executes at T=4 > acceptBy: failed (C2 S12).  A pay to an escrow or a settlement is
+# refused at proposal (C2 S12).
+G_K = oid("pA", "k")
+C_O1 = "c/" + mwref.H("contract-id", [G_K, qid("pA", "o1")])[:24]
+C_O2 = "c/" + mwref.H("contract-id", [G_K, qid("pA", "o2")])[:24]
+scenario("g2-org-contract", [
+    acc("pA", FOUND("k", QA, "Traders")),
+    tick(1),                                                                       # T=1
+    acc("pA", PROP("i1", QA, G_K, A_ADMIT(QB))),
+    acc("pA", one("ta", QA, TRR(G_K, "6", "coin"))),
+    tick(1),                                                                       # T=2
+    acc("pB", ORGX("org-join-v1", "jb", QB, G_K)),
+    acc("pB", PROP("o3", QB, G_K, A_OFFER([G_K, QD], "3", [DEP(QD, "grain", "1"), PAY(G_K, "grain", "1")]))),
+    acc("pA", PROP("o1", QA, G_K, A_OFFER([G_K, QC], "9", [
+        DEP(G_K, "coin", "4"), DEP(QC, "grain", "3"), PAY(QC, "coin", "4"), PAY(G_K, "grain", "3"),
+        DLV(G_K, "coin", "2", "6"), PAY(QC, "coin", "2", on="4")]))),
+    tick(1),                                                                       # T=3: offered
+    acc("pC", ACCP("ac", QC, C_O1)),
+    acc("pA", VOTE("v3", QA, qid("pB", "o3"), "yes")),                             # passed: executed T=4 > 3
+    tick(1),                                                                       # T=4: active
+    acc("pA", PROP("f1", QA, G_K, {"kind": "fulfil", "contract": C_O1, "term": "4"})),
+    acc("pA", PROP("o2", QA, G_K, A_OFFER([G_K, QD], "9", [DEP(QD, "grain", "1"), PAY(G_K, "grain", "1")]))),
+    acc("pA", PROP("pe", QA, G_K, A_PAY("k/" + C_O1[2:], "coin", "1"))),           # an escrow: NA
+    acc("pA", PROP("ps", QA, G_K, A_PAY("s/0", "coin", "1"))),                     # a settlement: NA
+    tick(1),                                                                       # T=5
+    acc("pD", CON("kd", QD, [QD, G_K], "12", [DEP(QD, "coin", "1"), PAY(G_K, "coin", "1")])),
+    acc("pA", PROP("w2", QA, G_K, {"kind": "withdraw", "contract": C_O2})),
+    acc("pA", PROP("a3", QA, G_K, {"kind": "accept", "contract": cid("pD", "kd")})),
+    tick(3),                                                                       # T=6..8
+], seed=seed_of(P2_SEED), params=c1p())
+
+# ---- g2-org-limits (C2 S5) ------------------------------------------------------------------------------------
+# maxAdmissionsPerPrincipalPerTick 20 (the org limits bind first).  t=0: thirteen structural refusals; A founds
+# four organisations (pA's live memberships 4): the fifth is BUSY; B founds gB (majority, votingTicks 20).  t=1:
+# B admits A, C, D (n = 1: passed at once); pA cannot propose in gB.  t=2: C and D join; A's join is BUSY (4);
+# C cannot decline what it was not invited to; C's contract with a grant to gB is NOT_AVAILABLE (grants name
+# bodies).  t=3: sixteen open proposals in gB (B 6, C 5, D 5); B's seventeenth is BUSY; pA cannot vote in gB; A
+# dissolves f1.  t=4: B's TRANSFER into the dissolved f1 is NOT_AVAILABLE at T=5; A, now in 3, joins gB.
+G_L = [oid("pA", "f%d" % k) for k in range(1, 5)]
+G_B = oid("pB", "gB")
+OB = [PROP("s8", QA, G_B, {"kind": "bribe"}),
+      PROP("s9", QA, G_B, A_PAY(QB, "coin", "0")),
+      PROP("s10", QA, G_B, A_WAGE(QB, "coin", "1", "0", "5")),
+      PROP("s11", QA, G_B, A_WAGE(QB, "coin", "1", "1", "0")),
+      PROP("s12", QA, G_B, A_OFFER([QA, QB], "9", [DEP(QA, "coin", "1")])),
+      VOTE("s13", QA, "q/x", "maybe")]
+LIM_ORG_BAD = [FOUND("s1", QA, "", name_b64=""), FOUND("s2", QA, "", name_b64="R3VpbGQ"),
+               FOUND("s3", QA, "x" * 65), FOUND("s4", QA, "", name_b64="/w=="),
+               FOUND("s5", QA, "Guild", "vote"), FOUND("s6", QA, "Guild", "head", "0"),
+               FOUND("s7", QA, "Guild", "head", "51841")] + OB
+FLOOD = [("pB", QB)] * 6 + [("pC", QC)] * 5 + [("pD", QD)] * 5
+scenario("g2-org-limits", [acc("pA", b) for b in LIM_ORG_BAD] + [
+    acc("pA", FOUND("f%d" % k, QA, "Org %d" % k)) for k in range(1, 5)] + [
+    acc("pA", FOUND("f5", QA, "Org 5")),                                           # BUSY: 4 memberships
+    acc("pB", FOUND("gB", QB, "Bee", "majority", "20")),
+    tick(1),                                                                       # T=1
+    acc("pB", PROP("ia", QB, G_B, A_ADMIT(QA))),
+    acc("pB", PROP("ic", QB, G_B, A_ADMIT(QC))),
+    acc("pB", PROP("id", QB, G_B, A_ADMIT(QD))),
+    acc("pA", PROP("pa", QA, G_B, A_PAY(QA, "coin", "1"))),                        # not a member: NA
+    tick(1),                                                                       # T=2: invited
+    acc("pC", ORGX("org-join-v1", "jc", QC, G_B)),
+    acc("pD", ORGX("org-join-v1", "jd", QD, G_B)),
+    acc("pA", ORGX("org-join-v1", "ja", QA, G_B)),                                 # BUSY
+    acc("pC", ORGX("org-decline-v1", "dc", QC, G_L[0])),                           # not invited: NA
+    acc("pC", CON("kg", QC, [QC, G_B], "9", [GRANT(QC, G_B, ["work"], "0", "3")])),  # NA
+    tick(1),                                                                       # T=3
+] + [acc(p, PROP("x%d" % k, a, G_B, A_CHARTER("majority", str(20 + k)))) for k, (p, a) in enumerate(FLOOD)] + [
+    acc("pB", PROP("x99", QB, G_B, A_CHARTER("head", "5"))),                        # BUSY: 16 open
+    acc("pA", VOTE("va", QA, qid("pB", "x0"), "yes")),                             # not a member: NA
+    acc("pA", PROP("z1", QA, G_L[0], {"kind": "dissolve"})),
+    tick(1),                                                                       # T=4: f1 dissolved
+    acc("pB", one("tx", QB, TRR(G_L[0], "1", "coin"))),                            # fails NA at T=5
+    acc("pA", ORGX("org-join-v1", "ja2", QA, G_B)),
+    tick(2),                                                                       # T=5, 6
+], seed=seed_of(P2_SEED), params=c1p(limits={"maxAdmissionsPerPrincipalPerTick": "20"}))
 
 def main():
     out_dir = os.path.join(ROOT, "fixtures", "scenarios")

@@ -416,7 +416,7 @@ describe('refusal details name the term and the rule (phase3-rules-m1b §7)', ()
 describe('offered attention (phase3-rules-m1b §6)', () => {
   it('low → notify, wake → wake; the other contract items keep attention.contract', () => {
     const w = new G2World(PARAMS);
-    const base = { daily: 'low', heard: 'notify', hungerWake: '3', orderDone: 'notify', orderFailed: 'wake', routineStopped: 'wake' };
+    const base = { daily: 'low', heard: 'notify', hungerWake: '3', org: 'notify', orderDone: 'notify', orderFailed: 'wake', routineStopped: 'wake' };
     w.mustAccept('pB', { schema: 'config-v1', key: 'cb', actor: B, attention: { ...base, contract: 'low' } });
     w.mustAccept('pC', { schema: 'config-v1', key: 'cc', actor: C, attention: { ...base, contract: 'wake' } });
     const id = contractIdOf('pA', 'oa');

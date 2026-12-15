@@ -6,6 +6,7 @@ import { WorkingCopy } from '../r2/ops.ts';
 import type { RowReader, StateDraft, WorldState } from '../state.ts';
 import type {
   AuthorityRow,
+  ContractBody,
   ContractEnvelope,
   ContractEvent,
   ContractRow,
@@ -20,9 +21,9 @@ import type {
 import { appendExp } from './muse.ts';
 import { qtyOf, setQty } from './ops.ts';
 
-// Contracts and delegation (phase3-rules-m1, as changed by phase3-rules-m1b for r12): the ids, the acceptance
+// Contracts and delegation (phase3-rules-m1, as changed by phase3-rules-m1b for r13): the ids, the acceptance
 // of the five envelopes (§4) and the contract phase of a tick (§5), which runs after the jobs and before the
-// routine phase. r12: collateral (onBreach), revocation in the acceptance commit, the "work" grant op.
+// routine phase. r13: collateral (onBreach), revocation in the acceptance commit, the "work" grant op.
 
 /** cid = "c/" + the first 24 hex digits of H("contract-id", [p, key]) (phase3-rules-m1 §3.1). */
 export function contractIdOf(principalId: string, key: string): string {
@@ -56,8 +57,27 @@ function ownerOf(reader: RowReader, actorId: string): string | undefined {
   return reader.get('muse', actorId)?.owner;
 }
 
+/** An organisation whose org row is active (phase3-rules-m2 §8: an organisation may be a party). */
+export function isActiveOrg(reader: RowReader, id: string): boolean {
+  return reader.get('org', id)?.status === 'active';
+}
+
+/** A party a contract may name (phase3-rules-m2 §8): a live body (`before` as for isLiveBody) or an active organisation. */
+function isLiveParty(reader: RowReader, id: string, before?: bigint): boolean {
+  return isLiveBody(reader, id, before) || isActiveOrg(reader, id);
+}
+
+/**
+ * The bodies that hear of a party's contract items (phase3-rules-m2 §8.3): a body itself, or every member of an
+ * organisation, in the order of `members`.
+ */
+function bodiesOfParty(reader: RowReader, party: string): readonly string[] {
+  const org = reader.get('org', party);
+  return org === undefined ? [party] : org.members.map((m) => m.actor);
+}
+
 /** A person with a muse row, active, with a body; and, when `before` is given, before < body.end. */
-function isLiveBody(reader: RowReader, actorId: string, before?: bigint): boolean {
+export function isLiveBody(reader: RowReader, actorId: string, before?: bigint): boolean {
   const actor = reader.get('actor', actorId);
   if (actor === undefined || actor.kind !== 'person' || actor.status !== 'active') return false;
   if (reader.get('muse', actorId) === undefined) return false;
@@ -77,7 +97,7 @@ export function isLabourPlan(plan: readonly Stage[]): boolean {
 }
 
 /**
- * Command authority under r12 (phase3-rules-m1b §2.2), for v2 §6.4 step 3 and v2 §7 step 2: the authority row of
+ * Command authority under r13 (phase3-rules-m1b §2.2), for v2 §6.4 step 3 and v2 §7 step 2: the authority row of
  * [principal, actor] is in force at `atTick` and lists "command", or lists "work" and the plan is labour.
  */
 export function commandAllowed(reader: RowReader, principalId: string, actorId: string, plan: readonly Stage[], atTick: bigint): boolean {
@@ -122,7 +142,9 @@ export function contractAuthorized(state: WorldState, principalId: string, paylo
   if (ownerOf(state, a) !== principalId || !isLiveBody(state, a, E)) return false;
   if (payload.schema === 'contract-v1') {
     if (state.get('contract', contractIdOf(principalId, payload.key)) !== undefined) return false;
-    return payload.parties.every((p) => isLiveBody(state, p));
+    // phase3-rules-m2 §8: the parties are live bodies or active organisations; a delegation is between bodies
+    if (!payload.parties.every((p) => isLiveParty(state, p))) return false;
+    return payload.terms.every((t) => t.kind !== 'grant' || (isLiveBody(state, t.from) && isLiveBody(state, t.to)));
   }
   const c = state.get('contract', payload.contract);
   if (c === undefined) return false;
@@ -165,10 +187,16 @@ export function liveContractCountOf(state: WorldState, principalId: string): num
   return n;
 }
 
-/** The contractIds of every contract one of the principal's bodies is party to, in byte order (reads). */
+/**
+ * The contractIds of every contract one of the principal's bodies is party to, or an organisation one of them is
+ * a member of (phase3-rules-m2 §8.3), in byte order (reads).
+ */
 export function contractIdsOfPrincipal(reader: WorldState, principalId: string): string[] {
   const ids = new Set<string>();
-  for (const b of reader.museIdsOf(principalId)) for (const id of reader.contractIdsOfParty(b)) ids.add(id);
+  for (const b of reader.museIdsOf(principalId)) {
+    for (const id of reader.contractIdsOfParty(b)) ids.add(id);
+    for (const org of reader.orgIdsOfMember(b)) for (const id of reader.contractIdsOfParty(org)) ids.add(id);
+  }
   return [...ids].sort(byteOrder);
 }
 
@@ -183,9 +211,12 @@ function offerDetail(c: ContractRow): CValue {
   return { proposer: c.proposer, parties: c.parties, acceptBy: c.acceptBy, terms: c.terms };
 }
 
-/** Append a contract item to the experience log of one body (phase3-rules-m1 §7). */
-function item(draft: StateDraft, actorId: string, contract: string, event: ContractEvent, term: string | null, detail: CValue, tick: string): void {
-  appendExp(draft, actorId, { kind: 'contract', contract, event, term, detail }, tick);
+/**
+ * Append a contract item for one party (phase3-rules-m1 §7): to the body, or to every member of an organisation
+ * party (phase3-rules-m2 §8.3).
+ */
+function item(draft: StateDraft, party: string, contract: string, event: ContractEvent, term: string | null, detail: CValue, tick: string): void {
+  for (const body of bodiesOfParty(draft, party)) appendExp(draft, body, { kind: 'contract', contract, event, term, detail }, tick);
 }
 
 /** The same item for every party, in the order of `parties`. */
@@ -256,6 +287,94 @@ function newContract(principalId: string, offer: ContractV1): ContractRow {
     fulfil: [],
     withdraw: [],
   };
+}
+
+// ---------------------------------------------------------------------------
+// An organisation's contract actions (phase3-rules-m2 §8), executed by the organisation phase at tick T
+// ---------------------------------------------------------------------------
+
+/**
+ * The live contracts of an organisation (phase3-rules-m2 §8.1), counted as a principal's are (M1b §12): offered
+ * ones the organisation has accepted, and active ones it is party to.
+ */
+export function liveContractCountOfOrg(reader: StateDraft, orgId: string): bigint {
+  let n = 0n;
+  for (const id of reader.liveContractIdsOfParty(orgId)) {
+    const c = reader.get('contract', id);
+    if (c === undefined) continue;
+    if (c.status === 'offered' ? c.accepted.includes(orgId) : c.parties.includes(orgId)) n += 1n;
+  }
+  return n;
+}
+
+/**
+ * §8.1: the organisation offers `body` as if it had sent contract-v1 itself: cid = contractIdOf(orgId,
+ * proposalId), proposer and the first acceptance the organisation; every other party hears of the offer.
+ * NOT_AVAILABLE when the organisation has `maxLive` live contracts, the contract exists, T > acceptBy (§12), a
+ * party is neither a live body nor an active organisation, or a delegation names an organisation.
+ */
+export function orgOffer(draft: StateDraft, orgId: string, proposalId: string, body: ContractBody, maxLive: bigint, T: bigint): 'NOT_AVAILABLE' | null {
+  const tick = toIntString(T);
+  const contractId = contractIdOf(orgId, proposalId);
+  if (draft.get('contract', contractId) !== undefined) return 'NOT_AVAILABLE';
+  // §12: the offer's deadline is checked again when it is executed
+  if (T > BigInt(body.acceptBy)) return 'NOT_AVAILABLE';
+  if (liveContractCountOfOrg(draft, orgId) >= maxLive) return 'NOT_AVAILABLE';
+  if (!body.parties.every((p) => isLiveParty(draft, p))) return 'NOT_AVAILABLE';
+  if (!body.terms.every((t) => t.kind !== 'grant' || (isLiveBody(draft, t.from) && isLiveBody(draft, t.to)))) return 'NOT_AVAILABLE';
+  const c: ContractRow = {
+    contractId,
+    proposer: orgId,
+    parties: body.parties,
+    terms: body.terms,
+    acceptBy: body.acceptBy,
+    status: 'offered',
+    reason: null,
+    accepted: [orgId],
+    activeTick: null,
+    endTick: null,
+    termState: body.terms.map((): TermState => 'open'),
+    lots: [],
+    fulfil: [],
+    withdraw: [],
+  };
+  draft.put('contract', contractId, c);
+  for (const party of c.parties) if (party !== orgId) item(draft, party, contractId, 'offered', null, offerDetail(c), tick);
+  return null;
+}
+
+/**
+ * §8.2 accept: the organisation joins `accepted` (every party hears of it, detail orgId). NOT_AVAILABLE unless the
+ * contract is offered, names the organisation, has not got its acceptance, T ≤ acceptBy (§12; it may then take
+ * effect at acceptBy + 1), and the organisation is under `maxLive`.
+ */
+export function orgAccept(draft: StateDraft, orgId: string, contractId: string, maxLive: bigint, T: bigint): 'NOT_AVAILABLE' | null {
+  const c = draft.get('contract', contractId);
+  if (c?.status !== 'offered' || !c.parties.includes(orgId) || c.accepted.includes(orgId)) return 'NOT_AVAILABLE';
+  if (T > BigInt(c.acceptBy)) return 'NOT_AVAILABLE';
+  if (liveContractCountOfOrg(draft, orgId) >= maxLive) return 'NOT_AVAILABLE';
+  const next = { ...c, accepted: [...c.accepted, orgId].sort(byteOrder) };
+  draft.put('contract', contractId, next);
+  itemAll(draft, next, 'accepted', null, orgId, toIntString(T));
+  return null;
+}
+
+/** §8.2 fulfil: the organisation asks to deliver its open deliver term (from its treasury), as fulfil-v1 would. */
+export function orgFulfil(draft: StateDraft, orgId: string, contractId: string, term: string): 'NOT_AVAILABLE' | null {
+  const c = draft.get('contract', contractId);
+  if (c?.status !== 'active') return 'NOT_AVAILABLE';
+  const t = termAt(c.terms, term);
+  if (t?.kind !== 'deliver' || t.party !== orgId || stateAt(c, term) !== 'open' || c.fulfil.includes(term)) return 'NOT_AVAILABLE';
+  draft.put('contract', contractId, { ...c, fulfil: [...c.fulfil, term].sort(numeric) });
+  return null;
+}
+
+/** §8.2 withdraw: the organisation withdraws from an offered or active contract, as withdraw-v1 would. */
+export function orgWithdraw(draft: StateDraft, orgId: string, contractId: string): 'NOT_AVAILABLE' | null {
+  const c = draft.get('contract', contractId);
+  if ((c?.status !== 'offered' && c?.status !== 'active') || !c.parties.includes(orgId) || c.withdraw.includes(orgId)) return 'NOT_AVAILABLE';
+  draft.put('contract', contractId, { ...c, withdraw: [...c.withdraw, orgId].sort(byteOrder) });
+  return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -338,7 +457,7 @@ function fail(draft: StateDraft, c0: ContractRow, reason: 'NOT_AVAILABLE' | 'INS
 function activate(draft: StateDraft, c0: ContractRow, T: bigint): RowChange[] {
   const tick = toIntString(T);
   // 1. the parties
-  if (!c0.parties.every((p) => isLiveBody(draft, p, T))) return fail(draft, c0, 'NOT_AVAILABLE', tick);
+  if (!c0.parties.every((p) => isLiveParty(draft, p, T))) return fail(draft, c0, 'NOT_AVAILABLE', tick);
   // 2. the delegations: no authority row of owner(to) over from yet
   for (const t of c0.terms) {
     if (t.kind !== 'grant') continue;
@@ -453,7 +572,7 @@ function runActive(run: Run): RowChange[] {
       if (t.kind !== 'grant') return;
       const index = toIntString(BigInt(i));
       const s = run.states[i];
-      // r12: a revocation took effect in its acceptance commit (phase3-rules-m1b §4)
+      // r13: a revocation took effect in its acceptance commit (phase3-rules-m1b §4)
       if (s === 'open' && active + BigInt(t.after) === T) {
         const owner = ownerOf(draft, t.to);
         if (owner === undefined || draft.get('authority', [owner, t.from]) !== undefined) {
@@ -527,7 +646,9 @@ function pay(run: Run, j: number, say: (event: ContractEvent, term: number | nul
   const q = BigInt(p.qty);
   const held = run.lots.filter((l) => l.resource === p.resource).reduce((a, l) => a + BigInt(l.qty), 0n);
   const to = run.work.get('actor', p.to);
-  if (held < q || to?.status !== 'active') {
+  // phase3-rules-m2 §6.6: a dissolved organisation's contracts go on, and what it receives goes to its treasury
+  const payee = to !== undefined && (to.status === 'active' || (to.kind === 'org' && to.status === 'dissolved'));
+  if (held < q || !payee) {
     run.states[j] = 'void';
     say('void', j);
     return;
@@ -572,10 +693,13 @@ function refund(run: Run): void {
 // see a contract; to anybody else it does not exist.
 // ---------------------------------------------------------------------------
 
-/** The contract row if `principalId` owns one of its parties, else undefined (as if there were none). */
+/**
+ * The contract row if `principalId` owns one of its parties, or a member of an organisation party
+ * (phase3-rules-m2 §8.3), else undefined (as if there were none).
+ */
 export function contractFor(reader: RowReader, principalId: string, contractId: string): ContractRow | undefined {
   const c = reader.get('contract', contractId);
-  if (c === undefined || !c.parties.some((p) => ownerOf(reader, p) === principalId)) return undefined;
+  if (c === undefined || !c.parties.some((p) => bodiesOfParty(reader, p).some((b) => ownerOf(reader, b) === principalId))) return undefined;
   return c;
 }
 

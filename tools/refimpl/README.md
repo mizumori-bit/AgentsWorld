@@ -1,11 +1,11 @@
-# Muse World Phase 0 + Phase 1 (M1–M5a) + Phase 2 M1, M3b, M4 + Phase 3 M1, M1b — reference implementation (Python)
+# Muse World Phase 0 + Phase 1 (M1–M5a) + Phase 2 M1, M3b, M4 + Phase 3 M1, M1b, M2 — reference implementation (Python)
 
 An independent implementation of `docs/design/phase0-profile-v2.md` (generator g1 version 2,
 rules r2), of `docs/design/phase1-rules-m1.md` to `-m5.md`, of `docs/design/phase2-rules-m1.md`,
-`-m3.md`, `-m4.md` and of `docs/design/phase3-rules-m1.md` and `-m1b.md` (generator g2 version 9, rules r12), written
-from the text alone. It exists so that its digests can be compared with the production implementation: agreement means
+`-m3.md`, `-m4.md` and of `docs/design/phase3-rules-m1.md`, `-m1b.md` and `-m2.md` (generator g2 version 9, rules
+r13), written from the text alone. It exists so that its digests can be compared with the production implementation: agreement means
 the documents are unambiguous and both sides follow them. There are no profile v1 code paths (profile §13.3)
-and no code paths for g2 versions 1–8 or rules r3–r11 (Phase 3 M1b preamble); earlier versions are in git history.
+and no code paths for g2 versions 1–8 or rules r3–r12 (Phase 3 M2 preamble); earlier versions are in git history.
 
 Requires Python 3.10 or newer, standard library only. Run everything from the repository root.
 
@@ -132,6 +132,48 @@ In G1 itself (seed `00…00`, g1 v2) the lower row is `0,1` impassable, `1,1` an
 The rule-bundle registry of this implementation holds r2 version 1 and the §11.1 test alias
 r2 version 2 (`H("rules-v1", {"id":"r2","version":"2"})`, identical semantics); `x3-rules-decision`
 switches to the alias and back, so any implementation running the scenarios must register it.
+
+## Phase 3 M2: rules r13, organisations (generator g2 version 9 unchanged)
+
+`docs/design/phase3-rules-m2.md` replaces r12 with r13 (test alias version 2). The organisation limits are rules
+constants (16 members, 4 memberships per principal, 16 open or passed proposals, 16 wages, 64-byte names, 8 live
+contracts). In `mwref.py`:
+
+- **Tables and actors**: control `org` and `proposal`; an organisation's actor (`kind:"org"`, no capability, five
+  balance rows) is made when it becomes active and marked `dissolved` at the end; a TRANSFER into a dissolved
+  organisation is `NOT_AVAILABLE`.
+- **Envelopes (§5)**: `org-found`, `org-propose`, `org-vote`, `org-join`, `org-leave`, `org-decline` (structure, the
+  member and action conditions, the per-principal membership and per-org proposal limits); acceptSeq and
+  principalSeq only; a proposal and a vote are judged at acceptance (`passedTick` E).
+- **The org phase (§3, §6)** after the contract phase: founding organisations become active; then each active one
+  drops bodies that ended, judges its open proposals (head / majority, `VOTED_DOWN`, `EXPIRED` at closeTick),
+  executes its passed proposals in (passedTick, proposalId) order (pay, admit, expel, wage, stopWage, charter,
+  head, dissolve with the treasury shared out and the remainders one each in members order, and the contract acts
+  offer / accept / fulfil / withdraw), and pays its wages. One delta per organisation (`sys/org/` + orgId), after the
+  contract deltas, in orgId order.
+- **Contracts (§8)**: an active organisation may be a party; deposits and deliveries come from its treasury, pays and
+  refunds go into it (also after its dissolution); its contract items go to its members; grants name bodies only.
+- **Experience (§7)**: `org` items; attention has eight fields (`org`, default `notify`), `invited` and a
+  vote-needing `proposed` one level up. The golden `final` gains `orgs` and `proposals`.
+- **§12 rulings**: the founder must still be a member when the organisation becomes active (else dissolved, no
+  actor); `wageSeq` numbers wages (never reused); a pay or wage goes to a person or an organisation only (not an
+  escrow or a settlement); an org offer re-checks `T ≤ acceptBy` when executed; with no member nothing is rejected
+  by votes (open proposals expire).
+
+The r13 draws move two Controller ties again (`g2-buymat` buys the ore first; `g2-arbitrage` harvests the field the
+draw picks; their checks follow the draw). New scenarios:
+
+| Scenario | What it pins |
+|---|---|
+| `g2-org-found` | founding then active (the actor and its treasury), invitations, a join, a decline, the head leaving (the head passes on), a body's end (`NO_BODY`) |
+| `g2-org-vote` | head charter (the head's yes passes, its no rejects with `VOTED_DOWN`); a charter change to majority that applies to an open proposal judged afterwards; majority pass, early rejection at half, `EXPIRED` at closeTick; `proposed` one level up for the members who must vote |
+| `g2-org-treasury` | TRANSFERs in (members and a non-member), a pay, an `INSUFFICIENT` pay, a wage paid, unpaid and ended, a dissolution sharing coin and grain with remainders and rejecting an open proposal (`DISSOLVED`) |
+| `g2-org-contract` | an organisation offering (deposit from and pay into the treasury, a delivery fulfilled from it), withdrawing an offer and accepting a body's offer; every contract item to both members |
+| `g2-org-limits` | thirteen structural refusals, `orgMaxPerPrincipal` (founding and joining) and `orgMaxOpenProposals` `BUSY`, a non-member's proposal and vote, a decline without invitation, a grant to an organisation, a TRANSFER into a dissolved organisation |
+
+`selfcheck.py` keeps an independent organisation model in its per-commit hook (every org envelope's conditions,
+rows and items; every org phase re-derived, deltas included, with the contract acts applied to the contract model)
+and checks the §11 properties after every commit.
 
 ## Phase 3 M1b: rules r12 (generator g2 version 9 unchanged)
 

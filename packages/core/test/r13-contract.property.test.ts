@@ -8,7 +8,7 @@
 //  - a term reaches its final state once and keeps it.
 import fc from 'fast-check';
 import { describe, expect, it, vi } from 'vitest';
-import { accept, contractIdOf, escrowIdOf, genesis, makeWorldEnv, testRegistry, tick, tickR12Naive } from '../src/index.ts';
+import { accept, contractIdOf, escrowIdOf, genesis, makeWorldEnv, testRegistry, tick, tickR13Naive } from '../src/index.ts';
 import type { CommitBundle, ContractRow, WorldState } from '../src/index.ts';
 import { G2_SEED, T_PARAMS, g2With } from './g2-helpers.ts';
 import { fcParams } from './history.ts';
@@ -219,7 +219,7 @@ function drive(actions: readonly Action[], tickFn: Tick, onCommit: (before: Worl
   return { state, heads };
 }
 
-describe('phase3-rules-m1 §10 (r12: phase3-rules-m1b): contracts in random histories', () => {
+describe('phase3-rules-m1 §10 (r13: phase3-rules-m1b): contracts in random histories', () => {
   it('property: escrow = lots, no resource made or lost, grant rows ↔ granted terms, terms end once', () => {
     let activated = 0;
     let ended = 0;
@@ -250,7 +250,7 @@ describe('phase3-rules-m1 §10 (r12: phase3-rules-m1b): contracts in random hist
         const scheduled = drive(actions, tick, (_b, _a, commit) => {
           changed += commit.deltas.filter((d) => d.cause.jobId.startsWith('sys/contract/')).length;
         });
-        const naive = drive(actions, tickR12Naive, () => undefined);
+        const naive = drive(actions, tickR13Naive, () => undefined);
         expect(scheduled.heads).toEqual(naive.heads);
         scheduled.state.assertIndexesConsistent();
       }),

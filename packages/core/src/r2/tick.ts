@@ -115,6 +115,22 @@ export type SystemJob = {
  */
 export type BudgetPool = 'principal' | 'mind';
 
+/** One unit of a state phase: the state changes it applied, recorded as one delta. */
+export type PhaseUnit = { readonly id: string; readonly changes: readonly RowChange[] };
+
+/**
+ * A phase of a tick after the jobs (phase3-rules-m2 §3), run on the draft the earlier phases left:
+ *  - "state": it applies its changes to the draft itself and returns, in order, each unit that changed state;
+ *    the tick records one delta per unit (deltaSeq issued, no `executed` entry, cause {jobId: the unit's id,
+ *    orderId: null, stage: null}, ops [], rng [], execIndex = the number of executed entries) — the contract
+ *    phase ("sys/contract/" + contractId) and the organisation phase ("sys/org/" + orgId);
+ *  - "control": control rows only, no delta (the routine and think phases); `nextEnqueueSeq` issues the next
+ *    enqueue sequence number.
+ */
+export type TickPhase =
+  | { readonly name: string; readonly kind: 'state'; readonly run: (draft: StateDraft, env: WorldEnv, T: bigint) => readonly PhaseUnit[] }
+  | { readonly name: string; readonly kind: 'control'; readonly run: (draft: StateDraft, env: WorldEnv, T: bigint, nextEnqueueSeq: () => string) => void };
+
 /** What distinguishes one bundle's tick from another's; everything else is profile v2 §7. */
 export type TickDialect = {
   /** The op semantics in force during tick T (`reader`: the state being ticked). */
@@ -126,19 +142,10 @@ export type TickDialect = {
   /** Step 2 of a stage job: may the order still drive its actor at T? */
   readonly stageAuthorized: (reader: RowReader, order: OrderRow, T: bigint) => boolean;
   /**
-   * A phase after every job (budget cut-off included) and before the commit
-   * (r4–r12: thinking, phase1-rules-m2 §6). It may change control rows only;
-   * `nextEnqueueSeq` issues the next enqueue sequence number.
+   * The phases after the jobs, in their declared order (phase3-rules-m2 §3: the daily job and the jobs are the
+   * system jobs and the job loop; then, for the g2 bundles, contracts → orgs → routines → thinks). Absent: none.
    */
-  readonly afterJobs?: (draft: StateDraft, env: WorldEnv, T: bigint, nextEnqueueSeq: () => string) => void;
-  /**
-   * A phase after every job and before `afterJobs` that changes state (r12: the contract phase,
-   * phase3-rules-m1 §5): it applies its changes to the draft itself and returns, in order, each unit that
-   * changed state; the tick records one delta per unit (deltaSeq issued, no `executed` entry, cause
-   * {jobId: the unit's id, orderId: null, stage: null}, execIndex = the number of executed entries; r12: the id is
-   * "sys/contract/" + contractId).
-   */
-  readonly stateUnits?: (draft: StateDraft, env: WorldEnv, T: bigint) => readonly { readonly id: string; readonly changes: readonly RowChange[] }[];
+  readonly phases?: readonly TickPhase[];
   /**
    * Split budgets (phase2-rules-m1 §3): the pool each job is charged to and the
    * mind pool's budget (the principal pool has tickBudget). Absent: one pool of
@@ -385,9 +392,17 @@ function runTick(dialect: TickDialect, draft: StateDraft, env: WorldEnv): TickRu
     executed.push({ jobId: job.jobId, outcome: 'ok', reason: null, deltaSeq: deltaSeqStr });
   }
 
-  // r12: the contract phase, one delta per contract that changed state (phase3-rules-m1 §5)
-  if (dialect.stateUnits !== undefined) {
-    for (const unit of dialect.stateUnits(draft, env, T)) {
+  // the declared phases after the jobs (phase3-rules-m2 §3), in order
+  const nextEnqueueSeq = (): string => {
+    enqueueSeq += 1n;
+    return toIntString(enqueueSeq);
+  };
+  for (const phase of dialect.phases ?? []) {
+    if (phase.kind === 'control') {
+      phase.run(draft, env, T, nextEnqueueSeq);
+      continue;
+    }
+    for (const unit of phase.run(draft, env, T)) {
       deltaSeq += 1n;
       deltas.push({
         deltaSeq: toIntString(deltaSeq),
@@ -401,14 +416,6 @@ function runTick(dialect: TickDialect, draft: StateDraft, env: WorldEnv): TickRu
         rng: [],
       });
     }
-  }
-
-  // after every job (the g2 bundles: the think phase); control rows only, no delta, no executed entry
-  if (dialect.afterJobs !== undefined) {
-    dialect.afterJobs(draft, env, T, () => {
-      enqueueSeq += 1n;
-      return toIntString(enqueueSeq);
-    });
   }
 
   draft.put('clock', 'clock', { ...clock, tick: tStr });

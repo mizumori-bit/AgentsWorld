@@ -2,11 +2,11 @@
   "name": "g2-terrain-c",
   "genesis": {
     "genDigest": "131adc40450dc0c813fee3736cb661cdda088458bd87ff44c8772559d52bafac",
-    "rulesDigest": "76a4afbe14e6652f08c716aa23e9ffc160f71b8cf2414163d1c8747cec6619d4",
+    "rulesDigest": "50543b04adaf7b12921987c3ceaf0fb8c8419c18d538a1a396ed8e2292163484",
     "paramsDigest": "36090bc35540cc8d00320f372197747cb3faa993ba0e86cdc69e5cbf7b29df10",
     "stateRoot": "eb573b7bba9d8da6a450bac06e979b472e017a2f9c6d5ff09a05d5c68c87ad86",
-    "controlRoot": "5dd12c4e8bbb57c6b8cb75c9146efee8851ae91ad0b827e1fb54f71218757863",
-    "logHead": "ce12cc7febe690efff098b800a0a8fff25843fcd0406ebf849dd17bf5d8cc40f",
+    "controlRoot": "a1cf71f210bdedac1d21f9ede147126767da3fec7f7295f5df3e97429bbb1ef1",
+    "logHead": "1394c7b32557eca3ceeab7189727703f1947f0b45e1eec375469e5e4ecc32bc7",
     "cells": [
       "ffpwppppw",
       "hffpppppw",
@@ -474,11 +474,14 @@
           "hungerWake": "3",
           "orderDone": "notify",
           "orderFailed": "wake",
+          "org": "notify",
           "routineStopped": "wake"
         }
       }
     },
     "exp": {},
-    "contracts": {}
+    "contracts": {},
+    "orgs": {},
+    "proposals": {}
   }
 }

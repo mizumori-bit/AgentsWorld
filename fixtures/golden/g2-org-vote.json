@@ -1,0 +1,2931 @@
+{
+  "name": "g2-org-vote",
+  "genesis": {
+    "genDigest": "131adc40450dc0c813fee3736cb661cdda088458bd87ff44c8772559d52bafac",
+    "rulesDigest": "50543b04adaf7b12921987c3ceaf0fb8c8419c18d538a1a396ed8e2292163484",
+    "paramsDigest": "a86ba03008d3b35c463466ee1fb46ccb5c1f49b732bd63528015e434b3cfe6a9",
+    "stateRoot": "7631ea3134e0d2254fa50ceb5c434364620178ccd0efe36b153dfe7b29df1129",
+    "controlRoot": "04af876e036485a378405195503fa4928fd0acf78071545714b460c8f8503052",
+    "logHead": "0bacee4a2325d2e3f0eee57614c4dc275ebbcbdac59abb8a0072c9032b4ee7d9",
+    "cells": [
+      "ffwwfhmhhp",
+      "fffpfhmhpp",
+      "hhppphhfpw",
+      "mmmhhhhfpw",
+      "hhhhhhhfpw",
+      "hhpphhhppw",
+      "ppppphhppp",
+      "ppphhpfppp",
+      "pphmhpfpph",
+      "pphmhpffhm"
+    ],
+    "settlements": [
+      [
+        "8",
+        "5"
+      ],
+      [
+        "2",
+        "5"
+      ]
+    ]
+  },
+  "steps": [
+    {
+      "code": "ACCEPTED",
+      "commitNo": "1",
+      "tick": "0",
+      "stateRoot": "7631ea3134e0d2254fa50ceb5c434364620178ccd0efe36b153dfe7b29df1129",
+      "controlRoot": "ce3a6b5931d561a863551ba524950197b764748eb3f6165755d4ce2da61e67d0",
+      "logHead": "84cfa7db7e1fe4d982952cc706c26a3ff405b50b550c706d3518727f8b87d198"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "2",
+      "tick": "1",
+      "stateRoot": "d4dcad63e7c44f506d510b30e6d09a808945718125207937ca69fcb56579ae81",
+      "controlRoot": "a4b25e24034d0ae937e9818a000d9d305785a9b35211b3c72c79e07d176724d1",
+      "logHead": "08cc05c5119ea2aed0fd890e43d89c1bc12740131c19e7f03c71d79331313e3f"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "3",
+      "tick": "1",
+      "stateRoot": "d4dcad63e7c44f506d510b30e6d09a808945718125207937ca69fcb56579ae81",
+      "controlRoot": "85003e58b577ea3769963bb6124a51410a885ccfa6466a9ef5a9e9d082113b14",
+      "logHead": "f71ba35c7ef2b7cbc6fe9545d0081c07f54673b4f7998f0d3f181088b507e43e"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "4",
+      "tick": "1",
+      "stateRoot": "d4dcad63e7c44f506d510b30e6d09a808945718125207937ca69fcb56579ae81",
+      "controlRoot": "9fe7290170b02d6f8eba93e1a88f959d0fad26680ff9bb6188b792b41f1a8494",
+      "logHead": "b278f86a1a726a6c767dd07aa355ef289703bfc0bdb5396dc68df5b5fd1738b3"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "5",
+      "tick": "1",
+      "stateRoot": "d4dcad63e7c44f506d510b30e6d09a808945718125207937ca69fcb56579ae81",
+      "controlRoot": "9f812d1298b8ef0b34ddedc9dacf7b3edf30d6869619ee8a25e82a8183bbac7e",
+      "logHead": "342727bb407758c90df7d26d7e24dc2194d0138babb6d01599c00b5e4e5de800"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "6",
+      "tick": "2",
+      "stateRoot": "d4dcad63e7c44f506d510b30e6d09a808945718125207937ca69fcb56579ae81",
+      "controlRoot": "88dd0c77ae1686e7f5c59897e82f1bfa501c1337db098219b4ac0ec7d6172bd1",
+      "logHead": "b1c0f9e90a593d91cc214a8b65adaba2080cb1279e634672c12337a06a5d4a8f"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "7",
+      "tick": "2",
+      "stateRoot": "d4dcad63e7c44f506d510b30e6d09a808945718125207937ca69fcb56579ae81",
+      "controlRoot": "e2813d7f8c3932f444701be72aeef4274c5b506f624fe62d0d8d19f8e09bc875",
+      "logHead": "f72de55ce04687f30bfb5a475c0f6243328b4ee545f86bed84beb47fea93f050"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "8",
+      "tick": "2",
+      "stateRoot": "d4dcad63e7c44f506d510b30e6d09a808945718125207937ca69fcb56579ae81",
+      "controlRoot": "63f6ee0713a5933502d1af0d66a9d38972355c329d5c6b297abe125c20798e03",
+      "logHead": "229b6cb4b2e48577d2281d779a235139e388ea310b24ebed603722264e099c46"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "9",
+      "tick": "2",
+      "stateRoot": "d4dcad63e7c44f506d510b30e6d09a808945718125207937ca69fcb56579ae81",
+      "controlRoot": "49df5d0259de8d8ef6d9723c46fa44f7d8a1763238bd47edd9658d720bbd04a1",
+      "logHead": "c17ca64aff6214720073f8fdc3acef7174461a928af7065b8d3d883b060d4616"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "10",
+      "tick": "3",
+      "stateRoot": "d4dcad63e7c44f506d510b30e6d09a808945718125207937ca69fcb56579ae81",
+      "controlRoot": "3a07d751d02b023d9a8dda8f86dba0cfeadaef59aa44eee58695da0943b3f2ba",
+      "logHead": "d7e6a3871424a32f4c5c87787707020e0b2cf93b1877525025da2568f37e9351"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "11",
+      "tick": "3",
+      "stateRoot": "d4dcad63e7c44f506d510b30e6d09a808945718125207937ca69fcb56579ae81",
+      "controlRoot": "29261f2b5632d8b3d955765131a56163027ccad5787ead96a31be3b7ef56388a",
+      "logHead": "4a7651331767787767439cb15e1ced31cc57b33baa7ac2ee9d19ad02392d1ddb"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "12",
+      "tick": "3",
+      "stateRoot": "d4dcad63e7c44f506d510b30e6d09a808945718125207937ca69fcb56579ae81",
+      "controlRoot": "f06f61aea37c114965dccf161d6e064328feb313753261ac57f8ade2b2d62e5e",
+      "logHead": "bdf8b7529473e0fa8b4d0f4ad58d58a411d54fd9f8d99ec9791e0e604bff36fd"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "13",
+      "tick": "3",
+      "stateRoot": "d4dcad63e7c44f506d510b30e6d09a808945718125207937ca69fcb56579ae81",
+      "controlRoot": "dc9c832b90f47e230d036e606c8af2d9c14a65ee835dd1898902b460f29e9d47",
+      "logHead": "2f9580ff6e54b33c678903b802f5c6af4f8b4b324f80046ae7668d517ae0ba85"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "14",
+      "tick": "3",
+      "stateRoot": "d4dcad63e7c44f506d510b30e6d09a808945718125207937ca69fcb56579ae81",
+      "controlRoot": "fdf159213fddfac7f65352144c1ae841c04ca9b904e231b29598ce8c09c54eb4",
+      "logHead": "7690f90591dbef7ca73da779b59a2384e10ec645c0a48e1ad9962fcd8dc55456"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "15",
+      "tick": "3",
+      "stateRoot": "d4dcad63e7c44f506d510b30e6d09a808945718125207937ca69fcb56579ae81",
+      "controlRoot": "d6e627d45c5664312eabb26d5d9a4de113a462ea6b21d6083486c02cf44fe03d",
+      "logHead": "26cdd8aa8ea8d7b161bd471a5b19190d69f5f63590411c3ce93ecb00f8fcbf7b"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "16",
+      "tick": "3",
+      "stateRoot": "d4dcad63e7c44f506d510b30e6d09a808945718125207937ca69fcb56579ae81",
+      "controlRoot": "20dfba6addbf7c4dab0821d38bf45a7eb1ed0a333ae8c341ea9dfc1607aa0ceb",
+      "logHead": "e2d41c28fae0f400dbbfa144a3d4f2cddc5959bc7ed11652002f0a69f8a59e77"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "17",
+      "tick": "3",
+      "stateRoot": "d4dcad63e7c44f506d510b30e6d09a808945718125207937ca69fcb56579ae81",
+      "controlRoot": "1ce62caf23d87f19238e3fc7052f2a3529d400fd441124f4cf29888c26fcd190",
+      "logHead": "481804b951c7176d979f62e80347bc6d845cf8de207ef10b772578463a6d661b"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "18",
+      "tick": "4",
+      "stateRoot": "d4dcad63e7c44f506d510b30e6d09a808945718125207937ca69fcb56579ae81",
+      "controlRoot": "790f897c3b62397e00d0def748ed90c81e2d4503ace77463297a9f3817916c7d",
+      "logHead": "4c45bc3bc438a4a62f7c658f989b6cbbf0d52c08545a60ce83257d48288068bd"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "19",
+      "tick": "4",
+      "stateRoot": "d4dcad63e7c44f506d510b30e6d09a808945718125207937ca69fcb56579ae81",
+      "controlRoot": "da473b8ba9bbf7a43ad588116d0ba1fcbe75c9ba811866b05c252e468f38c65f",
+      "logHead": "006faff20633051efeb798206fcbd7cd08a7026af10b8227e5e398fa09f7e1d0"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "20",
+      "tick": "4",
+      "stateRoot": "d4dcad63e7c44f506d510b30e6d09a808945718125207937ca69fcb56579ae81",
+      "controlRoot": "b041a0db724d9b2a539928843a92f58e997dcb3f05a18d911ecdebbfde6a81bc",
+      "logHead": "8a55b818e41e25b9c26a5e7c16609b66b74a06cec11dba4a12e0de2737963f28"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "21",
+      "tick": "4",
+      "stateRoot": "d4dcad63e7c44f506d510b30e6d09a808945718125207937ca69fcb56579ae81",
+      "controlRoot": "9ee753de525766287ab8a899de3dc68c7f649982f6993d92233a7607d9238b9b",
+      "logHead": "5237e9dcb86b28ec092b78653dff0e0d47dab4b05d4ced572c2462be305e8ca3"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "22",
+      "tick": "4",
+      "stateRoot": "d4dcad63e7c44f506d510b30e6d09a808945718125207937ca69fcb56579ae81",
+      "controlRoot": "0058333d735be04128df68f76e49cb37aa0cfc78c04f96041f9cf6a67a684964",
+      "logHead": "a2768b06820ed629c7ef1cb13448eb05c8e48426c0dd97493622e6ab6a806c8f"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "23",
+      "tick": "4",
+      "stateRoot": "d4dcad63e7c44f506d510b30e6d09a808945718125207937ca69fcb56579ae81",
+      "controlRoot": "f73115d8b412d92308063b4c1cdd23cb396b9436d803ad05e7870ab4e1249fe5",
+      "logHead": "41e3fbbb04f95ce971524de0e193b5d004a85ae7ecc700de3bc9d6628efca4bb"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "24",
+      "tick": "4",
+      "stateRoot": "d4dcad63e7c44f506d510b30e6d09a808945718125207937ca69fcb56579ae81",
+      "controlRoot": "8d78925332680e68f0cb4956750212b60bd3c34c0980baa3bfd27409a4154f34",
+      "logHead": "d9e69ce08f5029ec12eff0887ea718c8872e4d9e9ab2ed21440cf1e4832631d3"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "25",
+      "tick": "5",
+      "stateRoot": "d4dcad63e7c44f506d510b30e6d09a808945718125207937ca69fcb56579ae81",
+      "controlRoot": "609011f9bc0f2d246ce3b906ce47343ac464d838144c84977b6d58fe10064c58",
+      "logHead": "22c01f55ed8f5677dd0ccda9a6160387e5cdf04398e598ed975e15a1180d9e4e"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "26",
+      "tick": "6",
+      "stateRoot": "d4dcad63e7c44f506d510b30e6d09a808945718125207937ca69fcb56579ae81",
+      "controlRoot": "a1f434ee28c859ca37148bd33f87e6c527ef61a2dc70b54aabdc579103f69d89",
+      "logHead": "220013a94e20865e701a24a1c0539d63e958bb34ed9da7baf83771a4e85b75e5"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "27",
+      "tick": "6",
+      "stateRoot": "d4dcad63e7c44f506d510b30e6d09a808945718125207937ca69fcb56579ae81",
+      "controlRoot": "bfb57055e680801ba1f4c43f4beb1939f57a9c9269cf84dc0eb1fe86c30920ce",
+      "logHead": "71606759d4f7fc4cc68ae06dca43ac3a2c8ab823c433584dcf73965d9fca3c88"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "28",
+      "tick": "6",
+      "stateRoot": "d4dcad63e7c44f506d510b30e6d09a808945718125207937ca69fcb56579ae81",
+      "controlRoot": "dd13f5bc838f1908906923b45cbb97089d3a6643213cbd0dd958d636dfd46bd3",
+      "logHead": "01ec088c46d0a7c21a1a89da39816ab659c7044eca753f720e49915e5657d28a"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "29",
+      "tick": "6",
+      "stateRoot": "d4dcad63e7c44f506d510b30e6d09a808945718125207937ca69fcb56579ae81",
+      "controlRoot": "1d959cda7ebe3af5c65ef6bac65327c9a44a142c1f91a94574356afee7ff1bcc",
+      "logHead": "5dd72b75969720a6c8bc196a8f354ff57230e0ba7ced9b4bfd942a348a6052b3"
+    },
+    {
+      "code": "ACCEPTED",
+      "commitNo": "30",
+      "tick": "6",
+      "stateRoot": "d4dcad63e7c44f506d510b30e6d09a808945718125207937ca69fcb56579ae81",
+      "controlRoot": "251fbcc04d408b62d7d86dda211fc742f4aa8bd31baed96d37637ade183766cf",
+      "logHead": "916db07b3cff141b1bb65d0c6c0e019d939d7af3774ad7f6d867a35b6740f6e7"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "31",
+      "tick": "7",
+      "stateRoot": "d4dcad63e7c44f506d510b30e6d09a808945718125207937ca69fcb56579ae81",
+      "controlRoot": "7d8ce9f23a955d0a825fcfadc4aaaf5600c1795acdd2ed33c77d3a8bcfd5f4e3",
+      "logHead": "094389cf26eb58dc19fe40ebcf1f763c026710f1890650d69274a299718de748"
+    },
+    {
+      "code": "TICKED",
+      "commitNo": "32",
+      "tick": "8",
+      "stateRoot": "d4dcad63e7c44f506d510b30e6d09a808945718125207937ca69fcb56579ae81",
+      "controlRoot": "fbbef14bbfce351c9a095f1466c5b274a2503873e4a417160f46f4fd28229071",
+      "logHead": "c217c5b9efbab2f433fd9f56c3be503a2f27694e01d977f9a1875744cfb9b630"
+    }
+  ],
+  "final": {
+    "balances": {
+      "g/dd7c05063f776b1fe7c343c0": {
+        "coin": "0",
+        "grain": "0",
+        "ore": "0",
+        "tools": "0",
+        "wood": "0"
+      },
+      "n/0/0": {
+        "coin": "10",
+        "grain": "5",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/0/1": {
+        "coin": "10",
+        "grain": "5",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/0/2": {
+        "coin": "10",
+        "grain": "5",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/0/3": {
+        "coin": "10",
+        "grain": "5",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/1/0": {
+        "coin": "10",
+        "grain": "5",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/1/1": {
+        "coin": "10",
+        "grain": "5",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/1/2": {
+        "coin": "10",
+        "grain": "5",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "n/1/3": {
+        "coin": "10",
+        "grain": "5",
+        "ore": "0",
+        "tools": "1",
+        "wood": "0"
+      },
+      "s/0": {
+        "coin": "200",
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      },
+      "s/1": {
+        "coin": "200",
+        "grain": "40",
+        "ore": "10",
+        "tools": "4",
+        "wood": "20"
+      }
+    },
+    "bodies": {
+      "n/0/0": [
+        "8",
+        "5"
+      ],
+      "n/0/1": [
+        "8",
+        "5"
+      ],
+      "n/0/2": [
+        "8",
+        "5"
+      ],
+      "n/0/3": [
+        "8",
+        "5"
+      ],
+      "n/1/0": [
+        "2",
+        "5"
+      ],
+      "n/1/1": [
+        "2",
+        "5"
+      ],
+      "n/1/2": [
+        "2",
+        "5"
+      ],
+      "n/1/3": [
+        "2",
+        "5"
+      ]
+    },
+    "orders": {},
+    "receipts": {
+      "pA": {
+        "a1": {
+          "principalId": "pA",
+          "key": "a1",
+          "kind": "org-propose",
+          "payloadDigest": "b74fa0a92b0d5fcf9626406df343f0d41af52d9f6a65b57cac35c8169103f356",
+          "principalSeq": "8",
+          "eligibleTick": "5",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        },
+        "i1": {
+          "principalId": "pA",
+          "key": "i1",
+          "kind": "org-propose",
+          "payloadDigest": "581a65c4ffb615bf165cb34f2e6c7c831b396b0ab81cc750e6eeb09b3e74a777",
+          "principalSeq": "2",
+          "eligibleTick": "2",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        },
+        "i2": {
+          "principalId": "pA",
+          "key": "i2",
+          "kind": "org-propose",
+          "payloadDigest": "e35eed3d7b109a54bbe0a8de2964ea2c386f068ee929cad3f7b0b3bc3858ac00",
+          "principalSeq": "3",
+          "eligibleTick": "2",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        },
+        "i3": {
+          "principalId": "pA",
+          "key": "i3",
+          "kind": "org-propose",
+          "payloadDigest": "45ad5ecaec506b242b740edafa56eddb083af776fe2db1505e710630dcb6dc86",
+          "principalSeq": "4",
+          "eligibleTick": "2",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        },
+        "la": {
+          "principalId": "pA",
+          "key": "la",
+          "kind": "org-leave",
+          "payloadDigest": "d8f9173d864c423b886a617f66dfc14c06a0b3d563f14aac13e25d2501659708",
+          "principalSeq": "9",
+          "eligibleTick": "7",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        },
+        "v": {
+          "principalId": "pA",
+          "key": "v",
+          "kind": "org-found",
+          "payloadDigest": "821f990c9d52c344f74edb12433bf4a3364a1f845e9125194d163fc48d5c1ef9",
+          "principalSeq": "1",
+          "eligibleTick": "1",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        },
+        "v1": {
+          "principalId": "pA",
+          "key": "v1",
+          "kind": "org-vote",
+          "payloadDigest": "2f020a9008a31f2cebbc3ac70f27baa70eaa280625e0037e933b38c407219cf4",
+          "principalSeq": "5",
+          "eligibleTick": "4",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        },
+        "v2": {
+          "principalId": "pA",
+          "key": "v2",
+          "kind": "org-vote",
+          "payloadDigest": "adb5fdfb6fb99a9a4df36e0a0ec6b001f480d7275938781d3b73fac5aa40b468",
+          "principalSeq": "6",
+          "eligibleTick": "4",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        },
+        "v3": {
+          "principalId": "pA",
+          "key": "v3",
+          "kind": "org-vote",
+          "payloadDigest": "b6929cf8a29a8173beea8e3681aa7642c045c1e3feac8c25afc03e7045db888f",
+          "principalSeq": "7",
+          "eligibleTick": "4",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        }
+      },
+      "pB": {
+        "b1": {
+          "principalId": "pB",
+          "key": "b1",
+          "kind": "org-propose",
+          "payloadDigest": "be4d9910b7687cdc85f564c8eace2e38649255c52f339b3a1305b44528085f88",
+          "principalSeq": "2",
+          "eligibleTick": "4",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        },
+        "b2": {
+          "principalId": "pB",
+          "key": "b2",
+          "kind": "org-propose",
+          "payloadDigest": "2e0b69d889cabe068d0e8fc7f10409c1fa7f4c7c23ccd342c41e6d98628b55e0",
+          "principalSeq": "3",
+          "eligibleTick": "4",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        },
+        "jb": {
+          "principalId": "pB",
+          "key": "jb",
+          "kind": "org-join",
+          "payloadDigest": "bf95840a3c58b45e6bc0ce02355e3a3ace13cb68da3f4903759141b55b4f4498",
+          "principalSeq": "1",
+          "eligibleTick": "3",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        },
+        "lb": {
+          "principalId": "pB",
+          "key": "lb",
+          "kind": "org-leave",
+          "payloadDigest": "b34a0f6094f7f12ee6f2321bfec2c7390a9526e49cacc81560ff9a9de8e40c74",
+          "principalSeq": "5",
+          "eligibleTick": "7",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        },
+        "v6": {
+          "principalId": "pB",
+          "key": "v6",
+          "kind": "org-vote",
+          "payloadDigest": "4e85470f5145a6643f6b385dc04b89af634c62b537d896ff7bc5f5bb9a40dee7",
+          "principalSeq": "4",
+          "eligibleTick": "5",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        }
+      },
+      "pC": {
+        "c1": {
+          "principalId": "pC",
+          "key": "c1",
+          "kind": "org-propose",
+          "payloadDigest": "115f6a92ebffd568d447a4f8d8fb1d26945fe4627ef035e214bbbcd3d92da447",
+          "principalSeq": "2",
+          "eligibleTick": "4",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        },
+        "c2": {
+          "principalId": "pC",
+          "key": "c2",
+          "kind": "org-propose",
+          "payloadDigest": "260e57bfb6402352dd3657b324fef0e75a2fbd268a3366b8b18e5d1020cb5027",
+          "principalSeq": "3",
+          "eligibleTick": "4",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        },
+        "jc": {
+          "principalId": "pC",
+          "key": "jc",
+          "kind": "org-join",
+          "payloadDigest": "4c602a5130fab298c71d92083ec9120523c1040cf7ffe03aa0853b30db673644",
+          "principalSeq": "1",
+          "eligibleTick": "3",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        },
+        "lc": {
+          "principalId": "pC",
+          "key": "lc",
+          "kind": "org-leave",
+          "payloadDigest": "39de6a82563c7c98a427b2aea03bb69c28aa8b7ffd3e8e005faabe802e0bad36",
+          "principalSeq": "6",
+          "eligibleTick": "7",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        },
+        "v4": {
+          "principalId": "pC",
+          "key": "v4",
+          "kind": "org-vote",
+          "payloadDigest": "31b1d68f016c938184b7bc98d4ff1ceb2786534c614dafe25adba40c5289810c",
+          "principalSeq": "4",
+          "eligibleTick": "5",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        },
+        "v7": {
+          "principalId": "pC",
+          "key": "v7",
+          "kind": "org-vote",
+          "payloadDigest": "9a7b517a4cf6668b8318194883d0da8c845aee4bc8430b63d2dab668fb84f129",
+          "principalSeq": "5",
+          "eligibleTick": "5",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        }
+      },
+      "pD": {
+        "d1": {
+          "principalId": "pD",
+          "key": "d1",
+          "kind": "org-propose",
+          "payloadDigest": "2f45dff4d065f1e1531a68bced94afb70b3cc80c0b0cd57f617706ec20962a85",
+          "principalSeq": "3",
+          "eligibleTick": "5",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        },
+        "jd": {
+          "principalId": "pD",
+          "key": "jd",
+          "kind": "org-join",
+          "payloadDigest": "f5cca37e25e9e8cae6288aaa2fbc0edcae90564483b149fc267d07d1bad99847",
+          "principalSeq": "1",
+          "eligibleTick": "3",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        },
+        "ld": {
+          "principalId": "pD",
+          "key": "ld",
+          "kind": "org-leave",
+          "payloadDigest": "9bb77a1f6a00c2fa0f3bbff3aa8a5317caa50537cf1a446709a55141f71c1383",
+          "principalSeq": "4",
+          "eligibleTick": "7",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        },
+        "v5": {
+          "principalId": "pD",
+          "key": "v5",
+          "kind": "org-vote",
+          "payloadDigest": "dbe452aaede8c4a1b261957e2adeb7dd49dcbba43d5d594fe688a68fe8e69bb3",
+          "principalSeq": "2",
+          "eligibleTick": "5",
+          "status": "applied",
+          "reason": null,
+          "resultTick": null,
+          "pc": null,
+          "stageCount": null,
+          "deltaCount": null,
+          "targetKey": null,
+          "outcome": null
+        }
+      }
+    },
+    "ledger": {
+      "coin": {
+        "resource": "coin",
+        "genesis": "480",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "build": "0",
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      },
+      "grain": {
+        "resource": "grain",
+        "genesis": "120",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "build": "0",
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      },
+      "ore": {
+        "resource": "ore",
+        "genesis": "20",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "build": "0",
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      },
+      "tools": {
+        "resource": "tools",
+        "genesis": "16",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "build": "0",
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      },
+      "wood": {
+        "resource": "wood",
+        "genesis": "40",
+        "sources": {
+          "craft": "0",
+          "harvest": "0"
+        },
+        "sinks": {
+          "build": "0",
+          "craft": "0",
+          "eat": "0",
+          "wear": "0"
+        }
+      }
+    },
+    "sites": {},
+    "vital": {
+      "n/0/0": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/0/1": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/0/2": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/0/3": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/1/0": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/1/1": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/1/2": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      },
+      "n/1/3": {
+        "fatigue": "0",
+        "hunger": "0",
+        "toolWear": "0"
+      }
+    },
+    "npc": {
+      "n/0/0": {
+        "home": "s/0",
+        "controller": "external",
+        "traits": {
+          "caution": "0",
+          "diligence": "3",
+          "thrift": "3"
+        }
+      },
+      "n/0/1": {
+        "home": "s/0",
+        "controller": "external",
+        "traits": {
+          "caution": "1",
+          "diligence": "9",
+          "thrift": "8"
+        }
+      },
+      "n/0/2": {
+        "home": "s/0",
+        "controller": "external",
+        "traits": {
+          "caution": "1",
+          "diligence": "6",
+          "thrift": "0"
+        }
+      },
+      "n/0/3": {
+        "home": "s/0",
+        "controller": "external",
+        "traits": {
+          "caution": "7",
+          "diligence": "8",
+          "thrift": "6"
+        }
+      },
+      "n/1/0": {
+        "home": "s/1",
+        "controller": "external",
+        "traits": {
+          "caution": "9",
+          "diligence": "6",
+          "thrift": "9"
+        }
+      },
+      "n/1/1": {
+        "home": "s/1",
+        "controller": "external",
+        "traits": {
+          "caution": "0",
+          "diligence": "4",
+          "thrift": "6"
+        }
+      },
+      "n/1/2": {
+        "home": "s/1",
+        "controller": "external",
+        "traits": {
+          "caution": "8",
+          "diligence": "3",
+          "thrift": "3"
+        }
+      },
+      "n/1/3": {
+        "home": "s/1",
+        "controller": "external",
+        "traits": {
+          "caution": "4",
+          "diligence": "5",
+          "thrift": "3"
+        }
+      }
+    },
+    "mind": {},
+    "settlements": {
+      "s/0": {
+        "settlementId": "s/0",
+        "x": "8",
+        "y": "5",
+        "radius": "1"
+      },
+      "s/1": {
+        "settlementId": "s/1",
+        "x": "2",
+        "y": "5",
+        "radius": "1"
+      }
+    },
+    "markets": {
+      "s/0": {
+        "prices": {
+          "grain": "2",
+          "ore": "6",
+          "tools": "30",
+          "wood": "4"
+        }
+      },
+      "s/1": {
+        "prices": {
+          "grain": "2",
+          "ore": "6",
+          "tools": "30",
+          "wood": "4"
+        }
+      }
+    },
+    "beliefs": {},
+    "population": {
+      "s/0": {
+        "settlementId": "s/0",
+        "count": "0",
+        "hungerDays": "0",
+        "birthAcc": "0",
+        "toolAcc": "0",
+        "births": "0",
+        "deaths": "0",
+        "migratedIn": "0",
+        "migratedOut": "0",
+        "incarnated": "0"
+      },
+      "s/1": {
+        "settlementId": "s/1",
+        "count": "0",
+        "hungerDays": "0",
+        "birthAcc": "0",
+        "toolAcc": "0",
+        "births": "0",
+        "deaths": "0",
+        "migratedIn": "0",
+        "migratedOut": "0",
+        "incarnated": "0"
+      }
+    },
+    "boards": {},
+    "muses": {
+      "n/0/0": {
+        "actorId": "n/0/0",
+        "owner": "pA",
+        "expSeq": "35",
+        "routine": null,
+        "attention": {
+          "contract": "notify",
+          "daily": "low",
+          "heard": "notify",
+          "hungerWake": "3",
+          "orderDone": "notify",
+          "orderFailed": "wake",
+          "org": "notify",
+          "routineStopped": "wake"
+        }
+      },
+      "n/0/1": {
+        "actorId": "n/0/1",
+        "owner": "pB",
+        "expSeq": "27",
+        "routine": null,
+        "attention": {
+          "contract": "notify",
+          "daily": "low",
+          "heard": "notify",
+          "hungerWake": "3",
+          "orderDone": "notify",
+          "orderFailed": "wake",
+          "org": "notify",
+          "routineStopped": "wake"
+        }
+      },
+      "n/0/2": {
+        "actorId": "n/0/2",
+        "owner": "pC",
+        "expSeq": "27",
+        "routine": null,
+        "attention": {
+          "contract": "notify",
+          "daily": "low",
+          "heard": "notify",
+          "hungerWake": "3",
+          "orderDone": "notify",
+          "orderFailed": "wake",
+          "org": "notify",
+          "routineStopped": "wake"
+        }
+      },
+      "n/0/3": {
+        "actorId": "n/0/3",
+        "owner": "pD",
+        "expSeq": "27",
+        "routine": null,
+        "attention": {
+          "contract": "notify",
+          "daily": "low",
+          "heard": "notify",
+          "hungerWake": "3",
+          "orderDone": "notify",
+          "orderFailed": "wake",
+          "org": "notify",
+          "routineStopped": "wake"
+        }
+      },
+      "n/1/0": {
+        "actorId": "n/1/0",
+        "owner": "pZ",
+        "expSeq": "1",
+        "routine": null,
+        "attention": {
+          "contract": "notify",
+          "daily": "low",
+          "heard": "notify",
+          "hungerWake": "3",
+          "orderDone": "notify",
+          "orderFailed": "wake",
+          "org": "notify",
+          "routineStopped": "wake"
+        }
+      },
+      "n/1/1": {
+        "actorId": "n/1/1",
+        "owner": "pZ",
+        "expSeq": "0",
+        "routine": null,
+        "attention": {
+          "contract": "notify",
+          "daily": "low",
+          "heard": "notify",
+          "hungerWake": "3",
+          "orderDone": "notify",
+          "orderFailed": "wake",
+          "org": "notify",
+          "routineStopped": "wake"
+        }
+      },
+      "n/1/2": {
+        "actorId": "n/1/2",
+        "owner": "pZ",
+        "expSeq": "0",
+        "routine": null,
+        "attention": {
+          "contract": "notify",
+          "daily": "low",
+          "heard": "notify",
+          "hungerWake": "3",
+          "orderDone": "notify",
+          "orderFailed": "wake",
+          "org": "notify",
+          "routineStopped": "wake"
+        }
+      },
+      "n/1/3": {
+        "actorId": "n/1/3",
+        "owner": "pZ",
+        "expSeq": "0",
+        "routine": null,
+        "attention": {
+          "contract": "notify",
+          "daily": "low",
+          "heard": "notify",
+          "hungerWake": "3",
+          "orderDone": "notify",
+          "orderFailed": "wake",
+          "org": "notify",
+          "routineStopped": "wake"
+        }
+      }
+    },
+    "exp": {
+      "n/0/0": [
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "founded",
+          "proposal": null,
+          "detail": null,
+          "actorId": "n/0/0",
+          "seq": "1",
+          "tick": "0",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "proposed",
+          "proposal": "q/7825dfec81675c5362c09497",
+          "detail": {
+            "actor": "n/0/1",
+            "kind": "admit"
+          },
+          "actorId": "n/0/0",
+          "seq": "2",
+          "tick": "1",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "passed",
+          "proposal": "q/7825dfec81675c5362c09497",
+          "detail": null,
+          "actorId": "n/0/0",
+          "seq": "3",
+          "tick": "1",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "proposed",
+          "proposal": "q/9e11ee7912db7c165e956d4e",
+          "detail": {
+            "actor": "n/0/2",
+            "kind": "admit"
+          },
+          "actorId": "n/0/0",
+          "seq": "4",
+          "tick": "1",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "passed",
+          "proposal": "q/9e11ee7912db7c165e956d4e",
+          "detail": null,
+          "actorId": "n/0/0",
+          "seq": "5",
+          "tick": "1",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "proposed",
+          "proposal": "q/1efcf33507fa48b73fac75f7",
+          "detail": {
+            "actor": "n/0/3",
+            "kind": "admit"
+          },
+          "actorId": "n/0/0",
+          "seq": "6",
+          "tick": "1",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "passed",
+          "proposal": "q/1efcf33507fa48b73fac75f7",
+          "detail": null,
+          "actorId": "n/0/0",
+          "seq": "7",
+          "tick": "1",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "executed",
+          "proposal": "q/1efcf33507fa48b73fac75f7",
+          "detail": null,
+          "actorId": "n/0/0",
+          "seq": "8",
+          "tick": "2",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "executed",
+          "proposal": "q/7825dfec81675c5362c09497",
+          "detail": null,
+          "actorId": "n/0/0",
+          "seq": "9",
+          "tick": "2",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "executed",
+          "proposal": "q/9e11ee7912db7c165e956d4e",
+          "detail": null,
+          "actorId": "n/0/0",
+          "seq": "10",
+          "tick": "2",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "joined",
+          "proposal": null,
+          "detail": {
+            "actor": "n/0/1"
+          },
+          "actorId": "n/0/0",
+          "seq": "11",
+          "tick": "2",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "joined",
+          "proposal": null,
+          "detail": {
+            "actor": "n/0/2"
+          },
+          "actorId": "n/0/0",
+          "seq": "12",
+          "tick": "2",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "joined",
+          "proposal": null,
+          "detail": {
+            "actor": "n/0/3"
+          },
+          "actorId": "n/0/0",
+          "seq": "13",
+          "tick": "2",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "proposed",
+          "proposal": "q/d9e80cfd3dd8fdef9725f911",
+          "detail": {
+            "actor": "n/1/0",
+            "kind": "admit"
+          },
+          "actorId": "n/0/0",
+          "seq": "14",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "voted",
+          "proposal": "q/d9e80cfd3dd8fdef9725f911",
+          "detail": {
+            "actor": "n/0/0",
+            "vote": "yes"
+          },
+          "actorId": "n/0/0",
+          "seq": "15",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "passed",
+          "proposal": "q/d9e80cfd3dd8fdef9725f911",
+          "detail": null,
+          "actorId": "n/0/0",
+          "seq": "16",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "proposed",
+          "proposal": "q/cf72911a649c85db280dfb94",
+          "detail": {
+            "decision": "majority",
+            "kind": "charter",
+            "votingTicks": "3"
+          },
+          "actorId": "n/0/0",
+          "seq": "17",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "voted",
+          "proposal": "q/cf72911a649c85db280dfb94",
+          "detail": {
+            "actor": "n/0/0",
+            "vote": "no"
+          },
+          "actorId": "n/0/0",
+          "seq": "18",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "rejected",
+          "proposal": "q/cf72911a649c85db280dfb94",
+          "detail": "VOTED_DOWN",
+          "actorId": "n/0/0",
+          "seq": "19",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "proposed",
+          "proposal": "q/186f7b857c34e8e0303b9270",
+          "detail": {
+            "decision": "majority",
+            "kind": "charter",
+            "votingTicks": "3"
+          },
+          "actorId": "n/0/0",
+          "seq": "20",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "voted",
+          "proposal": "q/186f7b857c34e8e0303b9270",
+          "detail": {
+            "actor": "n/0/0",
+            "vote": "yes"
+          },
+          "actorId": "n/0/0",
+          "seq": "21",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "passed",
+          "proposal": "q/186f7b857c34e8e0303b9270",
+          "detail": null,
+          "actorId": "n/0/0",
+          "seq": "22",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "proposed",
+          "proposal": "q/48489a69eaa05600e91e74cf",
+          "detail": {
+            "actor": "n/0/1",
+            "kind": "head"
+          },
+          "actorId": "n/0/0",
+          "seq": "23",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "executed",
+          "proposal": "q/186f7b857c34e8e0303b9270",
+          "detail": null,
+          "actorId": "n/0/0",
+          "seq": "24",
+          "tick": "4",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "executed",
+          "proposal": "q/d9e80cfd3dd8fdef9725f911",
+          "detail": null,
+          "actorId": "n/0/0",
+          "seq": "25",
+          "tick": "4",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "voted",
+          "proposal": "q/48489a69eaa05600e91e74cf",
+          "detail": {
+            "actor": "n/0/2",
+            "vote": "yes"
+          },
+          "actorId": "n/0/0",
+          "seq": "26",
+          "tick": "4",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "voted",
+          "proposal": "q/48489a69eaa05600e91e74cf",
+          "detail": {
+            "actor": "n/0/3",
+            "vote": "yes"
+          },
+          "actorId": "n/0/0",
+          "seq": "27",
+          "tick": "4",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "passed",
+          "proposal": "q/48489a69eaa05600e91e74cf",
+          "detail": null,
+          "actorId": "n/0/0",
+          "seq": "28",
+          "tick": "4",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "proposed",
+          "proposal": "q/3a9d76000d76fc025e5569b0",
+          "detail": {
+            "decision": "head",
+            "kind": "charter",
+            "votingTicks": "4"
+          },
+          "actorId": "n/0/0",
+          "seq": "29",
+          "tick": "4",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "voted",
+          "proposal": "q/3a9d76000d76fc025e5569b0",
+          "detail": {
+            "actor": "n/0/1",
+            "vote": "no"
+          },
+          "actorId": "n/0/0",
+          "seq": "30",
+          "tick": "4",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "voted",
+          "proposal": "q/3a9d76000d76fc025e5569b0",
+          "detail": {
+            "actor": "n/0/2",
+            "vote": "no"
+          },
+          "actorId": "n/0/0",
+          "seq": "31",
+          "tick": "4",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "rejected",
+          "proposal": "q/3a9d76000d76fc025e5569b0",
+          "detail": "VOTED_DOWN",
+          "actorId": "n/0/0",
+          "seq": "32",
+          "tick": "4",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "proposed",
+          "proposal": "q/fa1fe0928bf35ab2a4040590",
+          "detail": {
+            "actor": "n/1/1",
+            "kind": "admit"
+          },
+          "actorId": "n/0/0",
+          "seq": "33",
+          "tick": "4",
+          "attention": "wake"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "executed",
+          "proposal": "q/48489a69eaa05600e91e74cf",
+          "detail": null,
+          "actorId": "n/0/0",
+          "seq": "34",
+          "tick": "5",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "left",
+          "proposal": null,
+          "detail": {
+            "actor": "n/0/0",
+            "reason": "LEFT"
+          },
+          "actorId": "n/0/0",
+          "seq": "35",
+          "tick": "6",
+          "attention": "notify"
+        }
+      ],
+      "n/0/1": [
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "invited",
+          "proposal": null,
+          "detail": {
+            "nameB64": "Q291bmNpbA==",
+            "charter": {
+              "decision": "head",
+              "votingTicks": "4"
+            },
+            "members": [
+              "n/0/0"
+            ]
+          },
+          "actorId": "n/0/1",
+          "seq": "1",
+          "tick": "2",
+          "attention": "wake"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "joined",
+          "proposal": null,
+          "detail": {
+            "actor": "n/0/1"
+          },
+          "actorId": "n/0/1",
+          "seq": "2",
+          "tick": "2",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "joined",
+          "proposal": null,
+          "detail": {
+            "actor": "n/0/2"
+          },
+          "actorId": "n/0/1",
+          "seq": "3",
+          "tick": "2",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "joined",
+          "proposal": null,
+          "detail": {
+            "actor": "n/0/3"
+          },
+          "actorId": "n/0/1",
+          "seq": "4",
+          "tick": "2",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "proposed",
+          "proposal": "q/d9e80cfd3dd8fdef9725f911",
+          "detail": {
+            "actor": "n/1/0",
+            "kind": "admit"
+          },
+          "actorId": "n/0/1",
+          "seq": "5",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "voted",
+          "proposal": "q/d9e80cfd3dd8fdef9725f911",
+          "detail": {
+            "actor": "n/0/0",
+            "vote": "yes"
+          },
+          "actorId": "n/0/1",
+          "seq": "6",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "passed",
+          "proposal": "q/d9e80cfd3dd8fdef9725f911",
+          "detail": null,
+          "actorId": "n/0/1",
+          "seq": "7",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "proposed",
+          "proposal": "q/cf72911a649c85db280dfb94",
+          "detail": {
+            "decision": "majority",
+            "kind": "charter",
+            "votingTicks": "3"
+          },
+          "actorId": "n/0/1",
+          "seq": "8",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "voted",
+          "proposal": "q/cf72911a649c85db280dfb94",
+          "detail": {
+            "actor": "n/0/0",
+            "vote": "no"
+          },
+          "actorId": "n/0/1",
+          "seq": "9",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "rejected",
+          "proposal": "q/cf72911a649c85db280dfb94",
+          "detail": "VOTED_DOWN",
+          "actorId": "n/0/1",
+          "seq": "10",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "proposed",
+          "proposal": "q/186f7b857c34e8e0303b9270",
+          "detail": {
+            "decision": "majority",
+            "kind": "charter",
+            "votingTicks": "3"
+          },
+          "actorId": "n/0/1",
+          "seq": "11",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "voted",
+          "proposal": "q/186f7b857c34e8e0303b9270",
+          "detail": {
+            "actor": "n/0/0",
+            "vote": "yes"
+          },
+          "actorId": "n/0/1",
+          "seq": "12",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "passed",
+          "proposal": "q/186f7b857c34e8e0303b9270",
+          "detail": null,
+          "actorId": "n/0/1",
+          "seq": "13",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "proposed",
+          "proposal": "q/48489a69eaa05600e91e74cf",
+          "detail": {
+            "actor": "n/0/1",
+            "kind": "head"
+          },
+          "actorId": "n/0/1",
+          "seq": "14",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "executed",
+          "proposal": "q/186f7b857c34e8e0303b9270",
+          "detail": null,
+          "actorId": "n/0/1",
+          "seq": "15",
+          "tick": "4",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "executed",
+          "proposal": "q/d9e80cfd3dd8fdef9725f911",
+          "detail": null,
+          "actorId": "n/0/1",
+          "seq": "16",
+          "tick": "4",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "voted",
+          "proposal": "q/48489a69eaa05600e91e74cf",
+          "detail": {
+            "actor": "n/0/2",
+            "vote": "yes"
+          },
+          "actorId": "n/0/1",
+          "seq": "17",
+          "tick": "4",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "voted",
+          "proposal": "q/48489a69eaa05600e91e74cf",
+          "detail": {
+            "actor": "n/0/3",
+            "vote": "yes"
+          },
+          "actorId": "n/0/1",
+          "seq": "18",
+          "tick": "4",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "passed",
+          "proposal": "q/48489a69eaa05600e91e74cf",
+          "detail": null,
+          "actorId": "n/0/1",
+          "seq": "19",
+          "tick": "4",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "proposed",
+          "proposal": "q/3a9d76000d76fc025e5569b0",
+          "detail": {
+            "decision": "head",
+            "kind": "charter",
+            "votingTicks": "4"
+          },
+          "actorId": "n/0/1",
+          "seq": "20",
+          "tick": "4",
+          "attention": "wake"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "voted",
+          "proposal": "q/3a9d76000d76fc025e5569b0",
+          "detail": {
+            "actor": "n/0/1",
+            "vote": "no"
+          },
+          "actorId": "n/0/1",
+          "seq": "21",
+          "tick": "4",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "voted",
+          "proposal": "q/3a9d76000d76fc025e5569b0",
+          "detail": {
+            "actor": "n/0/2",
+            "vote": "no"
+          },
+          "actorId": "n/0/1",
+          "seq": "22",
+          "tick": "4",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "rejected",
+          "proposal": "q/3a9d76000d76fc025e5569b0",
+          "detail": "VOTED_DOWN",
+          "actorId": "n/0/1",
+          "seq": "23",
+          "tick": "4",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "proposed",
+          "proposal": "q/fa1fe0928bf35ab2a4040590",
+          "detail": {
+            "actor": "n/1/1",
+            "kind": "admit"
+          },
+          "actorId": "n/0/1",
+          "seq": "24",
+          "tick": "4",
+          "attention": "wake"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "executed",
+          "proposal": "q/48489a69eaa05600e91e74cf",
+          "detail": null,
+          "actorId": "n/0/1",
+          "seq": "25",
+          "tick": "5",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "left",
+          "proposal": null,
+          "detail": {
+            "actor": "n/0/0",
+            "reason": "LEFT"
+          },
+          "actorId": "n/0/1",
+          "seq": "26",
+          "tick": "6",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "left",
+          "proposal": null,
+          "detail": {
+            "actor": "n/0/1",
+            "reason": "LEFT"
+          },
+          "actorId": "n/0/1",
+          "seq": "27",
+          "tick": "6",
+          "attention": "notify"
+        }
+      ],
+      "n/0/2": [
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "invited",
+          "proposal": null,
+          "detail": {
+            "nameB64": "Q291bmNpbA==",
+            "charter": {
+              "decision": "head",
+              "votingTicks": "4"
+            },
+            "members": [
+              "n/0/0"
+            ]
+          },
+          "actorId": "n/0/2",
+          "seq": "1",
+          "tick": "2",
+          "attention": "wake"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "joined",
+          "proposal": null,
+          "detail": {
+            "actor": "n/0/2"
+          },
+          "actorId": "n/0/2",
+          "seq": "2",
+          "tick": "2",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "joined",
+          "proposal": null,
+          "detail": {
+            "actor": "n/0/3"
+          },
+          "actorId": "n/0/2",
+          "seq": "3",
+          "tick": "2",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "proposed",
+          "proposal": "q/d9e80cfd3dd8fdef9725f911",
+          "detail": {
+            "actor": "n/1/0",
+            "kind": "admit"
+          },
+          "actorId": "n/0/2",
+          "seq": "4",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "voted",
+          "proposal": "q/d9e80cfd3dd8fdef9725f911",
+          "detail": {
+            "actor": "n/0/0",
+            "vote": "yes"
+          },
+          "actorId": "n/0/2",
+          "seq": "5",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "passed",
+          "proposal": "q/d9e80cfd3dd8fdef9725f911",
+          "detail": null,
+          "actorId": "n/0/2",
+          "seq": "6",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "proposed",
+          "proposal": "q/cf72911a649c85db280dfb94",
+          "detail": {
+            "decision": "majority",
+            "kind": "charter",
+            "votingTicks": "3"
+          },
+          "actorId": "n/0/2",
+          "seq": "7",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "voted",
+          "proposal": "q/cf72911a649c85db280dfb94",
+          "detail": {
+            "actor": "n/0/0",
+            "vote": "no"
+          },
+          "actorId": "n/0/2",
+          "seq": "8",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "rejected",
+          "proposal": "q/cf72911a649c85db280dfb94",
+          "detail": "VOTED_DOWN",
+          "actorId": "n/0/2",
+          "seq": "9",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "proposed",
+          "proposal": "q/186f7b857c34e8e0303b9270",
+          "detail": {
+            "decision": "majority",
+            "kind": "charter",
+            "votingTicks": "3"
+          },
+          "actorId": "n/0/2",
+          "seq": "10",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "voted",
+          "proposal": "q/186f7b857c34e8e0303b9270",
+          "detail": {
+            "actor": "n/0/0",
+            "vote": "yes"
+          },
+          "actorId": "n/0/2",
+          "seq": "11",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "passed",
+          "proposal": "q/186f7b857c34e8e0303b9270",
+          "detail": null,
+          "actorId": "n/0/2",
+          "seq": "12",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "proposed",
+          "proposal": "q/48489a69eaa05600e91e74cf",
+          "detail": {
+            "actor": "n/0/1",
+            "kind": "head"
+          },
+          "actorId": "n/0/2",
+          "seq": "13",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "executed",
+          "proposal": "q/186f7b857c34e8e0303b9270",
+          "detail": null,
+          "actorId": "n/0/2",
+          "seq": "14",
+          "tick": "4",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "executed",
+          "proposal": "q/d9e80cfd3dd8fdef9725f911",
+          "detail": null,
+          "actorId": "n/0/2",
+          "seq": "15",
+          "tick": "4",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "voted",
+          "proposal": "q/48489a69eaa05600e91e74cf",
+          "detail": {
+            "actor": "n/0/2",
+            "vote": "yes"
+          },
+          "actorId": "n/0/2",
+          "seq": "16",
+          "tick": "4",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "voted",
+          "proposal": "q/48489a69eaa05600e91e74cf",
+          "detail": {
+            "actor": "n/0/3",
+            "vote": "yes"
+          },
+          "actorId": "n/0/2",
+          "seq": "17",
+          "tick": "4",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "passed",
+          "proposal": "q/48489a69eaa05600e91e74cf",
+          "detail": null,
+          "actorId": "n/0/2",
+          "seq": "18",
+          "tick": "4",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "proposed",
+          "proposal": "q/3a9d76000d76fc025e5569b0",
+          "detail": {
+            "decision": "head",
+            "kind": "charter",
+            "votingTicks": "4"
+          },
+          "actorId": "n/0/2",
+          "seq": "19",
+          "tick": "4",
+          "attention": "wake"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "voted",
+          "proposal": "q/3a9d76000d76fc025e5569b0",
+          "detail": {
+            "actor": "n/0/1",
+            "vote": "no"
+          },
+          "actorId": "n/0/2",
+          "seq": "20",
+          "tick": "4",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "voted",
+          "proposal": "q/3a9d76000d76fc025e5569b0",
+          "detail": {
+            "actor": "n/0/2",
+            "vote": "no"
+          },
+          "actorId": "n/0/2",
+          "seq": "21",
+          "tick": "4",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "rejected",
+          "proposal": "q/3a9d76000d76fc025e5569b0",
+          "detail": "VOTED_DOWN",
+          "actorId": "n/0/2",
+          "seq": "22",
+          "tick": "4",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "proposed",
+          "proposal": "q/fa1fe0928bf35ab2a4040590",
+          "detail": {
+            "actor": "n/1/1",
+            "kind": "admit"
+          },
+          "actorId": "n/0/2",
+          "seq": "23",
+          "tick": "4",
+          "attention": "wake"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "executed",
+          "proposal": "q/48489a69eaa05600e91e74cf",
+          "detail": null,
+          "actorId": "n/0/2",
+          "seq": "24",
+          "tick": "5",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "left",
+          "proposal": null,
+          "detail": {
+            "actor": "n/0/0",
+            "reason": "LEFT"
+          },
+          "actorId": "n/0/2",
+          "seq": "25",
+          "tick": "6",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "left",
+          "proposal": null,
+          "detail": {
+            "actor": "n/0/1",
+            "reason": "LEFT"
+          },
+          "actorId": "n/0/2",
+          "seq": "26",
+          "tick": "6",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "left",
+          "proposal": null,
+          "detail": {
+            "actor": "n/0/2",
+            "reason": "LEFT"
+          },
+          "actorId": "n/0/2",
+          "seq": "27",
+          "tick": "6",
+          "attention": "notify"
+        }
+      ],
+      "n/0/3": [
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "invited",
+          "proposal": null,
+          "detail": {
+            "nameB64": "Q291bmNpbA==",
+            "charter": {
+              "decision": "head",
+              "votingTicks": "4"
+            },
+            "members": [
+              "n/0/0"
+            ]
+          },
+          "actorId": "n/0/3",
+          "seq": "1",
+          "tick": "2",
+          "attention": "wake"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "joined",
+          "proposal": null,
+          "detail": {
+            "actor": "n/0/3"
+          },
+          "actorId": "n/0/3",
+          "seq": "2",
+          "tick": "2",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "proposed",
+          "proposal": "q/d9e80cfd3dd8fdef9725f911",
+          "detail": {
+            "actor": "n/1/0",
+            "kind": "admit"
+          },
+          "actorId": "n/0/3",
+          "seq": "3",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "voted",
+          "proposal": "q/d9e80cfd3dd8fdef9725f911",
+          "detail": {
+            "actor": "n/0/0",
+            "vote": "yes"
+          },
+          "actorId": "n/0/3",
+          "seq": "4",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "passed",
+          "proposal": "q/d9e80cfd3dd8fdef9725f911",
+          "detail": null,
+          "actorId": "n/0/3",
+          "seq": "5",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "proposed",
+          "proposal": "q/cf72911a649c85db280dfb94",
+          "detail": {
+            "decision": "majority",
+            "kind": "charter",
+            "votingTicks": "3"
+          },
+          "actorId": "n/0/3",
+          "seq": "6",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "voted",
+          "proposal": "q/cf72911a649c85db280dfb94",
+          "detail": {
+            "actor": "n/0/0",
+            "vote": "no"
+          },
+          "actorId": "n/0/3",
+          "seq": "7",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "rejected",
+          "proposal": "q/cf72911a649c85db280dfb94",
+          "detail": "VOTED_DOWN",
+          "actorId": "n/0/3",
+          "seq": "8",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "proposed",
+          "proposal": "q/186f7b857c34e8e0303b9270",
+          "detail": {
+            "decision": "majority",
+            "kind": "charter",
+            "votingTicks": "3"
+          },
+          "actorId": "n/0/3",
+          "seq": "9",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "voted",
+          "proposal": "q/186f7b857c34e8e0303b9270",
+          "detail": {
+            "actor": "n/0/0",
+            "vote": "yes"
+          },
+          "actorId": "n/0/3",
+          "seq": "10",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "passed",
+          "proposal": "q/186f7b857c34e8e0303b9270",
+          "detail": null,
+          "actorId": "n/0/3",
+          "seq": "11",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "proposed",
+          "proposal": "q/48489a69eaa05600e91e74cf",
+          "detail": {
+            "actor": "n/0/1",
+            "kind": "head"
+          },
+          "actorId": "n/0/3",
+          "seq": "12",
+          "tick": "3",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "executed",
+          "proposal": "q/186f7b857c34e8e0303b9270",
+          "detail": null,
+          "actorId": "n/0/3",
+          "seq": "13",
+          "tick": "4",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "executed",
+          "proposal": "q/d9e80cfd3dd8fdef9725f911",
+          "detail": null,
+          "actorId": "n/0/3",
+          "seq": "14",
+          "tick": "4",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "voted",
+          "proposal": "q/48489a69eaa05600e91e74cf",
+          "detail": {
+            "actor": "n/0/2",
+            "vote": "yes"
+          },
+          "actorId": "n/0/3",
+          "seq": "15",
+          "tick": "4",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "voted",
+          "proposal": "q/48489a69eaa05600e91e74cf",
+          "detail": {
+            "actor": "n/0/3",
+            "vote": "yes"
+          },
+          "actorId": "n/0/3",
+          "seq": "16",
+          "tick": "4",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "passed",
+          "proposal": "q/48489a69eaa05600e91e74cf",
+          "detail": null,
+          "actorId": "n/0/3",
+          "seq": "17",
+          "tick": "4",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "proposed",
+          "proposal": "q/3a9d76000d76fc025e5569b0",
+          "detail": {
+            "decision": "head",
+            "kind": "charter",
+            "votingTicks": "4"
+          },
+          "actorId": "n/0/3",
+          "seq": "18",
+          "tick": "4",
+          "attention": "wake"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "voted",
+          "proposal": "q/3a9d76000d76fc025e5569b0",
+          "detail": {
+            "actor": "n/0/1",
+            "vote": "no"
+          },
+          "actorId": "n/0/3",
+          "seq": "19",
+          "tick": "4",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "voted",
+          "proposal": "q/3a9d76000d76fc025e5569b0",
+          "detail": {
+            "actor": "n/0/2",
+            "vote": "no"
+          },
+          "actorId": "n/0/3",
+          "seq": "20",
+          "tick": "4",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "rejected",
+          "proposal": "q/3a9d76000d76fc025e5569b0",
+          "detail": "VOTED_DOWN",
+          "actorId": "n/0/3",
+          "seq": "21",
+          "tick": "4",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "proposed",
+          "proposal": "q/fa1fe0928bf35ab2a4040590",
+          "detail": {
+            "actor": "n/1/1",
+            "kind": "admit"
+          },
+          "actorId": "n/0/3",
+          "seq": "22",
+          "tick": "4",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "executed",
+          "proposal": "q/48489a69eaa05600e91e74cf",
+          "detail": null,
+          "actorId": "n/0/3",
+          "seq": "23",
+          "tick": "5",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "left",
+          "proposal": null,
+          "detail": {
+            "actor": "n/0/0",
+            "reason": "LEFT"
+          },
+          "actorId": "n/0/3",
+          "seq": "24",
+          "tick": "6",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "left",
+          "proposal": null,
+          "detail": {
+            "actor": "n/0/1",
+            "reason": "LEFT"
+          },
+          "actorId": "n/0/3",
+          "seq": "25",
+          "tick": "6",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "left",
+          "proposal": null,
+          "detail": {
+            "actor": "n/0/2",
+            "reason": "LEFT"
+          },
+          "actorId": "n/0/3",
+          "seq": "26",
+          "tick": "6",
+          "attention": "notify"
+        },
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "left",
+          "proposal": null,
+          "detail": {
+            "actor": "n/0/3",
+            "reason": "LEFT"
+          },
+          "actorId": "n/0/3",
+          "seq": "27",
+          "tick": "6",
+          "attention": "notify"
+        }
+      ],
+      "n/1/0": [
+        {
+          "kind": "org",
+          "org": "g/dd7c05063f776b1fe7c343c0",
+          "event": "invited",
+          "proposal": null,
+          "detail": {
+            "nameB64": "Q291bmNpbA==",
+            "charter": {
+              "decision": "majority",
+              "votingTicks": "3"
+            },
+            "members": [
+              "n/0/0",
+              "n/0/1",
+              "n/0/2",
+              "n/0/3"
+            ]
+          },
+          "actorId": "n/1/0",
+          "seq": "1",
+          "tick": "4",
+          "attention": "wake"
+        }
+      ]
+    },
+    "contracts": {},
+    "orgs": {
+      "g/dd7c05063f776b1fe7c343c0": {
+        "orgId": "g/dd7c05063f776b1fe7c343c0",
+        "nameB64": "Q291bmNpbA==",
+        "founder": "n/0/0",
+        "status": "active",
+        "charter": {
+          "decision": "majority",
+          "votingTicks": "3"
+        },
+        "head": null,
+        "members": [],
+        "invited": [
+          "n/1/0"
+        ],
+        "wages": [],
+        "wageSeq": "0",
+        "createdTick": "1",
+        "endTick": null
+      }
+    },
+    "proposals": {
+      "q/186f7b857c34e8e0303b9270": {
+        "proposalId": "q/186f7b857c34e8e0303b9270",
+        "org": "g/dd7c05063f776b1fe7c343c0",
+        "proposer": "n/0/2",
+        "action": {
+          "decision": "majority",
+          "kind": "charter",
+          "votingTicks": "3"
+        },
+        "openedTick": "4",
+        "closeTick": "8",
+        "status": "executed",
+        "reason": null,
+        "votes": {
+          "n/0/0": "yes",
+          "n/0/2": "yes"
+        },
+        "passedTick": "4"
+      },
+      "q/1efcf33507fa48b73fac75f7": {
+        "proposalId": "q/1efcf33507fa48b73fac75f7",
+        "org": "g/dd7c05063f776b1fe7c343c0",
+        "proposer": "n/0/0",
+        "action": {
+          "actor": "n/0/3",
+          "kind": "admit"
+        },
+        "openedTick": "2",
+        "closeTick": "6",
+        "status": "executed",
+        "reason": null,
+        "votes": {
+          "n/0/0": "yes"
+        },
+        "passedTick": "2"
+      },
+      "q/3a9d76000d76fc025e5569b0": {
+        "proposalId": "q/3a9d76000d76fc025e5569b0",
+        "org": "g/dd7c05063f776b1fe7c343c0",
+        "proposer": "n/0/0",
+        "action": {
+          "decision": "head",
+          "kind": "charter",
+          "votingTicks": "4"
+        },
+        "openedTick": "5",
+        "closeTick": "8",
+        "status": "rejected",
+        "reason": "VOTED_DOWN",
+        "votes": {
+          "n/0/0": "yes",
+          "n/0/1": "no",
+          "n/0/2": "no"
+        },
+        "passedTick": null
+      },
+      "q/48489a69eaa05600e91e74cf": {
+        "proposalId": "q/48489a69eaa05600e91e74cf",
+        "org": "g/dd7c05063f776b1fe7c343c0",
+        "proposer": "n/0/1",
+        "action": {
+          "actor": "n/0/1",
+          "kind": "head"
+        },
+        "openedTick": "4",
+        "closeTick": "8",
+        "status": "executed",
+        "reason": null,
+        "votes": {
+          "n/0/1": "yes",
+          "n/0/2": "yes",
+          "n/0/3": "yes"
+        },
+        "passedTick": "5"
+      },
+      "q/7825dfec81675c5362c09497": {
+        "proposalId": "q/7825dfec81675c5362c09497",
+        "org": "g/dd7c05063f776b1fe7c343c0",
+        "proposer": "n/0/0",
+        "action": {
+          "actor": "n/0/1",
+          "kind": "admit"
+        },
+        "openedTick": "2",
+        "closeTick": "6",
+        "status": "executed",
+        "reason": null,
+        "votes": {
+          "n/0/0": "yes"
+        },
+        "passedTick": "2"
+      },
+      "q/9e11ee7912db7c165e956d4e": {
+        "proposalId": "q/9e11ee7912db7c165e956d4e",
+        "org": "g/dd7c05063f776b1fe7c343c0",
+        "proposer": "n/0/0",
+        "action": {
+          "actor": "n/0/2",
+          "kind": "admit"
+        },
+        "openedTick": "2",
+        "closeTick": "6",
+        "status": "executed",
+        "reason": null,
+        "votes": {
+          "n/0/0": "yes"
+        },
+        "passedTick": "2"
+      },
+      "q/cf72911a649c85db280dfb94": {
+        "proposalId": "q/cf72911a649c85db280dfb94",
+        "org": "g/dd7c05063f776b1fe7c343c0",
+        "proposer": "n/0/2",
+        "action": {
+          "decision": "majority",
+          "kind": "charter",
+          "votingTicks": "3"
+        },
+        "openedTick": "4",
+        "closeTick": "8",
+        "status": "rejected",
+        "reason": "VOTED_DOWN",
+        "votes": {
+          "n/0/0": "no",
+          "n/0/2": "yes"
+        },
+        "passedTick": null
+      },
+      "q/d9e80cfd3dd8fdef9725f911": {
+        "proposalId": "q/d9e80cfd3dd8fdef9725f911",
+        "org": "g/dd7c05063f776b1fe7c343c0",
+        "proposer": "n/0/1",
+        "action": {
+          "actor": "n/1/0",
+          "kind": "admit"
+        },
+        "openedTick": "4",
+        "closeTick": "8",
+        "status": "executed",
+        "reason": null,
+        "votes": {
+          "n/0/0": "yes",
+          "n/0/1": "yes"
+        },
+        "passedTick": "4"
+      },
+      "q/fa1fe0928bf35ab2a4040590": {
+        "proposalId": "q/fa1fe0928bf35ab2a4040590",
+        "org": "g/dd7c05063f776b1fe7c343c0",
+        "proposer": "n/0/3",
+        "action": {
+          "actor": "n/1/1",
+          "kind": "admit"
+        },
+        "openedTick": "5",
+        "closeTick": "8",
+        "status": "rejected",
+        "reason": "EXPIRED",
+        "votes": {
+          "n/0/3": "yes"
+        },
+        "passedTick": null
+      }
+    }
+  }
+}

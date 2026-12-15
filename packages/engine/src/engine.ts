@@ -23,8 +23,20 @@ import { systemClock } from './clock.ts';
 import type { Clock } from './clock.ts';
 import { PortServer, lineLimitFor } from './port.ts';
 import type { PortRequest } from './port.ts';
-import { contractOf, contractsOf, experienceOf, observedBodyOf, perceptionOf, pollOf, selfOf } from './principal.ts';
-import type { ContractListResponse, ContractResponse, ExperienceRequest, ExperienceResponse, PerceptionResponse, PollResponse, ReadPositions, SelfResponse } from './principal.ts';
+import { contractOf, contractsOf, experienceOf, observedBodyOf, orgOf, orgsOf, perceptionOf, pollOf, proposalOf, selfOf } from './principal.ts';
+import type {
+  ContractListResponse,
+  ContractResponse,
+  ExperienceRequest,
+  ExperienceResponse,
+  OrgListResponse,
+  OrgResponse,
+  PerceptionResponse,
+  PollResponse,
+  ProposalResponse,
+  ReadPositions,
+  SelfResponse,
+} from './principal.ts';
 import { DEFAULT_INTERVAL_MS, Runner } from './runner.ts';
 import { EngineError, NOT_AVAILABLE, UNAVAILABLE, WORLD_CLOSED, busy, haltAnswer, toEngineError } from './types.ts';
 import type {
@@ -543,6 +555,12 @@ export class WorldEngine {
         return this.principalContracts(request);
       case 'observe':
         return this.principalObserve(request);
+      case 'org':
+        return this.principalOrg(request);
+      case 'orgs':
+        return this.principalOrgs(request);
+      case 'proposal':
+        return this.principalProposal(request);
       case 'incarnate':
         if (request.worldId !== this.manifest.worldId) return NOT_AVAILABLE;
         return this.incarnate(request.principalId, request.settlementId);
@@ -662,6 +680,42 @@ export class WorldEngine {
     if (gate !== null) return gate;
     try {
       return observedBodyOf(this.#state, this.#env, request.principalId, request.actorId);
+    } catch (e) {
+      this.#lastError = e;
+      return UNAVAILABLE;
+    }
+  }
+
+  /** One organisation, for the owners of its members only (phase3-rules-m2 §9). */
+  principalOrg(request: { readonly worldId?: string; readonly principalId: string; readonly orgId: string }): OrgResponse | Unavailable | Fatal {
+    const gate = this.#readGate(request.worldId, request.principalId);
+    if (gate !== null) return gate;
+    try {
+      return orgOf(this.#state, this.#env, request.principalId, request.orgId);
+    } catch (e) {
+      this.#lastError = e;
+      return UNAVAILABLE;
+    }
+  }
+
+  /** The principal's organisations and its bodies' invitations (phase3-rules-m2 §9). */
+  principalOrgs(request: { readonly worldId?: string; readonly principalId: string }): OrgListResponse | Unavailable | Fatal {
+    const gate = this.#readGate(request.worldId, request.principalId);
+    if (gate !== null) return gate;
+    try {
+      return orgsOf(this.#state, this.#env, request.principalId);
+    } catch (e) {
+      this.#lastError = e;
+      return UNAVAILABLE;
+    }
+  }
+
+  /** One proposal, for the owners of its organisation's members only (phase3-rules-m2 §9). */
+  principalProposal(request: { readonly worldId?: string; readonly principalId: string; readonly proposalId: string }): ProposalResponse | Unavailable | Fatal {
+    const gate = this.#readGate(request.worldId, request.principalId);
+    if (gate !== null) return gate;
+    try {
+      return proposalOf(this.#state, request.principalId, request.proposalId);
     } catch (e) {
       this.#lastError = e;
       return UNAVAILABLE;

@@ -91,6 +91,24 @@ describe('AC-14 at the gateway: pA is told the same, whatever pB does', { timeou
     quiet.engine.step(1);
     busy.engine.step(1);
     const nowhere = 'c/000000000000000000000000';
+    // pB founds an organisation (phase3-rules-m2), admits the other Muse, which joins, and proposes a payment
+    const steps = (n: number): void => {
+      quiet.engine.step(n);
+      busy.engine.step(n);
+    };
+    const founded = answerOf((await rawCall(busy.url, pb, 7, 'found_org', { key: 'guild', name: 'Far Guild', charter: { decision: 'head', votingTicks: '50' } })).body);
+    expect(founded).toMatchObject({ code: 'ACCEPTED', org: expect.stringMatching(/^g\/[0-9a-f]{24}$/) });
+    const orgId = founded['org'] as string;
+    steps(1);
+    expect(answerOf((await rawCall(busy.url, pb, 8, 'propose', { key: 'admit', org: orgId, action: { kind: 'admit', actor: 'm/1' } })).body)['code']).toBe('ACCEPTED');
+    steps(1);
+    expect(answerOf((await rawCall(busy.url, other, 9, 'join_org', { key: 'join', org: orgId })).body)['code']).toBe('ACCEPTED');
+    const proposed = answerOf((await rawCall(busy.url, pb, 10, 'propose', { key: 'pay', org: orgId, action: { kind: 'pay', to: 'm/1', resource: 'coin', qty: '1' } })).body);
+    expect(proposed).toMatchObject({ code: 'ACCEPTED', proposal: expect.stringMatching(/^q\/[0-9a-f]{24}$/) });
+    const proposalId = proposed['proposal'] as string;
+    steps(1);
+    const noOrg = 'g/000000000000000000000000';
+    const noProposal = 'q/000000000000000000000000';
     let pollCursor: string | undefined;
 
     let pbKey = 0;
@@ -143,9 +161,18 @@ describe('AC-14 at the gateway: pA is told the same, whatever pB does', { timeou
       await both('list_contracts', {}, pa);
       await both('observe', { actor: 'm/1' }, pa);
       await both('accept_contract', { key: `acc${String(round)}`, contract: cid }, pa);
+      // organisations: pB's, one that exists nowhere, pB's proposal, pA's (empty) list, joining uninvited
+      await both('get_org', { org: orgId }, pa);
+      await both('get_org', { org: noOrg }, pa);
+      await both('get_proposal', { proposal: proposalId }, pa);
+      await both('get_proposal', { proposal: noProposal }, pa);
+      await both('list_orgs', {}, pa);
+      await both('join_org', { key: `join${String(round)}`, org: orgId }, pa);
+      expect((await rawCall(busy.url, pa.busy, 9, 'get_org', { org: orgId })).body).toBe((await rawCall(busy.url, pa.busy, 9, 'get_org', { org: noOrg })).body);
+      expect((await rawCall(busy.url, pa.busy, 9, 'get_proposal', { proposal: proposalId })).body).toBe((await rawCall(busy.url, pa.busy, 9, 'get_proposal', { proposal: noProposal })).body);
       // a non-party's get_contract is byte-identical to one for a contract that does not exist
       expect((await rawCall(busy.url, pa.busy, 9, 'get_contract', { contract: cid })).body).toBe((await rawCall(busy.url, pa.busy, 9, 'get_contract', { contract: nowhere })).body);
-      if (round === 1) await both('set_attention', { key: 'att', attention: { daily: 'notify', heard: 'wake', hungerWake: '2', orderDone: 'low', orderFailed: 'wake', routineStopped: 'wake', contract: 'wake' } }, pa);
+      if (round === 1) await both('set_attention', { key: 'att', attention: { daily: 'notify', heard: 'wake', hungerWake: '2', orderDone: 'low', orderFailed: 'wake', routineStopped: 'wake', contract: 'wake', org: 'wake' } }, pa);
       if (round === 2) await both('set_routine', { key: 'rt', routine: { plan: [{ after: '0', ops: [{ kind: 'SAY', textB64: b64('mine') }] }], maxRuns: '4', untilTick: '1000', stopIfHungerAtLeast: '9', everyTicks: '2', stopAfterFailures: '2' } }, pa);
       quiet.engine.step(3);
       busy.engine.step(3);
@@ -156,6 +183,7 @@ describe('AC-14 at the gateway: pA is told the same, whatever pB does', { timeou
     expect(quiet.engine.head().commitNo).not.toBe(busy.engine.head().commitNo);
     expect(answerOf((await rawCall(busy.url, pb, 5, 'get_contract', { contract: cid })).body)).toMatchObject({ code: 'OK', contract: { status: 'active', termState: ['granted', 'done', 'paid'] } });
     expect(answerOf((await rawCall(busy.url, pb, 6, 'observe', { actor: 'm/1' })).body)).toMatchObject({ code: 'OK', view: { actorId: 'm/1' } });
+    expect(answerOf((await rawCall(busy.url, pb, 11, 'get_org', { org: orgId })).body)).toMatchObject({ code: 'OK', org: { status: 'active', name: 'Far Guild', members: [{ actor: 'n/1/0' }, { actor: 'm/1' }] } });
     expect(answers.quiet.length).toBeGreaterThan(50);
     for (let i = 0; i < answers.quiet.length; i++) {
       expect(answers.busy[i], `answer ${String(i)}`).toBe(answers.quiet[i]);

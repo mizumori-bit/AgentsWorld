@@ -4,9 +4,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseStrict } from '@mw/canon';
-import { accept, contractIdOf, escrowIdOf, genesis, incarnate, makeWorldEnv, tick } from '@mw/core';
+import { accept, contractIdOf, escrowIdOf, genesis, incarnate, makeWorldEnv, orgIdOf, proposalIdOf, tick } from '@mw/core';
 import type { ExpRow, WorldState } from '@mw/core';
-import { bodiesOf, bodyOf, contractOf, contractsOf, experienceOf, observedBodyOf, perceptionOf, pollOf, selfOf } from '../src/index.ts';
+import { bodiesOf, bodyOf, contractOf, contractsOf, experienceOf, observedBodyOf, orgOf, orgsOf, perceptionOf, pollOf, proposalOf, selfOf } from '../src/index.ts';
 
 const PARAMS = parseStrict(readFileSync(new URL('../../../fixtures/g2/params.json', import.meta.url)));
 const SEED = readFileSync(new URL('../../../fixtures/g2/seed.txt', import.meta.url), 'utf8').trim();
@@ -117,5 +117,53 @@ describe('contracts and delegated bodies (phase3-rules-m1 §6, §8)', () => {
     expect(observedBodyOf(s, env, 'pA', 'n/1/0')).toEqual({ code: 'NOT_AVAILABLE', retryable: false }); // no delegation that way
     // the escrow actor has no body: it is never observed
     expect(observedBodyOf(s, env, 'pA', escrowIdOf(cid))).toEqual({ code: 'NOT_AVAILABLE', retryable: false });
+  });
+});
+
+describe('organisations (phase3-rules-m2 §9)', () => {
+  // pA's n/0/0 founds an organisation (head charter); pB's n/1/0 is invited
+  const org = orgIdOf('pA', 'o');
+  const run = (): WorldState => {
+    let s = G;
+    const send = (as: string, body: object): void => {
+      const r = accept(s, env, as, JSON.stringify(body));
+      if (r.code !== 'ACCEPTED') throw new Error(`${as}: ${r.code}`);
+      s = r.state;
+    };
+    send('pA', { schema: 'org-found-v1', key: 'o', actor: 'n/0/0', nameB64: 'R3VpbGQ=', charter: { decision: 'head', votingTicks: '10' } });
+    s = tick(s, env).state; // active
+    send('pA', { schema: 'org-propose-v1', key: 'p', actor: 'n/0/0', org, action: { kind: 'admit', actor: 'n/1/0' } });
+    s = tick(s, env).state; // n/1/0 invited
+    send('pA', { schema: 'org-propose-v1', key: 'q', actor: 'n/0/0', org, action: { kind: 'charter', decision: 'majority', votingTicks: '5' } });
+    return s;
+  };
+  const s = run();
+
+  it('an organisation and its proposals are seen by its members’ owners; to anybody else they do not exist', () => {
+    const seen = orgOf(s, env, 'pA', org);
+    expect(seen).toMatchObject({ code: 'OK', tick: '2', org: { orgId: org, status: 'active' }, treasury: { coin: '0', grain: '0', ore: '0', tools: '0', wood: '0' } });
+    expect(seen.code === 'OK' ? seen.proposals.map((q) => [q.proposalId, q.status]) : []).toEqual(
+      [
+        [proposalIdOf('pA', 'p'), 'executed'],
+        [proposalIdOf('pA', 'q'), 'passed'],
+      ].sort((a, b) => (a[0]! < b[0]! ? -1 : 1)),
+    );
+    const none = { code: 'NOT_AVAILABLE', retryable: false };
+    expect(orgOf(s, env, 'pB', org)).toEqual(none); // invited, not a member
+    expect(orgOf(s, env, 'pA', 'g/000000000000000000000000')).toEqual(none);
+    expect(proposalOf(s, 'pA', proposalIdOf('pA', 'q'))).toMatchObject({ code: 'OK', proposal: { status: 'passed' } });
+    expect(proposalOf(s, 'pB', proposalIdOf('pA', 'q'))).toEqual(none);
+    expect(proposalOf(s, 'pB', 'q/000000000000000000000000')).toEqual(none);
+  });
+
+  it('the principal’s organisations, and its bodies’ invitations with the invited item’s fields', () => {
+    expect(orgsOf(s, env, 'pA')).toMatchObject({ code: 'OK', orgs: [{ orgId: org }], invitations: [] });
+    expect(orgsOf(s, env, 'pB')).toEqual({
+      code: 'OK',
+      retryable: false,
+      tick: '2',
+      orgs: [],
+      invitations: [{ org, nameB64: 'R3VpbGQ=', charter: { decision: 'head', votingTicks: '10' }, members: ['n/0/0'] }],
+    });
   });
 });

@@ -2,11 +2,11 @@
   "name": "g2-mind-tie",
   "genesis": {
     "genDigest": "131adc40450dc0c813fee3736cb661cdda088458bd87ff44c8772559d52bafac",
-    "rulesDigest": "76a4afbe14e6652f08c716aa23e9ffc160f71b8cf2414163d1c8747cec6619d4",
+    "rulesDigest": "50543b04adaf7b12921987c3ceaf0fb8c8419c18d538a1a396ed8e2292163484",
     "paramsDigest": "37cfa3960ff1b76b7c1ec2555b8619254a660eb28ff09854e4b5fc3c29703031",
     "stateRoot": "447d9266d058609c78658b2d8411d756ab8856b50f9e1e17f8eda2e4f1b83f2b",
-    "controlRoot": "8aa0b797ed75eb310e07ab6d2f00224ff452a4dfc8c069c83cec4040ceec1fb7",
-    "logHead": "5b556d26404d63fbb9b7873644d3435045f6d8768504a83ffc18e267a762d95f",
+    "controlRoot": "7da81c1f43be0da640dd20eab8fedec95004c65475de15e5389b949d8990050a",
+    "logHead": "43b4e4422830a5a0bb2fc46a3a0a501d45d9cfdffa42b094a18889ec3b558851",
     "cells": [
       "hhhhpppp",
       "hffppffp",
@@ -30,48 +30,48 @@
       "commitNo": "1",
       "tick": "1",
       "stateRoot": "447d9266d058609c78658b2d8411d756ab8856b50f9e1e17f8eda2e4f1b83f2b",
-      "controlRoot": "9e28515ff86f76d72854b3ac4ba414d6eaf5ca94cc5dfa958dc2638251eef1c5",
-      "logHead": "22e3fcddad7254e271804886de85d47f2afae592ffce557c875ebb8997145af3"
+      "controlRoot": "94e61772719a5685d340628b2f52a58f3db17f3f0a66400618c40e86b6173bf6",
+      "logHead": "2c1a229afcd6ad5429873e7563a5fd09be013dfc0d1cbfad374a41d18c084758"
     },
     {
       "code": "TICKED",
       "commitNo": "2",
       "tick": "2",
       "stateRoot": "e7c3388bb33d83307fd2b16e91ce555dd9c8ee91ac4341db4f0b697fb90a61bf",
-      "controlRoot": "44026c0515fc410a68586312d6d6ece013746b90aab1a18e75eff6bffd3e8a6b",
-      "logHead": "ebe8c98ef950b75c3b2d14584efd72d00f4b1badf9d1c1759f7e8fb0e5fa8126"
+      "controlRoot": "636a0523c9f4de23f4d841f6ee96d64175901857a4767b27b35d9a3fe2273130",
+      "logHead": "9336b53d013f57c858c04350bb057a0cd1e5774a2a868471f987bda43edfb5b8"
     },
     {
       "code": "TICKED",
       "commitNo": "3",
       "tick": "3",
       "stateRoot": "d8c4194ed1c31d9c6ca26c3665891af7326e3e64065f952db5107fd2119f1f5f",
-      "controlRoot": "3fb2eea2dfc244409a3d609c56b3fb24fba17e292bbd615dc6c78d3f4a104393",
-      "logHead": "5602ec27c7bff86b3859ccfda268bd41cf17a63d80e3e125d9e9bbd29d920a9b"
+      "controlRoot": "cd49c40aeeb7ae7b958238288a3c8c6f6871a21038cab5bef17e45db70ab1cab",
+      "logHead": "9c4d107b1a969734b8f1bde75e5281d97dd7fa286a40fd9ec3606c8c181c6076"
     },
     {
       "code": "TICKED",
       "commitNo": "4",
       "tick": "4",
       "stateRoot": "5adf17fda485be5f771c939474f963f0b4a11badaeeaf3ab287db03f836e10f5",
-      "controlRoot": "70b64b005b96f1e0b45d8a863a7834801921b43ccc28da9d6f4bf0aea5901fd7",
-      "logHead": "0d6e81058c0de1b9039225b1de546f23530f916f817b344065d326153f790f68"
+      "controlRoot": "54a7751f945da5ba3deb99802c72effc0add4610066495691004a90107c46f32",
+      "logHead": "1497b31af312d737f2bb17e73aedcae08688fce6c07751ea58d5b4f674b418b7"
     },
     {
       "code": "TICKED",
       "commitNo": "5",
       "tick": "5",
       "stateRoot": "b86f732c974bf8cc5b96e23bf05ac9a86e312712e64a5791e4c093ac432d013a",
-      "controlRoot": "5a40ca354a4e49042d0ef6e6146158deeb90d14fbf82d3fd88db9f12637cb058",
-      "logHead": "29aea0e518eac95f483db5636bc737b9443e69da79f830e7dcbbd7683fcc9d96"
+      "controlRoot": "175a9cfb7739bef7e8838c60eabfb616ed8df7552a538384b1e25d40a6754d2a",
+      "logHead": "d83394a82bc2d48de8079f3cdff341674d43932d71d59e76602e3e76ead8d806"
     },
     {
       "code": "TICKED",
       "commitNo": "6",
       "tick": "6",
       "stateRoot": "4b75bcda605a961b39bd214ab12742fe87324863414e158059c3961b726f77dd",
-      "controlRoot": "cd883a934040d514f91e229424e32befc38fd8de5611892fc20fb7bd748bcbde",
-      "logHead": "2429c0fd10cb0463c8247e3422d69668a23f051996a724cc1ddb059dbe4618ac"
+      "controlRoot": "f2f0041e649444af52a1987995396c1ace91ae25b75432b9a94fdec246d5d323",
+      "logHead": "d705129e6680a12e57f1691be5dc8c2a9541d749dbb0b1a6a113d7cffe417401"
     }
   ],
   "final": {
@@ -306,11 +306,14 @@
           "hungerWake": "3",
           "orderDone": "notify",
           "orderFailed": "wake",
+          "org": "notify",
           "routineStopped": "wake"
         }
       }
     },
     "exp": {},
-    "contracts": {}
+    "contracts": {},
+    "orgs": {},
+    "proposals": {}
   }
 }

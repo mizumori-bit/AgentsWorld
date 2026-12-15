@@ -201,7 +201,7 @@ function expectedItems(step: Extract<G2Step, { kind: 'tick' }>, params: G2Params
     push(order.actorId, { kind: 'order', actor: order.actorId, orderKey: order.issuer[0] === owner ? order.issuer[1] : null, routine, status: order.status, reason: order.reason, pc: order.pc });
     if (owner !== undefined && order.issuer[0] !== owner && !routine) seen.add('order-of-another-principal');
     // phase3-rules-m1b §5.2: the issuer's own bodies hear of an order it gave a body it does not own (pD of these
-    // histories owns no body, so this stays empty here; r12-contract.test.ts and the goldens cover it)
+    // histories owns no body, so this stays empty here; r13-contract.test.ts and the goldens cover it)
     if (owner !== undefined && order.issuer[0] !== owner && !order.issuer[0].startsWith('sys/')) {
       for (const b of museIdsOwnedBy(before, order.issuer[0])) {
         push(b, { kind: 'order', actor: order.actorId, orderKey: order.issuer[1], routine: false, status: order.status, reason: order.reason, pc: order.pc });

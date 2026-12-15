@@ -10,7 +10,8 @@
 //        the URL, the token file and the body; D/trial.json keeps the operator's record.
 // report prints, per Muse, its experience by kind, its orders by outcome, what its body holds and
 //        where it stands, how far it has read, its contracts (status, terms and their states,
-//        escrow) and the delegations in force to and from it; and whether the world verifies.
+//        escrow), the delegations in force to and from it, and its organisations (role, charter,
+//        members, treasury, wages, open proposals); and whether the world verifies.
 // stop   ends the background `mw serve`.
 //
 // The operator's record (D/trial.json) names each Muse's principal and body; it is never shown to
@@ -249,6 +250,25 @@ async function report(argv: string[]): Promise<void> {
                 return q === undefined || q === '0' ? [] : [[r, q]];
               }),
             ),
+          })),
+        orgs: state
+          .rows('org')
+          .filter((o) => o.members.some((x) => x.actor === a) || o.invited.includes(a))
+          .map((o) => ({
+            org: o.orgId,
+            name: Buffer.from(o.nameB64, 'base64').toString('utf8'),
+            status: o.status,
+            role: o.invited.includes(a) ? 'invited' : o.head === a ? 'head' : 'member',
+            charter: o.charter,
+            members: o.members.map((x) => nameOf(x.actor)),
+            treasury: Object.fromEntries(
+              ['coin', 'grain', 'ore', 'tools', 'wood'].flatMap((r) => {
+                const q = state.get('balance', [o.orgId, r])?.qty;
+                return q === undefined || q === '0' ? [] : [[r, q]];
+              }),
+            ),
+            wages: o.wages.map((w) => ({ wageId: w.wageId, to: nameOf(w.to), resource: w.resource, qty: w.qty, everyTicks: w.everyTicks, untilTick: w.untilTick })),
+            openProposals: state.rows('proposal').filter((q) => q.org === o.orgId && q.status === 'open').length,
           })),
         delegations: {
           // others may command this Muse's body / this Muse may command these bodies, now

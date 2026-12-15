@@ -241,6 +241,8 @@ npm run --silent mw -- muse incarnate --dir tmp/demo/p2 --muse muse-1 --settleme
   `get_contract`（当事者の持ち主だけ。それ以外と存在しない契約は同じ `NOT_AVAILABLE`）、`list_contracts`。委任された身体は `act` の `actor` に書けば指揮でき、`observe {"actor": …}` で見られます。
   `rules` の話題 `contracts` は Parameters の上限から書きます。`set_attention` は 7 項目（`contract` を加えた）。
   自分の身体を `from` とする `grant` を含む申込・承諾は、`"allowGrant": true` がなければ入口が `INVALID_DECLARATION`（`reason:"HANDS_OVER_BODY"`、渡す相手・権限・期間つき）で拒否し、世界に何も送りません（入口だけの規則、`phase3-rules-m1b.md` §9）。
+- 組織の道具（Phase 3 M2、`docs/design/phase3-rules-m2.md`）：`found_org`（応答に組織の ID `org`）、`propose`（応答に提案の ID `proposal`）、`vote`、`join_org`、`leave_org`、`decline_org`、
+  `get_org`・`get_proposal`（構成員の持ち主だけ。それ以外と存在しない ID は同じ `NOT_AVAILABLE`）、`list_orgs`（自分の組織と、届いている招待）。`rules` の話題 `orgs` は規則束の定数と Parameters から書きます。`set_attention` は 8 項目（`org` を加えた）。
 - `gateway.db`（世界のディレクトリ内、世界の履歴とは別）にトークンと登録コードのハッシュ、Muse と principal の対応、既読位置、レート制限の計数、カーソルの鍵を置きます。
   principal ID は入口が割り当てる無作為の ID で、Muse の名前とは無関係です。G2 の創世の身体（`pA` の `n/0/0` など）は `mw muse invite --principal pA` で結び付けられます。
 

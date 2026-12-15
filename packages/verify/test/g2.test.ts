@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   CorruptHistoryError,
   G2_TABLES,
-  RULES_R12_DIGEST,
+  RULES_R13_DIGEST,
   R2_RULES,
   RuleRegistry,
   accept,
@@ -36,7 +36,7 @@ vi.setConfig({ testTimeout: 600_000 });
 const CENTRE0 = G2_CENTRES[0]!;
 
 /**
- * commit 0 genesis; 1 accept (n/0/0 steps onto the field at tick 1 and works it at tick 2: under r12 one body op
+ * commit 0 genesis; 1 accept (n/0/0 steps onto the field at tick 1 and works it at tick 2: under r13 one body op
  * a tick, with ticksPerStep 1 here, phase2-rules-m3 §3); 2..6 ticks 1..5
  * (tick 4 = commit 5 starts day 1: the daily job); 7 accept (works again); 8..9 ticks 6..7.
  */
@@ -115,8 +115,8 @@ describe('verify and replay a g2 history', () => {
     expect(() => restoreSnapshot(missing as never)).toThrow(/does not hold exactly the state tables/);
   });
 
-  it('a registry without r12 cannot verify a g2 world: UNSUPPORTED_VERSION naming r12 version 1 at commit 0', () => {
-    expect(verify(historyOf(w), new RuleRegistry([R2_RULES]))).toMatchObject({ ok: false, code: 'UNSUPPORTED_VERSION', digest: RULES_R12_DIGEST, commitNo: '0' });
+  it('a registry without r13 cannot verify a g2 world: UNSUPPORTED_VERSION naming r13 version 1 at commit 0', () => {
+    expect(verify(historyOf(w), new RuleRegistry([R2_RULES]))).toMatchObject({ ok: false, code: 'UNSUPPORTED_VERSION', digest: RULES_R13_DIGEST, commitNo: '0' });
   });
 });
 

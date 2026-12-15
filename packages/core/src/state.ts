@@ -2,6 +2,7 @@ import { H, canonicalize, compareUtf8, isIntString, sha256Hex } from '@mw/canon'
 import { contractDueOf, dueIds, isLiveContract, listMapToggle, museOwnerOf, partiesOf, scheduleToggle } from './contract-index.ts';
 import type { ScheduleEntry } from './contract-index.ts';
 import { GEN_G2_DIGEST } from './digests.ts';
+import { isLiveOrg, isLiveProposal, membersOf, orgDueOf } from './org-index.ts';
 import { InvariantError } from './errors.ts';
 import { CONTROL_TABLES, G2_CONTROL_TABLES, G2_STATE_TABLES, STATE_TABLES } from './types.ts';
 import type { Domain, Head, Key, Row, RowChange, TableName, TableRows, TableSet } from './types.ts';
@@ -110,7 +111,7 @@ type TableData = {
 
 /**
  * Memo of bucket indexes (a pure function of table and key). Every row read
- * needs one, and the think phase of r12 reads the same cells and sites over and
+ * needs one, and the think phase of r13 reads the same cells and sites over and
  * over; the memo is bounded and simply emptied when full.
  */
 const bucketMemo = new Map<string, number>();
@@ -296,6 +297,17 @@ function unorderedEntries(t: TableData): Entry[] {
 //                      per party actorId, the byte-ordered contractIds of every contract /
 //                      every live contract naming it (admission and reads, phase3-rules-m1b §7).
 //  - musesByOwner:     per principal, the byte-ordered actorIds of the muse rows it owns.
+//  - orgsByMember / orgsByInvited:
+//                      per actorId, the byte-ordered orgIds of the org rows listing it among
+//                      `members` / `invited` (any status; phase3-rules-m2 §5.9, reads).
+//  - liveOrgs:         the orgIds of org rows with status founding or active, byte order.
+//  - proposalsByOrg / liveProposalsByOrg:
+//                      per orgId, the byte-ordered proposalIds of its proposals / of those still
+//                      open or passed (phase3-rules-m2 §5.3 orgMaxOpenProposals).
+//  - orgSchedule:      the live organisations ordered by (the first tick the organisation phase may
+//                      change them, orgId) (org-index.ts); unlike the contract schedule it reads the
+//                      organisation's proposals and its members' actor and body rows, so a change to any
+//                      of them marks the organisation for recomputation.
 // ---------------------------------------------------------------------------
 
 /** A pending job as the tick orders it (profile §7). */
@@ -322,6 +334,13 @@ type Indexes = {
   readonly contractsByParty: ReadonlyMap<string, readonly string[]>;
   readonly liveContractsByParty: ReadonlyMap<string, readonly string[]>;
   readonly musesByOwner: ReadonlyMap<string, readonly string[]>;
+  readonly orgsByMember: ReadonlyMap<string, readonly string[]>;
+  readonly orgsByInvited: ReadonlyMap<string, readonly string[]>;
+  readonly liveOrgs: readonly string[];
+  readonly proposalsByOrg: ReadonlyMap<string, readonly string[]>;
+  readonly liveProposalsByOrg: ReadonlyMap<string, readonly string[]>;
+  readonly orgDue: ReadonlyMap<string, bigint>;
+  readonly orgSchedule: readonly ScheduleEntry[];
 };
 
 const EMPTY_INDEXES: Indexes = Object.freeze({
@@ -340,7 +359,47 @@ const EMPTY_INDEXES: Indexes = Object.freeze({
   contractsByParty: new Map<string, readonly string[]>(),
   liveContractsByParty: new Map<string, readonly string[]>(),
   musesByOwner: new Map<string, readonly string[]>(),
+  orgsByMember: new Map<string, readonly string[]>(),
+  orgsByInvited: new Map<string, readonly string[]>(),
+  liveOrgs: Object.freeze([]),
+  proposalsByOrg: new Map<string, readonly string[]>(),
+  liveProposalsByOrg: new Map<string, readonly string[]>(),
+  orgDue: new Map<string, bigint>(),
+  orgSchedule: Object.freeze([]),
 });
+
+/** How the organisation schedule reads the rows it depends on. */
+type RowLookup = (table: TableName, key: Key) => Row | undefined;
+
+/** The schedule entry of organisation `id` (org-index.ts orgDueOf), or null when it is not live or has nothing due. */
+function orgDueFrom(id: string, lookup: RowLookup, liveProposals: readonly string[]): bigint | null {
+  const org = lookup('org', id);
+  if (org === undefined || !isLiveOrg(id, org)) return null;
+  const proposals: Row[] = [];
+  for (const p of liveProposals) {
+    const row = lookup('proposal', p);
+    if (row !== undefined) proposals.push(row);
+  }
+  return orgDueOf(org, proposals, (actorId) => {
+    const actor = lookup('actor', actorId);
+    const body = lookup('body', actorId);
+    if (actor?.['status'] !== 'active' || body === undefined) return 0n;
+    const end = body['end'];
+    return typeof end === 'string' && isIntString(end) ? BigInt(end) : 0n;
+  });
+}
+
+/** The orgId of a proposal row, or undefined. */
+function proposalOrgOf(row: Row): string | undefined {
+  const org = row['org'];
+  return typeof org === 'string' ? org : undefined;
+}
+
+/** The actorIds an org row invites. */
+function invitedOf(row: Row): readonly string[] {
+  const invited = row['invited'];
+  return Array.isArray(invited) ? [...new Set(invited.filter((x): x is string => typeof x === 'string'))] : [];
+}
 
 /** For a live contract row (offered or active) with a string key, that key; otherwise undefined. */
 function liveContractOf(key: Key, row: Row): string | undefined {
@@ -552,6 +611,42 @@ function deriveIndexes(tables: ReadonlyMap<TableName, TableData>): Indexes {
     }
     liveContracts.sort(compareUtf8);
   }
+  const orgsByMember = new Map<string, readonly string[]>();
+  const orgsByInvited = new Map<string, readonly string[]>();
+  const liveOrgs: string[] = [];
+  const proposalsByOrg = new Map<string, readonly string[]>();
+  const liveProposalsByOrg = new Map<string, readonly string[]>();
+  const orgDue = new Map<string, bigint>();
+  const orgSchedule: ScheduleEntry[] = [];
+  const orgs = tables.get('org');
+  const proposals = tables.get('proposal');
+  if (proposals !== undefined) {
+    for (const e of unorderedEntries(proposals)) {
+      const org = proposalOrgOf(e.row);
+      if (typeof e.key !== 'string' || org === undefined) continue;
+      listMapToggle(proposalsByOrg, org, e.key, true);
+      if (isLiveProposal(e.row)) listMapToggle(liveProposalsByOrg, org, e.key, true);
+    }
+  }
+  if (orgs !== undefined) {
+    const lookup: RowLookup = (table, key) => {
+      const t = tables.get(table);
+      return t === undefined ? undefined : findEntry(t, canonicalKey(key))?.row;
+    };
+    for (const e of unorderedEntries(orgs)) {
+      if (typeof e.key !== 'string') continue;
+      for (const m of new Set(membersOf(e.row))) listMapToggle(orgsByMember, m, e.key, true);
+      for (const a of invitedOf(e.row)) listMapToggle(orgsByInvited, a, e.key, true);
+      if (!isLiveOrg(e.key, e.row)) continue;
+      liveOrgs.push(e.key);
+      const due = orgDueFrom(e.key, lookup, liveProposalsByOrg.get(e.key) ?? []);
+      if (due !== null) {
+        orgDue.set(e.key, due);
+        scheduleToggle(orgSchedule, { due, id: e.key }, true);
+      }
+    }
+    liveOrgs.sort(compareUtf8);
+  }
   const musesByOwner = new Map<string, readonly string[]>();
   const muses = tables.get('muse');
   if (muses !== undefined) {
@@ -576,6 +671,13 @@ function deriveIndexes(tables: ReadonlyMap<TableName, TableData>): Indexes {
     contractsByParty,
     liveContractsByParty,
     musesByOwner,
+    orgsByMember,
+    orgsByInvited,
+    liveOrgs,
+    proposalsByOrg,
+    liveProposalsByOrg,
+    orgDue,
+    orgSchedule,
   };
 }
 
@@ -632,8 +734,14 @@ function indexMismatch(have: Indexes, want: Indexes): string | null {
   if (schedule(have.contractSchedule) !== schedule(want.contractSchedule)) return `contractSchedule: [${schedule(have.contractSchedule)}], rows give [${schedule(want.contractSchedule)}]`;
   const lists = listMapMismatch('contractsByParty', have.contractsByParty, want.contractsByParty) ??
     listMapMismatch('liveContractsByParty', have.liveContractsByParty, want.liveContractsByParty) ??
-    listMapMismatch('musesByOwner', have.musesByOwner, want.musesByOwner);
+    listMapMismatch('musesByOwner', have.musesByOwner, want.musesByOwner) ??
+    listMapMismatch('orgsByMember', have.orgsByMember, want.orgsByMember) ??
+    listMapMismatch('orgsByInvited', have.orgsByInvited, want.orgsByInvited) ??
+    listMapMismatch('proposalsByOrg', have.proposalsByOrg, want.proposalsByOrg) ??
+    listMapMismatch('liveProposalsByOrg', have.liveProposalsByOrg, want.liveProposalsByOrg);
   if (lists !== null) return lists;
+  if (have.liveOrgs.join(' ') !== want.liveOrgs.join(' ')) return `liveOrgs: [${have.liveOrgs.join(', ')}], rows give [${want.liveOrgs.join(', ')}]`;
+  if (schedule(have.orgSchedule) !== schedule(want.orgSchedule)) return `orgSchedule: [${schedule(have.orgSchedule)}], rows give [${schedule(want.orgSchedule)}]`;
   if (have.latestInbox.size !== want.latestInbox.size) return 'latestInbox: different principals';
   for (const [p, b] of want.latestInbox) {
     const a = have.latestInbox.get(p);
@@ -693,12 +801,23 @@ class IndexEditor {
   #byParty: Map<string, readonly string[]> | null = null;
   #liveByParty: Map<string, readonly string[]> | null = null;
   #musesByOwner: Map<string, readonly string[]> | null = null;
+  #orgsByMember: Map<string, readonly string[]> | null = null;
+  #orgsByInvited: Map<string, readonly string[]> | null = null;
+  #liveOrgs: string[] | null = null;
+  #proposalsByOrg: Map<string, readonly string[]> | null = null;
+  #liveProposalsByOrg: Map<string, readonly string[]> | null = null;
+  #orgDue: Map<string, bigint> | null = null;
+  #orgSchedule: ScheduleEntry[] | null = null;
+  /** Organisations whose schedule entry must be recomputed (from `#lookup`) before the indexes are read. */
+  readonly #dirtyOrgs = new Set<string>();
+  readonly #lookup: RowLookup;
   /** Principals whose newest-tick count went to zero; recounted from the rows when next needed. */
   readonly #staleInbox = new Set<string>();
 
-  constructor(base: Indexes) {
+  constructor(base: Indexes, lookup: RowLookup) {
     this.#base = base;
     this.#liveOrders = base.liveOrders;
+    this.#lookup = lookup;
   }
 
   /** Row `before` at `key` of `table` was replaced by `after` (undefined = absent). */
@@ -708,6 +827,79 @@ class IndexEditor {
     else if (table === 'inbox') this.#inbox(before, after);
     else if (table === 'contract') this.#contract(key, before, after);
     else if (table === 'muse') this.#muse(key, before, after);
+    else if (table === 'org') this.#org(key, before, after);
+    else if (table === 'proposal') this.#proposal(key, before, after);
+    else if (table === 'actor' || table === 'body') {
+      // a member's actor or body row: its organisations' schedule may change (§6.2)
+      if (typeof key === 'string') for (const org of (this.#orgsByMember ?? this.#base.orgsByMember).get(key) ?? []) this.#dirtyOrgs.add(org);
+    }
+  }
+
+  #org(key: Key, before: Row | undefined, after: Row | undefined): void {
+    if (typeof key !== 'string') return;
+    const oldMembers = before === undefined ? [] : [...new Set(membersOf(before))];
+    const nowMembers = after === undefined ? [] : [...new Set(membersOf(after))];
+    if (oldMembers.join(' ') !== nowMembers.join(' ')) {
+      this.#orgsByMember ??= new Map(this.#base.orgsByMember);
+      for (const m of oldMembers) listMapToggle(this.#orgsByMember, m, key, false);
+      for (const m of nowMembers) listMapToggle(this.#orgsByMember, m, key, true);
+    }
+    const oldInvited = before === undefined ? [] : invitedOf(before);
+    const nowInvited = after === undefined ? [] : invitedOf(after);
+    if (oldInvited.join(' ') !== nowInvited.join(' ')) {
+      this.#orgsByInvited ??= new Map(this.#base.orgsByInvited);
+      for (const a of oldInvited) listMapToggle(this.#orgsByInvited, a, key, false);
+      for (const a of nowInvited) listMapToggle(this.#orgsByInvited, a, key, true);
+    }
+    const wasLive = before !== undefined && isLiveOrg(key, before);
+    const isLive = after !== undefined && isLiveOrg(key, after);
+    if (wasLive !== isLive) {
+      this.#liveOrgs ??= [...this.#base.liveOrgs];
+      sortedToggle(this.#liveOrgs, key, isLive);
+    }
+    this.#dirtyOrgs.add(key);
+  }
+
+  #proposal(key: Key, before: Row | undefined, after: Row | undefined): void {
+    if (typeof key !== 'string') return;
+    const oldOrg = before === undefined ? undefined : proposalOrgOf(before);
+    const nowOrg = after === undefined ? undefined : proposalOrgOf(after);
+    if (oldOrg !== nowOrg) {
+      this.#proposalsByOrg ??= new Map(this.#base.proposalsByOrg);
+      if (oldOrg !== undefined) listMapToggle(this.#proposalsByOrg, oldOrg, key, false);
+      if (nowOrg !== undefined) listMapToggle(this.#proposalsByOrg, nowOrg, key, true);
+    }
+    const oldLive = before !== undefined && oldOrg !== undefined && isLiveProposal(before) ? oldOrg : undefined;
+    const nowLive = after !== undefined && nowOrg !== undefined && isLiveProposal(after) ? nowOrg : undefined;
+    if (oldLive !== nowLive) {
+      this.#liveProposalsByOrg ??= new Map(this.#base.liveProposalsByOrg);
+      if (oldLive !== undefined) listMapToggle(this.#liveProposalsByOrg, oldLive, key, false);
+      if (nowLive !== undefined) listMapToggle(this.#liveProposalsByOrg, nowLive, key, true);
+    }
+    if (oldOrg !== undefined) this.#dirtyOrgs.add(oldOrg);
+    if (nowOrg !== undefined) this.#dirtyOrgs.add(nowOrg);
+  }
+
+  /** Recompute the schedule entries of the organisations marked dirty. */
+  #settleOrgs(): void {
+    if (this.#dirtyOrgs.size === 0) return;
+    const live = this.#liveProposalsByOrg ?? this.#base.liveProposalsByOrg;
+    this.#orgDue ??= new Map(this.#base.orgDue);
+    this.#orgSchedule ??= [...this.#base.orgSchedule];
+    for (const id of this.#dirtyOrgs) {
+      const old = this.#orgDue.get(id);
+      const now = orgDueFrom(id, this.#lookup, live.get(id) ?? []);
+      if (old === now) continue;
+      if (old !== undefined) {
+        scheduleToggle(this.#orgSchedule, { due: old, id }, false);
+        this.#orgDue.delete(id);
+      }
+      if (now !== null) {
+        scheduleToggle(this.#orgSchedule, { due: now, id }, true);
+        this.#orgDue.set(id, now);
+      }
+    }
+    this.#dirtyOrgs.clear();
   }
 
   #contract(key: Key, before: Row | undefined, after: Row | undefined): void {
@@ -753,6 +945,7 @@ class IndexEditor {
 
   /** The current indexes; arrays and maps may be this editor's working copies. */
   peek(inbox: TableData): Indexes {
+    this.#settleOrgs();
     if (this.#staleInbox.size > 0) {
       const map = this.#latestMap();
       const rows = rowsOf(inbox);
@@ -779,6 +972,13 @@ class IndexEditor {
       contractsByParty: this.#byParty ?? this.#base.contractsByParty,
       liveContractsByParty: this.#liveByParty ?? this.#base.liveContractsByParty,
       musesByOwner: this.#musesByOwner ?? this.#base.musesByOwner,
+      orgsByMember: this.#orgsByMember ?? this.#base.orgsByMember,
+      orgsByInvited: this.#orgsByInvited ?? this.#base.orgsByInvited,
+      liveOrgs: this.#liveOrgs ?? this.#base.liveOrgs,
+      proposalsByOrg: this.#proposalsByOrg ?? this.#base.proposalsByOrg,
+      liveProposalsByOrg: this.#liveProposalsByOrg ?? this.#base.liveProposalsByOrg,
+      orgDue: this.#orgDue ?? this.#base.orgDue,
+      orgSchedule: this.#orgSchedule ?? this.#base.orgSchedule,
     };
   }
 
@@ -800,13 +1000,22 @@ class IndexEditor {
       ix.contractSchedule === this.#base.contractSchedule &&
       ix.contractsByParty === this.#base.contractsByParty &&
       ix.liveContractsByParty === this.#base.liveContractsByParty &&
-      ix.musesByOwner === this.#base.musesByOwner
+      ix.musesByOwner === this.#base.musesByOwner &&
+      ix.orgsByMember === this.#base.orgsByMember &&
+      ix.orgsByInvited === this.#base.orgsByInvited &&
+      ix.liveOrgs === this.#base.liveOrgs &&
+      ix.proposalsByOrg === this.#base.proposalsByOrg &&
+      ix.liveProposalsByOrg === this.#base.liveProposalsByOrg &&
+      ix.orgDue === this.#base.orgDue &&
+      ix.orgSchedule === this.#base.orgSchedule
     ) {
       return this.#base;
     }
     if (this.#pending !== null) Object.freeze(this.#pending);
     if (this.#contracts !== null) Object.freeze(this.#contracts);
     if (this.#schedule !== null) Object.freeze(this.#schedule);
+    if (this.#liveOrgs !== null) Object.freeze(this.#liveOrgs);
+    if (this.#orgSchedule !== null) Object.freeze(this.#orgSchedule);
     return Object.freeze(ix);
   }
 
@@ -1193,6 +1402,31 @@ export class WorldState implements RowReader {
     return this.#indexes.musesByOwner.get(principalId) ?? [];
   }
 
+  /** The orgIds of the organisations listing `actorId` among their members (any status), in byte order. */
+  orgIdsOfMember(actorId: string): readonly string[] {
+    return this.#indexes.orgsByMember.get(actorId) ?? [];
+  }
+
+  /** The orgIds of the organisations inviting `actorId` (any status), in byte order. */
+  orgIdsInviting(actorId: string): readonly string[] {
+    return this.#indexes.orgsByInvited.get(actorId) ?? [];
+  }
+
+  /** The orgIds of the organisations founding or active, in byte order. */
+  liveOrgIds(): readonly string[] {
+    return this.#indexes.liveOrgs;
+  }
+
+  /** The live organisations the organisation phase may change at T, in byte order (phase3-rules-m2 §6). */
+  dueOrgIds(T: bigint): string[] {
+    return dueIds(this.#indexes.orgSchedule, T);
+  }
+
+  /** The proposalIds of an organisation's proposals (all / open or passed only), in byte order. */
+  proposalIdsOf(orgId: string, liveOnly = false): readonly string[] {
+    return (liveOnly ? this.#indexes.liveProposalsByOrg : this.#indexes.proposalsByOrg).get(orgId) ?? [];
+  }
+
   /** rowHash(table, key, row) of the stored row (profile §5), or undefined when there is no such row. */
   rowHashOf(table: TableName, key: Key): string | undefined {
     return findEntry(mustTable(this.#tables, table), canonicalKey(key))?.rowHash;
@@ -1295,7 +1529,7 @@ export class StateDraft implements RowReader {
     if (token !== INTERNAL) throw new InvariantError('StateDraft cannot be constructed directly');
     this.#base = base;
     this.#tables = new Map(tables);
-    this.#indexes = new IndexEditor(indexes);
+    this.#indexes = new IndexEditor(indexes, (table, key) => this.get(table, key));
   }
 
   /** The table set of the state being edited. */
@@ -1400,6 +1634,32 @@ export class StateDraft implements RowReader {
   /** `WorldState.museIdsOf` for the rows as edited so far. */
   museIdsOf(principalId: string): readonly string[] {
     return this.#peekIndexes().musesByOwner.get(principalId) ?? [];
+  }
+
+  /** `WorldState.orgIdsOfMember` for the rows as edited so far. */
+  orgIdsOfMember(actorId: string): readonly string[] {
+    return this.#peekIndexes().orgsByMember.get(actorId) ?? [];
+  }
+
+  /** `WorldState.orgIdsInviting` for the rows as edited so far. */
+  orgIdsInviting(actorId: string): readonly string[] {
+    return this.#peekIndexes().orgsByInvited.get(actorId) ?? [];
+  }
+
+  /** `WorldState.liveOrgIds` for the rows as edited so far (a copy). */
+  liveOrgIds(): string[] {
+    return [...this.#peekIndexes().liveOrgs];
+  }
+
+  /** `WorldState.dueOrgIds` for the rows as edited so far. */
+  dueOrgIds(T: bigint): string[] {
+    return dueIds(this.#peekIndexes().orgSchedule, T);
+  }
+
+  /** `WorldState.proposalIdsOf` for the rows as edited so far (a copy). */
+  proposalIdsOf(orgId: string, liveOnly = false): string[] {
+    const ix = this.#peekIndexes();
+    return [...((liveOnly ? ix.liveProposalsByOrg : ix.proposalsByOrg).get(orgId) ?? [])];
   }
 
   /** `WorldState.rowHashOf` for the rows as edited so far. */

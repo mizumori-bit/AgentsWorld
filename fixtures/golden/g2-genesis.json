@@ -2,11 +2,11 @@
   "name": "g2-genesis",
   "genesis": {
     "genDigest": "131adc40450dc0c813fee3736cb661cdda088458bd87ff44c8772559d52bafac",
-    "rulesDigest": "76a4afbe14e6652f08c716aa23e9ffc160f71b8cf2414163d1c8747cec6619d4",
+    "rulesDigest": "50543b04adaf7b12921987c3ceaf0fb8c8419c18d538a1a396ed8e2292163484",
     "paramsDigest": "c6393761d2c33ec7eafe6ad7e05926ab008a94d0a5f75db30c3afb47c7884e0f",
     "stateRoot": "f0794c8b4875bbbfa17b76086b37d840a3adb4128eb6ad3330131fb445e29d8f",
-    "controlRoot": "9cb287b6be599545310b96fa3ad9d0c7664111d9afe86295a625c9c304a3eb5f",
-    "logHead": "c3e34a03770c36d36144d0a54293c61a2861d95361dc9c6c56221ebebcc6fc46",
+    "controlRoot": "08a562b0ffd794d13313b2f6bc7bb6c4cbb9b90e9c8f43120abe9f6ecaa0e242",
+    "logHead": "e99e006d8f647b4179b26d16c31afccc4b172b5fb525e3fdc1a24d85c7249ab6",
     "cells": [
       "wpppphhmmmmhhhfffffffffffffffffffffffhhhmhpppppw",
       "wpppphhmmmmhhfffffffffffffffffffffffffhhhhpppppw",
@@ -1216,6 +1216,7 @@
           "hungerWake": "3",
           "orderDone": "notify",
           "orderFailed": "wake",
+          "org": "notify",
           "routineStopped": "wake"
         }
       },
@@ -1231,11 +1232,14 @@
           "hungerWake": "3",
           "orderDone": "notify",
           "orderFailed": "wake",
+          "org": "notify",
           "routineStopped": "wake"
         }
       }
     },
     "exp": {},
-    "contracts": {}
+    "contracts": {},
+    "orgs": {},
+    "proposals": {}
   }
 }

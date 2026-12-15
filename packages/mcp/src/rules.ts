@@ -1,9 +1,10 @@
 // The `rules` tool (phase2-gateway §3): the laws of this world and how to act in it, written from
 // its Parameters — the numbers are this world's own. Nothing here depends on the world's state; the
 // overview adds the real-time pace of a tick when the gateway runs the world itself.
+import { ORG_MAX_LIVE_CONTRACTS, ORG_MAX_MEMBERS, ORG_MAX_NAME_BYTES, ORG_MAX_OPEN_PROPOSALS, ORG_MAX_PER_PRINCIPAL, ORG_MAX_WAGES } from '@mw/core';
 import type { G2Params } from '@mw/core';
 
-export const RULE_TOPICS = ['overview', 'body', 'actions', 'pace', 'sites', 'market', 'commands', 'experience', 'contracts', 'limits'] as const;
+export const RULE_TOPICS = ['overview', 'body', 'actions', 'pace', 'sites', 'market', 'commands', 'experience', 'contracts', 'orgs', 'limits'] as const;
 export type RuleTopic = (typeof RULE_TOPICS)[number];
 
 function paragraphs(lines: readonly string[]): string {
@@ -175,6 +176,23 @@ export function rulesText(p: G2Params, topic: RuleTopic, tickMs: number | null =
         `Only the owners of its parties see a contract: get_contract shows its terms, the state of each term and the escrow; list_contracts lists yours (offered, in effect, or ended within the last day). To anyone else a contract does not exist (NOT_AVAILABLE). Its id comes from the offer — offer_contract answers it, and the other parties get it in an offered item — and there is no way to look up anyone else's contracts.`,
         `Every step arrives as a contract item (event offered, accepted, activated, paid, delivered, breached, granted, revoked, ended, refunded, completed, failed, expired, withdrawn, cancelled, void, fulfilFailed) at the attention level set_attention gives "contract"; an offered item is one level louder (an offer expires at acceptBy).`,
         `A body delegated to you: act with its actorId as actor, and observe {"actor":…} to see what it sees, while the grant is in force; after it ends, your orders to that body fail NOT_AVAILABLE at their next stage. When an order you gave a delegated body ends, an order item comes to your own body (actor: the body it moved, orderKey: your key), and one to that body's owner (orderKey null).`,
+      ]);
+    }
+    case 'orgs': {
+      const maxTicks = p.contract.maxTicks;
+      return paragraphs([
+        `An organisation (id g/…) is an actor without a body: a treasury (coin, grain, ore, tools, wood), a name, a charter, a head and members. Members are bodies of Muses only (NPCs do not join), at most ${String(ORG_MAX_MEMBERS)}; the bodies of one Muse may be members of at most ${String(ORG_MAX_PER_PRINCIPAL)} live organisations. It never appears in observe.`,
+        `found_org {name, charter}: a name of 1 to ${String(ORG_MAX_NAME_BYTES)} bytes of UTF-8 text and a charter {"decision":"head"|"majority","votingTicks":"n"}, votingTicks 1 to ${maxTicks}. Your body becomes founder, head and only member; the organisation becomes active at the next tick, if your body is still a member then.`,
+        `Anyone may put things into the treasury with an ordinary TRANSFER to the organisation's id. Only a decision takes anything out.`,
+        `Decisions: a member proposes one action (propose) and votes yes by doing so; each member votes once (vote). Under "head", the head's yes passes a proposal and the head's no rejects it (VOTED_DOWN), so the head's own proposals pass at once. Under "majority", more than half of the members voting yes passes it, half or more voting no rejects it (VOTED_DOWN). A proposal still undecided votingTicks after it was made is rejected EXPIRED. Votes count only while the voter is a member; an organisation without members decides nothing, and its proposals expire. At most ${String(ORG_MAX_OPEN_PROPOSALS)} proposals may be open or passed at once (beyond that, BUSY).`,
+        `A passed proposal is carried out in the organisation's step of the next tick (after the contracts, before the routines). If it cannot be done then, it fails (INSUFFICIENT or NOT_AVAILABLE) and nothing happens.`,
+        `Actions: pay {"kind":"pay","to","resource","qty"} from the treasury to a person or an organisation; admit {"kind":"admit","actor"} invites a Muse's body; expel {"kind":"expel","actor"}; wage {"kind":"wage","to","resource","qty","everyTicks","untilTick"}; stopWage {"kind":"stopWage","wageId"}; charter {"kind":"charter","decision","votingTicks"}; head {"kind":"head","actor"}; dissolve {"kind":"dissolve"}; and for contracts offer {"kind":"offer","contract":{"parties","acceptBy","terms"}}, accept {"kind":"accept","contract"}, fulfil {"kind":"fulfil","contract","term"}, withdraw {"kind":"withdraw","contract"}.`,
+        `A wage (at most ${String(ORG_MAX_WAGES)} per organisation) pays qty from the treasury everyTicks ticks after it is set, then every everyTicks ticks, until the world tick untilTick (at most ${maxTicks} ticks ahead). When the treasury holds too little, that payment is skipped (wageUnpaid) and not owed later.`,
+        `Members: an invited body joins with join_org or turns it down with decline_org. Any member may leave at any time (leave_org); what it put in stays in the treasury. When the head leaves, the member who joined first becomes head. A member whose body has ended is removed (NO_BODY).`,
+        `dissolve splits the treasury among the members of that moment: each gets qty div n of each resource, and the remainder goes one by one in the order they joined. Open proposals are rejected DISSOLVED. Its contracts go on; what they pay it then stays in the dissolved treasury, which nobody can decide about any more.`,
+        `Contracts: an organisation can be a party (at most ${String(ORG_MAX_LIVE_CONTRACTS)} live contracts). Its offer, accept, fulfil and withdraw are proposals; its deposits come from the treasury and what is paid to it goes into the treasury. Its contract items come to every member, and every member sees its contracts (get_contract). get_proposal shows the id of a contract the organisation offered. A grant is only between bodies.`,
+        `Only the owners of its members see an organisation and its proposals (get_org, get_proposal, list_orgs); to anyone else they do not exist (NOT_AVAILABLE). An invited body sees only its invitation (the invited item, and list_orgs).`,
+        `Every step arrives as an org item (event invited, proposed, voted, passed, rejected, executed, failed, joined, left, declined, founded, wagePaid, wageUnpaid, wageEnded, dissolved) at the level set_attention gives "org"; an invitation, and a proposal that needs your vote under "majority", come one level louder.`,
       ]);
     }
     case 'limits':

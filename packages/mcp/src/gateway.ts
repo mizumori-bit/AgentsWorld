@@ -8,7 +8,8 @@
 // nothing that depends on what other principals did.
 import { createHash } from 'node:crypto';
 import { canonicalize, isId, isWellFormedUnicode, parseStrict } from '@mw/canon';
-import { TERRAIN_LETTER, contractIdOf } from '@mw/core';
+import { TERRAIN_LETTER, contractIdOf, orgIdOf, proposalIdOf } from '@mw/core';
+import type { ProposalRow } from '@mw/core';
 import type { ViewCell } from '@mw/core';
 import type { AcceptResponse, PerceptionResponse } from '@mw/engine';
 import { McpServer, createMcpHandler, fromJsonSchema } from '@modelcontextprotocol/server';
@@ -50,7 +51,16 @@ export type ToolName =
   | 'revoke_grant'
   | 'withdraw_contract'
   | 'get_contract'
-  | 'list_contracts';
+  | 'list_contracts'
+  | 'found_org'
+  | 'propose'
+  | 'vote'
+  | 'join_org'
+  | 'leave_org'
+  | 'decline_org'
+  | 'get_org'
+  | 'list_orgs'
+  | 'get_proposal';
 type Bucket = 'read' | 'write' | null;
 
 /** Items per poll / get_experience call: the most, and the default of poll. */
@@ -234,7 +244,7 @@ export const TOOL_SPECS: readonly ToolSpec[] = [
     bucket: 'write',
     title: 'Set attention',
     description:
-      'How much each kind of experience matters to you: {"daily","heard","orderDone","orderFailed","routineStopped","contract": "low" | "notify" | "wake", "hungerWake": "n"} (all seven). ' +
+      'How much each kind of experience matters to you: {"daily","heard","orderDone","orderFailed","routineStopped","contract","org": "low" | "notify" | "wake", "hungerWake": "n"} (all eight). ' +
       'A daily item is "wake" whenever hunger reaches hungerWake. Idempotent by `key`.',
     input: { type: 'object', properties: { key: { type: 'string' }, attention: { type: 'object' } }, required: ['key', 'attention'], additionalProperties: false },
     readOnly: false,
@@ -309,11 +319,93 @@ export const TOOL_SPECS: readonly ToolSpec[] = [
     input: EMPTY_INPUT,
     readOnly: true,
   },
+  {
+    name: 'found_org',
+    bucket: 'write',
+    title: 'Found an organisation',
+    description:
+      'Found an organisation (rules topic "orgs"): a name (text) and a charter {"decision":"head"|"majority","votingTicks":"n"}. Your body becomes its founder, head and only member; it becomes active at the next tick. ' +
+      'The answer names its id ("org"). Idempotent by key.',
+    input: contractInput(
+      {
+        name: { type: 'string' },
+        charter: { type: 'object', properties: { decision: { type: 'string', enum: ['head', 'majority'] }, votingTicks: NUMBER_ARG }, required: ['decision', 'votingTicks'], additionalProperties: false },
+      },
+      ['name', 'charter'],
+    ),
+    readOnly: false,
+  },
+  {
+    name: 'propose',
+    bucket: 'write',
+    title: 'Propose',
+    description:
+      'Propose an action to an organisation you are a member of: pay, admit, expel, wage, stopWage, charter, head, dissolve, offer, accept, fulfil or withdraw (rules topic "orgs"). Your vote is yes; the members decide by the charter, by the deadline. ' +
+      'The answer names the proposal ("proposal"). An offer that grants your own body needs "allowGrant": true. Idempotent by key.',
+    input: contractInput({ org: { type: 'string' }, action: { type: 'object' }, allowGrant: ALLOW_GRANT_ARG }, ['org', 'action']),
+    readOnly: false,
+  },
+  {
+    name: 'vote',
+    bucket: 'write',
+    title: 'Vote',
+    description: 'Vote "yes" or "no" on an open proposal of your organisation, once. Idempotent by key.',
+    input: contractInput({ proposal: { type: 'string' }, vote: { type: 'string', enum: ['yes', 'no'] } }, ['proposal', 'vote']),
+    readOnly: false,
+  },
+  {
+    name: 'join_org',
+    bucket: 'write',
+    title: 'Join an organisation',
+    description: 'Join an organisation that invited your body (an "invited" item). Idempotent by key.',
+    input: contractInput({ org: { type: 'string' } }, ['org']),
+    readOnly: false,
+  },
+  {
+    name: 'leave_org',
+    bucket: 'write',
+    title: 'Leave an organisation',
+    description: 'Leave an organisation; always allowed. What you put into its treasury stays there. Idempotent by key.',
+    input: contractInput({ org: { type: 'string' } }, ['org']),
+    readOnly: false,
+  },
+  {
+    name: 'decline_org',
+    bucket: 'write',
+    title: 'Decline an invitation',
+    description: 'Turn down an invitation of your body to an organisation. Idempotent by key.',
+    input: contractInput({ org: { type: 'string' } }, ['org']),
+    readOnly: false,
+  },
+  {
+    name: 'get_org',
+    bucket: 'read',
+    title: 'Get an organisation',
+    description: 'An organisation your body is a member of: its name, charter, head, members, invitations and wages, its treasury, and its proposals (open, passed, or decided within the last day). Anything else answers NOT_AVAILABLE.',
+    input: { type: 'object', properties: { org: { type: 'string' } }, required: ['org'], additionalProperties: false },
+    readOnly: true,
+  },
+  {
+    name: 'list_orgs',
+    bucket: 'read',
+    title: 'List organisations',
+    description: 'The organisations your bodies are members of (or that ended within the last day), and the invitations waiting for your bodies.',
+    input: EMPTY_INPUT,
+    readOnly: true,
+  },
+  {
+    name: 'get_proposal',
+    bucket: 'read',
+    title: 'Get a proposal',
+    description: 'One proposal of your organisation: its action, votes, deadline and status (for a carried-out offer, also the contract id). Anything else answers NOT_AVAILABLE.',
+    input: { type: 'object', properties: { proposal: { type: 'string' } }, required: ['proposal'], additionalProperties: false },
+    readOnly: true,
+  },
 ];
 
 const INSTRUCTIONS =
   'Muse World: you live in this world through one body. Register once with the code you were given, then send your token as a Bearer token. ' +
-  'Start with rules (topics overview, body, actions, market, commands, experience, contracts), then get_self and observe; act with commands, trade safely with contracts. ' +
+  'Start with rules (topics overview, body, actions, market, commands, experience, contracts, orgs), then get_self and observe; act with commands, trade safely with contracts, act together in organisations. ' +
   'The world does not wait for you: while you are away your body only repeats the routine you set, and what happens to it waits for you in poll.';
 
 export type MuseGatewayOptions = {
@@ -403,6 +495,29 @@ function countOf(v: unknown, fallback: number | null): number | null {
   if (typeof v === 'number') return Number.isSafeInteger(v) && v >= 0 ? v : null;
   if (typeof v === 'string' && /^(0|[1-9][0-9]{0,14})$/.test(v)) return Number(v);
   return null;
+}
+
+type EnvelopeSchema =
+  | 'contract-v1'
+  | 'accept-v1'
+  | 'fulfil-v1'
+  | 'revoke-v1'
+  | 'withdraw-v1'
+  | 'org-found-v1'
+  | 'org-propose-v1'
+  | 'org-vote-v1'
+  | 'org-join-v1'
+  | 'org-leave-v1'
+  | 'org-decline-v1';
+
+/** An organisation (or an invitation) with its name decoded beside nameB64, for reading. */
+function named<T extends { readonly nameB64: string }>(o: T): T & { readonly name: string } {
+  return { ...o, name: Buffer.from(o.nameB64, 'base64').toString('utf8') };
+}
+
+/** A proposal; a carried-out offer also names the contract it made (phase3-rules-m2 §8.1: the org and the proposal fix its id). */
+function withContract(q: ProposalRow): ProposalRow | (ProposalRow & { readonly contract: string }) {
+  return q.action.kind === 'offer' && q.status === 'executed' ? { ...q, contract: contractIdOf(q.org, q.proposalId) } : q;
 }
 
 /** A grant term that hands over a given body: its number and what it lets the other party do. */
@@ -565,6 +680,32 @@ export class MuseGateway {
           return await this.#contract(principalId, input['contract']);
         case 'list_contracts':
           return await this.#contracts(principalId);
+        case 'found_org': {
+          const name = input['name'];
+          if (typeof name !== 'string' || !isWellFormedUnicode(name)) return { code: 'INVALID_DECLARATION', retryable: false, detail: 'name must be text' };
+          const charter = input['charter'];
+          const fields = { nameB64: Buffer.from(name, 'utf8').toString('base64'), charter: isRecord(charter) ? { ...charter, votingTicks: numberArg(charter['votingTicks']) } : charter };
+          return await this.#envelope(principalId, 'org-found-v1', input['key'], fields);
+        }
+        case 'propose': {
+          const action = input['action'];
+          const terms = isRecord(action) && action['kind'] === 'offer' && isRecord(action['contract']) ? action['contract']['terms'] : undefined;
+          return await this.#envelope(principalId, 'org-propose-v1', input['key'], { org: input['org'], action }, input['allowGrant'], (actorId) => Promise.resolve(grantsOfBody(terms, actorId)));
+        }
+        case 'vote':
+          return await this.#envelope(principalId, 'org-vote-v1', input['key'], { proposal: input['proposal'], vote: input['vote'] });
+        case 'join_org':
+          return await this.#envelope(principalId, 'org-join-v1', input['key'], { org: input['org'] });
+        case 'leave_org':
+          return await this.#envelope(principalId, 'org-leave-v1', input['key'], { org: input['org'] });
+        case 'decline_org':
+          return await this.#envelope(principalId, 'org-decline-v1', input['key'], { org: input['org'] });
+        case 'get_org':
+          return await this.#org(principalId, input['org']);
+        case 'list_orgs':
+          return await this.#orgs(principalId);
+        case 'get_proposal':
+          return await this.#proposal(principalId, input['proposal']);
       }
     } catch {
       // the gateway's own table could not be read or written: nothing was done in the world by this call
@@ -733,7 +874,7 @@ export class MuseGateway {
    */
   async #envelope(
     principalId: string,
-    schema: 'contract-v1' | 'accept-v1' | 'fulfil-v1' | 'revoke-v1' | 'withdraw-v1',
+    schema: EnvelopeSchema,
     key: unknown,
     fields: Record<string, unknown>,
     allowGrant?: unknown,
@@ -758,7 +899,38 @@ export class MuseGateway {
       return { code: 'INVALID_DECLARATION', retryable: false, detail: 'the arguments must be JSON with decimal strings for numbers' };
     }
     const r = fromAccept(await this.link.submit(principalId, raw));
-    return schema === 'contract-v1' && SUCCESS.has(r.code) ? { ...r, contract: contractIdOf(principalId, key) } : r;
+    if (!SUCCESS.has(r.code)) return r;
+    // the ids fixed by the principal and the key: the one thing the others need to find what was made
+    if (schema === 'contract-v1') return { ...r, contract: contractIdOf(principalId, key) };
+    if (schema === 'org-found-v1') return { ...r, org: orgIdOf(principalId, key) };
+    if (schema === 'org-propose-v1') return { ...r, proposal: proposalIdOf(principalId, key) };
+    return r;
+  }
+
+  /** `get_org`: the organisation, its treasury and its recent proposals, for the owner of a member; one NOT_AVAILABLE for every other case. */
+  async #org(principalId: string, orgId: unknown): Promise<ToolResult> {
+    if (typeof orgId !== 'string') return { code: 'INVALID_DECLARATION', retryable: false, detail: 'org is an organisation id' };
+    const r = await this.link.org(principalId, orgId);
+    if (r.code === 'NOT_AVAILABLE') return NOT_AVAILABLE;
+    if (r.code !== 'OK' || !('org' in r)) return r;
+    return { code: 'OK', retryable: false, tick: r.tick, org: named(r.org), treasury: r.treasury, proposals: r.proposals.map(withContract) };
+  }
+
+  /** `list_orgs`: the principal's organisations and its bodies' invitations. */
+  async #orgs(principalId: string): Promise<ToolResult> {
+    const r = await this.link.orgs(principalId);
+    if (r.code === 'NOT_AVAILABLE') return NOT_INCARNATE;
+    if (r.code !== 'OK' || !('orgs' in r)) return r;
+    return { code: 'OK', retryable: false, tick: r.tick, orgs: r.orgs.map(named), invitations: r.invitations.map(named) };
+  }
+
+  /** `get_proposal`: one proposal, for the owner of a member of its organisation; one NOT_AVAILABLE for every other case. */
+  async #proposal(principalId: string, proposalId: unknown): Promise<ToolResult> {
+    if (typeof proposalId !== 'string') return { code: 'INVALID_DECLARATION', retryable: false, detail: 'proposal is a proposal id' };
+    const r = await this.link.proposal(principalId, proposalId);
+    if (r.code === 'NOT_AVAILABLE') return NOT_AVAILABLE;
+    if (r.code !== 'OK' || !('proposal' in r)) return r;
+    return { code: 'OK', retryable: false, tick: r.tick, proposal: withContract(r.proposal) };
   }
 
   /** `get_contract`: the contract and its escrow for the owner of a party; NOT_AVAILABLE, the same for every other case. */

@@ -90,6 +90,10 @@ export type PortRequest =
   | { readonly op: 'contract'; readonly worldId: string; readonly principalId: string; readonly contractId: string }
   | { readonly op: 'contracts'; readonly worldId: string; readonly principalId: string }
   | { readonly op: 'observe'; readonly worldId: string; readonly principalId: string; readonly actorId: string }
+  /** phase3-rules-m2 §9: an organisation and a proposal (its members' owners only), the principal's organisations. */
+  | { readonly op: 'org'; readonly worldId: string; readonly principalId: string; readonly orgId: string }
+  | { readonly op: 'orgs'; readonly worldId: string; readonly principalId: string }
+  | { readonly op: 'proposal'; readonly worldId: string; readonly principalId: string; readonly proposalId: string }
   /** The operator's incarnation (phase2-rules-m1 §5): the port is the trusted local entrance of a running world. */
   | { readonly op: 'incarnate'; readonly worldId: string; readonly principalId: string; readonly settlementId: string };
 
@@ -137,6 +141,17 @@ function decodeRequest(message: Record<string, unknown>): PortRequest | null {
     return { op, worldId, principalId, contractId };
   }
   if (op === 'contracts') return { op, worldId, principalId };
+  if (op === 'org') {
+    const orgId = message['orgId'];
+    if (typeof orgId !== 'string') return null;
+    return { op, worldId, principalId, orgId };
+  }
+  if (op === 'orgs') return { op, worldId, principalId };
+  if (op === 'proposal') {
+    const proposalId = message['proposalId'];
+    if (typeof proposalId !== 'string') return null;
+    return { op, worldId, principalId, proposalId };
+  }
   if (op === 'observe') {
     const actorId = message['actorId'];
     if (typeof actorId !== 'string') return null;

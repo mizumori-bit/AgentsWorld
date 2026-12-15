@@ -20,10 +20,14 @@ export {
   submitViaPort,
 } from './port.ts';
 export type { PortCallOptions, PortHandler, PortRequest, PortServerOptions, PrincipalReadOp, SubmitViaPortOptions } from './port.ts';
-export { MAX_EXPERIENCE_ITEMS, bodiesOf, bodyOf, contractOf, contractsOf, experienceOf, observedBodyOf, perceptionOf, pollOf, selfOf } from './principal.ts';
+export { MAX_EXPERIENCE_ITEMS, bodiesOf, bodyOf, contractOf, contractsOf, orgOf, orgsOf, proposalOf, experienceOf, observedBodyOf, perceptionOf, pollOf, selfOf } from './principal.ts';
 export type {
   ContractListResponse,
   ContractResponse,
+  OrgInvitation,
+  OrgListResponse,
+  OrgResponse,
+  ProposalResponse,
   BodyRecord,
   BodySelf,
   ExperienceRequest,

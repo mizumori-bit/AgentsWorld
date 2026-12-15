@@ -24,8 +24,8 @@ export const CONTROL_TABLES = [
 export const G2_STATE_TABLES = ['actor', 'balance', 'body', 'cell', 'ledger', 'market', 'npc', 'population', 'settlement', 'site', 'vital'] as const;
 /**
  * Control tables of generator g2 version 9: g1's plus `belief`, `board` and `mind`
- * (phase1-rules-m3 §3, phase1-rules-m4 §3) and `exp` and `muse` (phase2-rules-m1 §4, §9),
- * ascending byte order.
+ * (phase1-rules-m3 §3, phase1-rules-m4 §3), `exp` and `muse` (phase2-rules-m1 §4, §9), `contract`
+ * (phase3-rules-m1 §3.3) and `org` and `proposal` (phase3-rules-m2 §4.5), ascending byte order.
  */
 export const G2_CONTROL_TABLES = [
   'authority',
@@ -41,7 +41,9 @@ export const G2_CONTROL_TABLES = [
   'mind',
   'muse',
   'order',
+  'org',
   'principal',
+  'proposal',
   'rules',
 ] as const;
 
@@ -391,10 +393,10 @@ export type TransferOp = {
 export type WorkOp = { readonly kind: 'WORK'; readonly site: string };
 /** r3 only (phase1-rules-m1 §6): make one tool at a settlement centre. */
 export type CraftOp = { readonly kind: 'CRAFT'; readonly recipe: 'tools' };
-/** r12 only (phase1-rules-m3 §5): sell to / buy from the market of the settlement the actor stands at. */
+/** r13 only (phase1-rules-m3 §5): sell to / buy from the market of the settlement the actor stands at. */
 export type SellOp = { readonly kind: 'SELL'; readonly resource: string; readonly qty: string };
 export type BuyOp = { readonly kind: 'BUY'; readonly resource: string; readonly qty: string };
-/** r12 only (phase2-rules-m1 §6): speech, UTF-8 bytes in canonical Base64 (RFC 4648 §4, padded). */
+/** r13 only (phase2-rules-m1 §6): speech, UTF-8 bytes in canonical Base64 (RFC 4648 §4, padded). */
 export type SayOp = { readonly kind: 'SAY'; readonly textB64: string };
 /** Ops of every bundle; r2 admits MOVE and TRANSFER only (anything else is INVALID_DECLARATION). */
 export type Op = MoveOp | TransferOp | WorkOp | CraftOp | SellOp | BuyOp | SayOp;
@@ -425,6 +427,8 @@ export type Attention = {
   readonly routineStopped: AttentionLevel;
   /** phase3-rules-m1 §7: the level of every contract item. */
   readonly contract: AttentionLevel;
+  /** phase3-rules-m2 §7: the level of every organisation item. */
+  readonly org: AttentionLevel;
 };
 /** A routine as `config-v1` declares it (phase2-rules-m1 §7, phase2-rules-m3 §5.1). */
 export type Routine = {
@@ -458,10 +462,119 @@ export type ConfigV1 = {
   readonly attention?: Attention;
   readonly routine?: Routine | null;
 };
-export type Payload = CommandV1 | CancelV2 | ConfigV1 | ContractV1 | AcceptV1 | FulfilV1 | RevokeV1 | WithdrawV1;
+export type Payload = CommandV1 | CancelV2 | ConfigV1 | ContractV1 | AcceptV1 | FulfilV1 | RevokeV1 | WithdrawV1 | OrgEnvelope;
 
-/** The kind of an inbox row (profile §6.4; phase2-rules-m1 §7; phase3-rules-m1 §4.1). */
-export type InboxKind = 'command' | 'cancel' | 'config' | 'contract' | 'accept' | 'fulfil' | 'revoke' | 'withdraw';
+/** The kind of an inbox row (profile §6.4; phase2-rules-m1 §7; phase3-rules-m1 §4.1; phase3-rules-m2 §5.1). */
+export type InboxKind =
+  | 'command'
+  | 'cancel'
+  | 'config'
+  | 'contract'
+  | 'accept'
+  | 'fulfil'
+  | 'revoke'
+  | 'withdraw'
+  | 'org-found'
+  | 'org-propose'
+  | 'org-vote'
+  | 'org-join'
+  | 'org-leave'
+  | 'org-decline';
+
+// ---------------------------------------------------------------------------
+// Organisations (phase3-rules-m2)
+// ---------------------------------------------------------------------------
+
+/** An organisation's charter (phase3-rules-m2 §4.3). */
+export type OrgCharter = { readonly decision: 'head' | 'majority'; readonly votingTicks: string };
+/** A member of an organisation, in the order they joined. */
+export type OrgMember = { readonly actor: string; readonly joinedTick: string };
+/** A standing payment of an organisation (phase3-rules-m2 §4.3, §6.5). */
+export type Wage = {
+  readonly wageId: string;
+  readonly to: string;
+  readonly resource: ContractResource;
+  readonly qty: string;
+  readonly everyTicks: string;
+  readonly nextTick: string;
+  readonly untilTick: string;
+};
+export type OrgStatus = 'founding' | 'active' | 'dissolved';
+/** Row of the g2 `org` control table (phase3-rules-m2 §4.3), key orgId. */
+export type OrgRow = {
+  readonly orgId: string;
+  readonly nameB64: string;
+  readonly founder: string;
+  readonly status: OrgStatus;
+  readonly charter: OrgCharter;
+  readonly head: string | null;
+  readonly members: readonly OrgMember[];
+  readonly invited: readonly string[];
+  readonly wages: readonly Wage[];
+  /** The next wageId (phase3-rules-m2 §12): "0" at founding, never reused. */
+  readonly wageSeq: string;
+  readonly createdTick: string | null;
+  readonly endTick: string | null;
+};
+/** The body of an offer an organisation makes: contract-v1 without schema, key and actor (phase3-rules-m2 §5.3). */
+export type ContractBody = { readonly parties: readonly string[]; readonly acceptBy: string; readonly terms: readonly Term[] };
+/** What a proposal would do (phase3-rules-m2 §5.3). */
+export type OrgAction =
+  | { readonly kind: 'pay'; readonly to: string; readonly resource: ContractResource; readonly qty: string }
+  | { readonly kind: 'admit'; readonly actor: string }
+  | { readonly kind: 'expel'; readonly actor: string }
+  | { readonly kind: 'wage'; readonly to: string; readonly resource: ContractResource; readonly qty: string; readonly everyTicks: string; readonly untilTick: string }
+  | { readonly kind: 'stopWage'; readonly wageId: string }
+  | { readonly kind: 'charter'; readonly decision: 'head' | 'majority'; readonly votingTicks: string }
+  | { readonly kind: 'head'; readonly actor: string }
+  | { readonly kind: 'dissolve' }
+  | { readonly kind: 'offer'; readonly contract: ContractBody }
+  | { readonly kind: 'accept'; readonly contract: string }
+  | { readonly kind: 'fulfil'; readonly contract: string; readonly term: string }
+  | { readonly kind: 'withdraw'; readonly contract: string };
+export type ProposalStatus = 'open' | 'passed' | 'rejected' | 'executed' | 'failed';
+/** Row of the g2 `proposal` control table (phase3-rules-m2 §4.4), key proposalId. */
+export type ProposalRow = {
+  readonly proposalId: string;
+  readonly org: string;
+  readonly proposer: string;
+  readonly action: OrgAction;
+  readonly openedTick: string;
+  readonly closeTick: string;
+  readonly status: ProposalStatus;
+  readonly reason: string | null;
+  readonly votes: { readonly [actorId: string]: 'yes' | 'no' };
+  readonly passedTick: string | null;
+};
+/** The event of an organisation experience item (phase3-rules-m2 §7). */
+export type OrgEvent =
+  | 'invited'
+  | 'proposed'
+  | 'voted'
+  | 'passed'
+  | 'rejected'
+  | 'executed'
+  | 'failed'
+  | 'joined'
+  | 'left'
+  | 'declined'
+  | 'founded'
+  | 'wagePaid'
+  | 'wageUnpaid'
+  | 'wageEnded'
+  | 'dissolved';
+/** `org-found-v1` (phase3-rules-m2 §5.2). */
+export type OrgFoundV1 = { readonly schema: 'org-found-v1'; readonly key: string; readonly actor: string; readonly nameB64: string; readonly charter: OrgCharter };
+/** `org-propose-v1` (phase3-rules-m2 §5.3). */
+export type OrgProposeV1 = { readonly schema: 'org-propose-v1'; readonly key: string; readonly actor: string; readonly org: string; readonly action: OrgAction };
+/** `org-vote-v1` (phase3-rules-m2 §5.4). */
+export type OrgVoteV1 = { readonly schema: 'org-vote-v1'; readonly key: string; readonly actor: string; readonly proposal: string; readonly vote: 'yes' | 'no' };
+/** `org-join-v1`, `org-leave-v1`, `org-decline-v1` (phase3-rules-m2 §5.5–§5.7). */
+export type OrgJoinV1 = { readonly schema: 'org-join-v1'; readonly key: string; readonly actor: string; readonly org: string };
+export type OrgLeaveV1 = { readonly schema: 'org-leave-v1'; readonly key: string; readonly actor: string; readonly org: string };
+export type OrgDeclineV1 = { readonly schema: 'org-decline-v1'; readonly key: string; readonly actor: string; readonly org: string };
+/** The envelopes of phase3-rules-m2 §5. */
+export type OrgEnvelope = OrgFoundV1 | OrgProposeV1 | OrgVoteV1 | OrgJoinV1 | OrgLeaveV1 | OrgDeclineV1;
 
 // ---------------------------------------------------------------------------
 // Contracts (phase3-rules-m1)
@@ -480,7 +593,7 @@ export type Term =
       readonly qty: string;
       readonly after: string;
       readonly onDelivery: string | null;
-      /** r12 (phase3-rules-m1b §3): the deliver term whose breach makes this pay (collateral), or null. */
+      /** r13 (phase3-rules-m1b §3): the deliver term whose breach makes this pay (collateral), or null. */
       readonly onBreach: string | null;
     }
   | { readonly kind: 'grant'; readonly from: string; readonly to: string; readonly ops: readonly string[]; readonly after: string; readonly until: string };
@@ -626,7 +739,8 @@ export type ExpItem =
   | { readonly kind: 'daily'; readonly ate: boolean; readonly hunger: string; readonly fatigue: string; readonly taxPaid: string }
   | { readonly kind: 'heard'; readonly speaker: string; readonly x: string; readonly y: string; readonly textB64: string }
   | { readonly kind: 'routineStopped'; readonly reason: string; readonly runs: string }
-  | { readonly kind: 'contract'; readonly contract: string; readonly event: ContractEvent; readonly term: string | null; readonly detail: CValue };
+  | { readonly kind: 'contract'; readonly contract: string; readonly event: ContractEvent; readonly term: string | null; readonly detail: CValue }
+  | { readonly kind: 'org'; readonly org: string; readonly event: OrgEvent; readonly proposal: string | null; readonly detail: CValue };
 /**
  * Row of the g2 `exp` control table (phase2-rules-m1 §4.2), key [actorId, seq]:
  * one experience item of an external body. Rows are only ever added.
@@ -661,6 +775,8 @@ export type TableRows = {
   readonly principal: PrincipalRow;
   readonly rules: RulesRow;
   readonly contract: ContractRow;
+  readonly org: OrgRow;
+  readonly proposal: ProposalRow;
 };
 
 // ---------------------------------------------------------------------------

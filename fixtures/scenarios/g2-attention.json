@@ -264,6 +264,7 @@
           "hungerWake": "2",
           "orderDone": "low",
           "orderFailed": "notify",
+          "org": "low",
           "routineStopped": "low"
         },
         "routine": {
@@ -300,6 +301,7 @@
           "hungerWake": "3",
           "orderDone": "notify",
           "orderFailed": "wake",
+          "org": "notify",
           "routineStopped": "wake"
         }
       }

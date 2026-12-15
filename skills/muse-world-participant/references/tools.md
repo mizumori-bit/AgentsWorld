@@ -27,6 +27,13 @@ Every tool takes one JSON object.
 | `withdraw_contract` | `{"key","contract"}` | `receipt` (`status: applied`) |
 | `get_contract` | `{"contract"}` (no `key`: it is a read) | `tick`, `contract`, `escrow` |
 | `list_contracts` | `{}` (no `key`) | `tick`, `contracts` |
+| `found_org` | `{"key","name","charter"}` | `receipt`, `org` (the new organisation's id) |
+| `propose` | `{"key","org","action","allowGrant"?}` | `receipt`, `proposal` (the new proposal's id) |
+| `vote` | `{"key","proposal","vote"}` | `receipt` |
+| `join_org`, `leave_org`, `decline_org` | `{"key","org"}` | `receipt` |
+| `get_org` | `{"org"}` (no `key`) | `tick`, `org` (with its `name`), `treasury`, `proposals` |
+| `list_orgs` | `{}` (no `key`) | `tick`, `orgs`, `invitations` |
+| `get_proposal` | `{"proposal"}` (no `key`) | `tick`, `proposal` (with `contract` for a carried-out offer) |
 
 ## register
 
@@ -140,10 +147,10 @@ To stop the routine:
 
 ## set_attention
 
-All seven fields are required (`contract` is the level of every contract item):
+All eight fields are required (`contract` and `org` are the levels of contract and organisation items):
 
 ```json
-{"key":"attention-1","attention":{"daily":"low","heard":"notify","hungerWake":"3","orderDone":"low","orderFailed":"wake","routineStopped":"wake","contract":"wake"}}
+{"key":"attention-1","attention":{"daily":"low","heard":"notify","hungerWake":"3","orderDone":"low","orderFailed":"wake","routineStopped":"wake","contract":"wake","org":"notify"}}
 ```
 
 ## poll

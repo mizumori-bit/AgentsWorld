@@ -3,10 +3,10 @@ import type { CValue } from '@mw/canon';
 import type { ParsedLimits } from '../params.ts';
 import { hasExactFields, isCObject, validateOp, validatePayloadWith, validatePlan, validationFailure } from '../r2/schema.ts';
 import type { OpValidator, Validation } from '../r2/schema.ts';
-import type { AcceptV1, Attention, ConfigV1, ContractV1, FulfilV1, Op, Payload, RevokeV1, Routine, Stage, Term, WithdrawV1 } from '../types.ts';
+import type { AcceptV1, Attention, ConfigV1, ContractV1, FulfilV1, Op, OrgEnvelope, Payload, RevokeV1, Routine, Stage, Term, WithdrawV1 } from '../types.ts';
 
 /** The recipes CRAFT knows (phase1-rules-m1 §6). */
-export const R12_RECIPES = ['tools'] as const;
+export const R13_RECIPES = ['tools'] as const;
 
 /**
  * A site reference of WORK: "x,y" with x and y canonical decimal IntStrings
@@ -19,10 +19,10 @@ export function isSiteRef(v: unknown): v is string {
 }
 
 /** The resources SELL and BUY admit (phase1-rules-m3 §5): not coin. */
-export const R12_TRADED: readonly string[] = ['grain', 'ore', 'tools', 'wood'];
+export const R13_TRADED: readonly string[] = ['grain', 'ore', 'tools', 'wood'];
 
-/** The Parameters the r12 acceptance checks need besides the limits. */
-export type R12Checks = {
+/** The Parameters the r13 acceptance checks need besides the limits. */
+export type R13Checks = {
   readonly maxTradeQty: bigint;
   readonly maxSpeechBytes: bigint;
   readonly maxRoutineRuns: bigint;
@@ -70,17 +70,17 @@ export function speechProblem(textB64: unknown, maxSpeechBytes: bigint): string 
 }
 
 /**
- * The ops of rule bundle r12: r2's MOVE and TRANSFER, WORK and CRAFT
+ * The ops of rule bundle r13: r2's MOVE and TRANSFER, WORK and CRAFT
  * (phase1-rules-m1 §6), SELL and BUY with a traded resource and 1 <= qty <=
  * maxTradeQty (phase1-rules-m3 §5), SAY (phase2-rules-m1 §6).
  */
-export function validateOpR12(v: CValue, where: string, checks: Pick<R12Checks, 'maxTradeQty' | 'maxSpeechBytes'>): Validation<Op> {
+export function validateOpR13(v: CValue, where: string, checks: Pick<R13Checks, 'maxTradeQty' | 'maxSpeechBytes'>): Validation<Op> {
   if (!isCObject(v)) return validationFailure(`${where}: op must be an object`);
   const kind = v['kind'];
   if (kind === 'SELL' || kind === 'BUY') {
     if (!hasExactFields(v, ['kind', 'resource', 'qty'])) return validationFailure(`${where}: ${kind} has unknown or missing fields`);
     const resource = v['resource'];
-    if (typeof resource !== 'string' || !R12_TRADED.includes(resource)) return validationFailure(`${where}: resource must be grain, ore, tools or wood`);
+    if (typeof resource !== 'string' || !R13_TRADED.includes(resource)) return validationFailure(`${where}: resource must be grain, ore, tools or wood`);
     const qty = v['qty'];
     if (!isIntString(qty) || BigInt(qty) < 1n || BigInt(qty) > checks.maxTradeQty) return validationFailure(`${where}: qty must be an IntString in 1 .. maxTradeQty`);
     return { ok: true, value: v as unknown as Op };
@@ -92,7 +92,7 @@ export function validateOpR12(v: CValue, where: string, checks: Pick<R12Checks, 
   }
   if (kind === 'CRAFT') {
     if (!hasExactFields(v, ['kind', 'recipe'])) return validationFailure(`${where}: CRAFT has unknown or missing fields`);
-    if (!(R12_RECIPES as readonly CValue[]).includes(v['recipe'] ?? null)) return validationFailure(`${where}: unknown recipe`);
+    if (!(R13_RECIPES as readonly CValue[]).includes(v['recipe'] ?? null)) return validationFailure(`${where}: unknown recipe`);
     return { ok: true, value: v as unknown as Op };
   }
   if (kind === 'SAY') {
@@ -106,13 +106,13 @@ export function validateOpR12(v: CValue, where: string, checks: Pick<R12Checks, 
 
 const LEVELS: readonly CValue[] = ['low', 'notify', 'wake'];
 // phase3-rules-m1 §7: seven fields, contract among them
-const ATTENTION_FIELDS = ['contract', 'daily', 'heard', 'hungerWake', 'orderDone', 'orderFailed', 'routineStopped'] as const;
+const ATTENTION_FIELDS = ['contract', 'daily', 'heard', 'hungerWake', 'org', 'orderDone', 'orderFailed', 'routineStopped'] as const;
 const ROUTINE_FIELDS = ['plan', 'maxRuns', 'untilTick', 'stopIfHungerAtLeast', 'everyTicks', 'stopAfterFailures'] as const;
 const CONFIG_FIELDS: readonly string[] = ['schema', 'key', 'actor', 'attention', 'routine'];
 
 /** An Attention (phase2-rules-m1 §4.1, phase3-rules-m1 §7): all seven fields, levels low / notify / wake, hungerWake an IntString >= 1. */
 function validateAttention(v: CValue | undefined): Validation<Attention> {
-  if (v === undefined || !isCObject(v) || !hasExactFields(v, ATTENTION_FIELDS)) return validationFailure('config-v1: attention must have exactly its seven fields');
+  if (v === undefined || !isCObject(v) || !hasExactFields(v, ATTENTION_FIELDS)) return validationFailure('config-v1: attention must have exactly its eight fields');
   for (const f of ATTENTION_FIELDS) {
     if (f === 'hungerWake') continue;
     if (!LEVELS.includes(v[f] ?? null)) return validationFailure(`config-v1: attention.${f} must be low, notify or wake`);
@@ -127,7 +127,7 @@ function validateAttention(v: CValue | undefined): Validation<Attention> {
  * (SAY included, and the pace checks of §3.4), 1 <= maxRuns <= maxRoutineRuns, untilTick > E,
  * stopIfHungerAtLeast >= 1, everyTicks >= 1, 1 <= stopAfterFailures <= maxRuns.
  */
-function validateRoutine(v: CValue | undefined, limits: ParsedLimits, opOf: OpValidator, checks: R12Checks, E: bigint): Validation<Routine> {
+function validateRoutine(v: CValue | undefined, limits: ParsedLimits, opOf: OpValidator, checks: R13Checks, E: bigint): Validation<Routine> {
   if (v === undefined || !isCObject(v) || !hasExactFields(v, ROUTINE_FIELDS)) return validationFailure('config-v1: routine has unknown or missing fields');
   const plan = validatePlan(v['plan'], limits, opOf, 'config-v1: routine');
   if (!plan.ok) return plan;
@@ -152,7 +152,7 @@ function validateRoutine(v: CValue | undefined, limits: ParsedLimits, opOf: OpVa
 }
 
 /** `config-v1` (phase2-rules-m1 §7): schema, key, actor and at least one of attention and routine (a Routine or null). */
-function validateConfig(v: { readonly [k: string]: CValue }, limits: ParsedLimits, opOf: OpValidator, checks: R12Checks, E: bigint): Validation<ConfigV1> {
+function validateConfig(v: { readonly [k: string]: CValue }, limits: ParsedLimits, opOf: OpValidator, checks: R13Checks, E: bigint): Validation<ConfigV1> {
   const keys = Object.keys(v);
   if (!keys.every((k) => CONFIG_FIELDS.includes(k)) || !['schema', 'key', 'actor'].every((k) => Object.hasOwn(v, k))) {
     return validationFailure('config-v1: unknown or missing fields');
@@ -174,12 +174,12 @@ function validateConfig(v: { readonly [k: string]: CValue }, limits: ParsedLimit
 }
 
 /**
- * Structural check of a body under r12 (profile v2 §6.4 step 1): `command-v1`
- * and `cancel-v2` with the r12 ops, and `config-v1` (phase2-rules-m1 §7), whose
+ * Structural check of a body under r13 (profile v2 §6.4 step 1): `command-v1`
+ * and `cancel-v2` with the r13 ops, and `config-v1` (phase2-rules-m1 §7), whose
  * routine must end after E, the tick the body would be eligible at.
  */
-export function validatePayloadR12(v: CValue, limits: ParsedLimits, checks: R12Checks, E: bigint): Validation<Payload> {
-  const opOf: OpValidator = (op, where) => validateOpR12(op, where, checks);
+export function validatePayloadR13(v: CValue, limits: ParsedLimits, checks: R13Checks, E: bigint): Validation<Payload> {
+  const opOf: OpValidator = (op, where) => validateOpR13(op, where, checks);
   if (isCObject(v) && v['schema'] === 'config-v1') {
     if (BigInt(canonicalBytes(v).length) > limits.maxCommandBytes) return validationFailure('body exceeds maxCommandBytes');
     return validateConfig(v, limits, opOf, checks, E);
@@ -189,8 +189,13 @@ export function validatePayloadR12(v: CValue, limits: ParsedLimits, checks: R12C
     if (BigInt(canonicalBytes(v).length) > limits.maxCommandBytes) return validationFailure('body exceeds maxCommandBytes');
     return validateContractEnvelope(v, checks, E);
   }
+  // phase3-rules-m2 §5: the organisation envelopes
+  if (isCObject(v) && typeof v['schema'] === 'string' && ORG_SCHEMAS.includes(v['schema'])) {
+    if (BigInt(canonicalBytes(v).length) > limits.maxCommandBytes) return validationFailure('body exceeds maxCommandBytes');
+    return validateOrgEnvelope(v, checks, E);
+  }
   const payload = validatePayloadWith(v, limits, opOf);
-  // r12: the pace checks of a command's plan (phase2-rules-m3 §3.4)
+  // r13: the pace checks of a command's plan (phase2-rules-m3 §3.4)
   if (payload.ok && payload.value.schema === 'command-v1') {
     const pace = paceProblem(payload.value.plan, checks.ticksPerStep);
     if (pace !== null) return validationFailure(`command-v1: ${pace}`);
@@ -210,7 +215,7 @@ const GRANT_OPS: readonly string[] = ['cancel', 'command', 'work'];
 const TERM_FIELDS: { readonly [kind: string]: readonly string[] } = {
   deposit: ['kind', 'party', 'resource', 'qty'],
   deliver: ['kind', 'party', 'resource', 'qty', 'within'],
-  // r12 (phase3-rules-m1b §3.1, §9): onBreach is required, like onDelivery
+  // r13 (phase3-rules-m1b §3.1, §9): onBreach is required, like onDelivery
   pay: ['kind', 'to', 'resource', 'qty', 'after', 'onDelivery', 'onBreach'],
   grant: ['kind', 'from', 'to', 'ops', 'after', 'until'],
 };
@@ -227,7 +232,7 @@ function rangeProblem(v: CValue | undefined, name: string, lo: bigint, hi?: { re
 }
 
 /** One term of contract-v1 (phase3-rules-m1 §4.2, phase3-rules-m1b §2.3, §3.1), its references checked against the parties. */
-function validateTerm(t: CValue, where: string, parties: readonly string[], checks: R12Checks): Validation<Term> {
+function validateTerm(t: CValue, where: string, parties: readonly string[], checks: R13Checks): Validation<Term> {
   if (!isCObject(t)) return validationFailure(`${where}: a term must be an object`);
   const kind = t['kind'];
   const fields = typeof kind === 'string' && Object.hasOwn(TERM_FIELDS, kind) ? TERM_FIELDS[kind] : undefined;
@@ -279,7 +284,7 @@ function validateTerm(t: CValue, where: string, parties: readonly string[], chec
  * duplicates, actor among them; 1 <= |terms| <= maxTerms; E <= acceptBy <= E + maxTicks; every term well formed;
  * onDelivery and onBreach name a deliver term; and the conservation of every resource.
  */
-function validateContract(v: { readonly [k: string]: CValue }, checks: R12Checks, E: bigint): Validation<ContractV1> {
+function validateContract(v: { readonly [k: string]: CValue }, checks: R13Checks, E: bigint): Validation<ContractV1> {
   if (!hasExactFields(v, ['schema', 'key', 'actor', 'parties', 'acceptBy', 'terms'])) return validationFailure('contract-v1: exactly the fields schema, key, actor, parties, acceptBy, terms');
   if (!isId(v['key'])) return validationFailure('contract-v1: key must be an Id');
   if (!isId(v['actor'])) return validationFailure('contract-v1: actor must be an Id');
@@ -345,7 +350,7 @@ function validateContract(v: { readonly [k: string]: CValue }, checks: R12Checks
 }
 
 /** accept-v1, fulfil-v1, revoke-v1, withdraw-v1, or contract-v1 (phase3-rules-m1 §4). */
-function validateContractEnvelope(v: { readonly [k: string]: CValue }, checks: R12Checks, E: bigint): Validation<Payload> {
+function validateContractEnvelope(v: { readonly [k: string]: CValue }, checks: R13Checks, E: bigint): Validation<Payload> {
   const schema = v['schema'] as string;
   if (schema === 'contract-v1') return validateContract(v, checks, E);
   const withTerm = schema === 'fulfil-v1' || schema === 'revoke-v1';
@@ -356,4 +361,133 @@ function validateContractEnvelope(v: { readonly [k: string]: CValue }, checks: R
   if (!isId(v['contract'])) return validationFailure(`${schema}: contract must be an Id`);
   if (withTerm && !isIntString(v['term'])) return validationFailure(`${schema}: term must be an IntString`);
   return { ok: true, value: v as unknown as AcceptV1 | FulfilV1 | RevokeV1 | WithdrawV1 };
+}
+
+// ---------------------------------------------------------------------------
+// The organisation envelopes (phase3-rules-m2 §5)
+// ---------------------------------------------------------------------------
+
+/** The schemas of phase3-rules-m2 §5. */
+export const ORG_SCHEMAS: readonly string[] = ['org-found-v1', 'org-propose-v1', 'org-vote-v1', 'org-join-v1', 'org-leave-v1', 'org-decline-v1'];
+/** The largest organisation name, in UTF-8 bytes (phase3-rules-m2 §2 orgMaxNameBytes). */
+export const ORG_MAX_NAME_BYTES = 64n;
+
+/** Why a charter is malformed (phase3-rules-m2 §5.2), or null. */
+function charterProblem(decision: CValue | undefined, votingTicks: CValue | undefined, checks: R13Checks): string | null {
+  if (decision !== 'head' && decision !== 'majority') return 'decision must be "head" or "majority"';
+  return rangeProblem(votingTicks, 'votingTicks', 1n, { name: 'maxTicks', value: checks.maxTicks });
+}
+
+/** One proposal's action (phase3-rules-m2 §5.3); `org` is the proposing organisation (the offerer of an offer). */
+function actionProblem(a: CValue | undefined, org: string, key: string, checks: R13Checks, E: bigint): string | null {
+  if (a === undefined || !isCObject(a)) return 'action must be an object';
+  const fields: { readonly [kind: string]: readonly string[] } = {
+    pay: ['kind', 'to', 'resource', 'qty'],
+    admit: ['kind', 'actor'],
+    expel: ['kind', 'actor'],
+    wage: ['kind', 'to', 'resource', 'qty', 'everyTicks', 'untilTick'],
+    stopWage: ['kind', 'wageId'],
+    charter: ['kind', 'decision', 'votingTicks'],
+    head: ['kind', 'actor'],
+    dissolve: ['kind'],
+    offer: ['kind', 'contract'],
+    accept: ['kind', 'contract'],
+    fulfil: ['kind', 'contract', 'term'],
+    withdraw: ['kind', 'contract'],
+  };
+  const kind = a['kind'];
+  const want = typeof kind === 'string' && Object.hasOwn(fields, kind) ? fields[kind] : undefined;
+  if (want === undefined) return `action.kind must be one of ${Object.keys(fields).join(', ')}`;
+  if (!hasExactFields(a, want)) return `action: a ${kind as string} action has exactly the fields ${want.join(', ')}`;
+  const maxTicks = { name: 'maxTicks', value: checks.maxTicks };
+  switch (kind as string) {
+    case 'pay':
+    case 'wage': {
+      if (!isId(a['to'])) return 'action.to must be an Id';
+      const r = a['resource'];
+      if (typeof r !== 'string' || !CONTRACT_RESOURCES.includes(r)) return 'action.resource must be coin, grain, ore, tools or wood';
+      const qty = rangeProblem(a['qty'], 'action.qty', 1n);
+      if (qty !== null) return qty;
+      if (kind === 'pay') return null;
+      const every = rangeProblem(a['everyTicks'], 'action.everyTicks', 1n, maxTicks);
+      if (every !== null) return every;
+      const until = a['untilTick'];
+      if (!isIntString(until)) return 'action.untilTick must be an IntString';
+      if (BigInt(until) < E) return `action.untilTick ${until} is before the next tick ${E.toString()}`;
+      if (BigInt(until) - E > checks.maxTicks) return `action.untilTick ${until} is more than maxTicks ${checks.maxTicks.toString()} after the next tick ${E.toString()}`;
+      return null;
+    }
+    case 'admit':
+    case 'expel':
+    case 'head':
+      return isId(a['actor']) ? null : 'action.actor must be an Id';
+    case 'stopWage':
+      return isIntString(a['wageId']) ? null : 'action.wageId must be an IntString';
+    case 'charter': {
+      const c = charterProblem(a['decision'], a['votingTicks'], checks);
+      return c === null ? null : `action.${c}`;
+    }
+    case 'dissolve':
+      return null;
+    case 'offer': {
+      const body = a['contract'];
+      if (body === undefined || !isCObject(body) || !hasExactFields(body, ['parties', 'acceptBy', 'terms'])) return 'action.contract must have exactly the fields parties, acceptBy, terms';
+      // the structure of contract-v1 with the organisation as the offerer (phase3-rules-m2 §5.3, §8.1)
+      const { parties = null, acceptBy = null, terms = null } = body;
+      const checked = validateContract({ schema: 'contract-v1', key, actor: org, parties, acceptBy, terms }, checks, E);
+      return checked.ok ? null : `action.contract: ${checked.detail.replace(/^contract-v1: /, '')}`;
+    }
+    case 'accept':
+    case 'withdraw':
+      return isId(a['contract']) ? null : 'action.contract must be an Id';
+    case 'fulfil':
+      if (!isId(a['contract'])) return 'action.contract must be an Id';
+      return isIntString(a['term']) ? null : 'action.term must be an IntString';
+  }
+  return null;
+}
+
+/** The six envelopes of phase3-rules-m2 §5 (structure only). */
+function validateOrgEnvelope(v: { readonly [k: string]: CValue }, checks: R13Checks, E: bigint): Validation<Payload> {
+  const schema = v['schema'] as string;
+  const fields: { readonly [s: string]: readonly string[] } = {
+    'org-found-v1': ['schema', 'key', 'actor', 'nameB64', 'charter'],
+    'org-propose-v1': ['schema', 'key', 'actor', 'org', 'action'],
+    'org-vote-v1': ['schema', 'key', 'actor', 'proposal', 'vote'],
+    'org-join-v1': ['schema', 'key', 'actor', 'org'],
+    'org-leave-v1': ['schema', 'key', 'actor', 'org'],
+    'org-decline-v1': ['schema', 'key', 'actor', 'org'],
+  };
+  const want = fields[schema] ?? [];
+  if (!hasExactFields(v, want)) return validationFailure(`${schema}: exactly the fields ${want.join(', ')}`);
+  if (!isId(v['key'])) return validationFailure(`${schema}: key must be an Id`);
+  if (!isId(v['actor'])) return validationFailure(`${schema}: actor must be an Id`);
+  switch (schema) {
+    case 'org-found-v1': {
+      const name = v['nameB64'];
+      if (typeof name !== 'string') return validationFailure('org-found-v1: nameB64 must be a string');
+      const bytes = decodeBase64Canonical(name);
+      if (bytes === null) return validationFailure('org-found-v1: nameB64 must be canonical Base64 (RFC 4648 §4, padded)');
+      if (bytes.length < 1 || BigInt(bytes.length) > ORG_MAX_NAME_BYTES) return validationFailure(`org-found-v1: the name must be 1 .. ${ORG_MAX_NAME_BYTES.toString()} bytes`);
+      if (!isWellFormedUtf8(bytes)) return validationFailure('org-found-v1: the name must be well-formed UTF-8');
+      const charter = v['charter'];
+      if (charter === undefined || !isCObject(charter) || !hasExactFields(charter, ['decision', 'votingTicks'])) return validationFailure('org-found-v1: charter must have exactly the fields decision, votingTicks');
+      const c = charterProblem(charter['decision'], charter['votingTicks'], checks);
+      if (c !== null) return validationFailure(`org-found-v1: charter.${c}`);
+      break;
+    }
+    case 'org-propose-v1': {
+      if (!isId(v['org'])) return validationFailure('org-propose-v1: org must be an Id');
+      const problem = actionProblem(v['action'], v['org'], v['key'], checks, E);
+      if (problem !== null) return validationFailure(`org-propose-v1: ${problem}`);
+      break;
+    }
+    case 'org-vote-v1':
+      if (!isId(v['proposal'])) return validationFailure('org-vote-v1: proposal must be an Id');
+      if (v['vote'] !== 'yes' && v['vote'] !== 'no') return validationFailure('org-vote-v1: vote must be "yes" or "no"');
+      break;
+    default:
+      if (!isId(v['org'])) return validationFailure(`${schema}: org must be an Id`);
+  }
+  return { ok: true, value: v as unknown as OrgEnvelope };
 }

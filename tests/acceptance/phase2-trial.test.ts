@@ -89,6 +89,12 @@ describe('a trial: two Muses through `mw muse call`', { timeout: SLOW_TEST_TIMEO
     const cid = offered.out['contract'] as string;
     expect((await mw('muse', 'call', '--url', url, '--token-file', ben!.tokenFile, 'accept_contract', JSON.stringify({ key: 'take', contract: cid }))).out).toMatchObject({ code: 'ACCEPTED' });
 
+    // ana founds a workshop (phase3-rules-m2)
+    const orgFile = join(dir, 'org.json');
+    writeFileSync(orgFile, JSON.stringify({ key: 'shop', name: 'Ana & Co', charter: { decision: 'majority', votingTicks: '100' } }));
+    const founded = await mw('muse', 'call', '--url', url, '--token-file', ana!.tokenFile, 'found_org', '--args-file', orgFile);
+    expect(founded).toMatchObject({ exit: 0, out: { code: 'ACCEPTED', org: expect.stringMatching(/^g\//) } });
+
     // ben sets a routine that cannot work (a site he does not stand on): it stops FAILING after two runs
     const routineFile = join(dir, 'routine.json');
     writeFileSync(routineFile, JSON.stringify({ key: 'r1', routine: { plan: [{ after: '0', ops: [{ kind: 'WORK', site: '0,0' }] }], maxRuns: '10', untilTick: '100000', stopIfHungerAtLeast: '50', everyTicks: '5', stopAfterFailures: '2' } }));
@@ -97,7 +103,7 @@ describe('a trial: two Muses through `mw muse call`', { timeout: SLOW_TEST_TIMEO
     // the operator's report
     const report = await eventually(async () => {
       const r = await trial('report', '--dir', dir);
-      if ((r.out['muses'][1].routineStops as unknown[]).length === 0 || r.out['muses'][0].contracts[0]?.status !== 'active') throw new Error('not yet');
+      if ((r.out['muses'][1].routineStops as unknown[]).length === 0 || r.out['muses'][0].contracts[0]?.status !== 'active' || r.out['muses'][0].orgs[0]?.status !== 'active') throw new Error('not yet');
       return r;
     }, 60_000, 500);
     expect(report.exit, report.stderr).toBe(0);
@@ -115,6 +121,8 @@ describe('a trial: two Muses through `mw muse call`', { timeout: SLOW_TEST_TIMEO
     // the contract and the delegation it made, from both sides
     expect(ra.contracts).toMatchObject([{ contract: cid, status: 'active', proposer: 'ana', parties: ['ana', 'ben'], terms: [{ kind: 'grant', state: 'granted' }], escrow: {} }]);
     expect(rb.contracts).toMatchObject([{ contract: cid, status: 'active' }]);
+    expect(ra.orgs).toEqual([{ org: founded.out['org'], name: 'Ana & Co', status: 'active', role: 'head', charter: { decision: 'majority', votingTicks: '100' }, members: ['ana'], treasury: {}, wages: [], openProposals: 0 }]);
+    expect(rb.orgs).toEqual([]);
     expect(ra.delegations).toEqual({ given: [{ to: 'ben', ops: ['cancel', 'command'], untilTick: expect.stringMatching(/^\d+$/), contract: cid }], received: [] });
     expect(rb.delegations).toEqual({ given: [], received: [{ body: 'ana', ops: ['cancel', 'command'], untilTick: expect.stringMatching(/^\d+$/), contract: cid }] });
 
