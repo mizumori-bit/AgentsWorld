@@ -693,7 +693,7 @@ export class MuseGateway {
           return await this.#envelope(principalId, 'org-propose-v1', input['key'], { org: input['org'], action }, input['allowGrant'], (actorId) => Promise.resolve(grantsOfBody(terms, actorId)));
         }
         case 'vote':
-          return await this.#envelope(principalId, 'org-vote-v1', input['key'], { proposal: input['proposal'], vote: input['vote'] });
+          return await this.#vote(principalId, input['key'], input['proposal'], input['vote']);
         case 'join_org':
           return await this.#envelope(principalId, 'org-join-v1', input['key'], { org: input['org'] });
         case 'leave_org':
@@ -904,6 +904,23 @@ export class MuseGateway {
     if (schema === 'contract-v1') return { ...r, contract: contractIdOf(principalId, key) };
     if (schema === 'org-found-v1') return { ...r, org: orgIdOf(principalId, key) };
     if (schema === 'org-propose-v1') return { ...r, proposal: proposalIdOf(principalId, key) };
+    return r;
+  }
+
+  /**
+   * `vote`. A refused vote of a member says why when its own reading of the proposal shows it
+   * (phase3-trial-2 §3): the proposal was decided already (under majority it can pass before your
+   * vote arrives), or your body has voted. To anyone who cannot read the proposal, the refusal stays
+   * the one NOT_AVAILABLE — nothing about the proposal shows.
+   */
+  async #vote(principalId: string, key: unknown, proposalId: unknown, vote: unknown): Promise<ToolResult> {
+    const r = await this.#envelope(principalId, 'org-vote-v1', key, { proposal: proposalId, vote });
+    if (r.code !== 'NOT_AVAILABLE' || typeof proposalId !== 'string') return r;
+    const q = await this.link.proposal(principalId, proposalId);
+    if (q.code !== 'OK' || !('proposal' in q)) return r;
+    if (q.proposal.status !== 'open') return { ...NOT_AVAILABLE, detail: `the proposal is already ${q.proposal.status}`, status: q.proposal.status };
+    const body = await this.#living(principalId);
+    if (body.ok && q.proposal.votes[body.actorId] !== undefined) return { ...NOT_AVAILABLE, detail: 'your body has already voted on this proposal', status: q.proposal.status };
     return r;
   }
 

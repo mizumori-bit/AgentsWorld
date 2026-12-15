@@ -108,3 +108,11 @@ language: ja
 | 非当事者への答え | `get_contract` の拒否は一定の `{code:"NOT_AVAILABLE", retryable:false}`。存在しない契約とバイト一致（AC-14 の試験に加えた） |
 | 契約の照会の形 | 核の `principalContract`・`principalContracts`・`principalObserve` の形をそのまま渡す。一覧の行には預託の残高を付けない（lot の合計に等しい） |
 | receipt の principal | 公開 receipt は Phase 0 v2 以来、要求元自身の `principalId` を含む（自分の ID であり、他者の ID は出さない）。契約の照会・一覧・経験はどの principal も含まない |
+
+## 9. 裁定記録（Phase 3 M2：組織）
+
+| 論点 | 裁定 |
+|---|---|
+| 組織の道具 | `found_org`（名前は文字で受け、入口が `nameB64` に符号化）・`propose`・`vote`・`join_org`・`leave_org`・`decline_org`・`get_org`・`list_orgs`・`get_proposal`。入口が Muse 自身の生きている身体を `actor` に入れ、正規形で書く。`found_org` は組織の ID、`propose` は提案の ID を答えに加える |
+| 組織の申込と委任の確認 | `propose` の `offer` が呼び出した者の身体を委任するなら、`allowGrant: true` がなければ拒否（`offer_contract` と同じ） |
+| 投票の拒否の理由（実地試験 2 より） | 世界が `NOT_AVAILABLE` を返したとき、入口が呼び出した者自身の `principalProposal` で提案を読み、読めた（構成員である）場合に限り、`detail` を加える：決着済みなら `the proposal is already <status>`、自分の身体がすでに投票していれば `your body has already voted on this proposal`。読めない者（非構成員・不明な ID）には世界の一定の拒否をそのまま返す（AC-14） |

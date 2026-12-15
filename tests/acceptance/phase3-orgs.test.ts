@@ -121,10 +121,14 @@ describe('organisations through the gateway (phase3-rules-m2)', { timeout: SLOW_
     expect((await items('b')).find((i) => i.event === 'proposed' && i.proposal === wageId)).toMatchObject({ attention: 'wake' });
     expect(await call('b', 'vote', { key: 'yes-wage', proposal: wageId, vote: 'yes' })).toMatchObject({ code: 'ACCEPTED', receipt: { kind: 'org-vote' } });
     expect((await call('a', 'get_proposal', { proposal: wageId }))['proposal']).toMatchObject({ status: 'passed' });
+    // a vote that comes too late: a member is told why; C, no member, gets the bare refusal
+    expect(await call('a', 'vote', { key: 'late-yes', proposal: wageId, vote: 'yes' })).toEqual({ code: 'NOT_AVAILABLE', retryable: false, detail: 'the proposal is already passed', status: 'passed' });
+    expect(await call('c', 'vote', { key: 'meddle', proposal: wageId, vote: 'no' })).toEqual({ code: 'NOT_AVAILABLE', retryable: false });
     // voted down: half or more saying no rejects it
     const greedy = (await call('a', 'propose', { key: 'pay-me', org, action: { kind: 'pay', to: A, resource: 'coin', qty: '50' } }))['proposal'] as string;
     await call('b', 'vote', { key: 'no-pay', proposal: greedy, vote: 'no' });
     expect((await call('a', 'get_proposal', { proposal: greedy }))['proposal']).toMatchObject({ status: 'rejected', reason: 'VOTED_DOWN' });
+    expect(await call('b', 'vote', { key: 'no-again', proposal: greedy, vote: 'no' })).toMatchObject({ code: 'NOT_AVAILABLE', detail: 'the proposal is already rejected' });
     // left alone, a proposal expires at its deadline
     const ignored = (await call('a', 'propose', { key: 'head-b', org, action: { kind: 'head', actor: B } }))['proposal'] as string;
 

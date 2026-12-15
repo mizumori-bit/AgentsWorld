@@ -25,6 +25,7 @@ function fakeLink(sent: Sent[]): WorldLink {
       const raw = typeof rawBody === 'string' ? rawBody : Buffer.from(rawBody).toString('utf8');
       sent.push({ principalId, raw });
       if (raw.includes('"schema":"contract-v1"')) return Promise.resolve({ code: 'ACCEPTED', retryable: false, receipt: { kind: 'contract', status: 'applied' } } as never);
+      if (raw.includes('"schema":"org-vote-v1"')) return Promise.resolve({ code: 'NOT_AVAILABLE', retryable: false });
       return Promise.resolve({ code: 'BUSY', retryable: true, retryAfterTick: '7' });
     },
     self: (principalId) => Promise.resolve(principalId === 'pA' ? ({ code: 'OK', retryable: false, tick: '3', self: { actorId: 'n/0/0' } } as never) : { code: 'NOT_AVAILABLE', retryable: false }),
@@ -52,7 +53,12 @@ function fakeLink(sent: Sent[]): WorldLink {
       ),
     orgs: (principalId) =>
       Promise.resolve(principalId === 'pA' ? ({ code: 'OK', retryable: false, tick: '3', orgs: [], invitations: [{ org: 'g/inv', nameB64: Buffer.from('Inn').toString('base64'), charter: { decision: 'head', votingTicks: '10' }, members: ['m/9'] }] } as never) : { code: 'NOT_AVAILABLE', retryable: false }),
-    proposal: () => Promise.resolve({ code: 'NOT_AVAILABLE', retryable: false }),
+    proposal: (principalId, proposalId) =>
+      Promise.resolve(
+        principalId === 'pA' && (proposalId === 'q/done' || proposalId === 'q/open')
+          ? ({ code: 'OK', retryable: false, tick: '3', proposal: { proposalId, org: 'g/known', action: { kind: 'pay' }, status: proposalId === 'q/done' ? 'passed' : 'open', votes: { 'n/0/0': 'yes' } } } as never)
+          : { code: 'NOT_AVAILABLE', retryable: false },
+      ),
     observe: (principalId, actorId) =>
       Promise.resolve(
         principalId === 'pA' && actorId === 'm/9'
@@ -296,6 +302,10 @@ describe('bodies and answers', () => {
     ]);
     expect(await gw.call('get_org', t, { org: 'g/other' })).toEqual({ code: 'NOT_AVAILABLE', retryable: false });
     expect(await gw.call('get_proposal', t, { proposal: 'q/9' })).toEqual({ code: 'NOT_AVAILABLE', retryable: false });
+    // a refused vote: a member is told why; anyone else gets the one NOT_AVAILABLE
+    expect(await gw.call('vote', t, { key: 'v2', proposal: 'q/done', vote: 'yes' })).toEqual({ code: 'NOT_AVAILABLE', retryable: false, detail: 'the proposal is already passed', status: 'passed' });
+    expect(await gw.call('vote', t, { key: 'v3', proposal: 'q/open', vote: 'no' })).toEqual({ code: 'NOT_AVAILABLE', retryable: false, detail: 'your body has already voted on this proposal', status: 'open' });
+    expect(await gw.call('vote', t, { key: 'v4', proposal: 'q/9', vote: 'yes' })).toEqual({ code: 'NOT_AVAILABLE', retryable: false });
     expect(await gw.call('list_orgs', t, {})).toMatchObject({ code: 'OK', invitations: [{ org: 'g/inv', name: 'Inn' }] });
   });
 

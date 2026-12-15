@@ -168,6 +168,7 @@ describe('AC-14 at the gateway: pA is told the same, whatever pB does', { timeou
       await both('get_proposal', { proposal: noProposal }, pa);
       await both('list_orgs', {}, pa);
       await both('join_org', { key: `join${String(round)}`, org: orgId }, pa);
+      await both('vote', { key: `vote${String(round)}`, proposal: proposalId, vote: 'no' }, pa); // pB's proposal: a non-member learns nothing
       expect((await rawCall(busy.url, pa.busy, 9, 'get_org', { org: orgId })).body).toBe((await rawCall(busy.url, pa.busy, 9, 'get_org', { org: noOrg })).body);
       expect((await rawCall(busy.url, pa.busy, 9, 'get_proposal', { proposal: proposalId })).body).toBe((await rawCall(busy.url, pa.busy, 9, 'get_proposal', { proposal: noProposal })).body);
       // a non-party's get_contract is byte-identical to one for a contract that does not exist
