@@ -511,6 +511,10 @@ describe('bodies and answers', () => {
       expect(research, words).toContain(words);
     }
     expect(research).toContain(`${PARAMS.research.reviewTicks} + ${PARAMS.research.reviewPerStep} x (its method steps)`);
+    // the range of both qualities is public (phase3-rules-m3 §16), and what a non-empty short does not tell
+    expect(research).toContain('a whole number from 0 to 9 that never changes; a reaction there may need some least quality, also from 0 to 9');
+    expect(research).toContain('a place of quality 9 meets every need');
+    expect(research).toContain('a non-empty short does not tell whether it does');
     for (const hidden of ['lawPerMille', 'lawLossPerMille', 'maxLawQty', 'minGrade']) expect(research, hidden).not.toContain(hidden);
     expect(await text('contracts')).toContain('teach {"kind":"teach","from","to","def","after","spec"}');
     expect(await text('pace')).toContain('MOVE, WORK, CRAFT, ASSAY, EXPERIMENT and APPLY are body ops');

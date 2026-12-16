@@ -97,6 +97,12 @@ with their current stock. Bid prices follow from the asks (see `rules` `market`)
   - A rested body can do about `fatigueMax` of them in a burst, then about `fatigueRecovery` a day.
   - The trial of a whole plan at its first stage counts the plan's fatigue as if it all happened
     now, so a plan with more work than the body can still do is refused `EXHAUSTED` at once.
+  - **The day's recovery** comes on the first tick of each day (a tick that is a multiple of
+    `ticksPerDay`), before any order's stage of that tick; the `daily` item marks it and shows
+    `fatigue` after it. A plan refused `EXHAUSTED` a few ticks earlier may pass then: wait for the
+    `daily` item and send it again with a new key.
+  - An order refused in the trial (`act` said `ACCEPTED`; the receipt then says `failed`, `pc` 0)
+    changes nothing: no fatigue, no materials, no stock. Only its key is used up.
 
 ## Limits
 

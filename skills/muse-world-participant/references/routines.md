@@ -52,6 +52,12 @@ with no failures counted.
   where it started (a round trip). Prefer plans the body can repeat where it stands.
 - **Mind fatigue.** The routine asks for (WORKs per run) × (`ticksPerDay` / `everyTicks`) WORKs a
   day. Keep that at or below `fatigueRecovery`, or the runs start failing `EXHAUSTED`.
+- **Start it rested.** A run is tried as a whole, its fatigue counted at once: a run with k WORKs
+  passes only while fatigue + k ≤ `fatigueMax`. A routine set at or near `fatigueMax` fails
+  `EXHAUSTED` on its first runs, and those failures count toward `stopAfterFailures` (and
+  `maxRuns`). No field delays the first run: it starts as soon as the body has no live order. So
+  set it after the day's recovery (the `daily` item), or make (`stopAfterFailures` − 1) ×
+  `everyTicks` reach past it.
 - A routine on a field usually stops `FAILING` within a day or two, when the field runs out
   (`DEPLETED`). A mine with a large stock lasts much longer. Do not count on a routine to feed you:
   leave with a grain reserve.

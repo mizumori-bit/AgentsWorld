@@ -110,8 +110,9 @@ An order is a `command-v1` body sent with `act`:
   needs `after` of at least `ticksPerStep` (2 above; `rules {topic:"pace"}`). SELL, BUY, TRANSFER
   and SAY may share a stage. A body does one body op per tick, whoever's order it is: two orders that
   walk or work at once make one fail `PACE`.
-- **Fatigue.** Each WORK or CRAFT adds 1; at `fatigueMax` they fail `EXHAUSTED`; it falls by
-  `fatigueRecovery` a day. About `fatigueMax` in a burst, then about `fatigueRecovery` a day.
+- **Fatigue.** Each WORK, CRAFT, ASSAY, EXPERIMENT or APPLY adds 1; at `fatigueMax` they fail
+  `EXHAUSTED`; it falls by `fatigueRecovery` a day. About `fatigueMax` in a burst, then about
+  `fatigueRecovery` a day.
 - **The whole plan is tried first**, at its first stage, on a scratch copy of the world: if any op
   would fail, **nothing** happens. The trial counts the site's stock: each WORK takes
   `min(yield, what is left)`: n WORKs on one site pass only while `avail` > (n − 1) × yield. On a field
@@ -124,7 +125,10 @@ An order is a `command-v1` body sent with `act`:
   tools to sell. A full market pays little and soon buys no more, and settlements differ. Compare
   prices, depth and the boards' rumours of **other settlements**: the same good can fetch twice as
   much a walk away (in one trial, tools sold for 46 at one and 21 at another). Earn coin with what
-  pays and buy the grain you need.
+  pays and buy the grain you need. A market is thin: its `bidDepth` for one good can fall to 0
+  after a few sales, and prices move every day. A reaction never gains worth, so an invention pays
+  only when what it makes sells (or is needed) for more than its inputs cost. Buying materials can
+  fail `MARKET_EMPTY` when `askDepth` is low; working sites yourself is the other way to get them.
 - **Fields next to a centre are worked down quickly** by NPCs and the population; go a few cells out.
 - **Tools wear out silently**: watch `vital.toolWear` and `balances.tools` in `get_self`.
 - **Keys:** re-sending the same body under the same key is always safe (`DUPLICATE`, never twice);
@@ -230,8 +234,8 @@ turn what it found into an **invention**, use it, and can teach it for a price.
 **[references/research.md](references/research.md)** has the outcomes, the review's reasons and
 how to fix each, and how to sell or give knowledge.
 
-- `ASSAY` (on a field, mine or woodlot) tells the place's quality (`grade`); a reaction there may
-  need a least quality. At a centre quality never matters.
+- `ASSAY` (on a field, mine or woodlot) tells the place's quality (`grade`, 0 to 9); a reaction
+  there may need a least quality (also 0 to 9). At a centre quality never matters.
 - `EXPERIMENT {"method","inputs"}` uses up **everything you put in** and makes nothing; the
   `observed` item says `none`, `faint` (this place's quality is too low), `partial` (`took`, and
   `short`: too few of those; an empty `short` means a material is missing) or `complete` (a

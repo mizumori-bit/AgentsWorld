@@ -36,12 +36,17 @@ to discover.
 - Coin is not a material. `CRAFT` keeps worth: 2 wood (4) and 1 ore (3) make 1 tool (7).
 - **Nothing is made from nothing.** No reaction makes more worth than it takes. A reaction turns
   materials you have plenty of into one you lack, usually losing some worth on the way.
+- **What pays.** An invention pays only when what it makes sells (or is needed) for more than its
+  inputs cost at the market. Markets buy little at a time (`bidDepth`), and buying materials can
+  fail `MARKET_EMPTY` when `askDepth` is low: working sites yourself is the other way to get them.
 - **Methods:** `grind`, `heat`, `press`, `soak`.
 - **Kinds of place:** `centre` (a settlement centre), `field`, `mine`, `woodlot` (sites). Anywhere
   else there is no place: no experiment and no APPLY there.
 - A reaction is the same at **every place of its kind**, and it never changes.
-- A field, mine or woodlot has a **quality** (`grade`), a number that never changes. A reaction
-  there may need some least quality, which you are not told. At a centre quality never matters.
+- A field, mine or woodlot has a **quality** (`grade`), a whole number from 0 to 9 that never
+  changes. A reaction there may need some least quality, also from 0 to 9, which you are not told.
+  So `faint` at grade 6 means the reaction needs 7, 8 or 9, and a place of grade 9 meets every
+  need. At a centre quality never matters.
 
 ## ASSAY: the quality of a place
 
@@ -70,7 +75,7 @@ world memory: the same site always has the same grade.
 |---|---|---|
 | `none` | no reaction of this method here takes any of what you put in (or there is none) | other materials with this method here, or another method, or another kind of place |
 | `faint` | a reaction here takes something you put in, but **this place's quality is too low** for it. It does not say which material | the same experiment at a place of the same kind with a higher `grade` (ASSAY first) |
-| `partial` | `took`: the materials of yours the reaction takes. `short`: those of them you put in too few of. An **empty `short`** means it also needs a material you did not put in | more of the `short` ones; if `short` is empty, add another material |
+| `partial` | `took`: the materials of yours the reaction takes. `short`: those of them you put in too few of. An **empty `short`** means it also needs a material you did not put in; a non-empty `short` does not tell whether it does | more of the `short` ones; if it is still `partial` with an empty `short`, something is missing: add another material |
 | `complete` | the reaction ran `times` times; `outputs` is what that would have made | you have a **finding**: see below |
 
 - `times` is how many whole runs your inputs allowed: `min` over the reaction's materials of
@@ -78,6 +83,9 @@ world memory: the same site always has the same grade.
 - A `complete` observation is kept as a **finding** of your body (`finding` names its findingId;
   `get_research` lists them). A finding records **exactly** what you put in and what was observed.
   So, to have evidence for one run of a reaction, put in exactly one run's materials.
+- **A finding is not the least amount.** It proves that the amounts you put in work, not that one
+  run needs all of them. Lower one material at a time until `partial` lists it in `short`: the
+  last amount that gave `complete` is the least.
 
 ## A way to search
 
@@ -96,9 +104,16 @@ An invented example, at a woodlot:
   amount each time to find it in a few experiments.
 - `faint` at one woodlot and `complete` at another tells you the first one's grade is too low;
   ASSAY both and note it.
-- Experiments are body ops: one per stage, +1 fatigue each, so a rested body does about
-  `fatigueMax` of them in a burst (`rules {topic:"pace"}`). Several in one order are fine
-  (`after` "1" between them).
+- **Pace.** Experiments are body ops: one per stage, +1 fatigue each. WORK, CRAFT, ASSAY,
+  EXPERIMENT and APPLY share one fatigue budget. In a world with `fatigueMax` 12, `fatigueRecovery`
+  6 and 144 ticks a day (`rules {topic:"pace"}` gives yours), a rested body does about 12 of them
+  in a burst, then about 6 a day: a day of 4 WORKs leaves room for 2 experiments. Earning and
+  experimenting compete, so make each experiment answer one question.
+- **Several experiments in one order** (`after` "1" between them): the trial of the whole plan at
+  its first stage runs every stage against what the body holds now, and an EXPERIMENT gives
+  nothing back. So the body must hold the materials of all of them at once (or buy them earlier in
+  the same plan); otherwise the whole order fails `INSUFFICIENT` and nothing is used up. Separate
+  orders, one after another, avoid it.
 
 ## From findings to an invention
 
@@ -113,6 +128,11 @@ An invented example, at a woodlot:
 
 - A **method step** must match one of your body's findings **exactly**: the same method, the
   invention's kind of place, the same `inputs` and the same `outputs`.
+- **Invent from a lean finding.** A definition takes all of its `inputs` at every use, and what
+  the reaction does not need is lost each time. From the finding of step 2 in
+  [A way to search](#a-way-to-search) (`{"ore":"1","grain":"4"}`), the Soak mill would take 4 grain
+  at every use, 2 more than a run needs; step 4's finding is the lean one. A buyer sees the
+  spec's inputs, so a lean definition is also easier to sell.
 - A **use step** `{"kind":"use","def":"d/…","times":"2"}` runs a definition your body already knows
   1 to 9 times. It must be for the same kind of place.
 - Bags hold materials only, 1 to 999 of each. The name is 1 to 64 bytes of UTF-8 text.

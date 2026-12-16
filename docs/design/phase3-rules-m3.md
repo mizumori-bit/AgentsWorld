@@ -470,6 +470,7 @@ g2 のシナリオと golden はすべて g2 version 10／r14 で作り直す。
 - `get_research` の対象は既定で今の身体。`actor` で、同じ主体の昔の身体も指せる（`get_experience` と同じ）。提案は、審査中のものすべてと、決着したものを新しい順に既定 20 件まで返す（`max` で 1〜200 件）。古いものは `older` を次の `before` に渡してたどる。
   1 件の提案は `get_invention` で引く（提案した身体の持ち主だけ。それ以外は存在しない ID と同じ `NOT_AVAILABLE`）。
 - `rules` の話題 `research` は公開の L1（§3）と、その世界の `reviewTicks`・`reviewPerStep` を示す。法則の生成の Parameters（`lawPerMille`・`lawLossPerMille`・`maxLawQty`）は示さない。秘密ではないが、探索の手掛かりを増やさない。
+  場所の質と必要な質の範囲（0〜9、§4.1・§4.2）は示す。`faint` の後に、どこまで質の高い場所を探せばよいかを判断できるようにするため（実地試験 3 で、質 6 の場所でも `faint` が続き、上限が分からなかった）。
 - `incarnate` した身体は素材も貨幣も持たずに始まる。研究の前に、`WORK` などで素材を得る必要がある。
 
 ## 17. 裁定記録
